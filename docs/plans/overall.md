@@ -491,7 +491,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C5.3** `.pgpass`/passfile and `pg_service.conf` resolution. (unit)
 - [x] **C5.4** `Transport` interface + in-memory `ScriptedTransport`. (unit)
 - [x] **C5.5** Programmable mock PostgreSQL server (test-only, ADR-0003). (unit)
-- [ ] **C5.6** Blocking socket transport (`java.net.Socket`): connect timeout,
+- [x] **C5.6** Blocking socket transport (`java.net.Socket`): connect timeout,
   TCP options, `ReentrantLock`-guarded I/O (no pinning). (it)
 - [ ] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
   `SocketChannel`); empty/absolute-path host means a local socket. (it)
