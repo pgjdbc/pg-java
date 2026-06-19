@@ -430,7 +430,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C2.4** Backend `RowDescription`, `NoData`, `ParameterDescription`. (unit)
 - [x] **C2.5** Backend `DataRow`, `CommandComplete` (tag -> command + affected
   rows as **long** / insert OID), `EmptyQueryResponse`, `PortalSuspended`. (unit)
-- [ ] **C2.6** Backend `ParseComplete`, `BindComplete`, `CloseComplete`,
+- [x] **C2.6** Backend `ParseComplete`, `BindComplete`, `CloseComplete`,
   `NotificationResponse`, `NegotiateProtocolVersion`. (unit)
 - [ ] **C2.7** Backend COPY messages and `FunctionCallResponse`. (unit)
 - [ ] **C2.8** Frontend startup-phase encoders: `StartupMessage`, `SSLRequest`,
