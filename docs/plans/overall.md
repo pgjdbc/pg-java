@@ -48,25 +48,36 @@ These are written up as ADR commits in Phase 0 so the rationale is durable.
 ### ADR-0001: I/O and concurrency model (the big one)
 
 **Decision: sans-I/O protocol core + a pluggable transport, blocking socket
-transport first, no Netty.**
+transport first, no Netty. Baseline Java 21 makes virtual threads a first-class
+part of this choice.**
+
+Targeting Java 21+ is what makes the opinionated I/O choice clean rather than a
+compromise: virtual threads (stable since Java 21) let simple, blocking-style
+code scale to very large connection counts without an event loop, so we get the
+simplicity of blocking I/O and the scalability usually associated with async.
 
 Reasoning over the options:
 
-- **Blocking I/O (`java.net.Socket`).** Simplest to get correct; one logical
-  connection maps to blocking read/write calls. This is what pgjdbc does. Chosen
-  as the first and default transport.
+- **Blocking I/O (`java.net.Socket`) on virtual threads.** Simplest to get
+  correct; one logical connection maps to blocking read/write calls. On Java 21+
+  these calls run on virtual threads, so "one thread per connection" scales to
+  hundreds of thousands of connections without an event loop. This is the chosen
+  first and default transport, and virtual threads are why it is also the
+  long-term default rather than a stopgap.
 - **Java NIO (selectors / `SocketChannel`), roll our own event loop.** Enables
   non-blocking and reactive use but is significantly more complex and easy to get
-  subtly wrong. Deferred. Kept possible by the sans-I/O design.
+  subtly wrong. With virtual threads available, its main historical justification
+  (scaling without thread-per-connection) largely goes away. Deferred, and kept
+  possible by the sans-I/O design only if a reactive API is later demanded.
 - **Netty.** Battle-tested async (r2dbc-postgresql uses it) but it is a large,
   opinionated dependency that would couple the core to its buffer and threading
-  model. The core must stay clean, so **we do not depend on Netty.**
-- **Virtual threads (Project Loom, stable in Java 21).** Let blocking-style code
-  scale to very high connection counts without an event loop. We do not require
-  Java 21 for the library (baseline stays 17), but we stay **virtual-thread
-  friendly**: never hold a `synchronized` monitor across a blocking I/O call
-  (use `ReentrantLock`), so applications on 21+ can run our blocking transport on
-  virtual threads without pinning carrier threads.
+  model. The core must stay clean, and virtual threads remove the need for it, so
+  **we do not depend on Netty.**
+
+**Virtual-thread discipline (required throughout):** never hold a `synchronized`
+monitor across a blocking I/O call; use `ReentrantLock` instead, so virtual
+threads are never pinned to carrier threads. Avoid thread-locals for per-call
+state on hot paths. Do not assume a bounded platform-thread pool.
 
 The key enabler is the **sans-I/O split**:
 
@@ -105,7 +116,8 @@ later, additive transport rather than a rewrite.
 
 ### ADR-0004: Supported surface and baselines
 
-- Build/runtime baseline Java 17. Virtual-thread friendliness targets 21+ users.
+- Build/runtime baseline Java 21. Virtual threads are used internally by the
+  blocking transport; code follows the virtual-thread discipline in ADR-0001.
 - Wire protocol 3.0, with `NegotiateProtocolVersion` handling so newer servers
   that offer 3.x can be talked to safely.
 - Assume `integer_datetimes` (always true on modern servers); detect and reject
@@ -138,7 +150,7 @@ later, additive transport rather than a rewrite.
 - [ ] **C0.4** ADR-0002: module boundaries and dependency policy. (no tests)
 - [ ] **C0.5** ADR-0003: testing strategy. (no tests)
 - [ ] **C0.6** ADR-0004: supported surface and baselines. (no tests)
-- [ ] **C0.7** Build hardening: `maven-enforcer-plugin` (require Java 17, ban
+- [ ] **C0.7** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
   duplicate/convergent deps), configure Surefire and Failsafe, set up the
   integration-test profile. (no tests)
 - [ ] **C0.8** Code style + static analysis: formatter config (ASCII-safe),
@@ -435,14 +447,17 @@ Backend messages first (we must read them), then frontend.
 - **Allocation discipline:** bound every length read from the wire; reuse buffers
   where it does not compromise clarity.
 - **Thread-safety contract:** document that a core connection is single-threaded
-  per logical use; the pool mediates sharing.
+  per logical use; the pool mediates sharing. A connection may be carried by a
+  virtual thread; guard internal critical sections with `ReentrantLock` (never
+  `synchronized` across I/O) per ADR-0001.
 - **Backpressure/streaming:** large result sets and COPY must not require
   buffering the whole payload in memory.
 
 ## Open questions to revisit (track as new ADRs when decided)
 
-1. Async/reactive transport: roll-our-own NIO event loop vs a thin Flow-based
-   API once the blocking path is solid (kept open by sans-I/O).
+1. Async/reactive transport: whether one is even needed given virtual threads,
+   and if so roll-our-own NIO event loop vs a thin Flow-based API once the
+   blocking path is solid (kept open by sans-I/O).
 2. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
    adapters in a separate module.
 3. Built-in pool scope: how feature-rich before deferring to external pools.

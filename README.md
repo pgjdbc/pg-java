@@ -10,8 +10,9 @@
 - **Eventually JDBC compliant.** A JDBC-compliant layer is a long-term goal, but
   it will be built on top of the native API rather than dictating its shape.
   We do not want to be bound by the historical warts of JDBC from day one.
-- **Modern Java.** Written in plain Java targeting modern language features and
-  runtimes.
+- **Modern Java.** Written in plain Java targeting Java 21+. Virtual threads let
+  the driver use simple, blocking-style code that still scales to large
+  connection counts, so we avoid heavyweight async frameworks.
 - **Full featured.** Over time the driver aims to support the breadth of
   PostgreSQL functionality (extended query protocol, COPY, LISTEN/NOTIFY,
   binary formats, connection pooling, SSL/TLS, SCRAM authentication, and more).
@@ -40,7 +41,7 @@ Module names are tentative and may change before the first release.
 
 ## Requirements
 
-- **Build/runtime:** Java 17 or newer.
+- **Build/runtime:** Java 21 or newer.
 - **Build tool:** [Apache Maven](https://maven.apache.org/).
 
 ## Building

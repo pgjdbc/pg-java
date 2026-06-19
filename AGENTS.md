@@ -13,9 +13,13 @@ dictate the shape of the core driver. Avoid leaking JDBC abstractions
 ## Tech stack and requirements
 
 - **Language:** Plain Java. No Kotlin, Scala, or other JVM languages.
-- **Java version:** 17+ required to build and run. Prefer modern language
+- **Java version:** 21+ required to build and run. Prefer modern language
   features (records, sealed types, pattern matching, `var`, text blocks,
-  enhanced switch) where they improve clarity.
+  enhanced switch) where they improve clarity. Virtual threads are a first-class
+  tool: the I/O layer uses blocking-style code that runs on virtual threads
+  rather than an async/event-loop framework. Do not hold a `synchronized`
+  monitor across a blocking I/O call (use `ReentrantLock`) so virtual threads are
+  never pinned to carrier threads.
 - **Build tool:** Apache Maven. The build must work with a plain `mvn` invocation.
 - **Dependencies:** Keep runtime dependencies minimal, ideally zero for the
   core driver. The driver talks the PostgreSQL wire protocol directly. Test-only
