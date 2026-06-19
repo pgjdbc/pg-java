@@ -488,7 +488,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   more than one host is rejected with a clear "not yet supported" error until
   Phase 20** (likewise `target_session_attrs`/load-balancing semantics), so users
   are never silently given behavior the connector does not yet honor. (unit)
-- [ ] **C5.3** `.pgpass`/passfile and `pg_service.conf` resolution. (unit)
+- [x] **C5.3** `.pgpass`/passfile and `pg_service.conf` resolution. (unit)
 - [ ] **C5.4** `Transport` interface + in-memory `ScriptedTransport`. (unit)
 - [ ] **C5.5** Programmable mock PostgreSQL server (test-only, ADR-0003). (unit)
 - [ ] **C5.6** Blocking socket transport (`java.net.Socket`): connect timeout,
