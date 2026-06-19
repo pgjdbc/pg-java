@@ -500,7 +500,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
-- [ ] **C6.1** Startup orchestration: send `StartupMessage` at the configured
+- [x] **C6.1** Startup orchestration: send `StartupMessage` at the configured
   protocol version (**default 3.0**; `latest`/`3.2` opt-in handle
   `NegotiateProtocolVersion` fallback, ADR-0004), dispatch auth requests,
   accumulate `ParameterStatus` + `BackendKeyData` (variable-length) until

@@ -127,6 +127,16 @@ public final class BackendWire {
         return framed(MessageType.Backend.DATA_ROW, buf.toByteArray());
     }
 
+    public static byte[] negotiateProtocolVersion(int newestMinorVersion, String... unsupportedOptions) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(newestMinorVersion);
+        buf.writeInt(unsupportedOptions.length);
+        for (String option : unsupportedOptions) {
+            buf.writeCString(option);
+        }
+        return framed(MessageType.Backend.NEGOTIATE_PROTOCOL_VERSION, buf.toByteArray());
+    }
+
     /** Concatenates several message byte arrays into one buffer. */
     public static byte[] concat(byte[]... parts) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
