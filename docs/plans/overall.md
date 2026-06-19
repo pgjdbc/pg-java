@@ -32,14 +32,24 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
    No reverse or cyclic dependencies. JDBC types (`java.sql.*`) never leak below
    the JDBC module.
 4. **Minimal dependencies.** `pg-java-protocol` stays dependency-free.
-   `pg-java-core` takes only carefully chosen runtime deps (SCRAM). Everything
-   else is test/build scope.
-5. **Fidelity in errors.** Surface full PostgreSQL error/notice fields
+   `pg-java-core` takes only carefully chosen runtime deps (SCRAM, and SLF4J as
+   the logging API). Everything else is test/build scope.
+5. **Streaming-first results.** The fundamental query primitive delivers rows one
+   at a time to a caller-supplied consumer as they are read off the wire; the
+   full result set is never buffered in memory by the driver. This holds for
+   every query regardless of protocol (simple or extended) or whether a portal is
+   used. All aggregate conveniences (collect to a list, fetch one row, etc.) are
+   thin helpers built on top of the streaming primitive. See ADR-0005.
+6. **Secrets are clearable and never logged.** Passwords and all authentication
+   material are held in `char[]`/`byte[]` (or suppliers) so they can be zeroed
+   after use, never `String`. Nothing in the driver ever logs a password, key, or
+   auth token, at any log level.
+7. **Fidelity in errors.** Surface full PostgreSQL error/notice fields
    (SQLSTATE, severity, message, detail, hint, position, schema/table/column,
    constraint, file/line/routine).
-6. **Security by default.** Validate message lengths, bound allocations, support
+8. **Security by default.** Validate message lengths, bound allocations, support
    TLS and channel binding, default to safe SSL behavior.
-7. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
+9. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
 
 ## Architectural decisions (decide early, record as ADRs)
 
@@ -98,11 +108,11 @@ later, additive transport rather than a rewrite.
 - `pg-java-protocol`: pure wire codecs + sans-I/O framing/state primitives.
   Zero runtime dependencies. No I/O. No JDBC.
 - `pg-java-core`: transport, connection lifecycle, authentication, type system,
-  executor, public API, pooling. Runtime deps limited to SCRAM (ongres). May use
-  `java.net`, `javax.net.ssl`, `java.time`.
+  executor, public API, pooling. Runtime deps limited to SCRAM (ongres) and the
+  SLF4J API. May use `java.net`, `javax.net.ssl`, `java.time`.
 - `pg-java-jdbc`: `java.sql.*` implemented on `pg-java-core`.
-- Logging via `System.Logger` (JDK, no dependency). Optional SLF4J binding can
-  be a separate adapter later.
+- Logging via the **SLF4J API** (`slf4j-api` only; no bundled binding, so the
+  application chooses the backend). The protocol module stays log-free.
 
 ### ADR-0003: Testing strategy
 
@@ -124,6 +134,38 @@ later, additive transport rather than a rewrite.
   otherwise.
 - Supported server versions: recent maintained PostgreSQL majors (pinned in the
   CI matrix, revisited per release).
+- GSSAPI/Kerberos authentication and GSS transport encryption are **out of scope
+  for now** (see "Out of scope" below). The protocol model still decodes the
+  related backend messages so they can be reported cleanly, but no auth flow is
+  implemented.
+
+### ADR-0005: Streaming row-consumer query model
+
+**Decision: the lowest-level query primitive streams rows to a caller-supplied
+consumer; everything else is built on top.**
+
+- The core executor exposes something like
+  `execute(sql, params, RowConsumer)` (plus a parameterless simple-query form).
+  As each `DataRow` is read off the wire it is decoded into a row view and passed
+  to the consumer before the next message is read. The driver never accumulates
+  the whole result set.
+- The consumer can request early termination. The executor then stops delivering
+  rows and performs whatever protocol cleanup is required (drain to
+  `ReadyForQuery` for a simple query; `Close` the portal and `Sync` for the
+  extended protocol) so the connection is left in a clean, reusable state.
+- This is **protocol- and portal-agnostic**: a plain simple-protocol `SELECT`
+  streams row-by-row just like an extended-protocol portal does. Server-side
+  fetch sizing via portals (C9.4) is a memory optimization on the server side; it
+  is not required for client-side streaming to work.
+- The row view handed to the consumer is only guaranteed valid for the duration
+  of that callback (it may reuse backing buffers); consumers that need to retain
+  data copy it out. Aggregate helpers handle this copying for the caller.
+- **Aggregate/convenience helpers are thin wrappers** over the streaming
+  primitive: collect to `List`, fetch exactly-one / at-most-one, map each row,
+  count, `forEach`, etc. They must not introduce a second, separate read path.
+
+This keeps large result sets safe by default and makes the buffered conveniences
+a strict superset built from the same code path.
 
 ## Milestones
 
@@ -201,7 +243,8 @@ Backend messages first (we must read them), then frontend.
 - [ ] **C2.7** Backend COPY messages (`CopyInResponse`, `CopyOutResponse`,
   `CopyBothResponse`, `CopyData`, `CopyDone`) and `FunctionCallResponse`. (unit)
 - [ ] **C2.8** Frontend startup-phase encoders: `StartupMessage` (params),
-  `SSLRequest`, `GSSENCRequest`, `CancelRequest`. (unit)
+  `SSLRequest`, `CancelRequest`. (`GSSENCRequest` omitted; GSS is out of scope.)
+  (unit)
 - [ ] **C2.9** Frontend auth responses: `PasswordMessage`, `SASLInitialResponse`,
   `SASLResponse`. (unit)
 - [ ] **C2.10** Frontend simple query: `Query`. (unit)
@@ -228,8 +271,10 @@ Backend messages first (we must read them), then frontend.
 ## Phase 4 -- Core transport (pg-java-core)
 
 - [ ] **C4.1** Connection configuration model: host(s)/port(s), database, user,
-  password (incl. supplier/callback), runtime parameters, timeouts, SSL settings,
-  application_name, options. Immutable + builder. (unit)
+  password, runtime parameters, timeouts, SSL settings, application_name,
+  options. Immutable + builder. Passwords/secrets are held as `char[]` or a
+  `Supplier`/callback (never `String`) and are zeroed after use; `toString` and
+  any logging must redact them. (unit)
 - [ ] **C4.2** Connection string parsing: `postgresql://` URLs and key-value
   form, percent-decoding, multi-host, query parameters, precedence rules,
   env/`PG*` fallbacks (opt-in). (unit)
@@ -249,8 +294,9 @@ Backend messages first (we must read them), then frontend.
   file, client cert/key for mutual TLS). (it)
 - [ ] **C5.3** Capture the TLS channel-binding data (`tls-server-end-point`)
   needed later by SCRAM-PLUS. (unit + it)
-- [ ] **C5.4** GSSAPI encryption negotiation (`GSSENCRequest`) scaffolding.
-  Optional; may be deferred. (no tests / it)
+
+GSS transport encryption (`GSSENCRequest`) is out of scope for now (see "Out of
+scope").
 
 ## Phase 6 -- Startup and authentication (pg-java-core)
 
@@ -260,17 +306,19 @@ Backend messages first (we must read them), then frontend.
   sans-I/O codec; tested with `ScriptedTransport`. (unit)
 - [ ] **C6.2** Trust / `AuthenticationOk` path end-to-end over the blocking
   transport. **Milestone M1 groundwork.** (it)
-- [ ] **C6.3** Cleartext password auth. (unit + it)
+- [ ] **C6.3** Cleartext password auth. Password handled as `char[]` and zeroed
+  after the `PasswordMessage` is built. (unit + it)
 - [ ] **C6.4** MD5 password auth (`md5(md5(password+user)+salt)`), known-vector
-  tests. (unit + it)
+  tests; clear intermediate buffers. (unit + it)
 - [ ] **C6.5** SASL `SCRAM-SHA-256` via the ongres SCRAM library (add dependency
-  to core). Client-first/-final, server signature verification. (it)
+  to core). Client-first/-final, server signature verification; clear the
+  password and SCRAM intermediates after the handshake. (it)
 - [ ] **C6.6** `SCRAM-SHA-256-PLUS` channel binding over TLS (uses C5.3). (it)
 - [ ] **C6.7** Post-auth session bootstrap: record server parameters
   (server_version, client/server encoding -> Java charset, integer_datetimes,
   TimeZone, standard_conforming_strings), reject unsupported settings. (unit + it)
-- [ ] **C6.8** GSSAPI/SSPI authentication. Optional/advanced; may be deferred.
-  (it)
+
+GSSAPI/SSPI authentication is out of scope for now (see "Out of scope").
 
 ## Phase 7 -- Type system and value codecs (pg-java-core)
 
@@ -293,31 +341,46 @@ Backend messages first (we must read them), then frontend.
 - [ ] **C7.8** Unknown-type fallback (text/bytes passthrough) and a clear
   extension point for user-supplied codecs. (unit + it)
 
-## Phase 8 -- Simple query protocol (pg-java-core)
+## Phase 8 -- Simple query protocol and streaming model (pg-java-core)
 
-- [ ] **C8.1** Simple query executor: send `Query`, consume the message stream
+- [ ] **C8.1** Define the streaming result API (ADR-0005): a `Row` view
+  (column access by index/name, decoded via codecs, valid only within the
+  callback) and a `RowConsumer` that returns a continue/stop signal. This is the
+  single primitive every query path feeds; no buffered result type exists yet.
+  (unit)
+- [ ] **C8.2** Simple query executor: send `Query`, consume the message stream
   (RowDescription/DataRow/CommandComplete/EmptyQueryResponse) across multiple
-  statements/result sets until `ReadyForQuery`; build a result model. Public
-  `query(sql)` API. **Milestone M1: SELECT 1 works.** (unit + it)
-- [ ] **C8.2** Asynchronous-message handling during queries: `ParameterStatus`,
+  statements/result sets until `ReadyForQuery`, dispatching each `DataRow` to the
+  `RowConsumer` as it is read (never buffering the set). Honor an early-stop
+  signal by draining cleanly to `ReadyForQuery`. Return a per-statement summary
+  (command tag, affected rows). **Milestone M1: SELECT 1 works.** (unit + it)
+- [ ] **C8.3** Aggregate/convenience helpers built strictly on C8.2's streaming
+  primitive: collect to `List`, `forEach`, map-per-row, exactly-one /
+  at-most-one, count. Each copies row data out of the transient `Row` view as
+  needed. (unit + it)
+- [ ] **C8.4** Asynchronous-message handling during queries: `ParameterStatus`,
   `NoticeResponse`, `NotificationResponse` can arrive at any time; route them
   without corrupting result parsing. (unit + it)
-- [ ] **C8.3** Error handling: map `ErrorResponse` to a `PgException` hierarchy
+- [ ] **C8.5** Error handling: map `ErrorResponse` to a `PgException` hierarchy
   with full fields; mark the connection/transaction state (aborted until
   rollback) and drain to `ReadyForQuery`. (unit + it)
 
 ## Phase 9 -- Extended query protocol (pg-java-core)
 
 - [ ] **C9.1** Single parameterized query: Parse/Bind/Describe/Execute/Sync;
-  encode params and decode results via codecs; public parameterized `query`
-  API. (unit + it)
+  encode params and decode results via codecs; reuse the exact same `RowConsumer`
+  streaming primitive and aggregate helpers from Phase 8 (no separate read path).
+  (unit + it)
 - [ ] **C9.2** Prepared statement objects: explicit prepare, server statement
   naming, Describe for parameter + result metadata, reuse across executions.
   (unit + it)
 - [ ] **C9.3** Per-connection prepared-statement cache (LRU keyed by SQL + param
   types) with deallocation on eviction. (unit + it)
-- [ ] **C9.4** Portals and fetch size: `Execute` with a row limit,
-  `PortalSuspended`, cursor-style streaming of large results. (unit + it)
+- [ ] **C9.4** Portals and fetch size: `Execute` with a row limit and
+  `PortalSuspended` resumption, to bound how much the server sends at once. This
+  is a server-side memory optimization layered under the same `RowConsumer`
+  streaming; client-side row-at-a-time delivery already works without it. (unit
+  + it)
 - [ ] **C9.5** Pipelining / batched extended messages (multiple Bind/Execute
   before a single Sync) with correct error-boundary semantics. (unit + it)
 - [ ] **C9.6** Result format policy: choose binary vs text per type/column;
@@ -376,8 +439,10 @@ Backend messages first (we must read them), then frontend.
 
 ## Phase 17 -- Observability and resilience (pg-java-core)
 
-- [ ] **C17.1** Logging via `System.Logger` across connect/auth/query/error
-  paths, with redaction of secrets. (unit)
+- [ ] **C17.1** Logging via the SLF4J API across connect/auth/query/error paths.
+  Add `slf4j-api` as the only logging dependency (no binding shipped). Secrets
+  are never logged at any level; connection-string/config logging is redacted.
+  (unit)
 - [ ] **C17.2** Listener/metrics SPI (connection and statement lifecycle events)
   suitable for OpenTelemetry/Micrometer adapters; no hard dependency. (unit)
 - [ ] **C17.3** Protocol-violation and resource-exhaustion hardening pass
@@ -442,16 +507,21 @@ Backend messages first (we must read them), then frontend.
 
 - **Encoding:** honor `client_encoding`; map to a Java `Charset`; encode all
   strings accordingly.
-- **Secret handling:** never log passwords/keys; prefer `char[]`/suppliers where
-  practical; clear channel-binding and SCRAM intermediates.
+- **Secret handling:** never log passwords/keys/tokens at any level; hold them in
+  `char[]`/`byte[]` or suppliers, never `String`; zero them after use; clear
+  channel-binding and SCRAM intermediates. Redact secrets in `toString` and
+  config dumps.
 - **Allocation discipline:** bound every length read from the wire; reuse buffers
   where it does not compromise clarity.
 - **Thread-safety contract:** document that a core connection is single-threaded
   per logical use; the pool mediates sharing. A connection may be carried by a
   virtual thread; guard internal critical sections with `ReentrantLock` (never
   `synchronized` across I/O) per ADR-0001.
-- **Backpressure/streaming:** large result sets and COPY must not require
-  buffering the whole payload in memory.
+- **Streaming-first (ADR-0005):** every result flows through the row-at-a-time
+  `RowConsumer`; large result sets and COPY must never require buffering the
+  whole payload in memory. Buffered conveniences are built on the streaming path,
+  not beside it.
+- **Logging:** SLF4J API only; the protocol module stays log-free.
 
 ## Open questions to revisit (track as new ADRs when decided)
 
@@ -461,8 +531,16 @@ Backend messages first (we must read them), then frontend.
 2. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
    adapters in a separate module.
 3. Built-in pool scope: how feature-rich before deferring to external pools.
-4. Group-level GSSAPI/Kerberos support priority.
-5. Whether to publish a separate SLF4J logging adapter module.
+
+## Out of scope (for now)
+
+These are deliberately excluded from the current plan and can be reconsidered
+later as their own ADRs:
+
+- **GSSAPI/Kerberos authentication** and **GSS transport encryption**
+  (`GSSENCRequest`). The protocol layer still decodes the related backend
+  messages so an unexpected GSS request is reported with a clear error, but no
+  GSS auth or encryption flow is implemented.
 
 ## Suggested commit message convention
 
