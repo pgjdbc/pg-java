@@ -135,12 +135,20 @@ virtual-thread friendly. No async/reactive API.**
 ### ADR-0004: Compatibility contract (versions, protocol, defaults)
 
 - **Supported servers:** maintained majors 18/17/16/15/14; optional dev/beta.
-- **Protocol version policy:** request the latest known (3.2) and handle
-  `NegotiateProtocolVersion` to fall back to 3.0 for older servers; a config knob
-  pins a specific version (e.g. force 3.0 for picky proxies). Treat the
-  cancellation key as **variable length** regardless (protocol 3.2 / PG18 made
-  the `BackendKeyData` secret 4..256 bytes and redefined `CancelRequest`
-  accordingly; 3.0 always used 4 bytes).
+- **Protocol version policy (default 3.0):**
+  - `protocolVersion=3.0` is the **default**, for maximum compatibility with old
+    servers and protocol-aware middleware. libpq still defaults to 3.0, and some
+    servers/proxies reject an unsupported minor version rather than negotiate
+    downward (the PgBouncer negotiation bug is why protocol 3.1 was skipped).
+  - `protocolVersion=latest` opts into requesting 3.2 and handling
+    `NegotiateProtocolVersion` fallback.
+  - `protocolVersion=3.2` is available for direct PG18+ deployments.
+  - The **decoder always supports variable-length `BackendKeyData`** (protocol
+    3.2 / PG18 made the secret 4..256 bytes; 3.0 always used 4 bytes).
+  - Cancellation sends the key form appropriate to the **negotiated** protocol
+    (see C14.1); unknown/middleware keys are preserved as raw bytes, never
+    reinterpreted.
+  - CI exercises both the 3.0-default and the 3.2-latest paths.
 - **Compatibility levels are explicit choices, not accidents:** where libpq and
   pgjdbc differ (notably the meaning of `ssl=true`, ADR-0009), we pick the safer
   behavior and document the divergence.
@@ -199,6 +207,21 @@ rs.close();   // or auto-closed when fully drained
   path (Phase 11).
 
 ### ADR-0007: Exception and warning model
+
+- **Unchecked is a deliberate product choice** (not just convenience): database
+  operations are failure-heavy, and checked exceptions everywhere would be
+  hostile to the native API's ergonomics. The cost is that callers must opt into
+  catching; the typed hierarchy makes that practical:
+
+  ```java
+  try (PgResultStream rs = conn.execute(sql, params)) {
+      while (rs.next()) { ... }
+  } catch (PgIntegrityConstraintException e) {   // SQLSTATE class 23
+      ...
+  } catch (PgConnectionException e) {            // connection lost / refused
+      ...
+  }
+  ```
 
 - `PgException` (unchecked) root, carrying full PostgreSQL error fields; subtypes
   derived from the SQLSTATE class (connection, integrity-constraint, syntax,
@@ -262,6 +285,15 @@ rs.close();   // or auto-closed when fully drained
 - **Force safe session defaults by default:** `client_encoding=UTF8`,
   `DateStyle=ISO`, `IntervalStyle=iso_8601` (with an opt-out for callers who must
   preserve server settings). This avoids parsing arbitrary text formats.
+- **How they are enforced:** send them as `StartupMessage` parameters where the
+  server accepts them (`client_encoding`, `DateStyle`, `IntervalStyle` are all
+  startup-settable); otherwise fold into `options=-c ...`; verify via the
+  resulting `ParameterStatus`, and re-assert with a post-auth `SET` if the
+  reported value differs. If the server refuses or cannot honor a required
+  setting, fail the connection with a clear error rather than silently decoding
+  against a wrong assumption. A user-supplied value that conflicts with a forced
+  default is rejected unless the opt-out is set, in which case the driver honors
+  the user value and relaxes the corresponding decoding guarantee.
 - **Conservative binary policy:** use binary format only for stable built-in
   types; fall back to text for complex/user-defined types, because binary
   representations for complex types may change across server versions and text is
@@ -319,13 +351,42 @@ rs.close();   // or auto-closed when fully drained
 - **M8 Release hardening:** benchmarks, docs, CI matrix, reproducible releases.
   (Phase 24)
 
+## First useful JDBC release (the MVP cut line)
+
+The milestones above describe the full arc; this is the **ruthless minimum** for a
+first artifact people can actually use. Everything not on this list is deferred
+until after the driver is usable, even if its phase appears earlier in the
+numbering.
+
+In scope for the first release:
+
+- connect over TLS + SCRAM (and trust/cleartext/MD5)
+- simple + extended query protocols
+- the pull result stream
+- common scalar + temporal codecs (text/raw fallback, bool, int2/4/8, float4/8,
+  numeric, text family, bytea, date/time/timestamp(tz), uuid; json/jsonb as text)
+- transactions (autocommit + explicit)
+- cancellation and timeouts
+- prepared statements with prepareThreshold + cache
+- JDBC `Driver`, `Connection`, `Statement`, `PreparedStatement`, the SQL rewrite
+  layer, forward-only `ResultSet`, basic `DatabaseMetaData`, generated keys
+- a simple `DataSource`
+- batching (need not be pipelined at first)
+- protocol 3.0 default (3.2 opt-in)
+
+Explicitly deferred past the MVP: arrays, ranges/multiranges, composites,
+user-defined-type cache, large objects, LISTEN/NOTIFY, replication, multi-host/
+failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
+`ConnectionPoolDataSource`, scrollable/updatable result sets, and full
+`DatabaseMetaData` catalog queries.
+
 ---
 
 ## Phase 0 -- Foundations and decisions
 
 - [x] **C0.1** Scaffold parent + `pg-java-protocol` + `pg-java-core` modules with
   placeholder `package-info.java`. (no tests) [DONE]
-- [ ] **C0.2** Add this plan. (no tests)
+- [x] **C0.2** Add this plan. (no tests) [DONE]
 - [ ] **C0.3** ADR-0001..0004 (I/O, module boundaries, testing, compatibility
   contract). (no tests)
 - [ ] **C0.4** ADR-0005..0008 (pull-first streaming, public API, exceptions,
@@ -373,7 +434,9 @@ rs.close();   // or auto-closed when fully drained
   `NotificationResponse`, `NegotiateProtocolVersion`. (unit)
 - [ ] **C2.7** Backend COPY messages and `FunctionCallResponse`. (unit)
 - [ ] **C2.8** Frontend startup-phase encoders: `StartupMessage`, `SSLRequest`,
-  `CancelRequest` (**variable-length** key payload). (unit)
+  `CancelRequest`. The `CancelRequest` encoder is **protocol-version aware**:
+  fixed 4-byte secret for 3.0, variable-length for 3.2; an opaque key from
+  unknown middleware is emitted as raw bytes, never reinterpreted. (unit)
 - [ ] **C2.9** Frontend auth: `PasswordMessage`, `SASLInitialResponse`,
   `SASLResponse`. (unit)
 - [ ] **C2.10** Frontend simple query: `Query`. (unit)
@@ -383,6 +446,11 @@ rs.close();   // or auto-closed when fully drained
   `Terminate`. (unit)
 - [ ] **C2.13** Golden round-trip tests against ground-truth fixtures (ADR-0003).
   (unit)
+- [ ] **C2.14** Establish the **wire-compatibility corpus** as a named, structured
+  test resource (not scattered one-offs): startup/auth, TLS negotiation, simple
+  query, extended query, COPY, error, malformed-length, and both protocol 3.0 and
+  3.2 fixtures (plus PgBouncer/proxy captures where feasible). Subsequent phases
+  add to this corpus rather than inventing local fixtures. (unit)
 
 ## Phase 3 -- Sans-I/O codec facade (pg-java-protocol)
 
@@ -416,7 +484,10 @@ rs.close();   // or auto-closed when fully drained
   secrets redacted in `toString`. (unit)
 - [ ] **C5.2** Connection string parsing: `postgresql://` URIs and key-value,
   multi-host host/port matching, IPv6 host parsing, `hostaddr`, `PG*` env vars,
-  percent-decoding, precedence. (unit)
+  percent-decoding, precedence. **Multi-host syntax parses, but connecting with
+  more than one host is rejected with a clear "not yet supported" error until
+  Phase 20** (likewise `target_session_attrs`/load-balancing semantics), so users
+  are never silently given behavior the connector does not yet honor. (unit)
 - [ ] **C5.3** `.pgpass`/passfile and `pg_service.conf` resolution. (unit)
 - [ ] **C5.4** `Transport` interface + in-memory `ScriptedTransport`. (unit)
 - [ ] **C5.5** Programmable mock PostgreSQL server (test-only, ADR-0003). (unit)
@@ -429,11 +500,13 @@ rs.close();   // or auto-closed when fully drained
 
 Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
-- [ ] **C6.1** Startup orchestration: send `StartupMessage`, protocol-version
-  negotiation (request 3.2, handle `NegotiateProtocolVersion` fallback), dispatch
-  auth requests, accumulate `ParameterStatus` + `BackendKeyData` until
+- [ ] **C6.1** Startup orchestration: send `StartupMessage` at the configured
+  protocol version (**default 3.0**; `latest`/`3.2` opt-in handle
+  `NegotiateProtocolVersion` fallback, ADR-0004), dispatch auth requests,
+  accumulate `ParameterStatus` + `BackendKeyData` (variable-length) until
   `ReadyForQuery`; FATAL `ErrorResponse` maps to auth/connection exceptions.
-  Tested via `ScriptedTransport`/mock server. (unit)
+  Record the negotiated protocol version for later cancellation. Tested via
+  `ScriptedTransport`/mock server. (unit)
 - [ ] **C6.2** Trust / `AuthenticationOk` end-to-end over the blocking transport.
   (it)
 - [ ] **C6.3** Minimal pull-cursor simple-query executor: send `Query`, drive a
@@ -486,25 +559,32 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
 ## Phase 10 -- Type system and value codecs (pg-java-core)
 
-Strategy per ADR-0011; tested through the Phase 6/9 executor.
+Strategy per ADR-0011; tested through the Phase 6/9 executor. Sliced so a usable
+driver exists after the first few items; later slices are post-MVP.
 
 - [ ] **C10.1** Codec SPI + registry; built-in OIDs global, user OIDs
   per-connection/per-database; format negotiation; conservative binary policy.
   (unit)
-- [ ] **C10.2** Integrate codecs into `Row` typed getters. (unit + it)
-- [ ] **C10.3** Scalars: bool, int2/4/8, float4/8 (NaN/Inf), numeric (BigDecimal;
-  NaN, Inf on PG14+), text family, bytea. typmod handling. (unit + it)
-- [ ] **C10.4** Temporal (binary-preferred): date/time/timetz/timestamp/
-  timestamptz/interval; +/-infinity; BC/large years. (unit + it)
-- [ ] **C10.5** Misc scalars: uuid, json/jsonb, xml, money, bit/varbit,
-  inet/cidr/macaddr/macaddr8. (unit + it)
-- [ ] **C10.6** Arrays (incl. enum/composite/domain arrays, null elements, lower
-  bounds, multi-dim). (epic) (unit + it)
-- [ ] **C10.7** Range and multirange (gated PG14+). (unit + it)
-- [ ] **C10.8** Per-database type cache (enums/domains/composites) with
-  invalidation on DDL/`search_path` change. (epic) (unit + it)
-- [ ] **C10.9** Unknown-type fallback + user-codec extension point;
-  unknown-parameter/null typing and `setString` policy. (unit + it)
+- [ ] **C10.2** Text/raw fallback codec + `Row` typed-getter integration: every
+  type is at least accessible as text/bytes, so the driver is usable before any
+  specific codec exists. [MVP] (unit + it)
+- [ ] **C10.3** Unknown-parameter/null typing and `setString` policy (varchar vs
+  unspecified). [MVP] (unit + it)
+- [ ] **C10.4** Core JDBC primitive codecs: bool, int2/4/8, float4/8 (NaN/Inf),
+  numeric (BigDecimal; NaN, Inf on PG14+), text family, bytea; typmod handling.
+  [MVP] (unit + it)
+- [ ] **C10.5** Temporal codecs (binary-preferred): date/time/timetz/timestamp/
+  timestamptz/interval; +/-infinity; BC/large years. [MVP] (unit + it)
+- [ ] **C10.6** uuid, json/jsonb (as text by default), inet/cidr/macaddr/
+  macaddr8. [MVP] (unit + it)
+- [ ] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
+- [ ] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
+  bounds, multi-dim). (post-MVP) (epic) (unit + it)
+- [ ] **C10.9** Per-database type cache (enums/domains/composites) with
+  invalidation on DDL/`search_path` change. (post-MVP) (epic) (unit + it)
+- [ ] **C10.10** Range and multirange (gated PG14+). (post-MVP) (unit + it)
+- [ ] **C10.11** User-codec extension point for application-supplied types.
+  (post-MVP) (unit + it)
 
 ## Phase 11 -- Extended query protocol (pg-java-core)
 
@@ -540,10 +620,14 @@ Strategy per ADR-0011; tested through the Phase 6/9 executor.
 
 ## Phase 14 -- Cancellation and timeouts (pg-java-core)
 
-- [ ] **C14.1** Out-of-band cancellation: side connection sends `CancelRequest`
-  (variable-length key), no reply; continue reading the original connection to
-  learn the outcome; handle the race where cancel arrives after completion.
-  Cancel connect/socket timeouts. (it)
+- [ ] **C14.1** Out-of-band cancellation, **keyed to the negotiated protocol**:
+  3.0 sends a fixed 4-byte secret, 3.2 sends the variable-length secret, and an
+  opaque middleware key is sent as preserved raw bytes (never reinterpreted). A
+  side connection sends `CancelRequest` and gets no reply; the driver continues
+  reading the original connection to learn the outcome (which remains
+  authoritative even if the cancel connection fails), and handles the race where
+  the cancel arrives after the query already completed. Cancel connect/socket
+  timeouts. (it)
 - [ ] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
@@ -604,7 +688,7 @@ Strategy per ADR-0011; tested through the Phase 6/9 executor.
 
 ## Phase 23 -- JDBC layer (pg-java-jdbc)
 
-Lean first, breadth later. M5 = the walking skeleton (through C23.7); M6 adds
+Lean first, breadth later. M5 = the walking skeleton (through C23.8); M6 adds
 production features; advanced items are explicitly later.
 
 - [ ] **C23.1** Create the module; register in parent; depend on core. (no tests)
@@ -618,33 +702,44 @@ production features; advanced items are explicitly later.
   (unit + it)
 - [ ] **C23.4** `Connection`: autocommit, isolation, read-only, close, isValid,
   warnings, unwrap. (unit + it)
-- [ ] **C23.5** `Statement`: execute/Query/Update/LargeUpdate, multiple results,
+- [ ] **C23.5** Simple `DataSource` (returns plain connections; no pool): JDBC
+  users expect a `DataSource` early, often before advanced metadata.
+  `ConnectionPoolDataSource`/`XADataSource` stay later (C23.16). [MVP] (unit + it)
+- [ ] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, multiple results,
   update counts, fetch size, max rows, escape processing. (unit + it)
-- [ ] **C23.6** Forward-only `ResultSet` + `ResultSetMetaData`: getXxx, wasNull,
+- [ ] **C23.7** Forward-only `ResultSet` + `ResultSetMetaData`: getXxx, wasNull,
   conversions, single-value streams (`getBinaryStream`/`getCharacterStream`).
   (unit + it)
-- [ ] **C23.7** `PreparedStatement` (uses C23.2) + `ParameterMetaData`. **M5.**
+- [ ] **C23.8** `PreparedStatement` (uses C23.2) + `ParameterMetaData`. **M5.**
   (unit + it)
-- [ ] **C23.8** JDBC <-> core type mapping (`getObject`/`setObject`,
+- [ ] **C23.9** JDBC <-> core type mapping (`getObject`/`setObject`,
   `java.sql.Types`, java.time + legacy date/time, calendars). (unit + it)
-- [ ] **C23.9** `SQLException` mapping from `PgException` SQLSTATE classes;
+- [ ] **C23.10** `SQLException` mapping from `PgException` SQLSTATE classes;
   warnings. (unit + it)
-- [ ] **C23.10** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
+- [ ] **C23.11** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
   + it)
-- [ ] **C23.11** Batch execution over pipelining. (unit + it)
 - [ ] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type
   info). (unit + it)
-- [ ] **C23.13** `DataSource` + `ConnectionPoolDataSource` (no built-in pool; for
-  external poolers). (unit + it)
+- [ ] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
+  once C11.4 lands). (unit + it)
 - [ ] **C23.14** `module-info.java` (requires `java.sql`). (unit)
-- [ ] **C23.15** Advanced (deferred): `CallableStatement`, full
+- [ ] **C23.15** JDBC compliance / conformance suite **with a triage matrix**
+  classifying every feature as: fully supported / supported-with-limitation /
+  deliberately unsupported / deferred / not-applicable-to-PostgreSQL. Cover at
+  least `CallableStatement`, scrollable/updatable result sets, `Blob`/`Clob`/
+  `SQLXML`/`Array`, holdability, generated keys, and escape processing. (it)
+- [ ] **C23.16** Advanced (deferred): `CallableStatement`, full
   `DatabaseMetaData` catalog queries, scrollable/updatable result sets,
-  `XADataSource`, `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`. (epic) (unit + it)
-- [ ] **C23.16** JDBC compliance / conformance suite. (it)
+  `XADataSource`, `ConnectionPoolDataSource`, `Array`/`Blob`/`Clob`/`SQLXML`/
+  `Struct`. (epic) (unit + it)
 
 ## Phase 24 -- Quality, packaging, release
 
-- [ ] **C24.1** JMH benchmarks. (no tests)
+- [ ] **C24.1** JMH benchmarks with **explicit target comparisons vs pgjdbc**
+  (so they are not vanity numbers): connect latency, simple-query latency,
+  extended-query latency, repeated prepared-statement execution, fetch-size
+  behavior, decode throughput for common types, memory use for large result
+  sets, and COPY throughput. (no tests)
 - [ ] **C24.2** Virtual-thread pinning test under load. (it)
 - [ ] **C24.3** Differential test harness vs libpq/pgjdbc. (it)
 - [ ] **C24.4** Coverage gates (JaCoCo). (no tests)

@@ -10,17 +10,25 @@
 - **Eventually JDBC compliant.** A JDBC-compliant layer is a long-term goal, but
   it will be built on top of the native API rather than dictating its shape.
   We do not want to be bound by the historical warts of JDBC from day one.
-- **Modern Java.** Written in plain Java targeting Java 21+. Virtual threads let
-  the driver use simple, blocking-style code that still scales to large
-  connection counts, so we avoid heavyweight async frameworks.
+- **Modern Java.** Written in plain Java targeting Java 21+. The driver is
+  virtual-thread friendly: it uses simple, blocking-style code that does not pin
+  carrier threads, so applications can run it on virtual threads without an
+  async framework.
+- **Streaming, pull-first.** The core query primitive is a pull cursor that
+  reads one row at a time and never buffers the whole result set; list/`forEach`/
+  map helpers are built on top.
 - **Full featured.** Over time the driver aims to support the breadth of
-  PostgreSQL functionality (extended query protocol, COPY, LISTEN/NOTIFY,
-  binary formats, connection pooling, SSL/TLS, SCRAM authentication, and more).
+  PostgreSQL functionality (extended query protocol, COPY, LISTEN/NOTIFY, binary
+  formats, SSL/TLS, SCRAM authentication with channel binding, and more). It does
+  not ship its own connection pool; instead it provides the lifecycle primitives
+  that external pools (and the JDBC `DataSource`) need.
 
 ## Status
 
 Early development. The project is being scaffolded; there is no usable driver
-code yet.
+code yet. The implementation roadmap (phased, commit-by-commit) lives in
+[docs/plans/overall.md](docs/plans/overall.md), which also defines the
+"first useful JDBC release" minimum.
 
 ## Project layout
 
