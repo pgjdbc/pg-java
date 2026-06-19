@@ -1,0 +1,158 @@
+package com.jackdb.pgjava.protocol.framing;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.protocol.ProtocolException;
+import org.junit.jupiter.api.Test;
+
+class FrameReaderTest {
+
+    /** Builds a typed frame: [type][int32 length = 4 + payload][payload]. */
+    private static byte[] typedFrame(char type, byte[] payload) {
+        int length = 4 + payload.length;
+        byte[] out = new byte[1 + length];
+        out[0] = (byte) type;
+        out[1] = (byte) (length >>> 24);
+        out[2] = (byte) (length >>> 16);
+        out[3] = (byte) (length >>> 8);
+        out[4] = (byte) length;
+        System.arraycopy(payload, 0, out, 5, payload.length);
+        return out;
+    }
+
+    private static byte[] typelessFrame(byte[] payload) {
+        int length = 4 + payload.length;
+        byte[] out = new byte[length];
+        out[0] = (byte) (length >>> 24);
+        out[1] = (byte) (length >>> 16);
+        out[2] = (byte) (length >>> 8);
+        out[3] = (byte) length;
+        System.arraycopy(payload, 0, out, 4, payload.length);
+        return out;
+    }
+
+    @Test
+    void readsOneCompleteTypedFrame() {
+        FrameReader reader = new FrameReader();
+        reader.feed(typedFrame('Q', new byte[] {1, 2, 3}));
+
+        Frame frame = reader.nextTypedFrame();
+        assertTrue(frame.typed());
+        assertEquals((byte) 'Q', frame.type());
+        assertArrayEquals(new byte[] {1, 2, 3}, frame.payload());
+        assertNull(reader.nextTypedFrame());
+    }
+
+    @Test
+    void readsEmptyPayloadFrame() {
+        FrameReader reader = new FrameReader();
+        reader.feed(typedFrame('I', new byte[0]));
+        Frame frame = reader.nextTypedFrame();
+        assertEquals((byte) 'I', frame.type());
+        assertEquals(0, frame.payloadLength());
+    }
+
+    @Test
+    void reassemblesFrameFromFragmentedFeeds() {
+        byte[] full = typedFrame('D', new byte[] {10, 20, 30, 40, 50});
+        FrameReader reader = new FrameReader();
+
+        // Feed one byte at a time; only the final byte completes the frame.
+        for (int i = 0; i < full.length - 1; i++) {
+            reader.feed(new byte[] {full[i]});
+            assertNull(reader.nextTypedFrame());
+        }
+        reader.feed(new byte[] {full[full.length - 1]});
+
+        Frame frame = reader.nextTypedFrame();
+        assertEquals((byte) 'D', frame.type());
+        assertArrayEquals(new byte[] {10, 20, 30, 40, 50}, frame.payload());
+    }
+
+    @Test
+    void readsMultipleFramesFromOneFeed() {
+        FrameReader reader = new FrameReader();
+        byte[] a = typedFrame('A', new byte[] {1});
+        byte[] b = typedFrame('B', new byte[] {2, 2});
+        byte[] both = new byte[a.length + b.length];
+        System.arraycopy(a, 0, both, 0, a.length);
+        System.arraycopy(b, 0, both, a.length, b.length);
+        reader.feed(both);
+
+        assertEquals((byte) 'A', reader.nextTypedFrame().type());
+        Frame second = reader.nextTypedFrame();
+        assertEquals((byte) 'B', second.type());
+        assertArrayEquals(new byte[] {2, 2}, second.payload());
+        assertNull(reader.nextTypedFrame());
+    }
+
+    @Test
+    void readsTypelessStartupFrame() {
+        FrameReader reader = new FrameReader();
+        reader.feed(typelessFrame(new byte[] {0, 3, 0, 0})); // e.g. a startup body
+
+        Frame frame = reader.nextTypelessFrame();
+        assertFalse(frame.typed());
+        assertEquals(0, frame.type());
+        assertArrayEquals(new byte[] {0, 3, 0, 0}, frame.payload());
+    }
+
+    @Test
+    void returnsNullUntilHeaderComplete() {
+        FrameReader reader = new FrameReader();
+        reader.feed(new byte[] {'Q', 0, 0}); // only 3 of 5 header bytes
+        assertNull(reader.nextTypedFrame());
+    }
+
+    @Test
+    void rejectsLengthSmallerThanPrefix() {
+        FrameReader reader = new FrameReader();
+        // length field = 3, which is less than the mandatory 4.
+        reader.feed(new byte[] {'Q', 0, 0, 0, 3});
+        assertThrows(ProtocolException.class, reader::nextTypedFrame);
+    }
+
+    @Test
+    void enforcesMaxMessageLengthBeforeReadingBody() {
+        FrameReader reader = new FrameReader(10);
+        // Declare length 20 but feed only the header; the limit must trip immediately.
+        reader.feed(new byte[] {'Q', 0, 0, 0, 20});
+        assertThrows(ProtocolException.class, reader::nextTypedFrame);
+    }
+
+    @Test
+    void acceptsFrameAtTheMaxLengthLimit() {
+        FrameReader reader = new FrameReader(8);
+        reader.feed(typedFrame('Q', new byte[] {1, 2, 3, 4})); // length field = 8
+        Frame frame = reader.nextTypedFrame();
+        assertArrayEquals(new byte[] {1, 2, 3, 4}, frame.payload());
+    }
+
+    @Test
+    void unlimitedByDefault() {
+        FrameReader reader = new FrameReader();
+        assertEquals(FrameReader.UNLIMITED, 0L);
+        reader.feed(typedFrame('Q', new byte[1000]));
+        assertEquals(1000, reader.nextTypedFrame().payloadLength());
+    }
+
+    @Test
+    void availableReflectsUnconsumedBytes() {
+        FrameReader reader = new FrameReader();
+        byte[] frame = typedFrame('A', new byte[] {9});
+        reader.feed(frame);
+        assertEquals(frame.length, reader.available());
+        reader.nextTypedFrame();
+        assertEquals(0, reader.available());
+    }
+
+    @Test
+    void rejectsNegativeMaxMessageLength() {
+        assertThrows(IllegalArgumentException.class, () -> new FrameReader(-1));
+    }
+}

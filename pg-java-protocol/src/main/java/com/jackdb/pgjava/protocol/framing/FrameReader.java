@@ -1,0 +1,140 @@
+package com.jackdb.pgjava.protocol.framing;
+
+import com.jackdb.pgjava.protocol.ProtocolException;
+
+/**
+ * Incremental, sans-I/O frame splitter for the PostgreSQL protocol.
+ *
+ * <p>Bytes are appended with {@link #feed(byte[])} as they arrive from a transport;
+ * complete frames are then pulled with {@link #nextTypedFrame()} (regular messages,
+ * type byte plus length prefix) or {@link #nextTypelessFrame()} (startup-phase
+ * messages, length prefix only). A pull returns {@code null} when not enough bytes
+ * have arrived yet, so callers loop feed/poll without worrying about message
+ * boundaries falling inside a network read.
+ *
+ * <p>The 4-byte length prefix is validated and checked against the optional
+ * {@code maxMessageLength} <em>before</em> the body is awaited or buffered, so an
+ * oversized or malformed length fails fast instead of accumulating gigabytes
+ * (ADR-0008). The default is {@link #UNLIMITED}.
+ *
+ * <p>Not thread-safe; a reader belongs to a single connection used by one thread at
+ * a time (ADR-0005).
+ */
+public final class FrameReader {
+
+    /** Sentinel for no message-length limit. */
+    public static final long UNLIMITED = 0L;
+
+    private static final int DEFAULT_CAPACITY = 8192;
+
+    private final long maxMessageLength;
+    private byte[] buf;
+    private int start;
+    private int end;
+
+    public FrameReader() {
+        this(UNLIMITED);
+    }
+
+    /**
+     * @param maxMessageLength the largest permitted value of the 4-byte length
+     *     prefix (which counts itself plus the payload, but not the type byte), or
+     *     {@link #UNLIMITED} for no limit
+     */
+    public FrameReader(long maxMessageLength) {
+        if (maxMessageLength < 0) {
+            throw new IllegalArgumentException("maxMessageLength must be >= 0: " + maxMessageLength);
+        }
+        this.maxMessageLength = maxMessageLength;
+        this.buf = new byte[DEFAULT_CAPACITY];
+    }
+
+    public void feed(byte[] data) {
+        feed(data, 0, data.length);
+    }
+
+    public void feed(byte[] data, int offset, int length) {
+        if (offset < 0 || length < 0 || offset + length > data.length) {
+            throw new IndexOutOfBoundsException(
+                    "offset=" + offset + " length=" + length + " dataLength=" + data.length);
+        }
+        ensureWritable(length);
+        System.arraycopy(data, offset, buf, end, length);
+        end += length;
+    }
+
+    /** Number of buffered bytes not yet consumed by a frame. */
+    public int available() {
+        return end - start;
+    }
+
+    /** Pulls the next complete typed frame, or {@code null} if more bytes are needed. */
+    public Frame nextTypedFrame() {
+        return next(true);
+    }
+
+    /** Pulls the next complete typeless (startup-phase) frame, or {@code null}. */
+    public Frame nextTypelessFrame() {
+        return next(false);
+    }
+
+    private Frame next(boolean typed) {
+        int headerLength = typed ? 5 : 4;
+        if (available() < headerLength) {
+            return null;
+        }
+        int lengthOffset = typed ? start + 1 : start;
+        int length = readInt(lengthOffset);
+        if (length < 4) {
+            throw new ProtocolException("invalid frame length prefix: " + length);
+        }
+        if (maxMessageLength != UNLIMITED && length > maxMessageLength) {
+            throw new ProtocolException("frame length " + length + " exceeds max message length " + maxMessageLength);
+        }
+        int frameLength = (typed ? 1 : 0) + length;
+        if (available() < frameLength) {
+            return null;
+        }
+        int payloadLength = length - 4;
+        int payloadStart = start + headerLength;
+        byte[] payload = new byte[payloadLength];
+        System.arraycopy(buf, payloadStart, payload, 0, payloadLength);
+        byte type = typed ? buf[start] : 0;
+        start += frameLength;
+        return new Frame(typed, type, payload);
+    }
+
+    private int readInt(int offset) {
+        return (buf[offset] & 0xFF) << 24
+                | (buf[offset + 1] & 0xFF) << 16
+                | (buf[offset + 2] & 0xFF) << 8
+                | (buf[offset + 3] & 0xFF);
+    }
+
+    private void ensureWritable(int additional) {
+        if (end + additional <= buf.length) {
+            return;
+        }
+        // Reclaim space consumed by already-emitted frames before growing.
+        int used = available();
+        if (start > 0) {
+            System.arraycopy(buf, start, buf, 0, used);
+            start = 0;
+            end = used;
+        }
+        if (end + additional <= buf.length) {
+            return;
+        }
+        long needed = (long) end + additional;
+        if (needed > Integer.MAX_VALUE) {
+            throw new IllegalStateException("frame buffer would exceed Integer.MAX_VALUE bytes");
+        }
+        int newCapacity = buf.length;
+        while (newCapacity < needed) {
+            newCapacity = (int) Math.min((long) newCapacity * 2, Integer.MAX_VALUE);
+        }
+        byte[] grown = new byte[newCapacity];
+        System.arraycopy(buf, 0, grown, 0, end);
+        buf = grown;
+    }
+}
