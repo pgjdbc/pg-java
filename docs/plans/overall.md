@@ -478,7 +478,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 ## Phase 5 -- Transport and configuration (pg-java-core)
 
-- [ ] **C5.1** Configuration model: hosts/ports, database, user, clearable
+- [x] **C5.1** Configuration model: hosts/ports, database, user, clearable
   password (`char[]`/supplier), runtime params, timeouts (connect/login/socket/
   query/cancel), SSL settings, application_name, options. Immutable + builder;
   secrets redacted in `toString`. (unit)

@@ -1,0 +1,289 @@
+package com.jackdb.pgjava.core;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * An immutable connection configuration, built via {@link #builder()} (ADR-0006).
+ *
+ * <p>Holds the target hosts, database and user, a clearable {@link Secret} password,
+ * startup/runtime parameters and {@code options}, the protocol-version and TLS
+ * policies, timeouts, and size limits. Secrets are never revealed by
+ * {@link #toString()} (ADR-0010).
+ *
+ * <p>Multi-host configurations parse, but connecting to more than one host is rejected
+ * later until multi-host support lands (Phase 20); the config itself just records them.
+ */
+public final class PgConnectionConfig {
+
+    private final List<HostAndPort> hosts;
+    private final String database;
+    private final String user;
+    private final Secret password;
+    private final String applicationName;
+    private final Map<String, String> runtimeParameters;
+    private final String options;
+    private final ProtocolVersionPolicy protocolVersionPolicy;
+    private final SslMode sslMode;
+    private final ChannelBindingMode channelBinding;
+    private final Duration connectTimeout;
+    private final Duration loginTimeout;
+    private final Duration socketTimeout;
+    private final Duration queryTimeout;
+    private final Duration cancelTimeout;
+    private final SizeLimits sizeLimits;
+    private final boolean forceSessionDefaults;
+
+    private PgConnectionConfig(Builder builder) {
+        this.hosts = List.copyOf(builder.hosts);
+        this.user = builder.user;
+        this.database = builder.database != null ? builder.database : builder.user;
+        this.password = builder.password;
+        this.applicationName = builder.applicationName;
+        this.runtimeParameters = Map.copyOf(builder.runtimeParameters);
+        this.options = builder.options;
+        this.protocolVersionPolicy = builder.protocolVersionPolicy;
+        this.sslMode = builder.sslMode;
+        this.channelBinding = builder.channelBinding;
+        this.connectTimeout = builder.connectTimeout;
+        this.loginTimeout = builder.loginTimeout;
+        this.socketTimeout = builder.socketTimeout;
+        this.queryTimeout = builder.queryTimeout;
+        this.cancelTimeout = builder.cancelTimeout;
+        this.sizeLimits = builder.sizeLimits;
+        this.forceSessionDefaults = builder.forceSessionDefaults;
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public List<HostAndPort> hosts() {
+        return hosts;
+    }
+
+    public HostAndPort firstHost() {
+        return hosts.get(0);
+    }
+
+    public boolean isMultiHost() {
+        return hosts.size() > 1;
+    }
+
+    public String database() {
+        return database;
+    }
+
+    public String user() {
+        return user;
+    }
+
+    public Secret password() {
+        return password;
+    }
+
+    public String applicationName() {
+        return applicationName;
+    }
+
+    public Map<String, String> runtimeParameters() {
+        return runtimeParameters;
+    }
+
+    public String options() {
+        return options;
+    }
+
+    public ProtocolVersionPolicy protocolVersionPolicy() {
+        return protocolVersionPolicy;
+    }
+
+    public SslMode sslMode() {
+        return sslMode;
+    }
+
+    public ChannelBindingMode channelBinding() {
+        return channelBinding;
+    }
+
+    public Duration connectTimeout() {
+        return connectTimeout;
+    }
+
+    public Duration loginTimeout() {
+        return loginTimeout;
+    }
+
+    public Duration socketTimeout() {
+        return socketTimeout;
+    }
+
+    public Duration queryTimeout() {
+        return queryTimeout;
+    }
+
+    public Duration cancelTimeout() {
+        return cancelTimeout;
+    }
+
+    public SizeLimits sizeLimits() {
+        return sizeLimits;
+    }
+
+    public boolean forceSessionDefaults() {
+        return forceSessionDefaults;
+    }
+
+    @Override
+    public String toString() {
+        return "PgConnectionConfig{hosts=" + hosts
+                + ", database=" + database
+                + ", user=" + user
+                + ", password=" + (password != null ? Redaction.REDACTED : "null")
+                + ", applicationName=" + applicationName
+                + ", sslMode=" + sslMode
+                + ", channelBinding=" + channelBinding
+                + ", protocolVersionPolicy=" + protocolVersionPolicy
+                + "}";
+    }
+
+    /** Mutable builder for {@link PgConnectionConfig}. */
+    public static final class Builder {
+
+        private final List<HostAndPort> hosts = new ArrayList<>();
+        private String database;
+        private String user;
+        private Secret password;
+        private String applicationName;
+        private final Map<String, String> runtimeParameters = new LinkedHashMap<>();
+        private String options;
+        private ProtocolVersionPolicy protocolVersionPolicy = ProtocolVersionPolicy.V3_0;
+        private SslMode sslMode = SslMode.PREFER;
+        private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
+        private Duration connectTimeout;
+        private Duration loginTimeout;
+        private Duration socketTimeout;
+        private Duration queryTimeout;
+        private Duration cancelTimeout;
+        private SizeLimits sizeLimits = SizeLimits.unlimited();
+        private boolean forceSessionDefaults = true;
+
+        private Builder() {}
+
+        public Builder host(String host) {
+            return host(HostAndPort.of(host));
+        }
+
+        public Builder host(String host, int port) {
+            return host(new HostAndPort(host, port));
+        }
+
+        public Builder host(HostAndPort hostAndPort) {
+            this.hosts.add(hostAndPort);
+            return this;
+        }
+
+        public Builder database(String database) {
+            this.database = database;
+            return this;
+        }
+
+        public Builder user(String user) {
+            this.user = user;
+            return this;
+        }
+
+        public Builder password(Secret password) {
+            this.password = password;
+            return this;
+        }
+
+        public Builder password(char[] password) {
+            this.password = Secret.of(password);
+            return this;
+        }
+
+        public Builder password(String password) {
+            this.password = Secret.copyOf(password);
+            return this;
+        }
+
+        public Builder applicationName(String applicationName) {
+            this.applicationName = applicationName;
+            return this;
+        }
+
+        public Builder runtimeParameter(String name, String value) {
+            this.runtimeParameters.put(name, value);
+            return this;
+        }
+
+        public Builder options(String options) {
+            this.options = options;
+            return this;
+        }
+
+        public Builder protocolVersionPolicy(ProtocolVersionPolicy protocolVersionPolicy) {
+            this.protocolVersionPolicy = protocolVersionPolicy;
+            return this;
+        }
+
+        public Builder sslMode(SslMode sslMode) {
+            this.sslMode = sslMode;
+            return this;
+        }
+
+        public Builder channelBinding(ChannelBindingMode channelBinding) {
+            this.channelBinding = channelBinding;
+            return this;
+        }
+
+        public Builder connectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+            return this;
+        }
+
+        public Builder loginTimeout(Duration loginTimeout) {
+            this.loginTimeout = loginTimeout;
+            return this;
+        }
+
+        public Builder socketTimeout(Duration socketTimeout) {
+            this.socketTimeout = socketTimeout;
+            return this;
+        }
+
+        public Builder queryTimeout(Duration queryTimeout) {
+            this.queryTimeout = queryTimeout;
+            return this;
+        }
+
+        public Builder cancelTimeout(Duration cancelTimeout) {
+            this.cancelTimeout = cancelTimeout;
+            return this;
+        }
+
+        public Builder sizeLimits(SizeLimits sizeLimits) {
+            this.sizeLimits = sizeLimits;
+            return this;
+        }
+
+        public Builder forceSessionDefaults(boolean forceSessionDefaults) {
+            this.forceSessionDefaults = forceSessionDefaults;
+            return this;
+        }
+
+        public PgConnectionConfig build() {
+            if (hosts.isEmpty()) {
+                throw new PgConfigurationException("at least one host is required");
+            }
+            if (user == null || user.isBlank()) {
+                throw new PgConfigurationException("user is required");
+            }
+            return new PgConnectionConfig(this);
+        }
+    }
+}
