@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
+import com.jackdb.pgjava.protocol.message.Query;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.Map;
@@ -21,6 +22,7 @@ public final class CoreConnection implements AutoCloseable {
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
     private boolean open = true;
+    private boolean busy;
 
     CoreConnection(
             WireChannel channel, PgConnectionConfig config, StartupResult startup, PgConnectionListener listener) {
@@ -29,6 +31,33 @@ public final class CoreConnection implements AutoCloseable {
         this.startup = startup;
         this.listener = listener;
         this.capabilities = startup.capabilities();
+    }
+
+    /**
+     * Runs one or more statements via the simple query protocol and returns a pull-based
+     * result stream. The connection is busy until the returned stream is drained or closed
+     * (the connection-busy contract, ADR-0005).
+     */
+    public PgResultStream execute(String sql) {
+        requireOpen();
+        if (busy) {
+            throw new PgException("connection is busy: drain or close the open result stream before the next query");
+        }
+        channel.send(new Query(sql));
+        busy = true;
+        try {
+            return new SimpleQueryResultStream(channel, listener, () -> busy = false);
+        } catch (RuntimeException e) {
+            // prime() already drained to ReadyForQuery on a server error; the connection is reusable
+            busy = false;
+            throw e;
+        }
+    }
+
+    private void requireOpen() {
+        if (!isOpen()) {
+            throw new PgConnectionException("connection is closed");
+        }
     }
 
     /** Server run-time parameters reported during startup. */

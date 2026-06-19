@@ -80,6 +80,29 @@ class PgConnectionsTest {
     }
 
     @Test
+    void selectOneEndToEndOverRealSocket() throws IOException {
+        // Milestone M1 over the real SocketTransport (loopback, no Docker).
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) ->
+                            writeAll(out, BackendWire.authenticationOk(), BackendWire.readyForQuery('I')))
+                    .onMessage((frame, out) -> writeAll(
+                            out,
+                            BackendWire.rowDescription("?column?"),
+                            BackendWire.dataRow("1"),
+                            BackendWire.commandComplete("SELECT 1"),
+                            BackendWire.readyForQuery('I')));
+
+            try (CoreConnection connection = PgConnections.connect(config(server));
+                    PgResultStream rs = connection.execute("SELECT 1")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.currentRow().getInt(1));
+                assertFalse(rs.next());
+                assertEquals("SELECT", rs.summary().command());
+            }
+        }
+    }
+
+    @Test
     void closeIsIdempotent() throws IOException {
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
             server.onStartup(

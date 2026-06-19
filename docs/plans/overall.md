@@ -509,7 +509,7 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
   `ScriptedTransport`/mock server. (unit)
 - [x] **C6.2** Trust / `AuthenticationOk` end-to-end over the blocking transport.
   (it)
-- [ ] **C6.3** Minimal pull-cursor simple-query executor: send `Query`, drive a
+- [x] **C6.3** Minimal pull-cursor simple-query executor: send `Query`, drive a
   `PgResultStream` over the message stream to `ReadyForQuery`, exposing text/raw
   column values; multi-statement; clean close/drain. **Milestone M1: SELECT 1
   works.** (unit + it)
