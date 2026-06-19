@@ -482,7 +482,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   password (`char[]`/supplier), runtime params, timeouts (connect/login/socket/
   query/cancel), SSL settings, application_name, options. Immutable + builder;
   secrets redacted in `toString`. (unit)
-- [ ] **C5.2** Connection string parsing: `postgresql://` URIs and key-value,
+- [x] **C5.2** Connection string parsing: `postgresql://` URIs and key-value,
   multi-host host/port matching, IPv6 host parsing, `hostaddr`, `PG*` env vars,
   percent-decoding, precedence. **Multi-host syntax parses, but connecting with
   more than one host is rejected with a clear "not yet supported" error until

@@ -1,0 +1,310 @@
+package com.jackdb.pgjava.core;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Parses connection strings into a {@link PgConnectionConfig} (ADR-0004).
+ *
+ * <p>Accepts the {@code postgresql://} (and {@code postgres://}) URI form and the libpq
+ * key-value form ({@code host=... user=...}). Supports comma-separated multi-host lists
+ * with per-host ports, bracketed IPv6 literals, percent-decoding of URI components, and
+ * {@code PG*} environment variables as defaults. Precedence: values in the connection
+ * string override environment variables override built-in defaults.
+ *
+ * <p>Multi-host strings parse and are recorded, but connecting to more than one host is
+ * rejected later until multi-host support lands (Phase 20).
+ */
+public final class ConnectionStringParser {
+
+    private static final Set<String> URI_SCHEMES = Set.of("postgresql://", "postgres://");
+
+    private ConnectionStringParser() {}
+
+    public static PgConnectionConfig parse(String connectionString) {
+        return parse(connectionString, System.getenv());
+    }
+
+    public static PgConnectionConfig parse(String connectionString, Map<String, String> env) {
+        if (connectionString == null) {
+            throw new PgConfigurationException("connection string is null");
+        }
+        Map<String, String> params = new LinkedHashMap<>();
+        List<HostAndPort> hosts = new ArrayList<>();
+
+        String scheme = matchingScheme(connectionString);
+        if (scheme != null) {
+            parseUri(connectionString.substring(scheme.length()), params, hosts);
+        } else {
+            parseKeyValue(connectionString, params);
+        }
+        return toConfig(params, hosts, env == null ? Map.of() : env);
+    }
+
+    private static String matchingScheme(String s) {
+        for (String scheme : URI_SCHEMES) {
+            if (s.regionMatches(true, 0, scheme, 0, scheme.length())) {
+                return s.substring(0, scheme.length());
+            }
+        }
+        return null;
+    }
+
+    // -- URI form: [user[:password]@][hostlist][/dbname][?params] --
+
+    private static void parseUri(String rest, Map<String, String> params, List<HostAndPort> hosts) {
+        String query = null;
+        int q = rest.indexOf('?');
+        if (q >= 0) {
+            query = rest.substring(q + 1);
+            rest = rest.substring(0, q);
+        }
+
+        String authority = rest;
+        String path = "";
+        int slash = rest.indexOf('/');
+        if (slash >= 0) {
+            authority = rest.substring(0, slash);
+            path = rest.substring(slash + 1);
+        }
+
+        int at = authority.indexOf('@');
+        if (at >= 0) {
+            String userinfo = authority.substring(0, at);
+            authority = authority.substring(at + 1);
+            int colon = userinfo.indexOf(':');
+            if (colon >= 0) {
+                putIfAbsent(params, "user", decode(userinfo.substring(0, colon)));
+                putIfAbsent(params, "password", decode(userinfo.substring(colon + 1)));
+            } else if (!userinfo.isEmpty()) {
+                putIfAbsent(params, "user", decode(userinfo));
+            }
+        }
+
+        if (!authority.isEmpty()) {
+            for (String host : authority.split(",", -1)) {
+                hosts.add(parseHost(decodeHostPortPreservingBrackets(host)));
+            }
+        }
+
+        if (!path.isEmpty()) {
+            putIfAbsent(params, "dbname", decode(path));
+        }
+
+        if (query != null && !query.isEmpty()) {
+            for (String pair : query.split("&")) {
+                if (pair.isEmpty()) {
+                    continue;
+                }
+                int eq = pair.indexOf('=');
+                String key = eq < 0 ? pair : pair.substring(0, eq);
+                String value = eq < 0 ? "" : pair.substring(eq + 1);
+                putIfAbsent(params, decode(key), decode(value));
+            }
+        }
+    }
+
+    private static String decodeHostPortPreservingBrackets(String hostPort) {
+        // Percent-decode but keep brackets/colons structural; host components rarely
+        // need decoding, but percent-encoded IPv6 zone ids etc. are tolerated.
+        return decode(hostPort);
+    }
+
+    private static HostAndPort parseHost(String hostPort) {
+        if (hostPort.startsWith("[")) {
+            int close = hostPort.indexOf(']');
+            if (close < 0) {
+                throw new PgConfigurationException("unterminated IPv6 host: " + hostPort);
+            }
+            String host = hostPort.substring(1, close);
+            String afterBracket = hostPort.substring(close + 1);
+            int port = afterBracket.startsWith(":") ? parsePort(afterBracket.substring(1)) : HostAndPort.DEFAULT_PORT;
+            return new HostAndPort(host, port);
+        }
+        long colons = hostPort.chars().filter(c -> c == ':').count();
+        if (colons == 1) {
+            int colon = hostPort.indexOf(':');
+            String portText = hostPort.substring(colon + 1);
+            int port = portText.isEmpty() ? HostAndPort.DEFAULT_PORT : parsePort(portText);
+            return new HostAndPort(hostPort.substring(0, colon), port);
+        }
+        // 0 colons (host) or >=2 colons (unbracketed IPv6): the whole string is the host.
+        return HostAndPort.of(hostPort);
+    }
+
+    private static int parsePort(String portText) {
+        try {
+            return Integer.parseInt(portText);
+        } catch (NumberFormatException e) {
+            throw new PgConfigurationException("invalid port: " + portText, e);
+        }
+    }
+
+    // -- libpq key-value form: host=localhost port=5432 dbname=test ... --
+
+    private static void parseKeyValue(String input, Map<String, String> params) {
+        int i = 0;
+        int n = input.length();
+        while (i < n) {
+            while (i < n && Character.isWhitespace(input.charAt(i))) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int eq = input.indexOf('=', i);
+            if (eq < 0) {
+                throw new PgConfigurationException("malformed key-value connection string near: " + input.substring(i));
+            }
+            String key = input.substring(i, eq).trim();
+            i = eq + 1;
+            StringBuilder value = new StringBuilder();
+            if (i < n && input.charAt(i) == '\'') {
+                i++;
+                while (i < n && input.charAt(i) != '\'') {
+                    char c = input.charAt(i);
+                    if (c == '\\' && i + 1 < n) {
+                        i++;
+                        c = input.charAt(i);
+                    }
+                    value.append(c);
+                    i++;
+                }
+                i++; // closing quote
+            } else {
+                while (i < n && !Character.isWhitespace(input.charAt(i))) {
+                    value.append(input.charAt(i));
+                    i++;
+                }
+            }
+            putIfAbsent(params, key, value.toString());
+        }
+    }
+
+    // -- Build the config, applying environment-variable defaults and precedence. --
+
+    private static PgConnectionConfig toConfig(
+            Map<String, String> params, List<HostAndPort> hosts, Map<String, String> env) {
+        PgConnectionConfig.Builder builder = PgConnectionConfig.builder();
+
+        // hostaddr/host param can supply hosts when the authority did not.
+        if (hosts.isEmpty()) {
+            String hostParam = firstNonNull(params.get("host"), params.get("hostaddr"), env.get("PGHOST"));
+            String portParam = firstNonNull(params.get("port"), env.get("PGPORT"));
+            int defaultPort = portParam == null ? HostAndPort.DEFAULT_PORT : parsePort(portParam);
+            if (hostParam != null) {
+                for (String h : hostParam.split(",", -1)) {
+                    hosts.add(new HostAndPort(h, defaultPort));
+                }
+            } else {
+                hosts.add(new HostAndPort("localhost", defaultPort));
+            }
+        }
+        hosts.forEach(builder::host);
+
+        String user = firstNonNull(params.get("user"), env.get("PGUSER"));
+        if (user != null) {
+            builder.user(user);
+        }
+        String database = firstNonNull(params.get("dbname"), params.get("database"), env.get("PGDATABASE"));
+        if (database != null) {
+            builder.database(database);
+        }
+        String password = firstNonNull(params.get("password"), env.get("PGPASSWORD"));
+        if (password != null) {
+            builder.password(password);
+        }
+        String appName = firstNonNull(params.get("application_name"), params.get("appname"), env.get("PGAPPNAME"));
+        if (appName != null) {
+            builder.applicationName(appName);
+        }
+        String sslmode = firstNonNull(params.get("sslmode"), env.get("PGSSLMODE"));
+        if (sslmode != null) {
+            builder.sslMode(SslMode.fromString(sslmode));
+        }
+        String channelBinding = firstNonNull(params.get("channel_binding"), env.get("PGCHANNELBINDING"));
+        if (channelBinding != null) {
+            builder.channelBinding(ChannelBindingMode.fromString(channelBinding));
+        }
+        String protocolVersion = params.get("protocolVersion");
+        if (protocolVersion != null) {
+            builder.protocolVersionPolicy(ProtocolVersionPolicy.fromString(protocolVersion));
+        }
+        String connectTimeout = firstNonNull(params.get("connect_timeout"), env.get("PGCONNECT_TIMEOUT"));
+        if (connectTimeout != null) {
+            builder.connectTimeout(parseSecondsTimeout(connectTimeout));
+        }
+        String options = firstNonNull(params.get("options"), env.get("PGOPTIONS"));
+        if (options != null) {
+            builder.options(options);
+        }
+
+        // Any unrecognized key is treated as a server runtime parameter.
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            if (!RECOGNIZED_KEYS.contains(entry.getKey())) {
+                builder.runtimeParameter(entry.getKey(), entry.getValue());
+            }
+        }
+        return builder.build();
+    }
+
+    private static final Set<String> RECOGNIZED_KEYS = Set.of(
+            "host",
+            "hostaddr",
+            "port",
+            "user",
+            "password",
+            "dbname",
+            "database",
+            "application_name",
+            "appname",
+            "sslmode",
+            "channel_binding",
+            "protocolVersion",
+            "connect_timeout",
+            "options");
+
+    private static Duration parseSecondsTimeout(String seconds) {
+        try {
+            return Duration.ofSeconds(Long.parseLong(seconds.trim()));
+        } catch (NumberFormatException e) {
+            throw new PgConfigurationException("invalid connect_timeout: " + seconds, e);
+        }
+    }
+
+    private static void putIfAbsent(Map<String, String> params, String key, String value) {
+        params.putIfAbsent(key, value);
+    }
+
+    private static String firstNonNull(String... values) {
+        for (String value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String decode(String s) {
+        if (s.indexOf('%') < 0) {
+            return s;
+        }
+        byte[] bytes = new byte[s.length()];
+        int len = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '%' && i + 2 < s.length()) {
+                bytes[len++] = (byte) Integer.parseInt(s.substring(i + 1, i + 3), 16);
+                i += 2;
+            } else {
+                bytes[len++] = (byte) c;
+            }
+        }
+        return new String(bytes, 0, len, StandardCharsets.UTF_8);
+    }
+}
