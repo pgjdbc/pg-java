@@ -454,7 +454,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 ## Phase 3 -- Sans-I/O codec facade (pg-java-protocol)
 
-- [ ] **C3.1** `ProtocolDecoder`: bytes -> typed backend messages, phase-aware.
+- [x] **C3.1** `ProtocolDecoder`: bytes -> typed backend messages, phase-aware.
   (unit)
 - [ ] **C3.2** `ProtocolEncoder`: typed frontend messages -> bytes. (unit)
 - [ ] **C3.3** Property/fuzz tests: malformed input never crashes or
