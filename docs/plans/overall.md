@@ -421,7 +421,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 ## Phase 2 -- Message model and codecs (pg-java-protocol)
 
-- [ ] **C2.1** Backend `ErrorResponse`/`NoticeResponse`, full field parsing. (unit)
+- [x] **C2.1** Backend `ErrorResponse`/`NoticeResponse`, full field parsing. (unit)
 - [ ] **C2.2** Backend auth family decode: Ok, KerberosV5, Cleartext, MD5 (salt),
   SASL (mechanism list incl. recognizing unsupported ones), SASLContinue,
   SASLFinal, GSS/GSSContinue/SSPI (decoded only, for clean error reporting). (unit)
