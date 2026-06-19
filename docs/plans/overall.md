@@ -439,7 +439,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   unknown middleware is emitted as raw bytes, never reinterpreted. (unit)
 - [x] **C2.9** Frontend auth: `PasswordMessage`, `SASLInitialResponse`,
   `SASLResponse`. (unit)
-- [ ] **C2.10** Frontend simple query: `Query`. (unit)
+- [x] **C2.10** Frontend simple query: `Query`. (unit)
 - [ ] **C2.11** Frontend extended: `Parse`, `Bind`, `Describe`, `Execute`,
   `Close`, `Sync`, `Flush`. (unit)
 - [ ] **C2.12** Frontend `CopyData`, `CopyDone`, `CopyFail`, `FunctionCall`,
