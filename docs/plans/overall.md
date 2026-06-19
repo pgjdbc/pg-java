@@ -433,7 +433,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C2.6** Backend `ParseComplete`, `BindComplete`, `CloseComplete`,
   `NotificationResponse`, `NegotiateProtocolVersion`. (unit)
 - [x] **C2.7** Backend COPY messages and `FunctionCallResponse`. (unit)
-- [ ] **C2.8** Frontend startup-phase encoders: `StartupMessage`, `SSLRequest`,
+- [x] **C2.8** Frontend startup-phase encoders: `StartupMessage`, `SSLRequest`,
   `CancelRequest`. The `CancelRequest` encoder is **protocol-version aware**:
   fixed 4-byte secret for 3.0, variable-length for 3.2; an opaque key from
   unknown middleware is emitted as raw bytes, never reinterpreted. (unit)
