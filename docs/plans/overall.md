@@ -389,7 +389,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C0.2** Add this plan. (no tests) [DONE]
 - [x] **C0.3** ADR-0001..0004 (I/O, module boundaries, testing, compatibility
   contract). (no tests)
-- [ ] **C0.4** ADR-0005..0008 (pull-first streaming, public API, exceptions,
+- [x] **C0.4** ADR-0005..0008 (pull-first streaming, public API, exceptions,
   buffers). (no tests)
 - [ ] **C0.5** ADR-0009..0013 (TLS/security, secret boundary, type strategy,
   prepared/query-mode, pooler compatibility). (no tests)
