@@ -473,7 +473,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   server version + protocol-version policy. (unit)
 - [x] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, optional
   pre-read message/value limits (default unlimited). (unit)
-- [ ] **C4.6** Secret-handling utilities (ADR-0010): clearable holders,
+- [x] **C4.6** Secret-handling utilities (ADR-0010): clearable holders,
   redaction. (unit)
 
 ## Phase 5 -- Transport and configuration (pg-java-core)
