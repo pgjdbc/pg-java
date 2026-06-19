@@ -446,7 +446,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   `Terminate`. (unit)
 - [x] **C2.13** Golden round-trip tests against ground-truth fixtures (ADR-0003).
   (unit)
-- [ ] **C2.14** Establish the **wire-compatibility corpus** as a named, structured
+- [x] **C2.14** Establish the **wire-compatibility corpus** as a named, structured
   test resource (not scattered one-offs): startup/auth, TLS negotiation, simple
   query, extended query, COPY, error, malformed-length, and both protocol 3.0 and
   3.2 fixtures (plus PgBouncer/proxy captures where feasible). Subsequent phases

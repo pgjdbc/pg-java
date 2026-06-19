@@ -1,0 +1,23 @@
+# Wire-compatibility corpus manifest.
+# Columns (whitespace-separated): file  framing  typeHex  valid  category
+# - framing: "typed" (type byte + length) or "typeless" (length only)
+# - typeHex: expected message type byte in hex, or "-" for typeless/malformed
+# - valid:   "true" if the bytes must frame cleanly, "false" if they must be rejected
+# Lines beginning with # and blank lines are ignored.
+
+frontend/ssl-request.hex          typeless  -   true   startup
+frontend/startup-3.0.hex          typeless  -   true   startup
+frontend/startup-3.2.hex          typeless  -   true   startup
+frontend/query-select1.hex        typed     51  true   simple-query
+frontend/terminate.hex            typed     58  true   control
+
+backend/auth-ok.hex               typed     52  true   auth
+backend/auth-md5.hex              typed     52  true   auth
+backend/parameter-status.hex      typed     53  true   startup
+backend/backend-key-data.hex      typed     4b  true   startup
+backend/ready-for-query-idle.hex  typed     5a  true   simple-query
+backend/command-complete.hex      typed     43  true   simple-query
+backend/error-response.hex        typed     45  true   error
+backend/negotiate-version.hex     typed     76  true   startup
+
+malformed/short-length.hex        typed     -   false  malformed

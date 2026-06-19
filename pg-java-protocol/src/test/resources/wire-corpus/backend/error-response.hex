@@ -1,0 +1,6 @@
+# ErrorResponse 'E', length 33: S="ERROR", C="42601", M="syntax error", terminator
+45 00 00 00 21
+53 45 52 52 4f 52 00
+43 34 32 36 30 31 00
+4d 73 79 6e 74 61 78 20 65 72 72 6f 72 00
+00
