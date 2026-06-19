@@ -21,6 +21,23 @@
 Early development. The project is being scaffolded; there is no usable driver
 code yet.
 
+## Project layout
+
+`pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
+modules together. The planned modules are:
+
+- **`pg-java-protocol`** - Low-level PostgreSQL wire protocol: serializing and
+  deserializing frontend/backend messages and data types. No connection or I/O
+  policy lives here, just the on-the-wire encoding. Has no dependency on the
+  other modules.
+- **`pg-java-core`** - The core driver. Connection management, authentication,
+  TLS, the simple and extended query protocols, and the idiomatic
+  PostgreSQL-first public API. Depends on `pg-java-protocol`.
+- **`pg-java-jdbc`** - The JDBC layer (`java.sql.*`) implemented on top of the
+  core driver. Depends on `pg-java-core`. This is a longer-term goal.
+
+Module names are tentative and may change before the first release.
+
 ## Requirements
 
 - **Build/runtime:** Java 17 or newer.

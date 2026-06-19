@@ -51,17 +51,26 @@ mvn compile           # compile only
 - **Comments:** Comment the why, not the what. Match the comment density of
   surrounding code.
 
-## Architecture notes
+## Module layout
 
-The intended layering (to be built out incrementally):
+`pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
+modules together; each module is built and versioned as part of the reactor.
+The planned modules (names are tentative until the first release) are:
 
-1. **Wire protocol layer:** encode/decode PostgreSQL frontend/backend messages.
-2. **Connection layer:** startup, authentication (incl. SCRAM), TLS, the
-   simple and extended query protocols, COPY, LISTEN/NOTIFY.
-3. **Native public API:** the idiomatic, PostgreSQL-first surface contributors
-   and the README describe.
-4. **JDBC adapter** (future, separate module): `java.sql.*` implemented on top
-   of the native API.
+- **`pg-java-protocol`** - Low-level wire protocol. Encode/decode PostgreSQL
+  frontend/backend messages and on-the-wire data type representations. Pure
+  serialization; no sockets, connection state, or I/O policy. No dependency on
+  the other modules.
+- **`pg-java-core`** - The core driver, built on `pg-java-protocol`. Connection
+  management, authentication (incl. SCRAM), TLS, the simple and extended query
+  protocols, COPY, LISTEN/NOTIFY, and the idiomatic PostgreSQL-first public API.
+- **`pg-java-jdbc`** - The JDBC adapter (`java.sql.*`) implemented on top of
+  `pg-java-core`. A longer-term goal.
+
+Dependencies flow strictly in one direction: `pg-java-jdbc` -> `pg-java-core`
+-> `pg-java-protocol`. Do not introduce reverse or cyclic dependencies. Keep
+JDBC abstractions out of `pg-java-protocol` and `pg-java-core`; they belong only
+in `pg-java-jdbc`.
 
 ## Working in this repo
 
