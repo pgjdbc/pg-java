@@ -425,7 +425,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C2.2** Backend auth family decode: Ok, KerberosV5, Cleartext, MD5 (salt),
   SASL (mechanism list incl. recognizing unsupported ones), SASLContinue,
   SASLFinal, GSS/GSSContinue/SSPI (decoded only, for clean error reporting). (unit)
-- [ ] **C2.3** Backend `ParameterStatus`, `BackendKeyData` (**variable-length**
+- [x] **C2.3** Backend `ParameterStatus`, `BackendKeyData` (**variable-length**
   secret, 4..256 bytes), `ReadyForQuery`. (unit)
 - [ ] **C2.4** Backend `RowDescription`, `NoData`, `ParameterDescription`. (unit)
 - [ ] **C2.5** Backend `DataRow`, `CommandComplete` (tag -> command + affected
