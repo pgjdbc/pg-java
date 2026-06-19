@@ -457,7 +457,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C3.1** `ProtocolDecoder`: bytes -> typed backend messages, phase-aware.
   (unit)
 - [x] **C3.2** `ProtocolEncoder`: typed frontend messages -> bytes. (unit)
-- [ ] **C3.3** Property/fuzz tests: malformed input never crashes or
+- [x] **C3.3** Property/fuzz tests: malformed input never crashes or
   over-allocates. (unit)
 - [ ] **C3.4** `module-info.java` for `pg-java-protocol`; verify dependency-free.
   (unit)
