@@ -493,7 +493,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C5.5** Programmable mock PostgreSQL server (test-only, ADR-0003). (unit)
 - [x] **C5.6** Blocking socket transport (`java.net.Socket`): connect timeout,
   TCP options, `ReentrantLock`-guarded I/O (no pinning). (it)
-- [ ] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
+- [x] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
   `SocketChannel`); empty/absolute-path host means a local socket. (it)
 
 ## Phase 6 -- Startup, trust auth, and the walking skeleton (pg-java-core)
