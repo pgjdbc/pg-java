@@ -416,7 +416,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   frames, partial/fragmented input, typeless startup-phase messages; check the
   length prefix against the optional max-message limit **before** reading the
   body (default unlimited). (unit)
-- [ ] **C1.4** Frame writer: typed messages and untyped startup-phase messages.
+- [x] **C1.4** Frame writer: typed messages and untyped startup-phase messages.
   (unit)
 
 ## Phase 2 -- Message model and codecs (pg-java-protocol)
