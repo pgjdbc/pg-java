@@ -1,0 +1,162 @@
+package com.jackdb.pgjava.protocol.buffer;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * A growable, big-endian write buffer for assembling PostgreSQL frontend messages.
+ *
+ * <p>All multi-byte integers are written in network byte order (big-endian), as the
+ * protocol requires. The buffer grows automatically as bytes are appended and can be
+ * {@link #reset() reset} for reuse across messages on a connection (ADR-0008).
+ *
+ * <p>Length prefixes are written by {@link #reserveInt() reserving} four bytes,
+ * appending the body, then {@link #setInt(int, int) back-filling} the reserved slot
+ * with the now-known length.
+ *
+ * <p>Not thread-safe: a buffer is used by a single connection from a single thread
+ * at a time (the connection-busy contract, ADR-0005).
+ */
+public final class PgWriteBuffer {
+
+    /** Default initial capacity; large enough for most startup and query messages. */
+    public static final int DEFAULT_INITIAL_CAPACITY = 256;
+
+    private byte[] array;
+    private int length;
+
+    public PgWriteBuffer() {
+        this(DEFAULT_INITIAL_CAPACITY);
+    }
+
+    public PgWriteBuffer(int initialCapacity) {
+        if (initialCapacity < 0) {
+            throw new IllegalArgumentException("initialCapacity must be >= 0: " + initialCapacity);
+        }
+        this.array = new byte[initialCapacity];
+        this.length = 0;
+    }
+
+    /** Number of bytes written so far. */
+    public int length() {
+        return length;
+    }
+
+    /** Discards all written bytes so the buffer can be reused; capacity is retained. */
+    public void reset() {
+        length = 0;
+    }
+
+    public PgWriteBuffer writeByte(int b) {
+        ensureCapacity(1);
+        array[length++] = (byte) b;
+        return this;
+    }
+
+    /** Writes a 16-bit value in big-endian order (the low 16 bits of {@code v}). */
+    public PgWriteBuffer writeShort(int v) {
+        ensureCapacity(2);
+        array[length++] = (byte) (v >>> 8);
+        array[length++] = (byte) v;
+        return this;
+    }
+
+    /** Writes a 32-bit value in big-endian order. */
+    public PgWriteBuffer writeInt(int v) {
+        ensureCapacity(4);
+        array[length++] = (byte) (v >>> 24);
+        array[length++] = (byte) (v >>> 16);
+        array[length++] = (byte) (v >>> 8);
+        array[length++] = (byte) v;
+        return this;
+    }
+
+    public PgWriteBuffer writeBytes(byte[] src) {
+        return writeBytes(src, 0, src.length);
+    }
+
+    public PgWriteBuffer writeBytes(byte[] src, int offset, int len) {
+        if (offset < 0 || len < 0 || offset + len > src.length) {
+            throw new IndexOutOfBoundsException("offset=" + offset + " len=" + len + " srcLength=" + src.length);
+        }
+        ensureCapacity(len);
+        System.arraycopy(src, offset, array, length, len);
+        length += len;
+        return this;
+    }
+
+    /** Writes raw bytes with no terminator (a non-null-terminated string body). */
+    public PgWriteBuffer writeString(String s) {
+        return writeBytes(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Writes a null-terminated C string (UTF-8 bytes followed by a NUL byte). The
+     * string must not contain an embedded NUL, which would truncate the field on
+     * the wire.
+     */
+    public PgWriteBuffer writeCString(String s) {
+        return writeCString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Writes the given bytes followed by a NUL terminator. The bytes must not
+     * contain an embedded NUL.
+     */
+    public PgWriteBuffer writeCString(byte[] bytes) {
+        for (int i = 0; i < bytes.length; i++) {
+            if (bytes[i] == 0) {
+                throw new IllegalArgumentException("C string contains an embedded NUL at index " + i);
+            }
+        }
+        writeBytes(bytes);
+        return writeByte(0);
+    }
+
+    /**
+     * Reserves four bytes for a length prefix, writing a zero placeholder, and
+     * returns the position of the reserved slot for a later {@link #setInt(int, int)}.
+     */
+    public int reserveInt() {
+        int position = length;
+        writeInt(0);
+        return position;
+    }
+
+    /**
+     * Overwrites a previously written 32-bit big-endian value at {@code position}
+     * (typically a slot from {@link #reserveInt()}). Does not change the length.
+     */
+    public void setInt(int position, int value) {
+        if (position < 0 || position + 4 > length) {
+            throw new IndexOutOfBoundsException("position=" + position + " length=" + length);
+        }
+        array[position] = (byte) (value >>> 24);
+        array[position + 1] = (byte) (value >>> 16);
+        array[position + 2] = (byte) (value >>> 8);
+        array[position + 3] = (byte) value;
+    }
+
+    /** Returns a copy of the written bytes (a fresh array of exactly {@link #length()}). */
+    public byte[] toByteArray() {
+        byte[] out = new byte[length];
+        System.arraycopy(array, 0, out, 0, length);
+        return out;
+    }
+
+    private void ensureCapacity(int additional) {
+        long needed = (long) length + additional;
+        if (needed <= array.length) {
+            return;
+        }
+        if (needed > Integer.MAX_VALUE) {
+            throw new IllegalStateException("write buffer would exceed Integer.MAX_VALUE bytes");
+        }
+        int newCapacity = Math.max(array.length, DEFAULT_INITIAL_CAPACITY);
+        while (newCapacity < needed) {
+            newCapacity = (int) Math.min((long) newCapacity * 2, Integer.MAX_VALUE);
+        }
+        byte[] grown = new byte[newCapacity];
+        System.arraycopy(array, 0, grown, 0, length);
+        array = grown;
+    }
+}

@@ -1,0 +1,124 @@
+package com.jackdb.pgjava.protocol.buffer;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+
+class PgWriteBufferTest {
+
+    @Test
+    void writesIntegersBigEndian() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte(0x01);
+        buf.writeShort(0x0203);
+        buf.writeInt(0x04050607);
+
+        assertArrayEquals(new byte[] {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07}, buf.toByteArray());
+        assertEquals(7, buf.length());
+    }
+
+    @Test
+    void writeByteKeepsOnlyLowEightBits() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte(0x1FF);
+        assertArrayEquals(new byte[] {(byte) 0xFF}, buf.toByteArray());
+    }
+
+    @Test
+    void writeShortKeepsOnlyLowSixteenBits() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(0xABCDE);
+        assertArrayEquals(new byte[] {(byte) 0xBC, (byte) 0xDE}, buf.toByteArray());
+    }
+
+    @Test
+    void writeCStringAppendsNulTerminator() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeCString("hi");
+        assertArrayEquals(new byte[] {'h', 'i', 0}, buf.toByteArray());
+    }
+
+    @Test
+    void writeCStringEncodesUtf8() {
+        // U+00E9 (e with acute) encodes to two UTF-8 bytes; the source stays ASCII.
+        String accented = "caf" + (char) 0x00E9;
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeCString(accented);
+
+        byte[] expectedBody = accented.getBytes(StandardCharsets.UTF_8);
+        assertEquals(expectedBody.length + 1, buf.length());
+
+        byte[] out = buf.toByteArray();
+        assertArrayEquals(expectedBody, Arrays.copyOf(out, expectedBody.length));
+        assertEquals(0, out[out.length - 1]);
+    }
+
+    @Test
+    void writeStringHasNoTerminator() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeString("hi");
+        assertArrayEquals(new byte[] {'h', 'i'}, buf.toByteArray());
+    }
+
+    @Test
+    void writeCStringRejectsEmbeddedNul() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        assertThrows(IllegalArgumentException.class, () -> buf.writeCString("a\0b"));
+    }
+
+    @Test
+    void reserveAndBackfillLengthPrefix() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte('Q');
+        int lenPos = buf.reserveInt();
+        buf.writeCString("SELECT 1");
+        // The length prefix covers itself plus the body, per the protocol convention.
+        int payloadLen = buf.length() - lenPos;
+        buf.setInt(lenPos, payloadLen);
+
+        byte[] out = buf.toByteArray();
+        assertEquals('Q', out[0]);
+        int decoded = (out[1] & 0xFF) << 24 | (out[2] & 0xFF) << 16 | (out[3] & 0xFF) << 8 | (out[4] & 0xFF);
+        assertEquals(payloadLen, decoded);
+        assertEquals(4 + "SELECT 1".length() + 1, payloadLen);
+    }
+
+    @Test
+    void setIntRejectsOutOfRangePosition() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(0);
+        assertThrows(IndexOutOfBoundsException.class, () -> buf.setInt(1, 5));
+    }
+
+    @Test
+    void growsBeyondInitialCapacity() {
+        PgWriteBuffer buf = new PgWriteBuffer(4);
+        byte[] data = new byte[1000];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) i;
+        }
+        buf.writeBytes(data);
+        assertArrayEquals(data, buf.toByteArray());
+        assertEquals(1000, buf.length());
+    }
+
+    @Test
+    void resetClearsLengthButAllowsReuse() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(42);
+        buf.reset();
+        assertEquals(0, buf.length());
+        buf.writeByte(7);
+        assertArrayEquals(new byte[] {7}, buf.toByteArray());
+    }
+
+    @Test
+    void writeBytesRejectsBadRange() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        assertThrows(IndexOutOfBoundsException.class, () -> buf.writeBytes(new byte[2], 1, 5));
+    }
+}

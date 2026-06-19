@@ -407,7 +407,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 ## Phase 1 -- Protocol primitives (pg-java-protocol)
 
-- [ ] **C1.1** Buffer utilities: growable big-endian write buffer, read cursor,
+- [x] **C1.1** Buffer utilities: growable big-endian write buffer, read cursor,
   int/C-string/length-prefix helpers, byte slices; sizing per ADR-0008. (unit)
 - [ ] **C1.2** Protocol constants: version codes (3.0 = 196608, 3.2, SSL/GSS
   request codes), message type bytes, auth subtypes, transaction-status, format

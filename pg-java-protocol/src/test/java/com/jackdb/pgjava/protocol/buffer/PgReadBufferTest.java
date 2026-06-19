@@ -1,0 +1,110 @@
+package com.jackdb.pgjava.protocol.buffer;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.protocol.ProtocolException;
+import org.junit.jupiter.api.Test;
+
+class PgReadBufferTest {
+
+    @Test
+    void readsIntegersBigEndian() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07});
+        assertEquals(0x01, buf.readByte());
+        assertEquals(0x0203, buf.readShort());
+        assertEquals(0x04050607, buf.readInt());
+        assertFalse(buf.hasRemaining());
+    }
+
+    @Test
+    void readsUnsignedValues() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFE});
+        assertEquals(255, buf.readUnsignedByte());
+        assertEquals(0xFFFE, buf.readUnsignedShort());
+    }
+
+    @Test
+    void readShortIsSignedButUnsignedAccessorIsNot() {
+        PgReadBuffer signed = new PgReadBuffer(new byte[] {(byte) 0xFF, (byte) 0xFF});
+        assertEquals((short) -1, signed.readShort());
+
+        PgReadBuffer unsigned = new PgReadBuffer(new byte[] {(byte) 0xFF, (byte) 0xFF});
+        assertEquals(65535, unsigned.readUnsignedShort());
+    }
+
+    @Test
+    void readBytesCopiesAndAdvances() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {10, 20, 30, 40});
+        assertArrayEquals(new byte[] {10, 20}, buf.readBytes(2));
+        assertEquals(2, buf.remaining());
+        assertArrayEquals(new byte[] {30, 40}, buf.readBytes(2));
+    }
+
+    @Test
+    void readSliceIsZeroCopyView() {
+        byte[] backing = {1, 2, 3, 4, 5};
+        PgReadBuffer buf = new PgReadBuffer(backing);
+        buf.skip(1);
+        ByteSlice slice = buf.readSlice(3);
+        assertEquals(backing, slice.array());
+        assertEquals(1, slice.offset());
+        assertEquals(3, slice.length());
+        assertArrayEquals(new byte[] {2, 3, 4}, slice.toByteArray());
+        assertEquals(1, buf.remaining());
+    }
+
+    @Test
+    void readCStringStopsAtNul() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {'a', 'b', 'c', 0, 'd'});
+        assertEquals("abc", buf.readCString());
+        assertEquals('d', buf.readByte());
+    }
+
+    @Test
+    void readCStringBytesStopsAtNul() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {'x', 'y', 0});
+        assertArrayEquals(new byte[] {'x', 'y'}, buf.readCStringBytes());
+        assertFalse(buf.hasRemaining());
+    }
+
+    @Test
+    void emptyCStringIsAllowed() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {0, 'z'});
+        assertEquals("", buf.readCString());
+        assertEquals('z', buf.readByte());
+    }
+
+    @Test
+    void underflowThrowsProtocolException() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {1, 2});
+        assertThrows(ProtocolException.class, buf::readInt);
+    }
+
+    @Test
+    void unterminatedCStringThrowsProtocolException() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {'a', 'b'});
+        assertThrows(ProtocolException.class, buf::readCString);
+    }
+
+    @Test
+    void honorsOffsetAndLengthWindow() {
+        byte[] backing = {99, 0x01, 0x02, 99};
+        PgReadBuffer buf = new PgReadBuffer(backing, 1, 2);
+        assertEquals(2, buf.remaining());
+        assertEquals(0x0102, buf.readShort());
+        assertFalse(buf.hasRemaining());
+        assertThrows(ProtocolException.class, buf::readByte);
+    }
+
+    @Test
+    void skipAdvancesPosition() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {1, 2, 3, 4});
+        buf.skip(3);
+        assertEquals(4, buf.readByte());
+        assertTrue(buf.position() == 4);
+    }
+}
