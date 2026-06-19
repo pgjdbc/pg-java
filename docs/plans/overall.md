@@ -391,7 +391,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   contract). (no tests)
 - [x] **C0.4** ADR-0005..0008 (pull-first streaming, public API, exceptions,
   buffers). (no tests)
-- [ ] **C0.5** ADR-0009..0013 (TLS/security, secret boundary, type strategy,
+- [x] **C0.5** ADR-0009..0013 (TLS/security, secret boundary, type strategy,
   prepared/query-mode, pooler compatibility). (no tests)
 - [ ] **C0.6** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
   convergent/duplicate deps), Surefire + Failsafe, integration-test profile. (no
