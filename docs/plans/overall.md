@@ -466,7 +466,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 - [x] **C4.1** Public native API skeleton (ADR-0006): connection/client type,
   config entry, `PgResultStream`/`Row`, result summary, as interfaces. (unit)
-- [ ] **C4.2** Exception and warning model (ADR-0007). (unit)
+- [x] **C4.2** Exception and warning model (ADR-0007). (unit)
 - [ ] **C4.3** Event/listener SPI with no-op default (lifecycle, notices,
   notifications), wired from the start. (unit)
 - [ ] **C4.4** Capability/compatibility model (ADR-0004): capabilities from a
