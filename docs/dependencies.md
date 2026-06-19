@@ -1,0 +1,68 @@
+# Dependencies and license compatibility
+
+pg-java is released under the [PostgreSQL License](https://opensource.org/license/postgresql),
+a permissive BSD-style license. Every dependency is vetted before it is added; the protocol
+module stays dependency-free and the core module takes only carefully chosen runtime
+dependencies (ADR-0002, ADR-0004).
+
+For redistribution only **runtime** dependencies need license compatibility with the
+PostgreSQL License. Test-scope and build/plugin dependencies are not shipped in the
+published artifacts and are listed here for completeness.
+
+This file is the C0.7 license gate: it records the verification that the runtime
+dependencies are PostgreSQL-License-compatible.
+
+## Runtime dependencies (shipped)
+
+`pg-java-protocol`: none (zero runtime dependencies, enforced by review).
+
+`pg-java-core`:
+
+| Dependency | Version | License | Compatible | Used from |
+| --- | --- | --- | --- | --- |
+| `com.ongres.scram:scram-client` | 3.4 | BSD-2-Clause | yes | Phase 8 (SCRAM auth) |
+| `com.ongres.scram:scram-common` (transitive) | 3.4 | BSD-2-Clause | yes | via scram-client |
+| `com.ongres.stringprep:saslprep` (transitive) | 2.4 | BSD-2-Clause | yes | via scram-client |
+| `com.ongres.stringprep:stringprep` (transitive) | 2.4 | BSD-2-Clause | yes | via scram-client |
+| `org.slf4j:slf4j-api` | 2.0.17 | MIT | yes | Phase 22 (logging API) |
+
+Notes:
+
+- The SCRAM artifact coordinates changed from the older `com.ongres.scram:client:2.1`
+  to `com.ongres.scram:scram-client` in the 3.x line; 3.x is required for the
+  channel-binding support used in C8.4. The whole runtime tree is four ongres jars,
+  all BSD-2-Clause from a single vendor.
+- The `scram-client` POM excludes `org.jetbrains:annotations`, so it does not become a
+  transitive runtime dependency.
+- SLF4J is the logging API only; no binding is bundled (ADR-0002). The protocol module
+  stays log-free.
+
+BSD-2-Clause and MIT are permissive and impose no terms incompatible with the PostgreSQL
+License. Verified runtime dependencies are PostgreSQL-License-compatible.
+
+## Test-scope dependencies (not shipped)
+
+| Dependency | License | Purpose |
+| --- | --- | --- |
+| `org.junit.jupiter:junit-jupiter` | EPL-2.0 | unit + integration tests |
+| `org.slf4j:slf4j-simple` | MIT | test log output against the SLF4J API |
+| `org.testcontainers:postgresql` (added at C0.10) | MIT | integration tests, behind the `integration-tests` profile |
+
+Property/fuzz testing uses plain JUnit with a seeded RNG; no dedicated property-testing
+library is taken.
+
+## Build / plugin dependencies (not shipped)
+
+| Plugin | License | Purpose |
+| --- | --- | --- |
+| `maven-compiler-plugin` | Apache-2.0 | compilation |
+| `maven-surefire-plugin` | Apache-2.0 | unit tests |
+| `maven-failsafe-plugin` | Apache-2.0 | integration tests (`integration-tests` profile) |
+| `maven-enforcer-plugin` | Apache-2.0 | build/dependency hygiene gate |
+| `spotless-maven-plugin` | Apache-2.0 | formatting / ASCII-safe source check |
+
+## Adding a dependency
+
+Any new dependency (runtime, test, or build) is manually vetted before it is added:
+coordinates, version, license, transitive tree, and why it is needed. Update this file in
+the same change.
