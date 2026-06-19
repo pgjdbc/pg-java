@@ -437,7 +437,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   `CancelRequest`. The `CancelRequest` encoder is **protocol-version aware**:
   fixed 4-byte secret for 3.0, variable-length for 3.2; an opaque key from
   unknown middleware is emitted as raw bytes, never reinterpreted. (unit)
-- [ ] **C2.9** Frontend auth: `PasswordMessage`, `SASLInitialResponse`,
+- [x] **C2.9** Frontend auth: `PasswordMessage`, `SASLInitialResponse`,
   `SASLResponse`. (unit)
 - [ ] **C2.10** Frontend simple query: `Query`. (unit)
 - [ ] **C2.11** Frontend extended: `Parse`, `Bind`, `Describe`, `Execute`,
