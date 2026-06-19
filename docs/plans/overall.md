@@ -444,7 +444,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   `Close`, `Sync`, `Flush`. (unit)
 - [x] **C2.12** Frontend `CopyData`, `CopyDone`, `CopyFail`, `FunctionCall`,
   `Terminate`. (unit)
-- [ ] **C2.13** Golden round-trip tests against ground-truth fixtures (ADR-0003).
+- [x] **C2.13** Golden round-trip tests against ground-truth fixtures (ADR-0003).
   (unit)
 - [ ] **C2.14** Establish the **wire-compatibility corpus** as a named, structured
   test resource (not scattered one-offs): startup/auth, TLS negotiation, simple
