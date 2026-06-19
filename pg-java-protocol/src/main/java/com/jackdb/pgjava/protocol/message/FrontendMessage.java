@@ -6,10 +6,29 @@ import com.jackdb.pgjava.protocol.framing.FrameWriter;
  * A frontend (client-to-server) protocol message that can encode itself onto a
  * {@link FrameWriter}.
  *
- * <p>Not yet {@code sealed}: the frontend set is built up across Phase 2, one group
- * per commit, and sealed at the encoder facade (C3.2).
+ * <p>Sealed over the full frontend message set. {@link CopyData} and {@link CopyDone}
+ * also implement {@link BackendMessage}: their wire form is the same in both directions.
  */
-public interface FrontendMessage {
+public sealed interface FrontendMessage
+        permits Bind,
+                CancelRequest,
+                Close,
+                CopyData,
+                CopyDone,
+                CopyFail,
+                Describe,
+                Execute,
+                Flush,
+                FunctionCall,
+                Parse,
+                PasswordMessage,
+                Query,
+                SASLInitialResponse,
+                SASLResponse,
+                SSLRequest,
+                StartupMessage,
+                Sync,
+                Terminate {
 
     /** Appends this message (with its frame header) to the writer. */
     void encode(FrameWriter writer);

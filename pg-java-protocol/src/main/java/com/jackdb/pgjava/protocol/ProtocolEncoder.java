@@ -1,0 +1,49 @@
+package com.jackdb.pgjava.protocol;
+
+import com.jackdb.pgjava.protocol.framing.FrameWriter;
+import com.jackdb.pgjava.protocol.message.FrontendMessage;
+
+/**
+ * The sans-I/O frontend encode facade: turns typed {@link FrontendMessage} values into
+ * bytes ready for a transport to write.
+ *
+ * <p>Messages are appended with {@link #write(FrontendMessage)}; several can be
+ * accumulated into a single buffer before flushing, which is how extended-query
+ * sequences and pipelining batch messages (for example Parse/Bind/Describe/Execute/Sync)
+ * into one write. {@link #reset()} clears the buffer for reuse (ADR-0008).
+ *
+ * <p>Not thread-safe; one encoder per connection, single-threaded per use (ADR-0005).
+ */
+public final class ProtocolEncoder {
+
+    private final FrameWriter writer = new FrameWriter();
+
+    /** Appends a message to the buffer. */
+    public ProtocolEncoder write(FrontendMessage message) {
+        message.encode(writer);
+        return this;
+    }
+
+    /** Appends several messages, in order. */
+    public ProtocolEncoder writeAll(FrontendMessage... messages) {
+        for (FrontendMessage message : messages) {
+            write(message);
+        }
+        return this;
+    }
+
+    /** Returns a copy of the bytes accumulated so far. */
+    public byte[] toByteArray() {
+        return writer.toByteArray();
+    }
+
+    /** Clears the accumulated bytes for reuse. */
+    public void reset() {
+        writer.reset();
+    }
+
+    /** Encodes a single message to a fresh byte array. */
+    public static byte[] encode(FrontendMessage message) {
+        return message.toByteArray();
+    }
+}
