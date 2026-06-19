@@ -464,7 +464,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 
 ## Phase 4 -- Core foundations, no I/O (pg-java-core)
 
-- [ ] **C4.1** Public native API skeleton (ADR-0006): connection/client type,
+- [x] **C4.1** Public native API skeleton (ADR-0006): connection/client type,
   config entry, `PgResultStream`/`Row`, result summary, as interfaces. (unit)
 - [ ] **C4.2** Exception and warning model (ADR-0007). (unit)
 - [ ] **C4.3** Event/listener SPI with no-op default (lifecycle, notices,
