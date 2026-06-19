@@ -1,0 +1,95 @@
+package com.jackdb.pgjava.core.transport;
+
+import com.jackdb.pgjava.protocol.framing.Frame;
+import com.jackdb.pgjava.protocol.framing.FrameReader;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+
+/**
+ * A loopback fake PostgreSQL server over a real {@link ServerSocket} for end-to-end tests
+ * of the socket transport plus orchestration, without Docker or a real database. It frames
+ * the client stream (typeless startup first, then typed messages) and invokes handlers that
+ * write backend responses (see {@link BackendWire}).
+ */
+public final class LoopbackPgServer implements AutoCloseable {
+
+    /** Handles one client frame by writing backend bytes to {@code out}. */
+    @FunctionalInterface
+    public interface Handler {
+        void handle(Frame frame, OutputStream out) throws IOException;
+    }
+
+    private final ServerSocket serverSocket;
+    private volatile Handler onStartup = (frame, out) -> {};
+    private volatile Handler onMessage = (frame, out) -> {};
+
+    private LoopbackPgServer(ServerSocket serverSocket) {
+        this.serverSocket = serverSocket;
+    }
+
+    public static LoopbackPgServer start() throws IOException {
+        ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        LoopbackPgServer server = new LoopbackPgServer(socket);
+        Thread thread = new Thread(server::serve, "loopback-pg-server");
+        thread.setDaemon(true);
+        thread.start();
+        return server;
+    }
+
+    public LoopbackPgServer onStartup(Handler handler) {
+        this.onStartup = handler;
+        return this;
+    }
+
+    public LoopbackPgServer onMessage(Handler handler) {
+        this.onMessage = handler;
+        return this;
+    }
+
+    public String host() {
+        return serverSocket.getInetAddress().getHostAddress();
+    }
+
+    public int port() {
+        return serverSocket.getLocalPort();
+    }
+
+    private void serve() {
+        try (Socket client = serverSocket.accept()) {
+            OutputStream out = client.getOutputStream();
+            FrameReader frames = new FrameReader();
+            boolean startupPhase = true;
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = client.getInputStream().read(buffer)) >= 0) {
+                frames.feed(buffer, 0, n);
+                Frame frame;
+                while ((frame = startupPhase ? frames.nextTypelessFrame() : frames.nextTypedFrame()) != null) {
+                    if (startupPhase) {
+                        onStartup.handle(frame, out);
+                        if (!MockServer.isEncryptionRequest(frame)) {
+                            startupPhase = false;
+                        }
+                    } else {
+                        onMessage.handle(frame, out);
+                    }
+                    out.flush();
+                }
+            }
+        } catch (IOException ignored) {
+            // client closed or server shut down
+        }
+    }
+
+    @Override
+    public void close() {
+        try {
+            serverSocket.close();
+        } catch (IOException ignored) {
+            // best effort
+        }
+    }
+}

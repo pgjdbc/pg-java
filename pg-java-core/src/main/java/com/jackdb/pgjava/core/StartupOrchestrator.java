@@ -1,10 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.auth.Authenticator;
-import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.ProtocolDecoder;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
 import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import com.jackdb.pgjava.protocol.message.BackendMessage;
@@ -33,23 +30,20 @@ import java.util.Map;
  */
 public final class StartupOrchestrator {
 
-    private final Transport transport;
+    private final WireChannel channel;
     private final PgConnectionConfig config;
     private final Authenticator authenticator;
     private final PgConnectionListener listener;
-    private final ProtocolDecoder decoder;
-    private final byte[] readBuffer = new byte[8192];
 
     public StartupOrchestrator(
-            Transport transport,
+            WireChannel channel,
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener) {
-        this.transport = transport;
+        this.channel = channel;
         this.config = config;
         this.authenticator = authenticator;
         this.listener = listener;
-        this.decoder = config.sizeLimits().newDecoder();
     }
 
     /** Runs the handshake and returns the established session state. */
@@ -118,22 +112,10 @@ public final class StartupOrchestrator {
     }
 
     private void send(FrontendMessage message) {
-        ProtocolEncoder encoder = new ProtocolEncoder();
-        encoder.write(message);
-        transport.write(encoder.toByteArray());
-        transport.flush();
+        channel.send(message);
     }
 
     private BackendMessage readNext() {
-        BackendMessage message = decoder.next();
-        while (message == null) {
-            int n = transport.read(readBuffer, 0, readBuffer.length);
-            if (n < 0) {
-                throw new PgConnectionException("server closed the connection during startup");
-            }
-            decoder.feed(readBuffer, 0, n);
-            message = decoder.next();
-        }
-        return message;
+        return channel.next();
     }
 }

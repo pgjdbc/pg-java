@@ -1,0 +1,84 @@
+package com.jackdb.pgjava.core;
+
+import com.jackdb.pgjava.protocol.message.BackendKeyData;
+import com.jackdb.pgjava.protocol.message.Terminate;
+import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import java.util.Map;
+
+/**
+ * A live, post-startup PostgreSQL connection: the established session over a
+ * {@link WireChannel}. This minimal form (C6.2) exposes the negotiated session state and
+ * lifecycle; the simple-query executor and the full {@link PgConnection} surface are
+ * layered on in C6.3 and later.
+ *
+ * <p>Single-threaded per use; not shared across threads (ADR-0005).
+ */
+public final class CoreConnection implements AutoCloseable {
+
+    private final WireChannel channel;
+    private final PgConnectionConfig config;
+    private final StartupResult startup;
+    private final PgConnectionListener listener;
+    private final Capabilities capabilities;
+    private boolean open = true;
+
+    CoreConnection(
+            WireChannel channel, PgConnectionConfig config, StartupResult startup, PgConnectionListener listener) {
+        this.channel = channel;
+        this.config = config;
+        this.startup = startup;
+        this.listener = listener;
+        this.capabilities = startup.capabilities();
+    }
+
+    /** Server run-time parameters reported during startup. */
+    public Map<String, String> parameters() {
+        return startup.parameters();
+    }
+
+    /** The cancellation key (process ID + secret), or {@code null} if none was sent. */
+    public BackendKeyData backendKeyData() {
+        return startup.backendKeyData();
+    }
+
+    public Capabilities capabilities() {
+        return capabilities;
+    }
+
+    /** The protocol version negotiated for this connection. */
+    public int negotiatedProtocolVersion() {
+        return startup.negotiatedProtocolVersion();
+    }
+
+    /** The transaction status reported by the first {@code ReadyForQuery}. */
+    public TransactionStatus initialTransactionStatus() {
+        return startup.transactionStatus();
+    }
+
+    PgConnectionConfig config() {
+        return config;
+    }
+
+    WireChannel channel() {
+        return channel;
+    }
+
+    public boolean isOpen() {
+        return open && channel.isOpen();
+    }
+
+    @Override
+    public void close() {
+        if (!open) {
+            return;
+        }
+        open = false;
+        try {
+            channel.send(Terminate.instance());
+        } catch (RuntimeException ignored) {
+            // best-effort graceful terminate; close the socket regardless
+        }
+        channel.close();
+        listener.onConnectionClosed();
+    }
+}

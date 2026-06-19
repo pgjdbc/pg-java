@@ -507,7 +507,7 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
   `ReadyForQuery`; FATAL `ErrorResponse` maps to auth/connection exceptions.
   Record the negotiated protocol version for later cancellation. Tested via
   `ScriptedTransport`/mock server. (unit)
-- [ ] **C6.2** Trust / `AuthenticationOk` end-to-end over the blocking transport.
+- [x] **C6.2** Trust / `AuthenticationOk` end-to-end over the blocking transport.
   (it)
 - [ ] **C6.3** Minimal pull-cursor simple-query executor: send `Query`, drive a
   `PgResultStream` over the message stream to `ReadyForQuery`, exposing text/raw
