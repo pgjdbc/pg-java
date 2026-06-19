@@ -469,7 +469,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C4.2** Exception and warning model (ADR-0007). (unit)
 - [x] **C4.3** Event/listener SPI with no-op default (lifecycle, notices,
   notifications), wired from the start. (unit)
-- [ ] **C4.4** Capability/compatibility model (ADR-0004): capabilities from a
+- [x] **C4.4** Capability/compatibility model (ADR-0004): capabilities from a
   server version + protocol-version policy. (unit)
 - [ ] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, optional
   pre-read message/value limits (default unlimited). (unit)
