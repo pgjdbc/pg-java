@@ -1,0 +1,61 @@
+package com.jackdb.pgjava.core;
+
+import com.jackdb.pgjava.protocol.ProtocolDecoder;
+
+/**
+ * Optional, configurable memory caps enforced before a body is read (ADR-0008).
+ *
+ * <p>{@code maxMessageLength} bounds a whole protocol message (delegated to the frame
+ * reader, which checks the length prefix before buffering). {@code maxSingleValueLength}
+ * bounds an individual field/{@code DataRow} value. Both default to {@link #UNLIMITED}:
+ * applications that expect hostile or buggy servers, or that want fail-fast on
+ * unexpectedly large values, opt into limits.
+ *
+ * @param maxMessageLength the largest permitted message length, or {@link #UNLIMITED}
+ * @param maxSingleValueLength the largest permitted single value length, or {@link #UNLIMITED}
+ */
+public record SizeLimits(long maxMessageLength, long maxSingleValueLength) {
+
+    /** Sentinel meaning "no limit". */
+    public static final long UNLIMITED = 0L;
+
+    private static final SizeLimits UNLIMITED_LIMITS = new SizeLimits(UNLIMITED, UNLIMITED);
+
+    public SizeLimits {
+        if (maxMessageLength < 0) {
+            throw new IllegalArgumentException("maxMessageLength must be >= 0: " + maxMessageLength);
+        }
+        if (maxSingleValueLength < 0) {
+            throw new IllegalArgumentException("maxSingleValueLength must be >= 0: " + maxSingleValueLength);
+        }
+    }
+
+    /** The default: no message or value limits. */
+    public static SizeLimits unlimited() {
+        return UNLIMITED_LIMITS;
+    }
+
+    public boolean limitsMessages() {
+        return maxMessageLength != UNLIMITED;
+    }
+
+    public boolean limitsValues() {
+        return maxSingleValueLength != UNLIMITED;
+    }
+
+    /**
+     * Fails fast if {@code valueLength} exceeds {@link #maxSingleValueLength}. Intended
+     * to be called with a value's length prefix before its bytes are materialized.
+     */
+    public void checkValueLength(long valueLength) {
+        if (limitsValues() && valueLength > maxSingleValueLength) {
+            throw new PgException(
+                    "value length " + valueLength + " exceeds maxSingleValueLength " + maxSingleValueLength);
+        }
+    }
+
+    /** A protocol decoder configured with this message-length limit. */
+    public ProtocolDecoder newDecoder() {
+        return new ProtocolDecoder(maxMessageLength);
+    }
+}

@@ -471,7 +471,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   notifications), wired from the start. (unit)
 - [x] **C4.4** Capability/compatibility model (ADR-0004): capabilities from a
   server version + protocol-version policy. (unit)
-- [ ] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, optional
+- [x] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, optional
   pre-read message/value limits (default unlimited). (unit)
 - [ ] **C4.6** Secret-handling utilities (ADR-0010): clearable holders,
   redaction. (unit)
