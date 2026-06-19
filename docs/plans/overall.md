@@ -6,6 +6,9 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
 ## How to use this document
 
 - Every numbered item (C0.1, C1.1, ...) is intended to be **one atomic commit**.
+- A few items are genuinely large and are tagged **(epic)**: they will subdivide
+  into several commits in practice. The "one commit" rule is the default, not a
+  straitjacket for those.
 - Items are ordered so each builds on the ones before it. Within a phase, some
   items are independent and can be reordered or parallelized; cross-phase order
   is mostly load-bearing.
@@ -23,17 +26,21 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
 ## Guiding principles
 
 1. **PostgreSQL-first.** Model the real wire protocol and server semantics. Do
-   not contort the core API to fit JDBC.
-2. **Sans-I/O core.** Protocol encoding/decoding and the connection state
-   machine are pure and operate on in-memory buffers. They never touch a socket.
-   I/O is a thin, swappable layer on top. This keeps the core testable without a
-   server and keeps a future async transport additive.
+   not contort the core API to fit JDBC. The native API is the product; JDBC is a
+   layer on top.
+2. **Sans-I/O codecs (not a sans-I/O state machine).** Message framing and
+   encode/decode are pure and operate on in-memory buffers; they never touch a
+   socket and are unit-testable without a server. Connection *orchestration* (the
+   auth handshake, query lifecycle, extended-protocol sequencing) is ordinary
+   blocking code in core, driven by a `Transport`. See ADR-0001 for why we chose
+   codecs-only sans-I/O and what that means for a future async transport.
 3. **Strict layering.** `pg-java-jdbc` -> `pg-java-core` -> `pg-java-protocol`.
    No reverse or cyclic dependencies. JDBC types (`java.sql.*`) never leak below
    the JDBC module.
 4. **Minimal dependencies.** `pg-java-protocol` stays dependency-free.
    `pg-java-core` takes only carefully chosen runtime deps (SCRAM, and SLF4J as
-   the logging API). Everything else is test/build scope.
+   the logging API). Everything else is test/build scope. Dependency licenses
+   must be compatible with the PostgreSQL License (verified in Phase 0).
 5. **Streaming-first results.** The fundamental query primitive delivers rows one
    at a time to a caller-supplied consumer as they are read off the wire; the
    full result set is never buffered in memory by the driver. This holds for
@@ -44,12 +51,15 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
    material are held in `char[]`/`byte[]` (or suppliers) so they can be zeroed
    after use, never `String`. Nothing in the driver ever logs a password, key, or
    auth token, at any log level.
-7. **Fidelity in errors.** Surface full PostgreSQL error/notice fields
+7. **Server bytes are untrusted.** A malicious or buggy server can send crafted
+   or malformed messages. Every length read from the wire is bounded; decoders
+   never crash or over-allocate; the protocol layer is fuzzed.
+8. **Fidelity in errors.** Surface full PostgreSQL error/notice fields
    (SQLSTATE, severity, message, detail, hint, position, schema/table/column,
    constraint, file/line/routine).
-8. **Security by default.** Validate message lengths, bound allocations, support
-   TLS and channel binding, default to safe SSL behavior.
-9. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
+9. **Security by default.** TLS and channel binding supported, safe SSL defaults,
+   downgrade protection (`channel_binding=require`).
+10. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
 
 ## Architectural decisions (decide early, record as ADRs)
 
@@ -57,87 +67,113 @@ These are written up as ADR commits in Phase 0 so the rationale is durable.
 
 ### ADR-0001: I/O and concurrency model (the big one)
 
-**Decision: sans-I/O protocol core + a pluggable transport, blocking socket
-transport first, no Netty. Baseline Java 21 makes virtual threads a first-class
-part of this choice.**
+**Decision: codecs-only sans-I/O + a pluggable blocking transport, no Netty.
+Baseline Java 21 makes virtual threads a first-class part of this choice.**
 
 Targeting Java 21+ is what makes the opinionated I/O choice clean rather than a
 compromise: virtual threads (stable since Java 21) let simple, blocking-style
-code scale to very large connection counts without an event loop, so we get the
-simplicity of blocking I/O and the scalability usually associated with async.
+code scale to large connection counts without an event loop, so we get the
+simplicity of blocking I/O and most of the scalability usually associated with
+async.
 
-Reasoning over the options:
+What "sans-I/O" means here, precisely (this resolves a real ambiguity):
+
+- The **codecs** are sans-I/O: framing and message encode/decode are pure
+  functions over byte buffers, in `pg-java-protocol`. They are fully unit-
+  testable with no socket.
+- The **orchestration** (auth handshake, query lifecycle, extended-protocol
+  message ordering) is ordinary blocking read-message/write-message code in
+  `pg-java-core`, sitting on a `Transport`. It is **not** a pure state machine.
+- Consequence, stated honestly: a future async transport is **not** a drop-in.
+  The blocking orchestration would need an async-capable rewrite (or a parallel
+  implementation). What the design guarantees is that the expensive, bug-prone
+  part (the byte-level codecs) is reused unchanged and that orchestration can be
+  tested without real sockets via a scripted/mock transport. We are explicitly
+  **not** building a full sans-I/O protocol state machine (the h11/hyper style):
+  it imposes an awkward internal API and is the project's biggest design risk for
+  a blocking-first driver.
+
+Reasoning over the I/O options:
 
 - **Blocking I/O (`java.net.Socket`) on virtual threads.** Simplest to get
   correct; one logical connection maps to blocking read/write calls. On Java 21+
-  these calls run on virtual threads, so "one thread per connection" scales to
-  hundreds of thousands of connections without an event loop. This is the chosen
-  first and default transport, and virtual threads are why it is also the
-  long-term default rather than a stopgap.
-- **Java NIO (selectors / `SocketChannel`), roll our own event loop.** Enables
-  non-blocking and reactive use but is significantly more complex and easy to get
-  subtly wrong. With virtual threads available, its main historical justification
-  (scaling without thread-per-connection) largely goes away. Deferred, and kept
-  possible by the sans-I/O design only if a reactive API is later demanded.
-- **Netty.** Battle-tested async (r2dbc-postgresql uses it) but it is a large,
-  opinionated dependency that would couple the core to its buffer and threading
-  model. The core must stay clean, and virtual threads remove the need for it, so
-  **we do not depend on Netty.**
+  these run on virtual threads, so thread cost is not the scaling limit. Chosen
+  as the first and long-term default transport.
+- **Java NIO event loop.** Significantly more complex; its main historical
+  justification (scaling without thread-per-connection) is largely removed by
+  virtual threads. Deferred.
+- **Netty.** Large, opinionated dependency that would couple the core to its
+  buffer and threading model. Virtual threads remove the need. **No Netty.**
+
+**Scaling honesty:** virtual threads remove *thread* cost, not *per-connection
+memory*. Each live connection still holds a socket plus read/write buffers, so
+hundreds of thousands of connections implies a real buffer-memory budget (see
+ADR-0008). The scaling claim is "threads are not the bottleneck," not "memory is
+free."
 
 **Virtual-thread discipline (required throughout):** never hold a `synchronized`
 monitor across a blocking I/O call; use `ReentrantLock` instead, so virtual
 threads are never pinned to carrier threads. Avoid thread-locals for per-call
-state on hot paths. Do not assume a bounded platform-thread pool.
-
-The key enabler is the **sans-I/O split**:
-
-- `pg-java-protocol` provides pure codecs and an incremental decoder/encoder
-  that operate on byte buffers. Feed it inbound bytes, pull typed messages out;
-  hand it outbound messages, pull bytes to send. No sockets, no threads.
-- `pg-java-core` defines a `Transport` interface (move bytes, flush, close,
-  upgrade-to-TLS) and a connection state machine that drives the protocol codec.
-  The first `Transport` implementation is blocking sockets. A future NIO/async
-  transport can drive the exact same state machine.
-
-Net effect: the protocol logic and the connection lifecycle are unit-testable
-with an in-memory transport that replays scripted byte sequences, and async is a
-later, additive transport rather than a rewrite.
+state on hot paths. A CI test asserts non-pinning under load (see ADR-0003).
 
 ### ADR-0002: Module boundaries and dependency policy
 
-- `pg-java-protocol`: pure wire codecs + sans-I/O framing/state primitives.
-  Zero runtime dependencies. No I/O. No JDBC.
-- `pg-java-core`: transport, connection lifecycle, authentication, type system,
-  executor, public API, pooling. Runtime deps limited to SCRAM (ongres) and the
-  SLF4J API. May use `java.net`, `javax.net.ssl`, `java.time`.
+- `pg-java-protocol`: pure wire codecs + framing. **No orchestration, no I/O, no
+  JDBC, zero runtime dependencies.**
+- `pg-java-core`: transport, connection orchestration, authentication, type
+  system, executor, public native API, pooling. Runtime deps limited to SCRAM
+  (ongres) and the SLF4J API. May use `java.net`, `javax.net.ssl`, `java.time`.
 - `pg-java-jdbc`: `java.sql.*` implemented on `pg-java-core`.
-- Logging via the **SLF4J API** (`slf4j-api` only; no bundled binding, so the
-  application chooses the backend). The protocol module stays log-free.
+- Logging via the **SLF4J API** (`slf4j-api` only; no bundled binding). The
+  protocol module stays log-free.
+- **Modularity is validated as we build, not retrofitted at the end.** Each
+  module gets a JPMS `module-info.java` as soon as its public surface stabilizes
+  (protocol after Phase 3, core before the JDBC module, jdbc in its own phase) to
+  avoid late split-package / automatic-module / reflective-access surprises.
 
 ### ADR-0003: Testing strategy
 
-- Unit tests (JUnit 5) live in each module; protocol and state-machine tests use
+- Unit tests (JUnit 5) live in each module; protocol and orchestration tests use
   in-memory transports and captured byte vectors ("golden" fixtures).
+- **Golden fixtures are captured from ground truth** (libpq / Wireshark / psql),
+  not hand-derived from the same reasoning that wrote the encoder, and committed
+  as test resources. Otherwise the encoder is only tested against itself.
+- A **programmable mock PostgreSQL server** (test-only) speaks the wire protocol
+  so we can drive auth edge cases, `NegotiateProtocolVersion`, protocol
+  violations, and server-closes-mid-query that a real server will not reliably
+  produce.
 - Integration tests use Testcontainers + a PostgreSQL image, run via the Failsafe
   plugin in a dedicated profile so a normal `mvn test` does not require Docker.
-- A version matrix (recent supported PostgreSQL majors) runs the integration
+- **Negative TLS matrix** is first-class: `verify-full` must reject hostname
+  mismatch, expired/untrusted certs must fail closed, `channel_binding=require`
+  must refuse a downgrade.
+- **Differential testing**: run identical queries through libpq/pgjdbc and
+  pg-java and diff values and types.
+- A **version matrix** (recent supported PostgreSQL majors) runs the integration
   suite in CI.
-- Protocol decoders get fuzz/property tests to harden against malformed input.
+- Protocol decoders get fuzz/property tests; a load test asserts no virtual-
+  thread pinning (`-Djdk.tracePinnedThreads`).
 
-### ADR-0004: Supported surface and baselines
+### ADR-0004: Supported surface, baselines, and capability gating
 
-- Build/runtime baseline Java 21. Virtual threads are used internally by the
-  blocking transport; code follows the virtual-thread discipline in ADR-0001.
+- Build/runtime baseline Java 21. Virtual threads per ADR-0001.
 - Wire protocol 3.0, with `NegotiateProtocolVersion` handling so newer servers
-  that offer 3.x can be talked to safely.
+  that offer 3.x can be talked to safely. Forward-compat note: protocol 3.2 adds
+  variable-length cancel keys and `_pq_` parameter negotiation; the model is kept
+  open to it.
 - Assume `integer_datetimes` (always true on modern servers); detect and reject
   otherwise.
+- **Capability gating.** Many features are server-version dependent: SCRAM
+  (PG10+), multirange and numeric `Infinity` (PG14+), the `MERGE` command tag
+  (PG15+), and more. The post-auth bootstrap derives a capability set from
+  `server_version` (and `ParameterStatus`), and codecs/features query it rather
+  than assuming. Built-in type OIDs are stable and global; **user-defined type
+  OIDs are per-database** and must never be cached globally.
 - Supported server versions: recent maintained PostgreSQL majors (pinned in the
   CI matrix, revisited per release).
 - GSSAPI/Kerberos authentication and GSS transport encryption are **out of scope
-  for now** (see "Out of scope" below). The protocol model still decodes the
-  related backend messages so they can be reported cleanly, but no auth flow is
-  implemented.
+  for now** (see "Out of scope"). The protocol model still decodes related
+  backend messages so an unexpected GSS request is reported cleanly.
 
 ### ADR-0005: Streaming row-consumer query model
 
@@ -155,31 +191,80 @@ consumer; everything else is built on top.**
   extended protocol) so the connection is left in a clean, reusable state.
 - This is **protocol- and portal-agnostic**: a plain simple-protocol `SELECT`
   streams row-by-row just like an extended-protocol portal does. Server-side
-  fetch sizing via portals (C9.4) is a memory optimization on the server side; it
-  is not required for client-side streaming to work.
+  fetch sizing via portals is a memory optimization on the server side; it is not
+  required for client-side streaming to work.
 - The row view handed to the consumer is only guaranteed valid for the duration
   of that callback (it may reuse backing buffers); consumers that need to retain
   data copy it out. Aggregate helpers handle this copying for the caller.
 - **Aggregate/convenience helpers are thin wrappers** over the streaming
   primitive: collect to `List`, fetch exactly-one / at-most-one, map each row,
   count, `forEach`, etc. They must not introduce a second, separate read path.
+- **Scope boundary (large rows vs large result sets).** This model solves large
+  result sets (many rows). It does *not* by itself solve a single enormous value
+  (one row, one multi-hundred-MB column): a codec still materializes that value.
+  Streaming a single large value (LOB-style) is tracked as an open question, not
+  delivered by ADR-0005.
 
-This keeps large result sets safe by default and makes the buffered conveniences
-a strict superset built from the same code path.
+### ADR-0006: Public native API design
+
+**Decision: design the native API as a deliberate unit before the executor is
+built, not by accretion.** The native API is what users actually program against
+and is the whole point of being "PostgreSQL-first."
+
+- Define the core surface up front as interfaces with no implementation: the
+  connection/client type, the configuration entry point and builder, the
+  streaming `Row` / `RowConsumer`, the result summary, and the exception tree.
+- Names read naturally for PostgreSQL users and do not mirror JDBC.
+- Blocking-first signatures (methods return values directly). We do not contort
+  signatures to pre-bake an async API that may never exist (ADR-0001); if async
+  is added it is a parallel surface.
+- A short API-review checkpoint happens after the extended protocol lands
+  (end of Phase 10), before the surface is widely depended upon.
+
+### ADR-0007: Exception and warning model
+
+**Decision: the native API throws unchecked exceptions; warnings/notices are a
+separate non-fatal channel.** Defined early because auth and TLS failures need it
+before the executor exists.
+
+- `PgException` (unchecked) is the root, carrying the full PostgreSQL error
+  fields (ADR-0004 fidelity). Subtypes are derived from the SQLSTATE class
+  (connection, integrity-constraint, syntax, transaction-rollback/serialization,
+  insufficient-resources, etc.) so callers can branch without string matching.
+- Connection/config/TLS/auth failures map to dedicated subtypes.
+- `NoticeResponse` and `SQLWarning`-equivalent messages are delivered via the
+  event/listener SPI and/or accessible on the connection; they never throw.
+- The JDBC layer maps `PgException` to the appropriate `SQLException` subtype.
+
+### ADR-0008: Buffer and memory management
+
+**Decision: heap-backed, bounded, reusable buffers with explicit caps.**
+
+- Per-connection read/write buffers are heap `byte[]`/`ByteBuffer` (not direct),
+  to avoid native-memory blowup across very many virtual-thread-backed
+  connections. Initial size and growth are bounded and configurable.
+- **Two distinct limits, both configurable:** a max protocol *message* size and a
+  max single *value* size. A PostgreSQL value/field length is an int32 and can be
+  near 1 GB, so the guard cannot be a small fixed cap without breaking legitimate
+  large `bytea`/`text`/COPY payloads. The default rejects absurd lengths while
+  allowing realistic large values; both are tunable.
+- Buffers are reused across messages where it does not compromise clarity; large
+  transient allocations (one huge value) are released promptly.
 
 ## Milestones
 
-- **M1 Walking skeleton:** connect to a trust-auth server, run `SELECT 1` via the
-  simple query protocol, read the row. (through Phase 8)
-- **M2 Real-world connect:** TLS + SCRAM auth + the common scalar/temporal types.
-  (through Phase 7, 6)
-- **M3 Parameterized & prepared:** extended protocol, prepared statements,
-  statement cache, transactions, cancellation. (through Phase 11)
-- **M4 Full PostgreSQL features:** COPY, LISTEN/NOTIFY, arrays/json/ranges,
-  pooling. (through Phase 15)
-- **M5 JDBC:** a usable JDBC driver atop core. (through Phase 18)
+- **M1 Walking skeleton:** connect (trust auth, then TLS+SCRAM) and run
+  `SELECT 1` via the simple query protocol, streaming the row as text. (through
+  Phase 8)
+- **M2 Typed and parameterized:** the type system plus the extended protocol;
+  typed values and `SELECT $1`-style parameters. (through Phase 10)
+- **M3 Statements, transactions, cancellation:** prepared statements + cache,
+  transactions/savepoints, query cancellation and timeouts. (through Phase 12)
+- **M4 Full PostgreSQL features:** COPY, LISTEN/NOTIFY, large objects, pooling,
+  multi-host. (through Phase 17)
+- **M5 JDBC:** a usable JDBC driver atop core. (through Phase 20)
 - **M6 Production hardening:** benchmarks, modularization, docs, release, version
-  matrix. (Phase 19)
+  and differential matrices. (Phase 21)
 
 ---
 
@@ -191,31 +276,38 @@ a strict superset built from the same code path.
 - [ ] **C0.3** ADR-0001: I/O and concurrency model. (no tests)
 - [ ] **C0.4** ADR-0002: module boundaries and dependency policy. (no tests)
 - [ ] **C0.5** ADR-0003: testing strategy. (no tests)
-- [ ] **C0.6** ADR-0004: supported surface and baselines. (no tests)
-- [ ] **C0.7** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
+- [ ] **C0.6** ADR-0004: supported surface, baselines, capability gating. (no
+  tests)
+- [ ] **C0.7** ADR-0005: streaming row-consumer model. (no tests)
+- [ ] **C0.8** ADR-0006: public native API design. (no tests)
+- [ ] **C0.9** ADR-0007: exception and warning model. (no tests)
+- [ ] **C0.10** ADR-0008: buffer and memory management. (no tests)
+- [ ] **C0.11** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
   duplicate/convergent deps), configure Surefire and Failsafe, set up the
   integration-test profile. (no tests)
-- [ ] **C0.8** Code style + static analysis: formatter config (ASCII-safe),
+- [ ] **C0.12** Dependency license gate: verify ongres SCRAM and slf4j-api are
+  compatible with the PostgreSQL License; document and enforce. (no tests)
+- [ ] **C0.13** Code style + static analysis: formatter config (ASCII-safe),
   `.editorconfig`, optional SpotBugs/Error Prone wiring. (no tests)
-- [ ] **C0.9** CI workflow (GitHub Actions): build + unit tests on push/PR;
+- [ ] **C0.14** CI workflow (GitHub Actions): build + unit tests on push/PR;
   separate job for the integration matrix. (no tests)
-- [ ] **C0.10** Test-support: add JUnit 5 (already managed) usage and a
-  Testcontainers-based `PostgresIntegrationTest` base class; a smoke test that
-  starts a container and asserts it is reachable (no driver yet). (it)
+- [ ] **C0.15** Test-support: Testcontainers-based `PostgresIntegrationTest` base
+  class; a smoke test that starts a container and asserts it is reachable (no
+  driver yet). (it)
 
 ## Phase 1 -- Protocol primitives (pg-java-protocol)
 
 - [ ] **C1.1** Buffer utilities: growable big-endian write buffer and a read
   cursor over `ByteBuffer`/`byte[]`; helpers for int8/16/32, C-strings,
-  length-prefixed bodies, byte slices. (unit)
+  length-prefixed bodies, byte slices. Buffer sizing/caps per ADR-0008. (unit)
 - [ ] **C1.2** Protocol constants: version codes (3.0 = 196608, SSL/GSS request
   codes), frontend/backend message type bytes, auth request subtypes,
   transaction-status indicators, format codes, and an initial well-known OID
   catalog. (unit)
 - [ ] **C1.3** Frame reader (sans-I/O incremental decoder): accumulate bytes,
   emit `(type, payload-slice)` frames, handle partial/fragmented input and the
-  startup-phase messages that have no type byte. Length-bound guard against
-  oversized frames. (unit)
+  startup-phase messages that have no type byte. Enforce the configurable max
+  message size (ADR-0008) while still allowing near-1 GB values. (unit)
 - [ ] **C1.4** Frame writer: emit typed messages (type + length + body) and the
   untyped startup-phase messages. (unit)
 
@@ -228,14 +320,14 @@ Backend messages first (we must read them), then frontend.
   where, schema/table/column/datatype/constraint, file/line/routine). (unit)
 - [ ] **C2.2** Backend authentication family decode: Ok, KerberosV5,
   CleartextPassword, MD5Password (salt), SASL (mechanism list), SASLContinue,
-  SASLFinal, GSS/GSSContinue/SSPI. (unit)
+  SASLFinal, GSS/GSSContinue/SSPI (decoded for clean error reporting only). (unit)
 - [ ] **C2.3** Backend `ParameterStatus`, `BackendKeyData`, `ReadyForQuery`
   (transaction status). (unit)
 - [ ] **C2.4** Backend `RowDescription` (field: name, table OID, column attr,
   type OID, type size, type modifier, format), `NoData`,
   `ParameterDescription`. (unit)
 - [ ] **C2.5** Backend `DataRow` (column slices, null handling), `CommandComplete`
-  (tag -> command + affected rows / insert OID), `EmptyQueryResponse`,
+  (tag -> command + affected rows as **long** / insert OID), `EmptyQueryResponse`,
   `PortalSuspended`. (unit)
 - [ ] **C2.6** Backend `ParseComplete`, `BindComplete`, `CloseComplete`,
   `NotificationResponse` (pid, channel, payload), `NegotiateProtocolVersion`.
@@ -253,9 +345,9 @@ Backend messages first (we must read them), then frontend.
   `Flush`. (unit)
 - [ ] **C2.12** Frontend `CopyData`, `CopyDone`, `CopyFail`, `FunctionCall`,
   `Terminate`. (unit)
-- [ ] **C2.13** Golden round-trip tests: encode each frontend message to bytes
-  and compare against captured fixtures; decode each backend message from
-  captured fixtures. (unit)
+- [ ] **C2.13** Golden round-trip tests using ground-truth fixtures captured from
+  libpq/Wireshark (ADR-0003): encode each frontend message and compare; decode
+  each backend message from captured bytes. (unit)
 
 ## Phase 3 -- Sans-I/O codec facade (pg-java-protocol)
 
@@ -266,271 +358,336 @@ Backend messages first (we must read them), then frontend.
   to send. (unit)
 - [ ] **C3.3** Property/fuzz tests: random and adversarial byte streams must
   never crash the decoder or over-allocate; they must produce either valid
-  messages or a clean protocol error. (unit)
+  messages or a clean protocol error (principle 7). (unit)
+- [ ] **C3.4** `module-info.java` for `pg-java-protocol`; verify it is a clean,
+  dependency-free module (ADR-0002). (unit)
 
-## Phase 4 -- Core transport (pg-java-core)
+## Phase 4 -- Core foundations, no I/O (pg-java-core)
 
-- [ ] **C4.1** Connection configuration model: host(s)/port(s), database, user,
+- [ ] **C4.1** Public native API skeleton (ADR-0006): connection/client type,
+  configuration entry point, `Row` / `RowConsumer`, result summary, as interfaces
+  with no implementation. (unit)
+- [ ] **C4.2** Exception and warning model (ADR-0007): `PgException` hierarchy
+  with full server fields and SQLSTATE-class subtypes; non-fatal warning channel.
+  (unit)
+- [ ] **C4.3** Event/listener SPI with no-op default: connection and statement
+  lifecycle events, notices, notifications. Wired in from the start so later
+  phases emit events instead of retrofitting hooks. (unit)
+- [ ] **C4.4** Capability/version model (ADR-0004): derive a capability set from
+  a server version; features/codecs query it. (unit)
+- [ ] **C4.5** Buffer/memory management (ADR-0008): bounded reusable buffers,
+  configurable sizes and the message/value caps. (unit)
+
+## Phase 5 -- Transport and configuration (pg-java-core)
+
+- [ ] **C5.1** Connection configuration model: host(s)/port(s), database, user,
   password, runtime parameters, timeouts, SSL settings, application_name,
-  options. Immutable + builder. Passwords/secrets are held as `char[]` or a
-  `Supplier`/callback (never `String`) and are zeroed after use; `toString` and
-  any logging must redact them. (unit)
-- [ ] **C4.2** Connection string parsing: `postgresql://` URLs and key-value
+  options. Immutable + builder. Passwords/secrets held as `char[]` or a
+  `Supplier`/callback (never `String`), zeroed after use; `toString` and any
+  logging redact them (principle 6). (unit)
+- [ ] **C5.2** Connection string parsing: `postgresql://` URLs and key-value
   form, percent-decoding, multi-host, query parameters, precedence rules,
   env/`PG*` fallbacks (opt-in). (unit)
-- [ ] **C4.3** `Transport` interface (read/write byte buffers, flush, close,
+- [ ] **C5.3** `Transport` interface (read/write byte buffers, flush, close,
   TLS-upgrade hook) + an in-memory `ScriptedTransport` for tests. (unit)
-- [ ] **C4.4** Blocking socket transport over `java.net.Socket`: connect with
+- [ ] **C5.4** Programmable mock PostgreSQL server (test-only, ADR-0003) for
+  driving auth/edge/violation scenarios. (unit)
+- [ ] **C5.5** Blocking socket transport over `java.net.Socket`: connect with
   timeout, TCP options (keepalive, nodelay), read/write bridging to the protocol
   codec, `ReentrantLock`-guarded I/O (no monitor pinning). (it)
 
-## Phase 5 -- TLS / transport security (pg-java-core)
+## Phase 6 -- TLS / transport security (pg-java-core)
 
-- [ ] **C5.1** `SSLRequest` negotiation: send request, read `S`/`N`, upgrade the
+- [ ] **C6.1** `SSLRequest` negotiation: send request, read `S`/`N`, upgrade the
   socket via `SSLContext` to an `SSLSocket`; fail closed on `N` when required.
   (it)
-- [ ] **C5.2** `sslmode` semantics: disable, allow, prefer, require, verify-ca,
-  verify-full (hostname verification). Trust material config (truststore, CA
-  file, client cert/key for mutual TLS). (it)
-- [ ] **C5.3** Capture the TLS channel-binding data (`tls-server-end-point`)
-  needed later by SCRAM-PLUS. (unit + it)
+- [ ] **C6.2** `sslmode` semantics: disable, allow, prefer, require, verify-ca,
+  verify-full (hostname verification), including the **prefer/allow reconnect
+  dance** (try one transport, reconnect with the other on rejection). Trust
+  material config (truststore, CA file, client cert/key for mutual TLS). Negative
+  cases are tests, not afterthoughts (ADR-0003). (it)
+- [ ] **C6.3** Capture TLS channel-binding data (`tls-server-end-point`) for
+  SCRAM-PLUS; expose a `channel_binding=require` policy knob (downgrade
+  protection). (unit + it)
 
-GSS transport encryption (`GSSENCRequest`) is out of scope for now (see "Out of
-scope").
+## Phase 7 -- Startup and authentication (pg-java-core)
 
-## Phase 6 -- Startup and authentication (pg-java-core)
-
-- [ ] **C6.1** Startup state machine: send `StartupMessage`, handle
+- [ ] **C7.1** Startup orchestration: send `StartupMessage`, handle
   `NegotiateProtocolVersion`, dispatch auth requests, accumulate
-  `ParameterStatus` + `BackendKeyData` until `ReadyForQuery`. Driven via the
-  sans-I/O codec; tested with `ScriptedTransport`. (unit)
-- [ ] **C6.2** Trust / `AuthenticationOk` path end-to-end over the blocking
+  `ParameterStatus` + `BackendKeyData` until `ReadyForQuery`. A FATAL
+  `ErrorResponse` here maps to the auth/connection exception subtypes (C4.2).
+  Tested with `ScriptedTransport`/mock server. (unit)
+- [ ] **C7.2** Trust / `AuthenticationOk` path end-to-end over the blocking
   transport. **Milestone M1 groundwork.** (it)
-- [ ] **C6.3** Cleartext password auth. Password handled as `char[]` and zeroed
+- [ ] **C7.3** Cleartext password auth. Password handled as `char[]` and zeroed
   after the `PasswordMessage` is built. (unit + it)
-- [ ] **C6.4** MD5 password auth (`md5(md5(password+user)+salt)`), known-vector
+- [ ] **C7.4** MD5 password auth (`md5(md5(password+user)+salt)`), known-vector
   tests; clear intermediate buffers. (unit + it)
-- [ ] **C6.5** SASL `SCRAM-SHA-256` via the ongres SCRAM library (add dependency
-  to core). Client-first/-final, server signature verification; clear the
-  password and SCRAM intermediates after the handshake. (it)
-- [ ] **C6.6** `SCRAM-SHA-256-PLUS` channel binding over TLS (uses C5.3). (it)
-- [ ] **C6.7** Post-auth session bootstrap: record server parameters
-  (server_version, client/server encoding -> Java charset, integer_datetimes,
-  TimeZone, standard_conforming_strings), reject unsupported settings. (unit + it)
+- [ ] **C7.5** SASL `SCRAM-SHA-256` via the ongres SCRAM library (add dependency
+  to core). Client-first/-final, server signature verification; SASLprep handled
+  by the library; clear the password and SCRAM intermediates after the handshake.
+  (it)
+- [ ] **C7.6** `SCRAM-SHA-256-PLUS` channel binding over TLS (uses C6.3); honor
+  `channel_binding=require`. (it)
+- [ ] **C7.7** Post-auth session bootstrap: record server parameters
+  (server_version -> capability set, client/server encoding -> Java charset,
+  integer_datetimes, TimeZone, standard_conforming_strings), reject unsupported
+  settings. (unit + it)
 
 GSSAPI/SSPI authentication is out of scope for now (see "Out of scope").
 
-## Phase 7 -- Type system and value codecs (pg-java-core)
+## Phase 8 -- Streaming model and simple query (pg-java-core)
 
-- [ ] **C7.1** Codec SPI: `text`/`binary` encode+decode keyed by OID and Java
-  type; a registry resolving (OID, format) <-> codec and Java-type -> default
-  parameter codec; null handling and format negotiation. (unit)
-- [ ] **C7.2** Scalar codecs: bool, int2/4/8, float4/8 (incl. NaN/Infinity),
-  numeric (`BigDecimal`, incl. NaN), text/varchar/bpchar/name, bytea (hex +
-  binary). (unit + it)
-- [ ] **C7.3** Temporal codecs mapped to `java.time`: date, time, timetz,
-  timestamp, timestamptz, interval; binary form uses the 2000-01-01 epoch and
-  microsecond resolution; handle +/-infinity sentinels. (unit + it)
-- [ ] **C7.4** Misc scalars: uuid, json/jsonb, xml, money, bit/varbit,
-  inet/cidr/macaddr/macaddr8. (unit + it)
-- [ ] **C7.5** Array codec (text + binary, element OID, multi-dimension, null
-  elements, lower bounds). (unit + it)
-- [ ] **C7.6** Range and multirange types. (unit + it)
-- [ ] **C7.7** Type cache: look up unknown OIDs from `pg_type` (enums, domains,
-  composites/records); composite and enum codecs. (unit + it)
-- [ ] **C7.8** Unknown-type fallback (text/bytes passthrough) and a clear
-  extension point for user-supplied codecs. (unit + it)
+This phase delivers the walking skeleton **before** the type system, so codecs
+can later be integration-tested through a real query path.
 
-## Phase 8 -- Simple query protocol and streaming model (pg-java-core)
-
-- [ ] **C8.1** Define the streaming result API (ADR-0005): a `Row` view
-  (column access by index/name, decoded via codecs, valid only within the
-  callback) and a `RowConsumer` that returns a continue/stop signal. This is the
-  single primitive every query path feeds; no buffered result type exists yet.
-  (unit)
-- [ ] **C8.2** Simple query executor: send `Query`, consume the message stream
-  (RowDescription/DataRow/CommandComplete/EmptyQueryResponse) across multiple
-  statements/result sets until `ReadyForQuery`, dispatching each `DataRow` to the
-  `RowConsumer` as it is read (never buffering the set). Honor an early-stop
-  signal by draining cleanly to `ReadyForQuery`. Return a per-statement summary
-  (command tag, affected rows). **Milestone M1: SELECT 1 works.** (unit + it)
-- [ ] **C8.3** Aggregate/convenience helpers built strictly on C8.2's streaming
+- [ ] **C8.1** Implement the streaming `Row` view (raw column access: text and
+  bytes, by index and name) and `RowConsumer` (continue/stop signal) from the
+  C4.1 skeleton. Values are exposed as text/bytes here; typed decoding arrives
+  with the type system (Phase 9). (unit)
+- [ ] **C8.2** Simple query executor as the single read/dispatch loop: send
+  `Query`; route every backend message
+  (RowDescription/DataRow/CommandComplete/EmptyQueryResponse/ErrorResponse/
+  NoticeResponse/ParameterStatus/NotificationResponse) until `ReadyForQuery`;
+  dispatch each `DataRow` to the `RowConsumer` as read (never buffering);
+  multi-statement/multi-result; honor early-stop by draining cleanly; map
+  `ErrorResponse` to the C4.2 hierarchy and set transaction-aborted state; return
+  a per-statement summary (command tag, affected rows as **long**). **Milestone
+  M1: SELECT 1 works.** (unit + it)
+- [ ] **C8.3** Apply runtime `ParameterStatus` changes to live session state
+  (especially `client_encoding` -> charset, `TimeZone`, `DateStyle`,
+  `standard_conforming_strings`); emit warnings/notices via the event SPI. (unit
+  + it)
+- [ ] **C8.4** Aggregate/convenience helpers built strictly on C8.2's streaming
   primitive: collect to `List`, `forEach`, map-per-row, exactly-one /
   at-most-one, count. Each copies row data out of the transient `Row` view as
   needed. (unit + it)
-- [ ] **C8.4** Asynchronous-message handling during queries: `ParameterStatus`,
-  `NoticeResponse`, `NotificationResponse` can arrive at any time; route them
-  without corrupting result parsing. (unit + it)
-- [ ] **C8.5** Error handling: map `ErrorResponse` to a `PgException` hierarchy
-  with full fields; mark the connection/transaction state (aborted until
-  rollback) and drain to `ReadyForQuery`. (unit + it)
 
-## Phase 9 -- Extended query protocol (pg-java-core)
+## Phase 9 -- Type system and value codecs (pg-java-core)
 
-- [ ] **C9.1** Single parameterized query: Parse/Bind/Describe/Execute/Sync;
-  encode params and decode results via codecs; reuse the exact same `RowConsumer`
-  streaming primitive and aggregate helpers from Phase 8 (no separate read path).
-  (unit + it)
-- [ ] **C9.2** Prepared statement objects: explicit prepare, server statement
+Now testable through the Phase 8 executor with real round-trips.
+
+- [ ] **C9.1** Codec SPI: `text`/`binary` encode+decode keyed by OID and Java
+  type; a registry resolving (OID, format) <-> codec and Java-type -> default
+  parameter codec; null handling and format negotiation. Built-in OIDs are global;
+  user OIDs are per-connection/per-database (ADR-0004). (unit)
+- [ ] **C9.2** Integrate codecs into the `Row` view so typed getters
+  (`get(int, Class)` etc.) decode through the registry; aggregate helpers gain
+  typed mapping. (unit + it)
+- [ ] **C9.3** Scalar codecs: bool, int2/4/8, float4/8 (incl. NaN/Infinity),
+  numeric (`BigDecimal`; NaN, and `Infinity`/`-Infinity` on PG14+ via capability),
+  text/varchar/bpchar/name, bytea (hex + binary). (unit + it)
+- [ ] **C9.4** Temporal codecs mapped to `java.time`, binary-preferred to avoid
+  text/timezone parsing: date, time, timetz, timestamp, timestamptz (UTC micros
+  since 2000-01-01), interval; handle +/-infinity sentinels and BC / large-year
+  values. (unit + it)
+- [ ] **C9.5** Misc scalars: uuid, json/jsonb, xml, money, bit/varbit,
+  inet/cidr/macaddr/macaddr8. (unit + it)
+- [ ] **C9.6** Array codec (text + binary, element OID, multi-dimension, null
+  elements, lower bounds). (unit + it)
+- [ ] **C9.7** Range and multirange types (multirange gated to PG14+ via
+  capability). (unit + it)
+- [ ] **C9.8** Per-connection/per-database type cache: look up unknown OIDs from
+  `pg_type` (enums, domains, composites/records); composite and enum codecs.
+  Never share user-type OIDs across databases. (epic) (unit + it)
+- [ ] **C9.9** Unknown-type fallback (text/bytes passthrough) and a clear
+  extension point for user-supplied codecs. (unit + it)
+
+## Phase 10 -- Extended query protocol (pg-java-core)
+
+- [ ] **C10.1** Single parameterized query: Parse/Bind/Describe/Execute/Sync
+  using the **unnamed statement/portal** fast path for one-shot queries; encode
+  params and decode results via codecs; reuse the exact same `RowConsumer`
+  streaming primitive and helpers from Phase 8 (no separate read path). (unit +
+  it)
+- [ ] **C10.2** Prepared statement objects: explicit prepare, server statement
   naming, Describe for parameter + result metadata, reuse across executions.
   (unit + it)
-- [ ] **C9.3** Per-connection prepared-statement cache (LRU keyed by SQL + param
-  types) with deallocation on eviction. (unit + it)
-- [ ] **C9.4** Portals and fetch size: `Execute` with a row limit and
-  `PortalSuspended` resumption, to bound how much the server sends at once. This
-  is a server-side memory optimization layered under the same `RowConsumer`
-  streaming; client-side row-at-a-time delivery already works without it. (unit
-  + it)
-- [ ] **C9.5** Pipelining / batched extended messages (multiple Bind/Execute
-  before a single Sync) with correct error-boundary semantics. (unit + it)
-- [ ] **C9.6** Result format policy: choose binary vs text per type/column;
+- [ ] **C10.3** Per-connection prepared-statement cache (LRU keyed by SQL + param
+  types) with deallocation on eviction, and transparent **re-prepare on "cached
+  plan must not change result type" (0A000)** after DDL. (unit + it)
+- [ ] **C10.4** Portals and fetch size: `Execute` with a row limit and
+  `PortalSuspended` resumption, to bound how much the server sends at once. A
+  server-side memory optimization layered under the same `RowConsumer` streaming;
+  client-side row-at-a-time delivery already works without it. (unit + it)
+- [ ] **C10.5** Pipelining / batched extended messages (multiple Bind/Execute
+  before a single Sync) with correct error-boundary semantics. (epic) (unit + it)
+- [ ] **C10.6** Result format policy: choose binary vs text per type/column;
   per-statement overrides. (unit + it)
+- [ ] **C10.7** API-review checkpoint (ADR-0006): review and stabilize the native
+  surface now that simple + extended paths exist. (no tests)
 
-## Phase 10 -- Transactions and session state (pg-java-core)
+## Phase 11 -- Transactions and session state (pg-java-core)
 
-- [ ] **C10.1** Transaction control: begin/commit/rollback, autocommit
+- [ ] **C11.1** Transaction control: begin/commit/rollback, autocommit
   semantics, transaction status tracked from `ReadyForQuery`. (unit + it)
-- [ ] **C10.2** Savepoints (create/release/rollback-to). (unit + it)
-- [ ] **C10.3** Session settings API: isolation level, read-only/deferrable,
+- [ ] **C11.2** Savepoints (create/release/rollback-to). (unit + it)
+- [ ] **C11.3** Session settings API: isolation level, read-only/deferrable,
   search_path, application_name, arbitrary `SET`/`RESET`. (unit + it)
 
-## Phase 11 -- Cancellation and timeouts (pg-java-core)
+## Phase 12 -- Cancellation and timeouts (pg-java-core)
 
-- [ ] **C11.1** Query cancellation: open a side connection and send
-  `CancelRequest` using stored `BackendKeyData`; public `cancel()`. (it)
-- [ ] **C11.2** Query/statement timeouts that trigger cancellation; socket read
-  timeouts; clean post-cancel recovery. (unit + it)
+- [ ] **C12.1** Query cancellation: open a fresh side connection (reusing the
+  connect path) and send `CancelRequest` using stored `BackendKeyData`; public
+  `cancel()`. (it)
+- [ ] **C12.2** Timeouts: client-side query/statement timeout that triggers
+  cancellation (distinct from server-side `statement_timeout`), socket read
+  timeouts, clean post-cancel recovery to `ReadyForQuery`. (unit + it)
 
-## Phase 12 -- COPY (pg-java-core)
+## Phase 13 -- COPY (pg-java-core)
 
-- [ ] **C12.1** COPY OUT: handle `CopyOutResponse`, stream `CopyData` to a
-  consumer until `CopyDone`; expose row/byte stream API. (unit + it)
-- [ ] **C12.2** COPY IN: handle `CopyInResponse`, stream `CopyData` from a
+- [ ] **C13.1** COPY OUT: handle `CopyOutResponse`, stream `CopyData` to a
+  consumer until `CopyDone`; expose row/byte stream API; respect the value-size
+  limits (ADR-0008). (unit + it)
+- [ ] **C13.2** COPY IN: handle `CopyInResponse`, stream `CopyData` from a
   producer, finish with `CopyDone` or abort with `CopyFail`. (unit + it)
-- [ ] **C12.3** COPY format helpers (text, CSV, binary) layered on the streams.
+- [ ] **C13.3** COPY format helpers (text, CSV, binary) layered on the streams.
   (unit + it)
 
-## Phase 13 -- LISTEN / NOTIFY (pg-java-core)
+## Phase 14 -- LISTEN / NOTIFY (pg-java-core)
 
-- [ ] **C13.1** Asynchronous notifications: deliver `NotificationResponse` to
-  registered listeners; support both polling and background delivery; document
-  threading guarantees. (unit + it)
+- [ ] **C14.1** Design and document notification ownership: who owns the socket
+  read side. Polling delivery (notifications drained on the next interaction or
+  an explicit poll) is the baseline. **Background delivery** uses a dedicated
+  reader (a virtual thread) and is only offered for dedicated, non-pooled
+  connections; the conflict with the single-threaded-per-use contract and with
+  pooling is called out explicitly. Deliver via the event SPI. (epic) (unit + it)
 
-## Phase 14 -- Large objects (pg-java-core)
+## Phase 15 -- Large objects (pg-java-core)
 
-- [ ] **C14.1** Large object API via `lo_*` server functions / fastpath
+- [ ] **C15.1** Large object API via `lo_*` server functions / fastpath
   (create/open/read/write/seek/unlink). Optional/advanced. (unit + it)
 
-## Phase 15 -- Connection lifecycle and pooling (pg-java-core)
+## Phase 16 -- Connection lifecycle and pooling (pg-java-core)
 
-- [ ] **C15.1** Connection factory + reset/validation (`RESET ALL`,
-  `DISCARD ALL`, `SELECT 1` liveness), graceful `Terminate`. (unit + it)
-- [ ] **C15.2** Built-in bounded pool: borrow/return, max size, acquire timeout,
+- [ ] **C16.1** Connection factory + reset/validation: `RESET ALL` and
+  `DISCARD ALL` (rolling back any open transaction first, since `DISCARD ALL`
+  cannot run in a transaction block), `SELECT 1` liveness, graceful `Terminate`.
+  `DISCARD ALL` also clears the per-connection prepared-statement cache (C10.3).
+  (unit + it)
+- [ ] **C16.2** Built-in bounded pool: borrow/return, max size, acquire timeout,
   idle eviction, leak detection, fairness; designed so external pools (e.g.
-  HikariCP) remain usable instead. (unit + it)
-- [ ] **C15.3** Multi-host support: connect across hosts, `targetServerType`
+  HikariCP) remain usable instead. (epic) (unit + it)
+
+## Phase 17 -- Multi-host and failover (pg-java-core)
+
+- [ ] **C17.1** Multi-host support: connect across hosts, `targetServerType`
   (primary/secondary/any), simple load balancing, failover on connect. (it)
 
-## Phase 16 -- Replication (pg-java-core, advanced/optional)
+## Phase 18 -- Replication (pg-java-core, advanced/optional)
 
-- [ ] **C16.1** Physical replication: `START_REPLICATION`, `CopyBothResponse`,
-  standby status updates. (it)
-- [ ] **C16.2** Logical replication / decoding stream consumption. (it)
+- [ ] **C18.1** Physical replication: `START_REPLICATION`, `CopyBothResponse`,
+  standby status updates, keepalives. (it)
+- [ ] **C18.2** Logical replication / decoding stream consumption. (it)
 
-## Phase 17 -- Observability and resilience (pg-java-core)
+## Phase 19 -- Observability, resilience, core modularization (pg-java-core)
 
-- [ ] **C17.1** Logging via the SLF4J API across connect/auth/query/error paths.
+- [ ] **C19.1** Logging via the SLF4J API across connect/auth/query/error paths.
   Add `slf4j-api` as the only logging dependency (no binding shipped). Secrets
-  are never logged at any level; connection-string/config logging is redacted.
+  never logged at any level; connection-string/config logging redacted. (unit)
+- [ ] **C19.2** Tracing/metrics adapters over the C4.3 event SPI
+  (OpenTelemetry/Micrometer-friendly); no hard dependency. (unit)
+- [ ] **C19.3** Failure-injection and resilience tests: server closes mid-query,
+  read timeout, malformed mid-stream messages, backend crash recovery; protocol-
+  violation and resource-exhaustion hardening pass. (unit + it)
+- [ ] **C19.4** `module-info.java` for `pg-java-core`; verify the module graph
+  (SCRAM/SLF4J as named/automatic modules) before the JDBC layer depends on it.
   (unit)
-- [ ] **C17.2** Listener/metrics SPI (connection and statement lifecycle events)
-  suitable for OpenTelemetry/Micrometer adapters; no hard dependency. (unit)
-- [ ] **C17.3** Protocol-violation and resource-exhaustion hardening pass
-  (max message size, bounded buffers, defensive close). (unit)
 
-## Phase 18 -- JDBC layer (pg-java-jdbc)
+## Phase 20 -- JDBC layer (pg-java-jdbc)
 
-- [ ] **C18.1** Create the `pg-java-jdbc` module; register it in the parent;
+- [ ] **C20.1** Create the `pg-java-jdbc` module; register it in the parent;
   depend on core. Placeholder only. (no tests)
-- [ ] **C18.2** `java.sql.Driver` + `DriverManager` auto-registration
+- [ ] **C20.2** `java.sql.Driver` + `DriverManager` auto-registration
   (`META-INF/services/java.sql.Driver`), `acceptsURL`, `getPropertyInfo`,
   URL/property translation to core config. (unit + it)
-- [ ] **C18.3** `Connection`: wrap a core connection; autocommit, isolation,
+- [ ] **C20.3** `Connection`: wrap a core connection; autocommit, isolation,
   read-only, `close`, `isValid`, warnings chain, unwrap. (unit + it)
-- [ ] **C18.4** `Statement`: execute / executeQuery / executeUpdate /
+- [ ] **C20.4** `Statement`: execute / executeQuery / executeUpdate /
   executeLargeUpdate, multiple results, update counts, fetch size, max rows,
   escape processing. (unit + it)
-- [ ] **C18.5** `ResultSet` (forward-only): `getXxx` by index/label, `wasNull`,
-  conversions, null semantics, close/lifecycle. (unit + it)
-- [ ] **C18.6** `ResultSetMetaData`. (unit + it)
-- [ ] **C18.7** `PreparedStatement`: parameter setters, execute paths,
+- [ ] **C20.5** `ResultSet` (forward-only): `getXxx` by index/label, `wasNull`,
+  conversions, null semantics, close/lifecycle, single-value streams
+  (`getBinaryStream`/`getCharacterStream`). (unit + it)
+- [ ] **C20.6** `ResultSetMetaData`. (unit + it)
+- [ ] **C20.7** `PreparedStatement`: parameter setters, execute paths,
   `getMetaData`, `ParameterMetaData`. (unit + it)
-- [ ] **C18.8** JDBC <-> core type mapping: `getObject`/`setObject`,
+- [ ] **C20.8** JDBC <-> core type mapping: `getObject`/`setObject`,
   `java.sql.Types`, `java.time` and legacy `java.sql` date/time, calendars/time
   zones. (unit + it)
-- [ ] **C18.9** Batch execution (`addBatch`/`executeBatch`, large variants) over
+- [ ] **C20.9** Batch execution (`addBatch`/`executeBatch`, large variants) over
   pipelining. (unit + it)
-- [ ] **C18.10** `CallableStatement` (function and procedure invocation, OUT/
+- [ ] **C20.10** `CallableStatement` (function and procedure invocation, OUT/
   INOUT handling). (unit + it)
-- [ ] **C18.11** Generated keys (`RETURNING` integration), holdability,
+- [ ] **C20.11** Generated keys (`RETURNING` integration), holdability,
   savepoints at the JDBC level. (unit + it)
-- [ ] **C18.12** Scrollable/updatable result sets (server cursors where needed).
-  (unit + it)
-- [ ] **C18.13** `SQLException` mapping: SQLSTATE classes -> transient/
-  non-transient/integrity/syntax subtypes; warnings. (unit + it)
-- [ ] **C18.14** JDBC wrapper objects: `Array`, `Blob`/`Clob`, `SQLXML`,
+- [ ] **C20.12** Scrollable/updatable result sets (server cursors where needed).
+  (epic) (unit + it)
+- [ ] **C20.13** `SQLException` mapping: `PgException` SQLSTATE classes ->
+  transient/non-transient/integrity/syntax subtypes; warnings. (unit + it)
+- [ ] **C20.14** JDBC wrapper objects: `Array`, `Blob`/`Clob`, `SQLXML`,
   `Struct`. (unit + it)
-- [ ] **C18.15** `DatabaseMetaData` part 1: identifiers, capabilities, type info,
+- [ ] **C20.15** `DatabaseMetaData` part 1: identifiers, capabilities, type info,
   version/feature flags. (unit + it)
-- [ ] **C18.16** `DatabaseMetaData` part 2: schemas/tables/columns/keys/indexes/
-  functions/procedures via catalog queries. (unit + it)
-- [ ] **C18.17** `DataSource`, `ConnectionPoolDataSource`, `XADataSource` (XA via
-  two-phase commit `PREPARE TRANSACTION`). (unit + it)
-- [ ] **C18.18** JDBC compliance / behavior conformance test suite. (it)
+- [ ] **C20.16** `DatabaseMetaData` part 2: schemas/tables/columns/keys/indexes/
+  functions/procedures via catalog queries. (epic) (unit + it)
+- [ ] **C20.17** `DataSource`, `ConnectionPoolDataSource`, `XADataSource` (XA via
+  two-phase commit `PREPARE TRANSACTION`). (epic) (unit + it)
+- [ ] **C20.18** `module-info.java` for `pg-java-jdbc` (requires `java.sql`).
+  (unit)
+- [ ] **C20.19** JDBC compliance / behavior conformance test suite. (it)
 
-## Phase 19 -- Quality, packaging, release
+## Phase 21 -- Quality, packaging, release
 
-- [ ] **C19.1** JMH benchmark module (connect, simple vs extended, COPY, codecs).
+- [ ] **C21.1** JMH benchmark module (connect, simple vs extended, COPY, codecs).
   (no tests)
-- [ ] **C19.2** JPMS `module-info.java` for each module; verify clean module
-  graph. (unit)
-- [ ] **C19.3** Coverage gates (JaCoCo) and quality thresholds in CI. (no tests)
-- [ ] **C19.4** Expanded fuzzing of decoders and type codecs. (unit)
-- [ ] **C19.5** Javadoc, user guide, and a published docs site. (no tests)
-- [ ] **C19.6** PostgreSQL version matrix in CI (recent maintained majors). (it)
-- [ ] **C19.7** Release engineering: semantic versioning, changelog, artifact
+- [ ] **C21.2** Virtual-thread pinning test under load (`-Djdk.tracePinnedThreads`)
+  validating ADR-0001. (it)
+- [ ] **C21.3** Differential test harness vs libpq/pgjdbc: identical queries,
+  diff values and types (ADR-0003). (it)
+- [ ] **C21.4** Coverage gates (JaCoCo) and quality thresholds in CI. (no tests)
+- [ ] **C21.5** Expanded fuzzing of decoders and type codecs. (unit)
+- [ ] **C21.6** Javadoc, user guide, and a published docs site. (no tests)
+- [ ] **C21.7** PostgreSQL version matrix in CI (recent maintained majors). (it)
+- [ ] **C21.8** Release engineering: semantic versioning, changelog, artifact
   signing, Maven Central deployment, reproducible builds. (no tests)
 
 ---
 
 ## Cross-cutting concerns (apply throughout, not separate phases)
 
-- **Encoding:** honor `client_encoding`; map to a Java `Charset`; encode all
-  strings accordingly.
+- **Encoding:** honor `client_encoding`, including runtime changes via
+  `ParameterStatus`; map to a Java `Charset`; encode all strings accordingly.
 - **Secret handling:** never log passwords/keys/tokens at any level; hold them in
   `char[]`/`byte[]` or suppliers, never `String`; zero them after use; clear
-  channel-binding and SCRAM intermediates. Redact secrets in `toString` and
+  channel-binding and SCRAM intermediates; redact secrets in `toString` and
   config dumps.
-- **Allocation discipline:** bound every length read from the wire; reuse buffers
-  where it does not compromise clarity.
-- **Thread-safety contract:** document that a core connection is single-threaded
-  per logical use; the pool mediates sharing. A connection may be carried by a
-  virtual thread; guard internal critical sections with `ReentrantLock` (never
+- **Untrusted server input:** bound every length read from the wire (ADR-0008);
+  decoders never crash or over-allocate on malformed input.
+- **Allocation discipline:** reuse buffers where it does not compromise clarity;
+  release large transient allocations promptly.
+- **Thread-safety contract:** a core connection is single-threaded per logical
+  use; the pool mediates sharing. A connection may be carried by a virtual
+  thread; guard internal critical sections with `ReentrantLock` (never
   `synchronized` across I/O) per ADR-0001.
 - **Streaming-first (ADR-0005):** every result flows through the row-at-a-time
   `RowConsumer`; large result sets and COPY must never require buffering the
   whole payload in memory. Buffered conveniences are built on the streaming path,
   not beside it.
+- **Capability gating (ADR-0004):** version-dependent features check the
+  capability set rather than assuming.
 - **Logging:** SLF4J API only; the protocol module stays log-free.
 
 ## Open questions to revisit (track as new ADRs when decided)
 
-1. Async/reactive transport: whether one is even needed given virtual threads,
-   and if so roll-our-own NIO event loop vs a thin Flow-based API once the
-   blocking path is solid (kept open by sans-I/O).
-2. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
+1. Async/reactive transport: whether one is even needed given virtual threads;
+   if so, it requires an async-capable orchestration (ADR-0001 keeps the codecs
+   reusable but not the orchestration), exposed as a parallel surface.
+2. Single large-value streaming (LOB-style streaming of one multi-hundred-MB
+   column) beyond the row-streaming of ADR-0005.
+3. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
    adapters in a separate module.
-3. Built-in pool scope: how feature-rich before deferring to external pools.
+4. Built-in pool scope: how feature-rich before deferring to external pools.
 
 ## Out of scope (for now)
 
