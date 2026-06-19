@@ -32,8 +32,8 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
    encode/decode are pure and operate on in-memory buffers; they never touch a
    socket and are unit-testable without a server. Connection *orchestration* (the
    auth handshake, query lifecycle, extended-protocol sequencing) is ordinary
-   blocking code in core, driven by a `Transport`. See ADR-0001 for why we chose
-   codecs-only sans-I/O and what that means for a future async transport.
+   blocking code in core, driven by a `Transport`. No async API is planned
+   (virtual threads make it unnecessary); see ADR-0001.
 3. **Strict layering.** `pg-java-jdbc` -> `pg-java-core` -> `pg-java-protocol`.
    No reverse or cyclic dependencies. JDBC types (`java.sql.*`) never leak below
    the JDBC module.
@@ -84,11 +84,16 @@ What "sans-I/O" means here, precisely (this resolves a real ambiguity):
 - The **orchestration** (auth handshake, query lifecycle, extended-protocol
   message ordering) is ordinary blocking read-message/write-message code in
   `pg-java-core`, sitting on a `Transport`. It is **not** a pure state machine.
-- Consequence, stated honestly: a future async transport is **not** a drop-in.
-  The blocking orchestration would need an async-capable rewrite (or a parallel
-  implementation). What the design guarantees is that the expensive, bug-prone
-  part (the byte-level codecs) is reused unchanged and that orchestration can be
-  tested without real sockets via a scripted/mock transport. We are explicitly
+- **No async/reactive API is planned.** Virtual threads make blocking-style code
+  scale to the connection counts that historically motivated reactive drivers, so
+  a separate non-blocking API would only add a second code path to maintain for
+  no real benefit. We are not building one. (If a Reactive-Streams-style
+  backpressure surface is ever wanted, it can sit on virtual threads too.)
+- Consequence, stated honestly: because there is no async API, the orchestration
+  is free to be straightforward blocking code. Were async ever reconsidered, the
+  blocking orchestration would need an async-capable rewrite; only the byte-level
+  codecs would carry over unchanged. The design still keeps orchestration
+  testable without real sockets via a scripted/mock transport. We are explicitly
   **not** building a full sans-I/O protocol state machine (the h11/hyper style):
   it imposes an awkward internal API and is the project's biggest design risk for
   a blocking-first driver.
@@ -121,7 +126,8 @@ state on hot paths. A CI test asserts non-pinning under load (see ADR-0003).
 - `pg-java-protocol`: pure wire codecs + framing. **No orchestration, no I/O, no
   JDBC, zero runtime dependencies.**
 - `pg-java-core`: transport, connection orchestration, authentication, type
-  system, executor, public native API, pooling. Runtime deps limited to SCRAM
+  system, executor, public native API, connection lifecycle (no built-in pool).
+  Runtime deps limited to SCRAM
   (ongres) and the SLF4J API. May use `java.net`, `javax.net.ssl`, `java.time`.
 - `pg-java-jdbc`: `java.sql.*` implemented on `pg-java-core`.
 - Logging via the **SLF4J API** (`slf4j-api` only; no bundled binding). The
@@ -215,9 +221,8 @@ and is the whole point of being "PostgreSQL-first."
   connection/client type, the configuration entry point and builder, the
   streaming `Row` / `RowConsumer`, the result summary, and the exception tree.
 - Names read naturally for PostgreSQL users and do not mirror JDBC.
-- Blocking-first signatures (methods return values directly). We do not contort
-  signatures to pre-bake an async API that may never exist (ADR-0001); if async
-  is added it is a parallel surface.
+- Blocking signatures (methods return values directly). No async API is planned
+  (ADR-0001), so signatures are not contorted to anticipate one.
 - A short API-review checkpoint happens after the extended protocol lands
   (end of Phase 10), before the surface is widely depended upon.
 
@@ -238,18 +243,31 @@ before the executor exists.
 
 ### ADR-0008: Buffer and memory management
 
-**Decision: heap-backed, bounded, reusable buffers with explicit caps.**
+**Decision: heap-backed reusable buffers; size limits default to unlimited and
+are enforced before any oversized payload is read.**
 
 - Per-connection read/write buffers are heap `byte[]`/`ByteBuffer` (not direct),
   to avoid native-memory blowup across very many virtual-thread-backed
   connections. Initial size and growth are bounded and configurable.
-- **Two distinct limits, both configurable:** a max protocol *message* size and a
-  max single *value* size. A PostgreSQL value/field length is an int32 and can be
-  near 1 GB, so the guard cannot be a small fixed cap without breaking legitimate
-  large `bytea`/`text`/COPY payloads. The default rejects absurd lengths while
-  allowing realistic large values; both are tunable.
+- **Large single values are unavoidable** (a PostgreSQL value/field length is an
+  int32 and can be near 1 GB). We do not try to stream a single value; the codec
+  materializes it. To bound memory, the connection exposes **configurable size
+  limits that are enforced before the data is read**: the incoming length prefix
+  (message length, and per-field/`DataRow` length) is checked against the cap
+  *before* the body is read or any buffer is grown, so an oversized value fails
+  fast with a clear error rather than allocating gigabytes.
+- **Defaults are unlimited** (no cap), preserving the ability to read arbitrarily
+  large values out of the box. An application can set a fixed maximum (e.g. a max
+  message size and/or a max single-value size) to prevent unbounded allocation
+  from a hostile or buggy server, or simply to fail fast on unexpectedly large
+  rows.
 - Buffers are reused across messages where it does not compromise clarity; large
-  transient allocations (one huge value) are released promptly.
+  transient allocations (one big value) are released promptly.
+
+Single large-value *streaming* (handing a multi-hundred-MB column to a consumer
+incrementally rather than materializing it) remains an open question; it is
+distinct from the pre-read size limits above, which only decide whether to read
+the value at all.
 
 ## Milestones
 
@@ -260,8 +278,8 @@ before the executor exists.
   typed values and `SELECT $1`-style parameters. (through Phase 10)
 - **M3 Statements, transactions, cancellation:** prepared statements + cache,
   transactions/savepoints, query cancellation and timeouts. (through Phase 12)
-- **M4 Full PostgreSQL features:** COPY, LISTEN/NOTIFY, large objects, pooling,
-  multi-host. (through Phase 17)
+- **M4 Full PostgreSQL features:** COPY, LISTEN/NOTIFY, large objects,
+  connection lifecycle, multi-host. (through Phase 17)
 - **M5 JDBC:** a usable JDBC driver atop core. (through Phase 20)
 - **M6 Production hardening:** benchmarks, modularization, docs, release, version
   and differential matrices. (Phase 21)
@@ -306,8 +324,9 @@ before the executor exists.
   catalog. (unit)
 - [ ] **C1.3** Frame reader (sans-I/O incremental decoder): accumulate bytes,
   emit `(type, payload-slice)` frames, handle partial/fragmented input and the
-  startup-phase messages that have no type byte. Enforce the configurable max
-  message size (ADR-0008) while still allowing near-1 GB values. (unit)
+  startup-phase messages that have no type byte. Check the message length prefix
+  against the configurable max-message-size limit (ADR-0008) **before** reading
+  the body or growing any buffer; default unlimited. (unit)
 - [ ] **C1.4** Frame writer: emit typed messages (type + length + body) and the
   untyped startup-phase messages. (unit)
 
@@ -375,8 +394,9 @@ Backend messages first (we must read them), then frontend.
   phases emit events instead of retrofitting hooks. (unit)
 - [ ] **C4.4** Capability/version model (ADR-0004): derive a capability set from
   a server version; features/codecs query it. (unit)
-- [ ] **C4.5** Buffer/memory management (ADR-0008): bounded reusable buffers,
-  configurable sizes and the message/value caps. (unit)
+- [ ] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, configurable
+  buffer sizing, and the optional max-message / max-single-value limits enforced
+  pre-read (default unlimited). (unit)
 
 ## Phase 5 -- Transport and configuration (pg-java-core)
 
@@ -549,25 +569,27 @@ Now testable through the Phase 8 executor with real round-trips.
 - [ ] **C14.1** Design and document notification ownership: who owns the socket
   read side. Polling delivery (notifications drained on the next interaction or
   an explicit poll) is the baseline. **Background delivery** uses a dedicated
-  reader (a virtual thread) and is only offered for dedicated, non-pooled
-  connections; the conflict with the single-threaded-per-use contract and with
-  pooling is called out explicitly. Deliver via the event SPI. (epic) (unit + it)
+  reader (a virtual thread) on a connection the application has dedicated to
+  listening; the conflict with the single-threaded-per-use contract is called out
+  explicitly. Deliver via the event SPI. (epic) (unit + it)
 
 ## Phase 15 -- Large objects (pg-java-core)
 
 - [ ] **C15.1** Large object API via `lo_*` server functions / fastpath
   (create/open/read/write/seek/unlink). Optional/advanced. (unit + it)
 
-## Phase 16 -- Connection lifecycle and pooling (pg-java-core)
+## Phase 16 -- Connection lifecycle (pg-java-core)
 
 - [ ] **C16.1** Connection factory + reset/validation: `RESET ALL` and
   `DISCARD ALL` (rolling back any open transaction first, since `DISCARD ALL`
   cannot run in a transaction block), `SELECT 1` liveness, graceful `Terminate`.
   `DISCARD ALL` also clears the per-connection prepared-statement cache (C10.3).
-  (unit + it)
-- [ ] **C16.2** Built-in bounded pool: borrow/return, max size, acquire timeout,
-  idle eviction, leak detection, fairness; designed so external pools (e.g.
-  HikariCP) remain usable instead. (epic) (unit + it)
+  These reset/validate primitives are what an external pool needs; we ship them
+  so HikariCP (or the JDBC `DataSource`/`ConnectionPoolDataSource`) can pool
+  pg-java connections. (unit + it)
+
+No built-in connection pool is planned (see "Out of scope"). The lifecycle
+primitives above plus external pools cover the need.
 
 ## Phase 17 -- Multi-host and failover (pg-java-core)
 
@@ -662,14 +684,17 @@ Now testable through the Phase 8 executor with real round-trips.
   `char[]`/`byte[]` or suppliers, never `String`; zero them after use; clear
   channel-binding and SCRAM intermediates; redact secrets in `toString` and
   config dumps.
-- **Untrusted server input:** bound every length read from the wire (ADR-0008);
-  decoders never crash or over-allocate on malformed input.
+- **Untrusted server input:** decoders never crash on malformed input; oversized
+  payloads are rejected pre-read against the optional size limits (ADR-0008).
+  Limits default to unlimited, so applications expecting hostile servers should
+  set them.
 - **Allocation discipline:** reuse buffers where it does not compromise clarity;
   release large transient allocations promptly.
 - **Thread-safety contract:** a core connection is single-threaded per logical
-  use; the pool mediates sharing. A connection may be carried by a virtual
-  thread; guard internal critical sections with `ReentrantLock` (never
-  `synchronized` across I/O) per ADR-0001.
+  use; the application is responsible for not sharing one concurrently (there is
+  no built-in pool). A connection may be carried by a virtual thread; guard
+  internal critical sections with `ReentrantLock` (never `synchronized` across
+  I/O) per ADR-0001.
 - **Streaming-first (ADR-0005):** every result flows through the row-at-a-time
   `RowConsumer`; large result sets and COPY must never require buffering the
   whole payload in memory. Buffered conveniences are built on the streaming path,
@@ -680,20 +705,25 @@ Now testable through the Phase 8 executor with real round-trips.
 
 ## Open questions to revisit (track as new ADRs when decided)
 
-1. Async/reactive transport: whether one is even needed given virtual threads;
-   if so, it requires an async-capable orchestration (ADR-0001 keeps the codecs
-   reusable but not the orchestration), exposed as a parallel surface.
-2. Single large-value streaming (LOB-style streaming of one multi-hundred-MB
-   column) beyond the row-streaming of ADR-0005.
-3. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
+1. Single large-value streaming (LOB-style streaming of one multi-hundred-MB
+   column) beyond the row-streaming of ADR-0005 and the pre-read size limits of
+   ADR-0008.
+2. JSON: stay codec-agnostic (return text/bytes) or offer optional Jackson/JSON-P
    adapters in a separate module.
-4. Built-in pool scope: how feature-rich before deferring to external pools.
 
 ## Out of scope (for now)
 
 These are deliberately excluded from the current plan and can be reconsidered
 later as their own ADRs:
 
+- **Built-in connection pool.** Not planned any time soon. The core ships the
+  connection lifecycle primitives (reset/validate/liveness, Phase 16) that an
+  external pool (HikariCP, or the JDBC `DataSource`/`ConnectionPoolDataSource`)
+  needs; that covers the need without a bespoke pool.
+- **Async/reactive API.** Not planned. Virtual threads make blocking-style code
+  scale to the relevant connection counts (ADR-0001), so a second non-blocking
+  code path would be cost without benefit. Only the byte-level codecs would carry
+  over if it were ever reconsidered.
 - **GSSAPI/Kerberos authentication** and **GSS transport encryption**
   (`GSSENCRequest`). The protocol layer still decodes the related backend
   messages so an unexpected GSS request is reported with a clear error, but no
