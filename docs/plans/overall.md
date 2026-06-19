@@ -387,7 +387,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C0.1** Scaffold parent + `pg-java-protocol` + `pg-java-core` modules with
   placeholder `package-info.java`. (no tests) [DONE]
 - [x] **C0.2** Add this plan. (no tests) [DONE]
-- [ ] **C0.3** ADR-0001..0004 (I/O, module boundaries, testing, compatibility
+- [x] **C0.3** ADR-0001..0004 (I/O, module boundaries, testing, compatibility
   contract). (no tests)
 - [ ] **C0.4** ADR-0005..0008 (pull-first streaming, public API, exceptions,
   buffers). (no tests)
