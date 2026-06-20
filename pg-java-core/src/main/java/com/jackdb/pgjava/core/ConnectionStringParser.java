@@ -239,6 +239,10 @@ public final class ConnectionStringParser {
             builder.channelBinding(ChannelBindingMode.fromString(channelBinding));
         }
         builder.sslConfig(buildSslConfig(params, env));
+        String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
+        if (sslNegotiation != null) {
+            builder.sslNegotiation(SslNegotiation.fromString(sslNegotiation));
+        }
         String protocolVersion = params.get("protocolVersion");
         if (protocolVersion != null) {
             builder.protocolVersionPolicy(ProtocolVersionPolicy.fromString(protocolVersion));
@@ -279,6 +283,7 @@ public final class ConnectionStringParser {
             "sslpassword",
             "sslcrl",
             "sslsni",
+            "sslnegotiation",
             "ssl_min_protocol_version",
             "ssl_max_protocol_version",
             "channel_binding",

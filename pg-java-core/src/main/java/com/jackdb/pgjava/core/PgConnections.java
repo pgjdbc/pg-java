@@ -45,6 +45,10 @@ public final class PgConnections {
 
     private static CoreConnection connectTcp(
             HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
+        if (config.sslNegotiation() == SslNegotiation.DIRECT && !config.sslMode().requiresEncryption()) {
+            throw new PgConfigurationException(
+                    "sslnegotiation=direct requires sslmode=require or stronger (there is no plaintext fallback)");
+        }
         List<Boolean> attempts = sslAttempts(config.sslMode());
         RuntimeException lastFailure = null;
         for (int i = 0; i < attempts.size(); i++) {
@@ -76,22 +80,32 @@ public final class PgConnections {
             boolean hasMoreAttempts) {
         SocketTransport plain =
                 SocketTransport.connect(host, config.connectTimeout(), config.socketTimeout(), true, true);
-        Transport transport = plain;
-        if (useSsl) {
-            Transport tls = TlsNegotiator.negotiate(plain, config, host.host(), host.port());
-            if (tls == null) {
-                plain.close();
-                PgTlsException declined =
-                        new PgTlsException("server does not support TLS but sslmode requires it");
-                if (config.sslMode().requiresEncryption()) {
-                    throw declined;
-                }
-                // prefer/allow: retry without TLS
-                throw new SslDeclinedRetry(declined);
-            }
-            transport = tls;
+        Transport transport;
+        try {
+            transport = useSsl ? negotiateTls(plain, config, host) : plain;
+        } catch (RuntimeException e) {
+            plain.close();
+            throw e;
         }
         return assemble(transport, config, authenticator, listener);
+    }
+
+    /** Negotiates TLS for an attempt; on a non-required decline raises {@link SslDeclinedRetry}. */
+    private static Transport negotiateTls(SocketTransport plain, PgConnectionConfig config, HostAndPort host) {
+        if (config.sslNegotiation() == SslNegotiation.DIRECT) {
+            // PG17+ direct TLS: start the handshake immediately, no SSLRequest round trip.
+            return TlsNegotiator.upgrade(plain, config, host.host(), host.port());
+        }
+        Transport tls = TlsNegotiator.negotiate(plain, config, host.host(), host.port());
+        if (tls != null) {
+            return tls;
+        }
+        PgTlsException declined = new PgTlsException("server does not support TLS but sslmode requires it");
+        if (config.sslMode().requiresEncryption()) {
+            throw declined;
+        }
+        // prefer/allow: retry without TLS
+        throw new SslDeclinedRetry(declined);
     }
 
     private static CoreConnection assemble(

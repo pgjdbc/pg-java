@@ -29,6 +29,7 @@ public final class PgConnectionConfig {
     private final ProtocolVersionPolicy protocolVersionPolicy;
     private final SslMode sslMode;
     private final SslConfig sslConfig;
+    private final SslNegotiation sslNegotiation;
     private final ChannelBindingMode channelBinding;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
@@ -49,6 +50,7 @@ public final class PgConnectionConfig {
         this.protocolVersionPolicy = builder.protocolVersionPolicy;
         this.sslMode = builder.sslMode;
         this.sslConfig = builder.sslConfig;
+        this.sslNegotiation = builder.sslNegotiation;
         this.channelBinding = builder.channelBinding;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
@@ -111,6 +113,10 @@ public final class PgConnectionConfig {
         return sslConfig;
     }
 
+    public SslNegotiation sslNegotiation() {
+        return sslNegotiation;
+    }
+
     public ChannelBindingMode channelBinding() {
         return channelBinding;
     }
@@ -169,6 +175,7 @@ public final class PgConnectionConfig {
         private ProtocolVersionPolicy protocolVersionPolicy = ProtocolVersionPolicy.V3_0;
         private SslMode sslMode = SslMode.PREFER;
         private SslConfig sslConfig = SslConfig.defaults();
+        private SslNegotiation sslNegotiation = SslNegotiation.POSTGRES;
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
         private Duration connectTimeout;
         private Duration loginTimeout;
@@ -245,6 +252,11 @@ public final class PgConnectionConfig {
 
         public Builder sslConfig(SslConfig sslConfig) {
             this.sslConfig = sslConfig != null ? sslConfig : SslConfig.defaults();
+            return this;
+        }
+
+        public Builder sslNegotiation(SslNegotiation sslNegotiation) {
+            this.sslNegotiation = sslNegotiation;
             return this;
         }
 
