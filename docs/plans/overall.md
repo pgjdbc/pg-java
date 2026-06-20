@@ -516,15 +516,15 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
 ## Phase 7 -- TLS / transport security (pg-java-core)
 
-- [ ] **C7.1** `SSLRequest` negotiation + socket upgrade via `SSLContext`; fail
+- [x] **C7.1** `SSLRequest` negotiation + socket upgrade via `SSLContext`; fail
   closed on rejection when required; prefer/allow reconnect dance. (it)
-- [ ] **C7.2** `sslmode` spectrum + `ssl=true` = verify cert+hostname (ADR-0009);
+- [x] **C7.2** `sslmode` spectrum + `ssl=true` = verify cert+hostname (ADR-0009);
   negative cases as tests (hostname mismatch, expired/untrusted cert). (it)
-- [ ] **C7.3** Trust material: system store vs CA file, mutual TLS, CRL, SNI, TLS
+- [x] **C7.3** Trust material: system store vs CA file, mutual TLS, CRL, SNI, TLS
   min/max version, custom `SSLContext`/`SSLSocketFactory`. (unit + it)
-- [ ] **C7.4** Direct TLS (`sslnegotiation=direct`, PG17+), gated to require+.
+- [x] **C7.4** Direct TLS (`sslnegotiation=direct`, PG17+), gated to require+.
   (it)
-- [ ] **C7.5** Capture `tls-server-end-point` channel-binding data. (unit + it)
+- [x] **C7.5** Capture `tls-server-end-point` channel-binding data. (unit + it)
 
 ## Phase 8 -- Authentication completion (pg-java-core)
 
