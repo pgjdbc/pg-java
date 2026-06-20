@@ -1,8 +1,12 @@
 package com.jackdb.pgjava.core;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
 /**
  * A pull-based, forward-only cursor over a query result (ADR-0005). The fundamental
- * result primitive; callback/aggregate adapters (Phase 9) are layered on top.
+ * result primitive; the callback/aggregate adapters below are layered on top of it.
  *
  * <pre>{@code
  * try (PgResultStream rs = connection.execute(sql)) {
@@ -39,4 +43,71 @@ public interface PgResultStream extends AutoCloseable {
     /** Drains/discards remaining rows and frees the result, releasing the connection. */
     @Override
     void close();
+
+    // -- Adapters built on the cursor (ADR-0005). Each consumes and closes the stream. --
+
+    /** Invokes {@code consumer} for every remaining row, then closes the stream. */
+    default void forEach(RowConsumer consumer) {
+        try (this) {
+            while (next()) {
+                consumer.accept(currentRow());
+            }
+        }
+    }
+
+    /** Maps every remaining row to a value and collects them into a list, then closes the stream. */
+    default <T> List<T> map(RowMapper<T> mapper) {
+        List<T> values = new ArrayList<>();
+        try (this) {
+            while (next()) {
+                values.add(mapper.map(currentRow()));
+            }
+        }
+        return values;
+    }
+
+    /** Counts the remaining rows, then closes the stream. */
+    default long count() {
+        long count = 0;
+        try (this) {
+            while (next()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Maps the single result row, requiring exactly one. Throws if the result is empty or has
+     * more than one row. Closes the stream.
+     */
+    default <T> T one(RowMapper<T> mapper) {
+        try (this) {
+            if (!next()) {
+                throw new PgException("expected exactly one row but the result was empty");
+            }
+            T value = mapper.map(currentRow());
+            if (next()) {
+                throw new PgException("expected exactly one row but the result had more than one");
+            }
+            return value;
+        }
+    }
+
+    /**
+     * Maps the single result row if present, allowing zero or one. Throws if the result has more
+     * than one row. Closes the stream.
+     */
+    default <T> Optional<T> atMostOne(RowMapper<T> mapper) {
+        try (this) {
+            if (!next()) {
+                return Optional.empty();
+            }
+            T value = mapper.map(currentRow());
+            if (next()) {
+                throw new PgException("expected at most one row but the result had more than one");
+            }
+            return Optional.ofNullable(value);
+        }
+    }
 }
