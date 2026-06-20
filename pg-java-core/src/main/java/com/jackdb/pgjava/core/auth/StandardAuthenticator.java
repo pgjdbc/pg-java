@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.Secret;
 import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
 import com.jackdb.pgjava.protocol.message.PasswordMessage;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
@@ -21,6 +22,7 @@ public final class StandardAuthenticator implements Authenticator {
     public void handle(AuthenticationRequest request, AuthExchange exchange) {
         switch (request) {
             case AuthenticationRequest.CleartextPassword ignored -> cleartextPassword(exchange);
+            case AuthenticationRequest.Md5Password md5 -> md5Password(md5, exchange);
             default -> throw new PgAuthenticationException(
                     "unsupported or unexpected authentication request: " + request.getClass().getSimpleName());
         }
@@ -34,6 +36,20 @@ public final class StandardAuthenticator implements Authenticator {
             exchange.send(new PasswordMessage(bytes));
         } finally {
             Arrays.fill(bytes, (byte) 0);
+        }
+    }
+
+    /** Hashes the password with the username and server salt; MD5 is deprecated but supported. */
+    private void md5Password(AuthenticationRequest.Md5Password request, AuthExchange exchange) {
+        Secret password = requirePassword(exchange);
+        byte[] passwordBytes = password.toUtf8Bytes();
+        byte[] userBytes = exchange.config().user().getBytes(StandardCharsets.UTF_8);
+        byte[] encoded = Md5Authentication.encode(passwordBytes, userBytes, request.salt());
+        Arrays.fill(passwordBytes, (byte) 0);
+        try {
+            exchange.send(new PasswordMessage(encoded));
+        } finally {
+            Arrays.fill(encoded, (byte) 0);
         }
     }
 
