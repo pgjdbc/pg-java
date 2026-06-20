@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core.auth;
 
+import com.jackdb.pgjava.core.ChannelBindingMode;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.Secret;
 import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
@@ -17,11 +18,14 @@ import java.util.List;
  * (server-first), and {@code AuthenticationSASLFinal} (server-final, which carries the server
  * signature this client verifies).
  *
- * <p>This commit implements SCRAM-SHA-256 without channel binding; SCRAM-SHA-256-PLUS and the
- * channelBinding policy are layered on in the next commit. PostgreSQL ignores the SCRAM
- * username (the startup user is authoritative), so {@code "*"} is sent (ADR-0009).
+ * <p>Supports SCRAM-SHA-256 and SCRAM-SHA-256-PLUS (channel binding over
+ * {@code tls-server-end-point}), governed by the {@link ChannelBindingMode} policy with
+ * downgrade protection. PostgreSQL ignores the SCRAM username (the startup user is
+ * authoritative), so {@code "*"} is sent (ADR-0009).
  */
 final class ScramAuthentication {
+
+    private static final String TLS_SERVER_END_POINT = "tls-server-end-point";
 
     private final ScramClient client;
 
@@ -36,13 +40,21 @@ final class ScramAuthentication {
             throw new PgAuthenticationException(
                     "server requested SASL authentication but no password was configured");
         }
-        List<String> mechanisms = selectMechanisms(request.mechanisms());
-        ScramClient client = ScramClient.builder()
-                .advertisedMechanisms(mechanisms)
+        List<String> advertised = request.mechanisms();
+        boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
+        byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
+        boolean useChannelBinding =
+                decideChannelBinding(exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
+
+        ScramClient.FinalBuildStage builder = ScramClient.builder()
+                .advertisedMechanisms(useChannelBinding ? advertised : nonPlus(advertised))
                 .username("*")
                 .password(password.chars())
-                .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION)
-                .build();
+                .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION);
+        if (useChannelBinding) {
+            builder = builder.channelBinding(TLS_SERVER_END_POINT, channelBinding);
+        }
+        ScramClient client = builder.build();
 
         String clientFirst = client.clientFirstMessage().toString();
         exchange.send(new SASLInitialResponse(
@@ -71,15 +83,40 @@ final class ScramAuthentication {
     }
 
     /**
-     * The mechanisms to offer the client library. For now the channel-binding variants are
-     * filtered out (plain SCRAM-SHA-256); the next commit selects PLUS per the channelBinding
-     * policy.
+     * Decides whether to use SCRAM channel binding under the policy, with downgrade
+     * protection: {@code require} demands TLS, channel-binding data, and a server-offered
+     * PLUS mechanism (a missing PLUS offer is treated as a possible downgrade); {@code prefer}
+     * uses it when all three are available; {@code disable} never does.
      */
-    private static List<String> selectMechanisms(List<String> advertised) {
+    private static boolean decideChannelBinding(
+            ChannelBindingMode mode, boolean isTls, boolean serverOffersPlus, byte[] channelBinding) {
+        return switch (mode) {
+            case DISABLE -> false;
+            case PREFER -> isTls && channelBinding != null && serverOffersPlus;
+            case REQUIRE -> {
+                if (!isTls) {
+                    throw new PgAuthenticationException("channelBinding=require needs a TLS connection");
+                }
+                if (channelBinding == null) {
+                    throw new PgAuthenticationException(
+                            "channelBinding=require but no tls-server-end-point data is available from the TLS session");
+                }
+                if (!serverOffersPlus) {
+                    throw new PgAuthenticationException(
+                            "channelBinding=require but the server does not offer SCRAM channel binding "
+                                    + "(possible downgrade attack)");
+                }
+                yield true;
+            }
+        };
+    }
+
+    /** The advertised mechanisms with the channel-binding (PLUS) variants removed. */
+    private static List<String> nonPlus(List<String> advertised) {
         List<String> plain = advertised.stream().filter(name -> !name.endsWith("-PLUS")).toList();
         if (plain.isEmpty()) {
             throw new PgAuthenticationException(
-                    "server offered only channel-binding SCRAM mechanisms, which are not yet supported: "
+                    "server offered only channel-binding SCRAM mechanisms but channel binding is not in use: "
                             + advertised);
         }
         return plain;
