@@ -22,8 +22,10 @@ public final class CoreConnection implements AutoCloseable {
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
     private SessionState sessionState;
+    private TransactionStatus transactionStatus;
     private boolean open = true;
     private boolean busy;
+    private boolean broken;
 
     CoreConnection(
             WireChannel channel, PgConnectionConfig config, StartupResult startup, PgConnectionListener listener) {
@@ -32,6 +34,7 @@ public final class CoreConnection implements AutoCloseable {
         this.startup = startup;
         this.listener = listener;
         this.capabilities = startup.capabilities();
+        this.transactionStatus = startup.transactionStatus();
     }
 
     /**
@@ -47,9 +50,9 @@ public final class CoreConnection implements AutoCloseable {
         channel.send(new Query(sql));
         busy = true;
         try {
-            return new SimpleQueryResultStream(channel, listener, () -> busy = false);
+            return new SimpleQueryResultStream(this, sql);
         } catch (RuntimeException e) {
-            // prime() already drained to ReadyForQuery on a server error; the connection is reusable
+            // prime() drained to ReadyForQuery (server error) or broke the connection; either way unbusy it
             busy = false;
             throw e;
         }
@@ -59,6 +62,28 @@ public final class CoreConnection implements AutoCloseable {
         if (!isOpen()) {
             throw new PgConnectionException("connection is closed");
         }
+    }
+
+    // -- Callbacks used by the result-stream executor (same package). --
+
+    WireChannel channelForExecutor() {
+        return channel;
+    }
+
+    PgConnectionListener listener() {
+        return listener;
+    }
+
+    /** The result stream calls this once the query completes (ReadyForQuery): releases the connection. */
+    void onQueryComplete(TransactionStatus status) {
+        this.transactionStatus = status;
+        this.busy = false;
+    }
+
+    /** The result stream calls this when the connection failed irrecoverably (socket/protocol). */
+    void markBroken() {
+        this.broken = true;
+        this.busy = false;
     }
 
     /** Server run-time parameters reported during startup. */
@@ -95,6 +120,16 @@ public final class CoreConnection implements AutoCloseable {
         return startup.transactionStatus();
     }
 
+    /** The current transaction status, updated after each completed query. */
+    public TransactionStatus transactionStatus() {
+        return transactionStatus;
+    }
+
+    /** Whether the connection has broken (socket/protocol failure) and is no longer reusable. */
+    public boolean isBroken() {
+        return broken;
+    }
+
     /** Whether this connection is encrypted with TLS. */
     public boolean isTls() {
         return channel.isTls();
@@ -117,7 +152,7 @@ public final class CoreConnection implements AutoCloseable {
     }
 
     public boolean isOpen() {
-        return open && channel.isOpen();
+        return open && !broken && channel.isOpen();
     }
 
     @Override
@@ -126,10 +161,13 @@ public final class CoreConnection implements AutoCloseable {
             return;
         }
         open = false;
-        try {
-            channel.send(Terminate.instance());
-        } catch (RuntimeException ignored) {
-            // best-effort graceful terminate; close the socket regardless
+        // A broken connection cannot exchange a graceful Terminate; just drop the socket.
+        if (!broken) {
+            try {
+                channel.send(Terminate.instance());
+            } catch (RuntimeException ignored) {
+                // best-effort graceful terminate; close the socket regardless
+            }
         }
         channel.close();
         listener.onConnectionClosed();
