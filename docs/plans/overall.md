@@ -528,18 +528,18 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
 ## Phase 8 -- Authentication completion (pg-java-core)
 
-- [ ] **C8.1** Cleartext password auth; password as `char[]`, zeroed after the
+- [x] **C8.1** Cleartext password auth; password as `char[]`, zeroed after the
   `PasswordMessage`. (unit + it)
-- [ ] **C8.2** MD5 password auth (known vectors); clear intermediates; honor
+- [x] **C8.2** MD5 password auth (known vectors); clear intermediates; honor
   `require_auth` refusal of MD5. (unit + it)
-- [ ] **C8.3** SASL `SCRAM-SHA-256` via ongres; clear password/intermediates.
+- [x] **C8.3** SASL `SCRAM-SHA-256` via ongres; clear password/intermediates.
   (it)
-- [ ] **C8.4** `SCRAM-SHA-256-PLUS` channel binding; `channelBinding`
+- [x] **C8.4** `SCRAM-SHA-256-PLUS` channel binding; `channelBinding`
   disable/prefer/require policy with downgrade protection. (it)
-- [ ] **C8.5** `require_auth` policy enforcement and a clear "unsupported
+- [x] **C8.5** `require_auth` policy enforcement and a clear "unsupported
   authentication mechanism" error for out-of-scope mechanisms (GSS/SSPI/OAuth).
   (unit + it)
-- [ ] **C8.6** Post-auth bootstrap: capabilities from `server_version`, force
+- [x] **C8.6** Post-auth bootstrap: capabilities from `server_version`, force
   UTF8/ISO defaults (ADR-0011), charset, integer_datetimes, TimeZone. (unit + it)
 
 ## Phase 9 -- Pull-stream result API and simple-query completion (pg-java-core)
