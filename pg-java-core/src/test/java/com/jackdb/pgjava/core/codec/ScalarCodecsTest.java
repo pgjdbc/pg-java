@@ -3,11 +3,16 @@ package com.jackdb.pgjava.core.codec;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ScalarCodecsTest {
@@ -54,5 +59,29 @@ class ScalarCodecsTest {
     @Test
     void unknownOidFallsBackToText() {
         assertEquals("hello", decode(9999, "hello"));
+    }
+
+    @Test
+    void decodesTemporal() {
+        assertEquals(LocalDate.of(2024, 1, 15), decode(Oids.DATE, "2024-01-15"));
+        assertEquals(LocalDateTime.of(2024, 1, 15, 12, 34, 56), decode(Oids.TIMESTAMP, "2024-01-15 12:34:56"));
+        assertEquals(
+                OffsetDateTime.parse("2024-01-15T12:34:56+02:00"),
+                decode(Oids.TIMESTAMPTZ, "2024-01-15 12:34:56+02"));
+        assertEquals(LocalDate.MAX, decode(Oids.DATE, "infinity"));
+    }
+
+    @Test
+    void decodesInterval() {
+        PgInterval interval = (PgInterval) decode(Oids.INTERVAL, "P1Y2M3DT4H5M6S");
+        assertEquals(new PgInterval(1, 2, 3, 4, 5, 6, 0), interval);
+    }
+
+    @Test
+    void decodesUuidAndJson() {
+        UUID uuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
+        assertEquals(uuid, decode(Oids.UUID, uuid.toString()));
+        assertEquals("{\"a\": 1}", decode(Oids.JSONB, "{\"a\": 1}"));
+        assertEquals("10.0.0.1/32", decode(Oids.INET, "10.0.0.1/32"));
     }
 }
