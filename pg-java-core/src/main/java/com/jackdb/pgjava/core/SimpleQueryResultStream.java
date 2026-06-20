@@ -26,7 +26,6 @@ final class SimpleQueryResultStream implements PgResultStream {
 
     private final CoreConnection connection;
     private final WireChannel channel;
-    private final PgConnectionListener listener;
 
     private SimpleRow row;
     private RowMetadata metadata = SimpleRowMetadata.EMPTY;
@@ -40,7 +39,6 @@ final class SimpleQueryResultStream implements PgResultStream {
     SimpleQueryResultStream(CoreConnection connection, String sql) {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
-        this.listener = connection.listener();
         prime();
         // The row binds to the metadata resolved by prime() (set once RowDescription arrives).
         this.row = new SimpleRow(metadata);
@@ -153,15 +151,19 @@ final class SimpleQueryResultStream implements PgResultStream {
         }
     }
 
-    /** Returns the next message, routing async notices/notifications/parameter status to the listener. */
+    /**
+     * Returns the next non-async message, routing notices, notifications, and parameter-status
+     * reports through the connection so runtime GUC changes are applied to live session state
+     * and the event SPI is notified (ADR-0011). These are accepted at any valid protocol point.
+     */
     private BackendMessage pull() {
         while (true) {
             BackendMessage message = channel.next();
             switch (message) {
-                case NoticeResponse notice -> listener.onNotice(ServerErrors.toNotice(notice.fields()));
-                case ParameterStatus status -> listener.onParameterStatus(status.name(), status.value());
+                case NoticeResponse notice -> connection.onNotice(ServerErrors.toNotice(notice.fields()));
+                case ParameterStatus status -> connection.applyParameterStatus(status.name(), status.value());
                 case NotificationResponse notification ->
-                    listener.onNotification(new PgNotification(
+                    connection.onNotification(new PgNotification(
                             notification.processId(), notification.channel(), notification.payload()));
                 default -> {
                     return message;

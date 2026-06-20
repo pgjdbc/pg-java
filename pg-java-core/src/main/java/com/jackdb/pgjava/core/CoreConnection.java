@@ -4,6 +4,8 @@ import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import com.jackdb.pgjava.protocol.message.Query;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -21,6 +23,7 @@ public final class CoreConnection implements AutoCloseable {
     private final StartupResult startup;
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
+    private final Map<String, String> runtimeParameters;
     private SessionState sessionState;
     private TransactionStatus transactionStatus;
     private boolean open = true;
@@ -35,6 +38,7 @@ public final class CoreConnection implements AutoCloseable {
         this.listener = listener;
         this.capabilities = startup.capabilities();
         this.transactionStatus = startup.transactionStatus();
+        this.runtimeParameters = new LinkedHashMap<>(startup.parameters());
     }
 
     /**
@@ -86,9 +90,55 @@ public final class CoreConnection implements AutoCloseable {
         this.busy = false;
     }
 
-    /** Server run-time parameters reported during startup. */
+    /** Routes a server notice to the listener (async-message channel; never throws). */
+    void onNotice(PgNotice notice) {
+        listener.onNotice(notice);
+    }
+
+    /** Routes a LISTEN/NOTIFY notification to the listener. */
+    void onNotification(PgNotification notification) {
+        listener.onNotification(notification);
+    }
+
+    /**
+     * Applies a runtime {@code ParameterStatus} report: updates the parameter map and the live
+     * session state for the GUCs that affect decoding (client_encoding, TimeZone, DateStyle,
+     * standard_conforming_strings, integer_datetimes), then notifies the listener (ADR-0011).
+     */
+    void applyParameterStatus(String name, String value) {
+        runtimeParameters.put(name, value);
+        refreshSessionState(name, value);
+        listener.onParameterStatus(name, value);
+    }
+
+    private void refreshSessionState(String name, String value) {
+        SessionState s = sessionState;
+        if (s == null) {
+            return; // still bootstrapping; the initial state is built once bootstrap completes
+        }
+        this.sessionState = switch (name) {
+            case "client_encoding" -> new SessionState(
+                    s.capabilities(), PgEncodings.toCharset(value), s.integerDatetimes(), s.timeZone(),
+                    s.dateStyle(), s.standardConformingStrings());
+            case "TimeZone" -> new SessionState(
+                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), value,
+                    s.dateStyle(), s.standardConformingStrings());
+            case "DateStyle" -> new SessionState(
+                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), s.timeZone(),
+                    value, s.standardConformingStrings());
+            case "standard_conforming_strings" -> new SessionState(
+                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), s.timeZone(),
+                    s.dateStyle(), !"off".equalsIgnoreCase(value));
+            case "integer_datetimes" -> new SessionState(
+                    s.capabilities(), s.clientEncoding(), !"off".equalsIgnoreCase(value), s.timeZone(),
+                    s.dateStyle(), s.standardConformingStrings());
+            default -> s;
+        };
+    }
+
+    /** Server run-time parameters, updated as {@code ParameterStatus} reports arrive. */
     public Map<String, String> parameters() {
-        return startup.parameters();
+        return Collections.unmodifiableMap(runtimeParameters);
     }
 
     /** The cancellation key (process ID + secret), or {@code null} if none was sent. */
