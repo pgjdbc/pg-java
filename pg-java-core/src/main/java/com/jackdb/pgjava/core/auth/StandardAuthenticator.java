@@ -18,14 +18,26 @@ import java.util.Arrays;
  */
 public final class StandardAuthenticator implements Authenticator {
 
+    private ScramAuthentication scram;
+
     @Override
     public void handle(AuthenticationRequest request, AuthExchange exchange) {
         switch (request) {
             case AuthenticationRequest.CleartextPassword ignored -> cleartextPassword(exchange);
             case AuthenticationRequest.Md5Password md5 -> md5Password(md5, exchange);
+            case AuthenticationRequest.Sasl sasl -> scram = ScramAuthentication.begin(sasl, exchange);
+            case AuthenticationRequest.SaslContinue cont -> requireScram().continueExchange(cont, exchange);
+            case AuthenticationRequest.SaslFinal fin -> requireScram().finish(fin);
             default -> throw new PgAuthenticationException(
                     "unsupported or unexpected authentication request: " + request.getClass().getSimpleName());
         }
+    }
+
+    private ScramAuthentication requireScram() {
+        if (scram == null) {
+            throw new PgAuthenticationException("received a SASL continuation before the SASL exchange began");
+        }
+        return scram;
     }
 
     /** Sends the password in clear (it should only be used over TLS; see the require_auth policy). */

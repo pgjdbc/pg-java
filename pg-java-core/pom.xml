@@ -21,6 +21,12 @@
             <artifactId>pg-java-protocol</artifactId>
         </dependency>
 
+        <!-- SCRAM (SASL) authentication, including channel binding (Phase 8). -->
+        <dependency>
+            <groupId>com.ongres.scram</groupId>
+            <artifactId>scram-client</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
