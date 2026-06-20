@@ -227,6 +227,12 @@ public final class ConnectionStringParser {
         if (sslmode != null) {
             builder.sslMode(SslMode.fromString(sslmode));
         }
+        // ssl=true means validate the certificate AND the hostname (ADR-0009), i.e.
+        // verify-full, unless an explicit sslmode already chose the policy.
+        String ssl = params.get("ssl");
+        if (ssl != null && sslmode == null && isTruthy(ssl)) {
+            builder.sslMode(SslMode.VERIFY_FULL);
+        }
         String channelBinding = firstNonNull(params.get("channel_binding"), env.get("PGCHANNELBINDING"));
         if (channelBinding != null) {
             builder.channelBinding(ChannelBindingMode.fromString(channelBinding));
@@ -264,6 +270,7 @@ public final class ConnectionStringParser {
             "application_name",
             "appname",
             "sslmode",
+            "ssl",
             "channel_binding",
             "protocolVersion",
             "connect_timeout",
@@ -279,6 +286,12 @@ public final class ConnectionStringParser {
 
     private static void putIfAbsent(Map<String, String> params, String key, String value) {
         params.putIfAbsent(key, value);
+    }
+
+    /** A boolean-ish property value; an empty value (bare {@code ssl}) counts as true. */
+    private static boolean isTruthy(String value) {
+        String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return v.isEmpty() || v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
     }
 
     private static String firstNonNull(String... values) {

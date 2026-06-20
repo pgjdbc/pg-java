@@ -15,8 +15,10 @@ import javax.net.ssl.X509TrustManager;
  *
  * <p>For the encrypt-only modes ({@code require}, and the {@code prefer}/{@code allow}
  * fallbacks) the certificate is not validated, matching libpq: encryption is obtained but
- * trust is not asserted. The validating modes ({@code verify-ca}, {@code verify-full}) are
- * layered on in C7.2.
+ * trust is not asserted. The validating modes ({@code verify-ca}, {@code verify-full})
+ * validate the server certificate chain against the platform trust store; {@code verify-full}
+ * additionally checks the hostname via HTTPS-style endpoint identification (set in
+ * {@link #parameters}). {@code ssl=true} maps to {@code verify-full} at the parse boundary.
  */
 final class TlsContexts {
 
@@ -25,12 +27,7 @@ final class TlsContexts {
     /** Builds the {@link SSLContext} for the configured {@link SslMode}. */
     static SSLContext forConfig(PgConnectionConfig config) {
         SslMode mode = config.sslMode();
-        if (mode.verifiesCertificate()) {
-            throw new PgConfigurationException(
-                    "sslmode " + mode.name().toLowerCase(java.util.Locale.ROOT)
-                            + " (certificate verification) is not yet supported");
-        }
-        return encryptOnlyContext();
+        return mode.verifiesCertificate() ? verifyingContext() : encryptOnlyContext();
     }
 
     /**
@@ -53,6 +50,21 @@ final class TlsContexts {
         try {
             SSLContext context = SSLContext.getInstance("TLS");
             context.init(null, new TrustManager[] {INSECURE_TRUST_MANAGER}, null);
+            return context;
+        } catch (GeneralSecurityException e) {
+            throw new PgTlsException("failed to initialize the TLS context", e);
+        }
+    }
+
+    /**
+     * An SSL context that validates the server certificate chain against the platform trust
+     * store (null trust managers select the JDK default). Hostname verification, when
+     * required, is applied separately via the endpoint identification algorithm.
+     */
+    private static SSLContext verifyingContext() {
+        try {
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(null, null, null);
             return context;
         } catch (GeneralSecurityException e) {
             throw new PgTlsException("failed to initialize the TLS context", e);
