@@ -41,7 +41,7 @@ final class SimpleQueryResultStream implements PgResultStream {
         this.channel = connection.channelForExecutor();
         prime();
         // The row binds to the metadata resolved by prime() (set once RowDescription arrives).
-        this.row = new SimpleRow(metadata);
+        this.row = new SimpleRow(metadata, connection);
     }
 
     /** Reads up to the first row, the result tag, or an error. */

@@ -1,5 +1,8 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.core.codec.CodecContext;
+import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import com.jackdb.pgjava.protocol.message.Query;
 import com.jackdb.pgjava.protocol.message.Terminate;
@@ -24,6 +27,7 @@ public final class CoreConnection implements AutoCloseable {
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
     private final Map<String, String> runtimeParameters;
+    private final CodecRegistry codecs = Codecs.defaultRegistry();
     private SessionState sessionState;
     private TransactionStatus transactionStatus;
     private boolean open = true;
@@ -158,6 +162,17 @@ public final class CoreConnection implements AutoCloseable {
     /** The session state resolved after authentication (encoding, datetimes, time zone). */
     public SessionState sessionState() {
         return sessionState;
+    }
+
+    /** The value-codec registry for this connection (built-ins plus any per-database codecs). */
+    public CodecRegistry codecs() {
+        return codecs;
+    }
+
+    /** A decode context reflecting the live session encoding and integer-datetimes setting. */
+    public CodecContext codecContext() {
+        SessionState s = sessionState;
+        return s == null ? CodecContext.defaults() : new CodecContext(s.clientEncoding(), s.integerDatetimes());
     }
 
     /** The protocol version negotiated for this connection. */
