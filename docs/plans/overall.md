@@ -562,20 +562,20 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 Strategy per ADR-0011; tested through the Phase 6/9 executor. Sliced so a usable
 driver exists after the first few items; later slices are post-MVP.
 
-- [ ] **C10.1** Codec SPI + registry; built-in OIDs global, user OIDs
+- [x] **C10.1** Codec SPI + registry; built-in OIDs global, user OIDs
   per-connection/per-database; format negotiation; conservative binary policy.
   (unit)
-- [ ] **C10.2** Text/raw fallback codec + `Row` typed-getter integration: every
+- [x] **C10.2** Text/raw fallback codec + `Row` typed-getter integration: every
   type is at least accessible as text/bytes, so the driver is usable before any
   specific codec exists. [MVP] (unit + it)
-- [ ] **C10.3** Unknown-parameter/null typing and `setString` policy (varchar vs
+- [x] **C10.3** Unknown-parameter/null typing and `setString` policy (varchar vs
   unspecified). [MVP] (unit + it)
-- [ ] **C10.4** Core JDBC primitive codecs: bool, int2/4/8, float4/8 (NaN/Inf),
+- [x] **C10.4** Core JDBC primitive codecs: bool, int2/4/8, float4/8 (NaN/Inf),
   numeric (BigDecimal; NaN, Inf on PG14+), text family, bytea; typmod handling.
   [MVP] (unit + it)
-- [ ] **C10.5** Temporal codecs (binary-preferred): date/time/timetz/timestamp/
+- [x] **C10.5** Temporal codecs (binary-preferred): date/time/timetz/timestamp/
   timestamptz/interval; +/-infinity; BC/large years. [MVP] (unit + it)
-- [ ] **C10.6** uuid, json/jsonb (as text by default), inet/cidr/macaddr/
+- [x] **C10.6** uuid, json/jsonb (as text by default), inet/cidr/macaddr/
   macaddr8. [MVP] (unit + it)
 - [ ] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
 - [ ] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
