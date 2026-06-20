@@ -9,8 +9,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
@@ -69,6 +72,23 @@ public final class TlsTransport implements Transport {
     /** The negotiated TLS socket, for inspecting the session (channel binding, peer certs). */
     public SSLSocket sslSocket() {
         return socket;
+    }
+
+    /**
+     * The server's leaf X.509 certificate from the negotiated session, or {@code null} if the
+     * peer presented none (for example an anonymous cipher suite). The core layer derives the
+     * {@code tls-server-end-point} channel binding (RFC 5929) from it for SCRAM-PLUS (Phase 8).
+     */
+    public X509Certificate peerCertificate() {
+        try {
+            Certificate[] peer = socket.getSession().getPeerCertificates();
+            if (peer.length == 0 || !(peer[0] instanceof X509Certificate leaf)) {
+                return null;
+            }
+            return leaf;
+        } catch (SSLPeerUnverifiedException e) {
+            return null;
+        }
     }
 
     @Override

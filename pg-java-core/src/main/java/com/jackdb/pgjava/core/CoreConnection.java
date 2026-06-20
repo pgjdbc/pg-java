@@ -84,6 +84,19 @@ public final class CoreConnection implements AutoCloseable {
         return startup.transactionStatus();
     }
 
+    /** Whether this connection is encrypted with TLS. */
+    public boolean isTls() {
+        return channel.isTls();
+    }
+
+    /**
+     * The {@code tls-server-end-point} channel-binding value (RFC 5929), or {@code null} when
+     * the connection is not over TLS. Consumed by SCRAM-SHA-256-PLUS (Phase 8).
+     */
+    public byte[] channelBindingData() {
+        return channel.channelBindingData();
+    }
+
     PgConnectionConfig config() {
         return config;
     }

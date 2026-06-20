@@ -1,10 +1,12 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.core.transport.TlsTransport;
 import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.protocol.ProtocolDecoder;
 import com.jackdb.pgjava.protocol.ProtocolEncoder;
 import com.jackdb.pgjava.protocol.message.BackendMessage;
 import com.jackdb.pgjava.protocol.message.FrontendMessage;
+import java.security.cert.X509Certificate;
 
 /**
  * The per-connection message pipe: encodes frontend messages onto a {@link Transport}
@@ -47,6 +49,26 @@ public final class WireChannel implements AutoCloseable {
 
     public Transport transport() {
         return transport;
+    }
+
+    /** Whether this connection is running over TLS. */
+    public boolean isTls() {
+        return transport instanceof TlsTransport;
+    }
+
+    /**
+     * The {@code tls-server-end-point} channel-binding value (RFC 5929) for this connection,
+     * or {@code null} when not running over TLS or when the peer presented no certificate.
+     * Computed from the server certificate captured during the TLS handshake.
+     */
+    public byte[] channelBindingData() {
+        if (transport instanceof TlsTransport tls) {
+            X509Certificate peer = tls.peerCertificate();
+            if (peer != null) {
+                return TlsChannelBinding.tlsServerEndPoint(peer);
+            }
+        }
+        return null;
     }
 
     public boolean isOpen() {
