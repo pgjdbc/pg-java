@@ -128,8 +128,17 @@ final class SimpleQueryResultStream implements PgResultStream {
         }
         closed = true;
         rowAvailable = false;
-        drainToReadyForQuery();
-        connection.onQueryComplete(finalStatus != null ? finalStatus : connection.transactionStatus());
+        if (connection.isBroken()) {
+            return; // a broken connection has nothing left to drain
+        }
+        try {
+            drainToReadyForQuery();
+            connection.onQueryComplete(finalStatus != null ? finalStatus : connection.transactionStatus());
+        } catch (RuntimeException e) {
+            // The socket failed mid-drain; the connection is unusable. Do not rethrow from close():
+            // the failure is surfaced via CoreConnection.isBroken().
+            connection.markBroken();
+        }
     }
 
     /** Drains to ReadyForQuery and throws the server error (the connection stays reusable). */
@@ -158,7 +167,7 @@ final class SimpleQueryResultStream implements PgResultStream {
      */
     private BackendMessage pull() {
         while (true) {
-            BackendMessage message = channel.next();
+            BackendMessage message = readRaw();
             switch (message) {
                 case NoticeResponse notice -> connection.onNotice(ServerErrors.toNotice(notice.fields()));
                 case ParameterStatus status -> connection.applyParameterStatus(status.name(), status.value());
@@ -172,7 +181,20 @@ final class SimpleQueryResultStream implements PgResultStream {
         }
     }
 
+    /** Reads the next raw backend message, marking the connection broken on a socket failure. */
+    private BackendMessage readRaw() {
+        try {
+            return channel.next();
+        } catch (PgException e) {
+            // The server closed or the socket failed: the connection is broken, not reusable.
+            connection.markBroken();
+            throw e;
+        }
+    }
+
+    /** A protocol violation: the message stream is out of sync, so the connection is broken. */
     private PgException unexpected(BackendMessage message) {
+        connection.markBroken();
         return new PgConnectionException("unexpected message in simple-query response: "
                 + message.getClass().getSimpleName());
     }
