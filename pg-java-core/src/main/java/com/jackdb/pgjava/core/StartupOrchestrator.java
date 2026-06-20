@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.core.auth.AuthExchange;
 import com.jackdb.pgjava.core.auth.Authenticator;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
@@ -28,7 +29,7 @@ import java.util.Map;
  * <p>Orchestration is ordinary blocking code that explicitly tracks protocol state; it is
  * single-threaded per connection (ADR-0001, ADR-0005).
  */
-public final class StartupOrchestrator {
+public final class StartupOrchestrator implements AuthExchange {
 
     private final WireChannel channel;
     private final PgConnectionConfig config;
@@ -60,7 +61,7 @@ public final class StartupOrchestrator {
                 case AuthenticationRequest.Ok ignored -> {
                     // authentication succeeded; keep reading session parameters
                 }
-                case AuthenticationRequest request -> authenticator.handle(request, this::send);
+                case AuthenticationRequest request -> authenticator.handle(request, this);
                 case ParameterStatus status -> parameters.put(status.name(), status.value());
                 case BackendKeyData keyData -> backendKeyData = keyData;
                 case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
@@ -111,8 +112,24 @@ public final class StartupOrchestrator {
         return new PgConnectionException(serverMessage);
     }
 
-    private void send(FrontendMessage message) {
+    @Override
+    public void send(FrontendMessage message) {
         channel.send(message);
+    }
+
+    @Override
+    public PgConnectionConfig config() {
+        return config;
+    }
+
+    @Override
+    public boolean isTls() {
+        return channel.isTls();
+    }
+
+    @Override
+    public byte[] channelBindingData() {
+        return channel.channelBindingData();
     }
 
     private BackendMessage readNext() {

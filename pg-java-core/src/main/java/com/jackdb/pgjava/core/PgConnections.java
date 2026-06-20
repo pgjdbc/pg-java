@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.auth.Authenticator;
-import com.jackdb.pgjava.core.auth.TrustAuthenticator;
+import com.jackdb.pgjava.core.auth.StandardAuthenticator;
 import com.jackdb.pgjava.core.transport.SocketTransport;
 import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.core.transport.UnixSocketTransport;
@@ -26,7 +26,7 @@ public final class PgConnections {
     private PgConnections() {}
 
     public static CoreConnection connect(PgConnectionConfig config) {
-        return connect(config, TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP);
+        return connect(config, new StandardAuthenticator(), PgConnectionListener.NO_OP);
     }
 
     public static CoreConnection connect(
