@@ -1,0 +1,54 @@
+package com.jackdb.pgjava.core.codec;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Resolves a {@link Codec} by PostgreSQL type OID or by Java type (ADR-0011).
+ *
+ * <p>Built-in type OIDs are stable and global, so a registry is seeded from the shared
+ * built-in set; an instance is per connection so user-defined type OIDs (resolved per database)
+ * can be added without leaking into other connections. An OID with no registered codec resolves
+ * to the text/raw fallback, so every value is at least accessible (set in C10.2).
+ */
+public final class CodecRegistry {
+
+    private final Map<Integer, Codec<?>> byOid = new HashMap<>();
+    private final Map<Class<?>, Codec<?>> byType = new HashMap<>();
+    private Codec<?> fallback;
+
+    /** Registers a codec for all of its OIDs and (as the first wins) its Java type. */
+    public void register(Codec<?> codec) {
+        for (int oid : codec.oids()) {
+            byOid.putIfAbsent(oid, codec);
+        }
+        byType.putIfAbsent(codec.javaType(), codec);
+    }
+
+    /** Sets the codec used for any OID without a specific codec (the text/raw fallback). */
+    public void registerFallback(Codec<?> fallback) {
+        this.fallback = fallback;
+    }
+
+    /** The codec for an OID, or the fallback when none is registered (may be null before C10.2). */
+    public Codec<?> forOid(int oid) {
+        Codec<?> codec = byOid.get(oid);
+        return codec != null ? codec : fallback;
+    }
+
+    /** Whether a specific (non-fallback) codec is registered for {@code oid}. */
+    public boolean hasOid(int oid) {
+        return byOid.containsKey(oid);
+    }
+
+    /** The codec registered for a Java type, or {@code null} if none. */
+    @SuppressWarnings("unchecked")
+    public <T> Codec<T> forType(Class<T> type) {
+        return (Codec<T>) byType.get(type);
+    }
+
+    /** The text/raw fallback codec. */
+    public Codec<?> fallback() {
+        return fallback;
+    }
+}
