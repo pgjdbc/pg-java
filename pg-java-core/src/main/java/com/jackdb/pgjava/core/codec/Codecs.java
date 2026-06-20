@@ -14,6 +14,7 @@ public final class Codecs {
         CodecRegistry registry = new CodecRegistry();
         registry.registerFallback(new RawTextCodec());
         ScalarCodecs.register(registry);
+        TemporalCodecs.register(registry);
         return registry;
     }
 }

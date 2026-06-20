@@ -1,0 +1,190 @@
+package com.jackdb.pgjava.core.codec;
+
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.PgInterval;
+import com.jackdb.pgjava.protocol.Oids;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZoneOffset;
+
+/**
+ * The built-in temporal codecs (ADR-0011), decoding the server's ISO text format (DateStyle=ISO,
+ * IntervalStyle=iso_8601 are forced by default): date, time, timetz, timestamp, timestamptz, and
+ * interval. {@code +/-infinity} maps to the {@code java.time} MIN/MAX sentinels. Binary temporal
+ * decoding (which depends on integer_datetimes) arrives with the extended protocol (Phase 11).
+ */
+final class TemporalCodecs {
+
+    private TemporalCodecs() {}
+
+    static void register(CodecRegistry registry) {
+        registry.register(new DateCodec());
+        registry.register(new TimeCodec());
+        registry.register(new TimeTzCodec());
+        registry.register(new TimestampCodec());
+        registry.register(new TimestampTzCodec());
+        registry.register(new IntervalCodec());
+    }
+
+    static final class DateCodec extends AbstractCodec<LocalDate> {
+        DateCodec() {
+            super(LocalDate.class, Oids.DATE);
+        }
+
+        @Override
+        protected LocalDate decodeText(String text, CodecContext context) {
+            return switch (text) {
+                case "infinity" -> LocalDate.MAX;
+                case "-infinity" -> LocalDate.MIN;
+                default -> LocalDate.parse(text);
+            };
+        }
+    }
+
+    static final class TimeCodec extends AbstractCodec<LocalTime> {
+        TimeCodec() {
+            super(LocalTime.class, Oids.TIME);
+        }
+
+        @Override
+        protected LocalTime decodeText(String text, CodecContext context) {
+            return LocalTime.parse(text);
+        }
+    }
+
+    static final class TimeTzCodec extends AbstractCodec<OffsetTime> {
+        TimeTzCodec() {
+            super(OffsetTime.class, Oids.TIMETZ);
+        }
+
+        @Override
+        protected OffsetTime decodeText(String text, CodecContext context) {
+            int split = offsetStart(text, 0);
+            LocalTime time = LocalTime.parse(text.substring(0, split));
+            return OffsetTime.of(time, parseOffset(text.substring(split)));
+        }
+    }
+
+    static final class TimestampCodec extends AbstractCodec<LocalDateTime> {
+        TimestampCodec() {
+            super(LocalDateTime.class, Oids.TIMESTAMP);
+        }
+
+        @Override
+        protected LocalDateTime decodeText(String text, CodecContext context) {
+            return switch (text) {
+                case "infinity" -> LocalDateTime.MAX;
+                case "-infinity" -> LocalDateTime.MIN;
+                default -> LocalDateTime.parse(text.replace(' ', 'T'));
+            };
+        }
+    }
+
+    static final class TimestampTzCodec extends AbstractCodec<OffsetDateTime> {
+        TimestampTzCodec() {
+            super(OffsetDateTime.class, Oids.TIMESTAMPTZ);
+        }
+
+        @Override
+        protected OffsetDateTime decodeText(String text, CodecContext context) {
+            int space = text.indexOf(' ');
+            int split = offsetStart(text, space < 0 ? 0 : space);
+            LocalDateTime local = LocalDateTime.parse(text.substring(0, split).replace(' ', 'T'));
+            return OffsetDateTime.of(local, parseOffset(text.substring(split)));
+        }
+    }
+
+    static final class IntervalCodec extends AbstractCodec<PgInterval> {
+        IntervalCodec() {
+            super(PgInterval.class, Oids.INTERVAL);
+        }
+
+        @Override
+        protected PgInterval decodeText(String text, CodecContext context) {
+            return parseIso8601(text);
+        }
+    }
+
+    /** Finds the index where the timezone offset begins (a '+'/'-'/'Z' after {@code from}). */
+    private static int offsetStart(String text, int from) {
+        for (int i = Math.max(from, 1); i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '+' || c == '-' || c == 'Z' || c == 'z') {
+                return i;
+            }
+        }
+        throw new PgException("missing timezone offset in value: " + text);
+    }
+
+    /** Parses a PostgreSQL offset: {@code Z}, {@code +HH}, {@code +HHmm}, {@code +HH:mm[:ss]}. */
+    private static ZoneOffset parseOffset(String offset) {
+        if (offset.equalsIgnoreCase("Z")) {
+            return ZoneOffset.UTC;
+        }
+        int sign = offset.charAt(0) == '-' ? -1 : 1;
+        String digits = offset.substring(1).replace(":", "");
+        int hours = Integer.parseInt(digits.substring(0, 2));
+        int minutes = digits.length() >= 4 ? Integer.parseInt(digits.substring(2, 4)) : 0;
+        int seconds = digits.length() >= 6 ? Integer.parseInt(digits.substring(4, 6)) : 0;
+        return ZoneOffset.ofHoursMinutesSeconds(sign * hours, sign * minutes, sign * seconds);
+    }
+
+    /** Parses an ISO-8601 duration ({@code P..Y..M..DT..H..M..S}) into a {@link PgInterval}. */
+    private static PgInterval parseIso8601(String text) {
+        if (text.isEmpty() || text.charAt(0) != 'P') {
+            throw new PgException("not an ISO-8601 interval: " + text);
+        }
+        int years = 0;
+        int months = 0;
+        int days = 0;
+        int hours = 0;
+        int minutes = 0;
+        int wholeSeconds = 0;
+        int micros = 0;
+        boolean inTime = false;
+        int i = 1;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == 'T') {
+                inTime = true;
+                i++;
+                continue;
+            }
+            int start = i;
+            if (text.charAt(i) == '-' || text.charAt(i) == '+') {
+                i++;
+            }
+            while (i < text.length() && (Character.isDigit(text.charAt(i)) || text.charAt(i) == '.')) {
+                i++;
+            }
+            String number = text.substring(start, i);
+            if (i >= text.length()) {
+                throw new PgException("malformed ISO-8601 interval (missing unit): " + text);
+            }
+            char unit = text.charAt(i++);
+            if (!inTime) {
+                switch (unit) {
+                    case 'Y' -> years = Integer.parseInt(number);
+                    case 'M' -> months = Integer.parseInt(number);
+                    case 'D' -> days = Integer.parseInt(number);
+                    default -> throw new PgException("unexpected interval unit '" + unit + "' in " + text);
+                }
+            } else {
+                switch (unit) {
+                    case 'H' -> hours = Integer.parseInt(number);
+                    case 'M' -> minutes = Integer.parseInt(number);
+                    case 'S' -> {
+                        double seconds = Double.parseDouble(number);
+                        wholeSeconds = (int) seconds;
+                        micros = (int) Math.round((seconds - wholeSeconds) * 1_000_000d);
+                    }
+                    default -> throw new PgException("unexpected interval unit '" + unit + "' in " + text);
+                }
+            }
+        }
+        return new PgInterval(years, months, days, hours, minutes, wholeSeconds, micros);
+    }
+}
