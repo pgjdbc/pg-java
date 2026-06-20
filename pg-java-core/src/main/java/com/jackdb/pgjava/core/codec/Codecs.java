@@ -13,6 +13,7 @@ public final class Codecs {
     public static CodecRegistry defaultRegistry() {
         CodecRegistry registry = new CodecRegistry();
         registry.registerFallback(new RawTextCodec());
+        ScalarCodecs.register(registry);
         return registry;
     }
 }

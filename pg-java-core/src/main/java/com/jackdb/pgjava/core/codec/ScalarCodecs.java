@@ -1,0 +1,226 @@
+package com.jackdb.pgjava.core.codec;
+
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.protocol.Oids;
+import java.math.BigDecimal;
+import java.util.function.Function;
+
+/**
+ * The core scalar value codecs (ADR-0011): bool, the integer family (int2/int4/int8, oid),
+ * floating point (float4/float8, with NaN/Infinity), arbitrary-precision numeric, the text
+ * family, and bytea. All decode the server's text format (the simple-query path); binary
+ * decoding arrives with the extended protocol (Phase 11).
+ */
+final class ScalarCodecs {
+
+    private ScalarCodecs() {}
+
+    static void register(CodecRegistry registry) {
+        registry.register(new BoolCodec());
+        registry.register(new Int2Codec());
+        registry.register(new Int4Codec());
+        registry.register(new Int8Codec());
+        registry.register(new Float4Codec());
+        registry.register(new Float8Codec());
+        registry.register(new NumericCodec());
+        registry.register(new TextCodec());
+        registry.register(new ByteaCodec());
+    }
+
+    /** Parses text into a value, mapping a format error to a clear PgException. */
+    private static <T> T parse(String typeName, String text, Function<String, T> parser) {
+        try {
+            return parser.apply(text.trim());
+        } catch (NumberFormatException e) {
+            throw new PgException("cannot decode value as " + typeName + ": " + text, e);
+        }
+    }
+
+    static final class BoolCodec extends AbstractCodec<Boolean> {
+        BoolCodec() {
+            super(Boolean.class, Oids.BOOL);
+        }
+
+        @Override
+        protected Boolean decodeText(String text, CodecContext context) {
+            return switch (text) {
+                case "t", "true", "1", "y", "yes", "on" -> Boolean.TRUE;
+                case "f", "false", "0", "n", "no", "off" -> Boolean.FALSE;
+                default -> throw new PgException("cannot decode value as bool: " + text);
+            };
+        }
+
+        @Override
+        protected String encodeAsText(Boolean value, CodecContext context) {
+            return value ? "t" : "f";
+        }
+    }
+
+    static final class Int2Codec extends AbstractCodec<Short> {
+        Int2Codec() {
+            super(Short.class, Oids.INT2);
+        }
+
+        @Override
+        protected Short decodeText(String text, CodecContext context) {
+            return parse("int2", text, Short::valueOf);
+        }
+    }
+
+    static final class Int4Codec extends AbstractCodec<Integer> {
+        Int4Codec() {
+            super(Integer.class, Oids.INT4);
+        }
+
+        @Override
+        protected Integer decodeText(String text, CodecContext context) {
+            return parse("int4", text, Integer::valueOf);
+        }
+    }
+
+    static final class Int8Codec extends AbstractCodec<Long> {
+        Int8Codec() {
+            super(Long.class, Oids.INT8, Oids.OID);
+        }
+
+        @Override
+        protected Long decodeText(String text, CodecContext context) {
+            return parse("int8", text, Long::valueOf);
+        }
+    }
+
+    static final class Float4Codec extends AbstractCodec<Float> {
+        Float4Codec() {
+            super(Float.class, Oids.FLOAT4);
+        }
+
+        @Override
+        protected Float decodeText(String text, CodecContext context) {
+            // Float.valueOf accepts "NaN", "Infinity", and "-Infinity" as PostgreSQL emits them.
+            return parse("float4", text, Float::valueOf);
+        }
+    }
+
+    static final class Float8Codec extends AbstractCodec<Double> {
+        Float8Codec() {
+            super(Double.class, Oids.FLOAT8);
+        }
+
+        @Override
+        protected Double decodeText(String text, CodecContext context) {
+            return parse("float8", text, Double::valueOf);
+        }
+    }
+
+    static final class NumericCodec extends AbstractCodec<BigDecimal> {
+        NumericCodec() {
+            super(BigDecimal.class, Oids.NUMERIC);
+        }
+
+        @Override
+        protected BigDecimal decodeText(String text, CodecContext context) {
+            String trimmed = text.trim();
+            if (trimmed.equalsIgnoreCase("NaN")
+                    || trimmed.equalsIgnoreCase("Infinity")
+                    || trimmed.equalsIgnoreCase("-Infinity")) {
+                // BigDecimal has no non-finite representation; surface a clear error.
+                throw new PgException("numeric value " + trimmed + " has no BigDecimal representation");
+            }
+            return parse("numeric", trimmed, BigDecimal::new);
+        }
+
+        @Override
+        protected String encodeAsText(BigDecimal value, CodecContext context) {
+            return value.toPlainString();
+        }
+    }
+
+    static final class TextCodec extends AbstractCodec<String> {
+        TextCodec() {
+            super(String.class, Oids.TEXT, Oids.VARCHAR, Oids.BPCHAR, Oids.NAME, Oids.CHAR, Oids.UNKNOWN);
+        }
+
+        @Override
+        protected String decodeText(String text, CodecContext context) {
+            return text;
+        }
+    }
+
+    static final class ByteaCodec extends AbstractCodec<byte[]> {
+        ByteaCodec() {
+            super(byte[].class, Oids.BYTEA);
+        }
+
+        @Override
+        protected byte[] decodeText(String text, CodecContext context) {
+            if (text.startsWith("\\x")) {
+                return decodeHex(text, 2);
+            }
+            return decodeEscape(text);
+        }
+
+        @Override
+        protected String encodeAsText(byte[] value, CodecContext context) {
+            StringBuilder out = new StringBuilder(2 + value.length * 2);
+            out.append("\\x");
+            for (byte b : value) {
+                out.append(HEX[(b >> 4) & 0xF]).append(HEX[b & 0xF]);
+            }
+            return out.toString();
+        }
+
+        private static byte[] decodeHex(String text, int start) {
+            int digits = text.length() - start;
+            if ((digits & 1) != 0) {
+                throw new PgException("bytea hex value has an odd number of digits");
+            }
+            byte[] out = new byte[digits / 2];
+            for (int i = 0; i < out.length; i++) {
+                int hi = hexValue(text.charAt(start + i * 2));
+                int lo = hexValue(text.charAt(start + i * 2 + 1));
+                out[i] = (byte) ((hi << 4) | lo);
+            }
+            return out;
+        }
+
+        /** Decodes the legacy {@code bytea_output=escape} format (octal escapes). */
+        private static byte[] decodeEscape(String text) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(text.length());
+            for (int i = 0; i < text.length(); ) {
+                char c = text.charAt(i);
+                if (c == '\\' && i + 1 < text.length()) {
+                    char next = text.charAt(i + 1);
+                    if (next == '\\') {
+                        out.write('\\');
+                        i += 2;
+                    } else if (i + 4 <= text.length() && isOctal(next)) {
+                        int value = Integer.parseInt(text.substring(i + 1, i + 4), 8);
+                        out.write(value & 0xFF);
+                        i += 4;
+                    } else {
+                        out.write(c);
+                        i++;
+                    }
+                } else {
+                    out.write(c);
+                    i++;
+                }
+            }
+            return out.toByteArray();
+        }
+
+        private static boolean isOctal(char c) {
+            return c >= '0' && c <= '7';
+        }
+
+        private static int hexValue(char c) {
+            int v = Character.digit(c, 16);
+            if (v < 0) {
+                throw new PgException("invalid bytea hex digit: " + c);
+            }
+            return v;
+        }
+
+        private static final char[] HEX = "0123456789abcdef".toCharArray();
+    }
+}
