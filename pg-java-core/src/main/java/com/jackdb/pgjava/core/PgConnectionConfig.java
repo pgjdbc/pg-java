@@ -32,6 +32,7 @@ public final class PgConnectionConfig {
     private final SslNegotiation sslNegotiation;
     private final ChannelBindingMode channelBinding;
     private final RequireAuth requireAuth;
+    private final StringType stringType;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -54,6 +55,7 @@ public final class PgConnectionConfig {
         this.sslNegotiation = builder.sslNegotiation;
         this.channelBinding = builder.channelBinding;
         this.requireAuth = builder.requireAuth;
+        this.stringType = builder.stringType;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -128,6 +130,11 @@ public final class PgConnectionConfig {
         return requireAuth;
     }
 
+    /** How String query parameters are typed on the wire (default varchar). */
+    public StringType stringType() {
+        return stringType;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -185,6 +192,7 @@ public final class PgConnectionConfig {
         private SslNegotiation sslNegotiation = SslNegotiation.POSTGRES;
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
         private RequireAuth requireAuth;
+        private StringType stringType = StringType.VARCHAR;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -275,6 +283,11 @@ public final class PgConnectionConfig {
 
         public Builder requireAuth(RequireAuth requireAuth) {
             this.requireAuth = requireAuth;
+            return this;
+        }
+
+        public Builder stringType(StringType stringType) {
+            this.stringType = stringType != null ? stringType : StringType.VARCHAR;
             return this;
         }
 

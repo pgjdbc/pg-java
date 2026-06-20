@@ -242,6 +242,10 @@ public final class ConnectionStringParser {
         if (requireAuth != null) {
             builder.requireAuth(RequireAuth.fromString(requireAuth));
         }
+        String stringType = params.get("stringtype");
+        if (stringType != null) {
+            builder.stringType(StringType.fromString(stringType));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -292,6 +296,7 @@ public final class ConnectionStringParser {
             "ssl_max_protocol_version",
             "channel_binding",
             "require_auth",
+            "stringtype",
             "protocolVersion",
             "connect_timeout",
             "options");
