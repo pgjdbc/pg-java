@@ -6,6 +6,7 @@ import com.jackdb.pgjava.protocol.ProtocolEncoder;
 import com.jackdb.pgjava.protocol.message.SSLRequest;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Performs the PostgreSQL {@code SSLRequest} exchange and, if the server agrees, upgrades
@@ -48,7 +49,10 @@ final class TlsNegotiator {
     static Transport upgrade(SocketTransport plain, PgConnectionConfig config, String host, int port) {
         SSLContext context = TlsContexts.forConfig(config);
         SSLParameters parameters = TlsContexts.parameters(context, config, host);
-        return plain.upgradeToTls(context.getSocketFactory(), parameters, host, port);
+        SSLSocketFactory factory = config.sslConfig().sslSocketFactory() != null
+                ? config.sslConfig().sslSocketFactory()
+                : context.getSocketFactory();
+        return plain.upgradeToTls(factory, parameters, host, port);
     }
 
     private static byte readResponseByte(SocketTransport plain) {

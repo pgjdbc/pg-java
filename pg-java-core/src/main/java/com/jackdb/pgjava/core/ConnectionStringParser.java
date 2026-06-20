@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -237,6 +238,7 @@ public final class ConnectionStringParser {
         if (channelBinding != null) {
             builder.channelBinding(ChannelBindingMode.fromString(channelBinding));
         }
+        builder.sslConfig(buildSslConfig(params, env));
         String protocolVersion = params.get("protocolVersion");
         if (protocolVersion != null) {
             builder.protocolVersionPolicy(ProtocolVersionPolicy.fromString(protocolVersion));
@@ -271,10 +273,56 @@ public final class ConnectionStringParser {
             "appname",
             "sslmode",
             "ssl",
+            "sslrootcert",
+            "sslcert",
+            "sslkey",
+            "sslpassword",
+            "sslcrl",
+            "sslsni",
+            "ssl_min_protocol_version",
+            "ssl_max_protocol_version",
             "channel_binding",
             "protocolVersion",
             "connect_timeout",
             "options");
+
+    /** Builds the TLS trust material from {@code ssl*} keys and {@code PGSSL*} env vars. */
+    private static SslConfig buildSslConfig(Map<String, String> params, Map<String, String> env) {
+        SslConfig.Builder ssl = SslConfig.builder();
+        String rootCert = firstNonNull(params.get("sslrootcert"), env.get("PGSSLROOTCERT"));
+        if (rootCert != null) {
+            ssl.rootCertFile(Path.of(rootCert));
+        }
+        String cert = firstNonNull(params.get("sslcert"), env.get("PGSSLCERT"));
+        if (cert != null) {
+            ssl.certFile(Path.of(cert));
+        }
+        String key = firstNonNull(params.get("sslkey"), env.get("PGSSLKEY"));
+        if (key != null) {
+            ssl.keyFile(Path.of(key));
+        }
+        String keyPassword = params.get("sslpassword");
+        if (keyPassword != null) {
+            ssl.keyPassword(Secret.copyOf(keyPassword));
+        }
+        String crl = firstNonNull(params.get("sslcrl"), env.get("PGSSLCRL"));
+        if (crl != null) {
+            ssl.crlFile(Path.of(crl));
+        }
+        String sni = firstNonNull(params.get("sslsni"), env.get("PGSSLSNI"));
+        if (sni != null) {
+            ssl.sni(isTruthy(sni));
+        }
+        String minVersion = params.get("ssl_min_protocol_version");
+        if (minVersion != null) {
+            ssl.minProtocolVersion(minVersion);
+        }
+        String maxVersion = params.get("ssl_max_protocol_version");
+        if (maxVersion != null) {
+            ssl.maxProtocolVersion(maxVersion);
+        }
+        return ssl.build();
+    }
 
     private static Duration parseSecondsTimeout(String seconds) {
         try {

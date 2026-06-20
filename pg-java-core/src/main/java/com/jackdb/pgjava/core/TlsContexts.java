@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
 import java.util.List;
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -24,10 +25,35 @@ final class TlsContexts {
 
     private TlsContexts() {}
 
-    /** Builds the {@link SSLContext} for the configured {@link SslMode}. */
+    /** Builds the {@link SSLContext} for the configured {@link SslMode} and trust material. */
     static SSLContext forConfig(PgConnectionConfig config) {
-        SslMode mode = config.sslMode();
-        return mode.verifiesCertificate() ? verifyingContext() : encryptOnlyContext();
+        SslConfig ssl = config.sslConfig();
+        if (ssl.sslContext() != null) {
+            return ssl.sslContext();
+        }
+        KeyManager[] keyManagers = SslMaterials.keyManagers(ssl);
+        TrustManager[] trustManagers = trustManagers(config.sslMode(), ssl);
+        try {
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(keyManagers, trustManagers, null);
+            return context;
+        } catch (GeneralSecurityException e) {
+            throw new PgTlsException("failed to initialize the TLS context", e);
+        }
+    }
+
+    /**
+     * The trust managers for a mode: encrypt-only modes do not validate; verify modes use a
+     * configured CA file (with optional CRL) when present, or the platform store ({@code null}).
+     */
+    private static TrustManager[] trustManagers(SslMode mode, SslConfig ssl) {
+        if (!mode.verifiesCertificate()) {
+            return new TrustManager[] {INSECURE_TRUST_MANAGER};
+        }
+        if (ssl.rootCertFile() == null && ssl.crlFile() == null) {
+            return null; // platform default trust store
+        }
+        return SslMaterials.verifyingTrustManagers(ssl);
     }
 
     /**
@@ -35,40 +61,19 @@ final class TlsContexts {
      * handshake, and HTTPS-style endpoint identification when the mode verifies the hostname.
      */
     static SSLParameters parameters(SSLContext context, PgConnectionConfig config, String host) {
+        SslConfig ssl = config.sslConfig();
         SSLParameters parameters = context.getDefaultSSLParameters();
-        if (host != null && !host.isEmpty() && !isLiteralAddress(host)) {
+        if (ssl.sni() && host != null && !host.isEmpty() && !isLiteralAddress(host)) {
             parameters.setServerNames(List.of(new SNIHostName(host)));
         }
         if (config.sslMode().verifiesHostname()) {
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
         }
+        String[] protocols = SslMaterials.protocols(context, ssl.minProtocolVersion(), ssl.maxProtocolVersion());
+        if (protocols != null) {
+            parameters.setProtocols(protocols);
+        }
         return parameters;
-    }
-
-    /** An SSL context that encrypts but performs no certificate validation. */
-    private static SSLContext encryptOnlyContext() {
-        try {
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, new TrustManager[] {INSECURE_TRUST_MANAGER}, null);
-            return context;
-        } catch (GeneralSecurityException e) {
-            throw new PgTlsException("failed to initialize the TLS context", e);
-        }
-    }
-
-    /**
-     * An SSL context that validates the server certificate chain against the platform trust
-     * store (null trust managers select the JDK default). Hostname verification, when
-     * required, is applied separately via the endpoint identification algorithm.
-     */
-    private static SSLContext verifyingContext() {
-        try {
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, null, null);
-            return context;
-        } catch (GeneralSecurityException e) {
-            throw new PgTlsException("failed to initialize the TLS context", e);
-        }
     }
 
     private static boolean isLiteralAddress(String host) {
