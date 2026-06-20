@@ -238,6 +238,10 @@ public final class ConnectionStringParser {
         if (channelBinding != null) {
             builder.channelBinding(ChannelBindingMode.fromString(channelBinding));
         }
+        String requireAuth = firstNonNull(params.get("require_auth"), env.get("PGREQUIREAUTH"));
+        if (requireAuth != null) {
+            builder.requireAuth(RequireAuth.fromString(requireAuth));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -287,6 +291,7 @@ public final class ConnectionStringParser {
             "ssl_min_protocol_version",
             "ssl_max_protocol_version",
             "channel_binding",
+            "require_auth",
             "protocolVersion",
             "connect_timeout",
             "options");

@@ -54,14 +54,22 @@ public final class StartupOrchestrator implements AuthExchange {
         Map<String, String> parameters = new LinkedHashMap<>();
         BackendKeyData backendKeyData = null;
         int negotiatedVersion = config.protocolVersionPolicy().requestedVersionCode();
+        boolean credentialRequested = false;
 
         while (true) {
             BackendMessage message = readNext();
             switch (message) {
                 case AuthenticationRequest.Ok ignored -> {
-                    // authentication succeeded; keep reading session parameters
+                    // authentication succeeded; enforce require_auth for the trust (no-credential) case
+                    if (!credentialRequested) {
+                        enforceRequireAuth(AuthMethod.NONE);
+                    }
                 }
-                case AuthenticationRequest request -> authenticator.handle(request, this);
+                case AuthenticationRequest request -> {
+                    enforceRequireAuth(AuthMethod.of(request));
+                    credentialRequested = true;
+                    authenticator.handle(request, this);
+                }
                 case ParameterStatus status -> parameters.put(status.name(), status.value());
                 case BackendKeyData keyData -> backendKeyData = keyData;
                 case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
@@ -102,6 +110,16 @@ public final class StartupOrchestrator implements AuthExchange {
                     + "and protocol-version fallback is not enabled");
         }
         return ProtocolConstants.protocolVersion(3, negotiate.newestMinorVersion());
+    }
+
+    /** Rejects an authentication method the {@code require_auth} policy does not permit. */
+    private void enforceRequireAuth(AuthMethod method) {
+        RequireAuth requireAuth = config.requireAuth();
+        if (requireAuth != null && !requireAuth.allows(method)) {
+            throw new PgAuthenticationException(
+                    "authentication method '" + method.token() + "' is not permitted by require_auth ("
+                            + requireAuth + ")");
+        }
     }
 
     private PgException mapStartupError(ErrorResponse error) {

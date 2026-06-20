@@ -28,9 +28,24 @@ public final class StandardAuthenticator implements Authenticator {
             case AuthenticationRequest.Sasl sasl -> scram = ScramAuthentication.begin(sasl, exchange);
             case AuthenticationRequest.SaslContinue cont -> requireScram().continueExchange(cont, exchange);
             case AuthenticationRequest.SaslFinal fin -> requireScram().finish(fin);
-            default -> throw new PgAuthenticationException(
-                    "unsupported or unexpected authentication request: " + request.getClass().getSimpleName());
+            case AuthenticationRequest.Gss ignored -> throw unsupportedMechanism("GSSAPI");
+            case AuthenticationRequest.GssContinue ignored -> throw unsupportedMechanism("GSSAPI");
+            case AuthenticationRequest.Sspi ignored -> throw unsupportedMechanism("SSPI");
+            case AuthenticationRequest.KerberosV5 ignored -> throw unsupportedMechanism("Kerberos V5");
+            case AuthenticationRequest.Unknown unknown -> throw new PgAuthenticationException(
+                    "unsupported authentication mechanism: unknown request subtype " + unknown.subtype());
+            case AuthenticationRequest.Ok ignored -> throw new PgAuthenticationException(
+                    "unexpected AuthenticationOk delivered to the authenticator");
         }
+    }
+
+    /**
+     * A clear error for an authentication mechanism this driver does not perform. GSSAPI/Kerberos,
+     * SSPI, and OAUTHBEARER are out of scope (ADR-0004); they are decoded only so this fails
+     * cleanly rather than as a protocol violation.
+     */
+    private static PgAuthenticationException unsupportedMechanism(String name) {
+        return new PgAuthenticationException("unsupported authentication mechanism: " + name);
     }
 
     private ScramAuthentication requireScram() {

@@ -31,6 +31,7 @@ public final class PgConnectionConfig {
     private final SslConfig sslConfig;
     private final SslNegotiation sslNegotiation;
     private final ChannelBindingMode channelBinding;
+    private final RequireAuth requireAuth;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -52,6 +53,7 @@ public final class PgConnectionConfig {
         this.sslConfig = builder.sslConfig;
         this.sslNegotiation = builder.sslNegotiation;
         this.channelBinding = builder.channelBinding;
+        this.requireAuth = builder.requireAuth;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -121,6 +123,11 @@ public final class PgConnectionConfig {
         return channelBinding;
     }
 
+    /** The require_auth policy, or {@code null} when any method the server requests is accepted. */
+    public RequireAuth requireAuth() {
+        return requireAuth;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -177,6 +184,7 @@ public final class PgConnectionConfig {
         private SslConfig sslConfig = SslConfig.defaults();
         private SslNegotiation sslNegotiation = SslNegotiation.POSTGRES;
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
+        private RequireAuth requireAuth;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -262,6 +270,11 @@ public final class PgConnectionConfig {
 
         public Builder channelBinding(ChannelBindingMode channelBinding) {
             this.channelBinding = channelBinding;
+            return this;
+        }
+
+        public Builder requireAuth(RequireAuth requireAuth) {
+            this.requireAuth = requireAuth;
             return this;
         }
 
