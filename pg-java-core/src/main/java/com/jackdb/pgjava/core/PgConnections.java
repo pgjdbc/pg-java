@@ -113,8 +113,10 @@ public final class PgConnections {
         try {
             WireChannel channel = new WireChannel(transport, config.sizeLimits());
             StartupResult startup = new StartupOrchestrator(channel, config, authenticator, listener).run();
+            CoreConnection connection = new CoreConnection(channel, config, startup, listener);
+            connection.bootstrapSession();
             listener.onConnectionOpened();
-            return new CoreConnection(channel, config, startup, listener);
+            return connection;
         } catch (RuntimeException e) {
             transport.close();
             throw e;

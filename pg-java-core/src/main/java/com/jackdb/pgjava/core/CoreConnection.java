@@ -21,6 +21,7 @@ public final class CoreConnection implements AutoCloseable {
     private final StartupResult startup;
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
+    private SessionState sessionState;
     private boolean open = true;
     private boolean busy;
 
@@ -72,6 +73,16 @@ public final class CoreConnection implements AutoCloseable {
 
     public Capabilities capabilities() {
         return capabilities;
+    }
+
+    /** Runs the post-auth session bootstrap (ADR-0011); called once by the connection assembly. */
+    void bootstrapSession() {
+        this.sessionState = SessionBootstrap.bootstrap(this, config);
+    }
+
+    /** The session state resolved after authentication (encoding, datetimes, time zone). */
+    public SessionState sessionState() {
+        return sessionState;
     }
 
     /** The protocol version negotiated for this connection. */
