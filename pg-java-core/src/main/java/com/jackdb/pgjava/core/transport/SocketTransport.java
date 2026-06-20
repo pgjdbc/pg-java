@@ -12,6 +12,8 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.locks.ReentrantLock;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * A blocking {@link Transport} over a TCP {@link Socket}.
@@ -96,6 +98,16 @@ public final class SocketTransport implements Transport {
         } finally {
             writeLock.unlock();
         }
+    }
+
+    /**
+     * Layers TLS over this connected socket and returns the encrypted transport, after the
+     * {@code SSLRequest} exchange has agreed to TLS (ADR-0009). The plaintext output buffer
+     * has already been flushed by the {@code SSLRequest} write, so the {@code SSLSocket}
+     * starts from a clean stream.
+     */
+    public TlsTransport upgradeToTls(SSLSocketFactory factory, SSLParameters parameters, String host, int port) {
+        return TlsTransport.upgrade(socket, factory, parameters, host, port);
     }
 
     @Override
