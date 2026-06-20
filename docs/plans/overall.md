@@ -544,18 +544,18 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
 
 ## Phase 9 -- Pull-stream result API and simple-query completion (pg-java-core)
 
-- [ ] **C9.1** Finalize `PgResultStream`/`Row` semantics: current-row lifetime,
+- [x] **C9.1** Finalize `PgResultStream`/`Row` semantics: current-row lifetime,
   connection-busy rules, early termination, close/drain. (unit + it)
-- [ ] **C9.2** Make async-message handling central to the executor:
+- [x] **C9.2** Make async-message handling central to the executor:
   `NoticeResponse`/`ParameterStatus`/`NotificationResponse` accepted at any valid
   point; route via the event SPI; **apply** runtime `ParameterStatus` changes
   (client_encoding/TimeZone/DateStyle/standard_conforming_strings) to live state.
   (unit + it)
-- [ ] **C9.3** Error handling and aborted-transaction state; drain to
+- [x] **C9.3** Error handling and aborted-transaction state; drain to
   `ReadyForQuery`; mark broken vs reusable. (unit + it)
-- [ ] **C9.4** Adapters on the cursor: `forEach`/`RowConsumer`, `map`, `collect`,
+- [x] **C9.4** Adapters on the cursor: `forEach`/`RowConsumer`, `map`, `collect`,
   exactly-one/at-most-one, count. (unit + it)
-- [ ] **C9.5** API-review checkpoint (ADR-0006). (no tests)
+- [x] **C9.5** API-review checkpoint (ADR-0006). (no tests)
 
 ## Phase 10 -- Type system and value codecs (pg-java-core)
 
