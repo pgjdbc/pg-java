@@ -691,7 +691,7 @@ driver exists after the first few items; later slices are post-MVP.
 Lean first, breadth later. M5 = the walking skeleton (through C23.8); M6 adds
 production features; advanced items are explicitly later.
 
-- [ ] **C23.1** Create the module; register in parent; depend on core. (no tests)
+- [x] **C23.1** Create the module; register in parent; depend on core. (no tests)
 - [ ] **C23.2** **SQL rewrite/parse layer** (before PreparedStatement): a real
   lexer handling single-quoted/escaped strings, double-quoted identifiers, line/
   block comments, dollar-quoted strings, `?` -> `$n` (skipping `?` in literals/
