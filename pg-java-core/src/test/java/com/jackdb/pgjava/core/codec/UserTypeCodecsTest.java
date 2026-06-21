@@ -1,0 +1,55 @@
+package com.jackdb.pgjava.core.codec;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class UserTypeCodecsTest {
+
+    private final CodecRegistry registry = Codecs.defaultRegistry();
+    private final CodecContext context = CodecContext.defaults();
+
+    private Object decode(Codec<?> codec, String text) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        return codec.decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+    }
+
+    @Test
+    void enumDecodesLabel() {
+        assertEquals("active", decode(UserTypeCodecs.enumCodec(99001), "active"));
+    }
+
+    @Test
+    void domainDecodesAsBase() {
+        Codec<?> domain = UserTypeCodecs.domainCodec(99002, registry.forOid(Oids.INT4));
+        assertEquals(42, decode(domain, "42"));
+    }
+
+    @Test
+    void compositeDecodesFields() {
+        Codec<?> composite = UserTypeCodecs.compositeCodec(
+                99003, List.of("id", "name"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.TEXT)));
+        assertEquals(List.of(1, "hello"), decode(composite, "(1,hello)"));
+    }
+
+    @Test
+    void compositeHandlesQuotingAndNull() {
+        Codec<?> composite = UserTypeCodecs.compositeCodec(
+                99004, List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
+        @SuppressWarnings("unchecked")
+        List<Object> withComma = (List<Object>) decode(composite, "(\"a,b\",x)");
+        assertEquals("a,b", withComma.get(0));
+        assertEquals("x", withComma.get(1));
+
+        @SuppressWarnings("unchecked")
+        List<Object> withNull = (List<Object>) decode(composite, "(,present)");
+        assertNull(withNull.get(0));
+        assertEquals("present", withNull.get(1));
+    }
+}

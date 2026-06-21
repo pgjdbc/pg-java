@@ -41,6 +41,14 @@ public final class CodecRegistry {
         return byOid.containsKey(oid);
     }
 
+    /**
+     * Removes the codec registered for {@code oid}, so the OID falls back again. Used to invalidate
+     * a cached user-defined type after DDL (C10.9); the by-Java-type mapping is left untouched.
+     */
+    public void remove(int oid) {
+        byOid.remove(oid);
+    }
+
     /** The codec registered for a Java type, or {@code null} if none. */
     @SuppressWarnings("unchecked")
     public <T> Codec<T> forType(Class<T> type) {

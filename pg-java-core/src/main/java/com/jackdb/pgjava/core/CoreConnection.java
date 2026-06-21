@@ -60,6 +60,7 @@ public final class CoreConnection implements AutoCloseable {
     private final Capabilities capabilities;
     private final Map<String, String> runtimeParameters;
     private final CodecRegistry codecs = Codecs.defaultRegistry();
+    private final TypeCache typeCache = new TypeCache(this, codecs);
     private final ResultFormatPolicy resultFormatPolicy = ResultFormatPolicy.TEXT;
     private final int prepareThreshold;
     private final PreparedStatementCache statementCache;
@@ -103,6 +104,18 @@ public final class CoreConnection implements AutoCloseable {
      */
     public void registerCodec(Codec<?> codec) {
         codecs.register(codec);
+    }
+
+    /**
+     * Resolves a user-defined type OID (enum, domain, composite) to a codec by querying the catalog
+     * and registering it for reuse (C10.9). Requires the connection to be idle, since it runs catalog
+     * queries; call it before decoding rows that contain the type, not mid-stream. The cache is
+     * per-database and is invalidated by {@link #reset()}.
+     */
+    public Codec<?> resolveType(int oid) {
+        requireOpen();
+        requireIdle();
+        return typeCache.resolve(oid);
     }
 
     /**
@@ -475,6 +488,7 @@ public final class CoreConnection implements AutoCloseable {
         if (statementCache != null) {
             statementCache.clear();
         }
+        typeCache.clear();
         clearWarnings();
     }
 

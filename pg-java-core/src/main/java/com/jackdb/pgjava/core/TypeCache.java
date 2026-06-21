@@ -1,0 +1,113 @@
+package com.jackdb.pgjava.core;
+
+import com.jackdb.pgjava.core.codec.Codec;
+import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.UserTypeCodecs;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * A per-connection, per-database cache that resolves user-defined type OIDs (enums, domains,
+ * composites) to codecs by querying the catalog (C10.9, ADR-0004: user OIDs are per database and
+ * never cached globally).
+ *
+ * <p>Resolution runs catalog queries, so it requires the connection to be idle; it is therefore an
+ * explicit step (not performed mid-stream while rows are being decoded). Once an OID is resolved its
+ * codec is registered on the connection's registry and reused for subsequent queries.
+ *
+ * <p>{@link #clear()} invalidates the cache after DDL or a search_path change: the OID-to-name
+ * resolution can change (a type dropped and recreated gets a new OID; a composite gains a column),
+ * so the registered user codecs are removed and will be re-resolved on next use.
+ */
+final class TypeCache {
+
+    private final CoreConnection connection;
+    private final CodecRegistry registry;
+    private final Set<Integer> attempted = new HashSet<>();
+    private final Set<Integer> registered = new HashSet<>();
+
+    TypeCache(CoreConnection connection, CodecRegistry registry) {
+        this.connection = connection;
+        this.registry = registry;
+    }
+
+    /** Resolves the codec for {@code oid}, querying the catalog and registering it on first use. */
+    Codec<?> resolve(int oid) {
+        if (registry.hasOid(oid)) {
+            return registry.forOid(oid);
+        }
+        if (attempted.add(oid)) {
+            queryAndRegister(oid);
+        }
+        return registry.forOid(oid);
+    }
+
+    /** Drops all cache-registered user codecs so they are re-resolved (DDL/search_path invalidation). */
+    void clear() {
+        registered.forEach(registry::remove);
+        registered.clear();
+        attempted.clear();
+    }
+
+    private void queryAndRegister(int oid) {
+        String[] type = queryRow(
+                "SELECT typtype, typbasetype, typrelid FROM pg_type WHERE oid = " + Integer.toUnsignedString(oid), 3);
+        if (type == null) {
+            return; // unknown OID: leave the text/raw fallback in place
+        }
+        switch (type[0]) {
+            case "e" -> register(oid, UserTypeCodecs.enumCodec(oid));
+            case "d" -> {
+                int baseOid = parseOid(type[1]);
+                Codec<?> base = resolve(baseOid);
+                register(oid, UserTypeCodecs.domainCodec(oid, base));
+            }
+            case "c" -> registerComposite(oid, parseOid(type[2]));
+            default -> {
+                // a plain base type with no specific codec keeps the text/raw fallback
+            }
+        }
+    }
+
+    private void registerComposite(int oid, int relationOid) {
+        List<String> names = new ArrayList<>();
+        List<Codec<?>> codecs = new ArrayList<>();
+        try (PgResultStream rs = connection.execute(
+                "SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
+                        + Integer.toUnsignedString(relationOid)
+                        + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
+            while (rs.next()) {
+                Row row = rs.currentRow();
+                names.add(row.getString(1));
+                codecs.add(resolve(parseOid(row.getString(2))));
+            }
+        }
+        register(oid, UserTypeCodecs.compositeCodec(oid, names, codecs));
+    }
+
+    private void register(int oid, Codec<?> codec) {
+        registry.register(codec);
+        registered.add(oid);
+    }
+
+    /** Runs a single-row query and returns the first {@code columns} string values, or null if empty. */
+    private String[] queryRow(String sql, int columns) {
+        try (PgResultStream rs = connection.execute(sql)) {
+            if (!rs.next()) {
+                return null;
+            }
+            Row row = rs.currentRow();
+            String[] values = new String[columns];
+            for (int c = 0; c < columns; c++) {
+                values[c] = row.getString(c + 1);
+            }
+            return values;
+        }
+    }
+
+    private static int parseOid(String text) {
+        return (int) Long.parseLong(text.trim());
+    }
+}
