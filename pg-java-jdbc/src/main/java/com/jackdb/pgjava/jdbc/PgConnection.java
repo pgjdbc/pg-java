@@ -42,6 +42,7 @@ public final class PgConnection implements Connection {
     private boolean closed;
     private int holdability = ResultSet.HOLD_CURSORS_OVER_COMMIT;
     private Duration networkTimeout = Duration.ZERO;
+    private int savepointCounter;
 
     public PgConnection(CoreConnection core, PgConnectionConfig config) {
         this.core = core;
@@ -236,22 +237,61 @@ public final class PgConnection implements Connection {
 
     @Override
     public Savepoint setSavepoint() throws SQLException {
-        throw new SQLFeatureNotSupportedException("savepoints are not yet supported");
+        checkOpen();
+        requireInTransaction();
+        PgSavepoint savepoint = PgSavepoint.unnamed(++savepointCounter);
+        establishSavepoint(savepoint);
+        return savepoint;
     }
 
     @Override
     public Savepoint setSavepoint(String name) throws SQLException {
-        throw new SQLFeatureNotSupportedException("savepoints are not yet supported");
+        checkOpen();
+        requireInTransaction();
+        PgSavepoint savepoint = PgSavepoint.named(name);
+        establishSavepoint(savepoint);
+        return savepoint;
+    }
+
+    private void requireInTransaction() throws SQLException {
+        if (core.isAutoCommit()) {
+            throw new SQLException("cannot set a savepoint in auto-commit mode");
+        }
+    }
+
+    private void establishSavepoint(PgSavepoint savepoint) throws SQLException {
+        try {
+            core.savepoint(savepoint.serverName());
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
     }
 
     @Override
     public void rollback(Savepoint savepoint) throws SQLException {
-        throw new SQLFeatureNotSupportedException("savepoints are not yet supported");
+        checkOpen();
+        try {
+            core.rollbackToSavepoint(asPgSavepoint(savepoint).serverName());
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
     }
 
     @Override
     public void releaseSavepoint(Savepoint savepoint) throws SQLException {
-        throw new SQLFeatureNotSupportedException("savepoints are not yet supported");
+        checkOpen();
+        try {
+            core.releaseSavepoint(asPgSavepoint(savepoint).serverName());
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    private static PgSavepoint asPgSavepoint(Savepoint savepoint) throws SQLException {
+        if (savepoint instanceof PgSavepoint pg) {
+            return pg;
+        }
+        throw new SQLException("savepoint was not created by this driver");
     }
 
     // -- Lifecycle. --
