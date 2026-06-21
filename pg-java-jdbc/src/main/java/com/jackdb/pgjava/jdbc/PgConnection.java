@@ -334,8 +334,7 @@ public final class PgConnection implements Connection {
     @Override
     public DatabaseMetaData getMetaData() throws SQLException {
         checkOpen();
-        // Wired to PgDatabaseMetaData in C23.12.
-        throw new SQLFeatureNotSupportedException("DatabaseMetaData is not yet supported");
+        return new PgDatabaseMetaData(this);
     }
 
     @Override
