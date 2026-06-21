@@ -577,13 +577,13 @@ driver exists after the first few items; later slices are post-MVP.
   timestamptz/interval; +/-infinity; BC/large years. [MVP] (unit + it)
 - [x] **C10.6** uuid, json/jsonb (as text by default), inet/cidr/macaddr/
   macaddr8. [MVP] (unit + it)
-- [ ] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
-- [ ] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
+- [x] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
+- [x] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
   bounds, multi-dim). (post-MVP) (epic) (unit + it)
-- [ ] **C10.9** Per-database type cache (enums/domains/composites) with
+- [x] **C10.9** Per-database type cache (enums/domains/composites) with
   invalidation on DDL/`search_path` change. (post-MVP) (epic) (unit + it)
-- [ ] **C10.10** Range and multirange (gated PG14+). (post-MVP) (unit + it)
-- [ ] **C10.11** User-codec extension point for application-supplied types.
+- [x] **C10.10** Range and multirange (gated PG14+). (post-MVP) (unit + it)
+- [x] **C10.11** User-codec extension point for application-supplied types.
   (post-MVP) (unit + it)
 
 ## Phase 11 -- Extended query protocol (pg-java-core)
