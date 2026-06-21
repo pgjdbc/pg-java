@@ -1,0 +1,33 @@
+package com.jackdb.pgjava.jdbc;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.jackdb.pgjava.protocol.Oids;
+import java.sql.Types;
+import org.junit.jupiter.api.Test;
+
+class PgTypesTest {
+
+    @Test
+    void mapsScalarTypes() {
+        assertEquals(Types.INTEGER, PgTypes.sqlType(Oids.INT4));
+        assertEquals(Types.BIGINT, PgTypes.sqlType(Oids.INT8));
+        assertEquals(Types.TIMESTAMP, PgTypes.sqlType(Oids.TIMESTAMP));
+    }
+
+    @Test
+    void recognizesArrayTypes() {
+        assertEquals(Types.ARRAY, PgTypes.sqlType(Oids.INT4_ARRAY));
+        assertEquals(Types.ARRAY, PgTypes.sqlType(Oids.TIMESTAMP_ARRAY));
+        assertEquals(Oids.INT4, PgTypes.arrayElementOid(Oids.INT4_ARRAY));
+        assertEquals(Oids.TEXT, PgTypes.arrayElementOid(Oids.TEXT_ARRAY));
+        assertEquals(Oids.UNSPECIFIED, PgTypes.arrayElementOid(Oids.INT4));
+    }
+
+    @Test
+    void namesArraysAndRanges() {
+        assertEquals("_int4", PgTypes.typeName(Oids.INT4_ARRAY));
+        assertEquals("int4range", PgTypes.typeName(Oids.INT4RANGE));
+        assertEquals("tstzmultirange", PgTypes.typeName(Oids.TSTZMULTIRANGE));
+    }
+}
