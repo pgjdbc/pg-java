@@ -620,7 +620,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 14 -- Cancellation and timeouts (pg-java-core)
 
-- [ ] **C14.1** Out-of-band cancellation, **keyed to the negotiated protocol**:
+- [x] **C14.1** Out-of-band cancellation, **keyed to the negotiated protocol**:
   3.0 sends a fixed 4-byte secret, 3.2 sends the variable-length secret, and an
   opaque middleware key is sent as preserved raw bytes (never reinterpreted). A
   side connection sends `CancelRequest` and gets no reply; the driver continues
@@ -628,7 +628,7 @@ driver exists after the first few items; later slices are post-MVP.
   authoritative even if the cancel connection fails), and handles the race where
   the cancel arrives after the query already completed. Cancel connect/socket
   timeouts. (it)
-- [ ] **C14.2** Client query/statement timeout (distinct from server
+- [x] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
 
