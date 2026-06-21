@@ -5,6 +5,7 @@ import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
+import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,6 +13,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLWarning;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -295,26 +297,55 @@ public class PgStatement implements Statement {
         }
     }
 
-    // -- Batch (wired in C23.13). --
+    // -- Batch (non-pipelined: each entry runs as its own statement, C23.13). --
+
+    private final List<String> sqlBatch = new ArrayList<>();
 
     @Override
     public void addBatch(String sql) throws SQLException {
-        throw new SQLFeatureNotSupportedException("batch execution is not yet supported");
+        checkOpen();
+        sqlBatch.add(sql);
     }
 
     @Override
     public void clearBatch() throws SQLException {
-        throw new SQLFeatureNotSupportedException("batch execution is not yet supported");
+        checkOpen();
+        sqlBatch.clear();
     }
 
     @Override
     public int[] executeBatch() throws SQLException {
-        throw new SQLFeatureNotSupportedException("batch execution is not yet supported");
+        long[] counts = executeLargeBatch();
+        int[] result = new int[counts.length];
+        for (int i = 0; i < counts.length; i++) {
+            result[i] = (int) counts[i];
+        }
+        return result;
     }
 
     @Override
     public long[] executeLargeBatch() throws SQLException {
-        throw new SQLFeatureNotSupportedException("batch execution is not yet supported");
+        checkOpen();
+        long[] counts = new long[sqlBatch.size()];
+        for (int i = 0; i < sqlBatch.size(); i++) {
+            try {
+                if (execute(sqlBatch.get(i))) {
+                    closeCurrentResult();
+                    throw batchFailure(
+                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                }
+                counts[i] = updateCount;
+            } catch (SQLException e) {
+                throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+            }
+        }
+        sqlBatch.clear();
+        return counts;
+    }
+
+    /** Builds a {@link BatchUpdateException} carrying the counts of the entries that succeeded. */
+    static BatchUpdateException batchFailure(String message, String sqlState, long[] counts, Throwable cause) {
+        return new BatchUpdateException(message, sqlState, 0, counts, cause);
     }
 
     // -- Configuration. --

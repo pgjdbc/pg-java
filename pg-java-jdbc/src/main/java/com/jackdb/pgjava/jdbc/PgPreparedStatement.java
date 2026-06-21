@@ -461,10 +461,57 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
         throw new SQLFeatureNotSupportedException("setSQLXML is not supported");
     }
 
-    // -- Batch (wired in C23.13). --
+    // -- Batch: each entry is a parameter snapshot replayed as an update (C23.13). --
+
+    private final List<Object[]> parameterBatch = new ArrayList<>();
 
     @Override
     public void addBatch() throws SQLException {
-        throw new SQLFeatureNotSupportedException("batch execution is not yet supported");
+        checkOpen();
+        parameterBatch.add(boundParameters().toArray());
+    }
+
+    @Override
+    public void addBatch(String sql) throws SQLException {
+        throw new SQLException("cannot add arbitrary SQL to a PreparedStatement batch");
+    }
+
+    @Override
+    public void clearBatch() throws SQLException {
+        checkOpen();
+        parameterBatch.clear();
+    }
+
+    @Override
+    public long[] executeLargeBatch() throws SQLException {
+        checkOpen();
+        long[] counts = new long[parameterBatch.size()];
+        for (int i = 0; i < parameterBatch.size(); i++) {
+            Object[] snapshot = parameterBatch.get(i);
+            System.arraycopy(snapshot, 0, parameters, 0, snapshot.length);
+            Arrays.fill(bound, true);
+            try {
+                if (execute()) {
+                    closeCurrentResult();
+                    throw PgStatement.batchFailure(
+                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                }
+                counts[i] = updateCount;
+            } catch (SQLException e) {
+                throw PgStatement.batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+            }
+        }
+        parameterBatch.clear();
+        return counts;
+    }
+
+    @Override
+    public int[] executeBatch() throws SQLException {
+        long[] counts = executeLargeBatch();
+        int[] result = new int[counts.length];
+        for (int i = 0; i < counts.length; i++) {
+            result[i] = (int) counts[i];
+        }
+        return result;
     }
 }
