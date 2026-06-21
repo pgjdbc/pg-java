@@ -588,15 +588,15 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 11 -- Extended query protocol (pg-java-core)
 
-- [ ] **C11.1** Parameterized query via unnamed statement/portal fast path;
+- [x] **C11.1** Parameterized query via unnamed statement/portal fast path;
   parameter encoding/typing; reuse the pull cursor; query-mode knob (ADR-0012).
   (unit + it)
-- [ ] **C11.2** Portals + fetch size: bounded `Execute` + `PortalSuspended`
+- [x] **C11.2** Portals + fetch size: bounded `Execute` + `PortalSuspended`
   resumption, under the same cursor. (unit + it)
-- [ ] **C11.3** Result format policy (binary vs text per type/column). (unit + it)
+- [x] **C11.3** Result format policy (binary vs text per type/column). (unit + it)
 - [ ] **C11.4** Pipelining / batched extended messages with error-boundary
   semantics. (epic) (unit + it)
-- [ ] **C11.5** API-review checkpoint (ADR-0006). (no tests)
+- [x] **C11.5** API-review checkpoint (ADR-0006). (no tests)
 
 ## Phase 12 -- Prepared statements and cache (pg-java-core)
 
