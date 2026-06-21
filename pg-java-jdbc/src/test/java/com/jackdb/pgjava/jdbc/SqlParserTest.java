@@ -105,6 +105,13 @@ class SqlParserTest {
     }
 
     @Test
+    void statementModeLeavesQuestionMarksAlone() {
+        ParsedSql p = SqlParser.parse("select {fn ifnull(a, b)} where x = ?", true, false);
+        assertEquals("select coalesce(a, b) where x = ?", p.nativeSql());
+        assertEquals(0, p.parameterCount());
+    }
+
+    @Test
     void detectsMultipleStatements() {
         assertTrue(parse("select 1; select 2").multiStatement());
         assertFalse(parse("select 1;").multiStatement());

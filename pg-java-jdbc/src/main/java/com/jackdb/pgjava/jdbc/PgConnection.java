@@ -79,8 +79,7 @@ public final class PgConnection implements Connection {
     public Statement createStatement(int resultSetType, int resultSetConcurrency, int resultSetHoldability)
             throws SQLException {
         checkOpen();
-        // Wired to PgStatement in C23.6.
-        throw new SQLFeatureNotSupportedException("statements are not yet supported");
+        return new PgStatement(this, resultSetType, resultSetConcurrency);
     }
 
     @Override

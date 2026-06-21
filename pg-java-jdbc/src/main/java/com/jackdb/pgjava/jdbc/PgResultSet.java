@@ -56,6 +56,7 @@ final class PgResultSet implements ResultSet {
     private boolean afterLast;
     private boolean lastWasNull;
     private int fetchSize;
+    private int maxRows;
 
     PgResultSet(Statement statement, PgResultStream stream) {
         this.statement = statement;
@@ -69,6 +70,11 @@ final class PgResultSet implements ResultSet {
     public boolean next() throws SQLException {
         if (closed) {
             throw new SQLException("result set is closed");
+        }
+        if (maxRows > 0 && rowNumber >= maxRows) {
+            currentRow = null;
+            afterLast = true;
+            return false; // honor Statement.setMaxRows; remaining rows drain on close()
         }
         try {
             boolean hasRow = stream.next();
@@ -576,6 +582,11 @@ final class PgResultSet implements ResultSet {
             throw new SQLException("fetch size must be >= 0");
         }
         this.fetchSize = rows;
+    }
+
+    /** Caps the number of rows {@link #next()} will surface (from {@code Statement.setMaxRows}). */
+    void setMaxRows(int rows) {
+        this.maxRows = rows;
     }
 
     @Override

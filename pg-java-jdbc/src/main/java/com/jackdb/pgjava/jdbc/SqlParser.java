@@ -33,12 +33,21 @@ public final class SqlParser {
             Map.entry("locate", "position"));
 
     public static ParsedSql parse(String jdbcSql, boolean escapeProcessing) {
+        return parse(jdbcSql, escapeProcessing, true);
+    }
+
+    /**
+     * Rewrites {@code jdbcSql}. With {@code replacePlaceholders} false (the {@link java.sql.Statement}
+     * path) a {@code ?} is left verbatim, since a plain statement has no parameters; only escape
+     * clauses are expanded.
+     */
+    public static ParsedSql parse(String jdbcSql, boolean escapeProcessing, boolean replacePlaceholders) {
         if (jdbcSql == null) {
             throw new IllegalArgumentException("sql is null");
         }
         StringBuilder out = new StringBuilder(jdbcSql.length() + 16);
-        int[] state = new int[] {0, 0}; // [paramCount, topLevelStatementParts]
-        lex(jdbcSql, 0, jdbcSql.length(), out, state, escapeProcessing, false);
+        int[] state = new int[] {0, 0}; // [paramCount, unused]
+        lex(jdbcSql, 0, jdbcSql.length(), out, state, escapeProcessing, replacePlaceholders, false);
         boolean multi = hasTrailingStatement(jdbcSql);
         return new ParsedSql(out.toString(), state[0], multi);
     }
@@ -49,7 +58,14 @@ public final class SqlParser {
      * {@code end}, or the position of a top-level {@code '}'} when {@code stopAtCloseBrace} is set.
      */
     private static int lex(
-            String sql, int start, int end, StringBuilder out, int[] state, boolean escape, boolean stopAtCloseBrace) {
+            String sql,
+            int start,
+            int end,
+            StringBuilder out,
+            int[] state,
+            boolean escape,
+            boolean replace,
+            boolean stopAtCloseBrace) {
         int i = start;
         while (i < end) {
             char c = sql.charAt(i);
@@ -74,7 +90,10 @@ public final class SqlParser {
                 }
                 case '$' -> i = copyDollarQuote(sql, i, end, out);
                 case '?' -> {
-                    if (i + 1 < end && sql.charAt(i + 1) == '?') {
+                    if (!replace) {
+                        out.append('?');
+                        i++;
+                    } else if (i + 1 < end && sql.charAt(i + 1) == '?') {
                         out.append('?'); // ?? is an escaped literal question mark (operator use)
                         i += 2;
                     } else {
@@ -84,7 +103,7 @@ public final class SqlParser {
                 }
                 case '{' -> {
                     if (escape) {
-                        i = expandEscape(sql, i, end, out, state);
+                        i = expandEscape(sql, i, end, out, state, replace);
                     } else {
                         out.append(c);
                         i++;
@@ -245,7 +264,7 @@ public final class SqlParser {
      * Expands a JDBC escape clause beginning at the {@code '{'} at {@code i}; returns the index
      * past the matching {@code '}'}.
      */
-    private static int expandEscape(String sql, int i, int end, StringBuilder out, int[] state) {
+    private static int expandEscape(String sql, int i, int end, StringBuilder out, int[] state, boolean replace) {
         int j = i + 1;
         while (j < end && Character.isWhitespace(sql.charAt(j))) {
             j++;
@@ -284,7 +303,7 @@ public final class SqlParser {
         }
 
         StringBuilder body = new StringBuilder();
-        int after = lex(sql, bodyStart, end, body, state, true, true);
+        int after = lex(sql, bodyStart, end, body, state, true, replace, true);
         out.append(prefix).append(fn ? translateFn(body.toString()) : body.toString()).append(suffix);
         return after < end ? after + 1 : end; // consume the closing '}'
     }
