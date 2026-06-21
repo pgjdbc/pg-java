@@ -37,6 +37,7 @@ public final class PgConnectionConfig {
     private final int defaultFetchSize;
     private final int prepareThreshold;
     private final int preparedStatementCacheQueries;
+    private final Autosave autosave;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -64,6 +65,7 @@ public final class PgConnectionConfig {
         this.defaultFetchSize = builder.defaultFetchSize;
         this.prepareThreshold = builder.prepareThreshold;
         this.preparedStatementCacheQueries = builder.preparedStatementCacheQueries;
+        this.autosave = builder.autosave;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -163,6 +165,11 @@ public final class PgConnectionConfig {
         return preparedStatementCacheQueries;
     }
 
+    /** The autosave mode for statements inside an explicit transaction (default never). */
+    public Autosave autosave() {
+        return autosave;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -225,6 +232,7 @@ public final class PgConnectionConfig {
         private int defaultFetchSize;
         private int prepareThreshold = 5;
         private int preparedStatementCacheQueries = 256;
+        private Autosave autosave = Autosave.NEVER;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -349,6 +357,11 @@ public final class PgConnectionConfig {
                 throw new PgConfigurationException("preparedStatementCacheQueries must be >= 0");
             }
             this.preparedStatementCacheQueries = preparedStatementCacheQueries;
+            return this;
+        }
+
+        public Builder autosave(Autosave autosave) {
+            this.autosave = autosave != null ? autosave : Autosave.NEVER;
             return this;
         }
 

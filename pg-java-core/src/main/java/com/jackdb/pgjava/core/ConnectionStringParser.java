@@ -262,6 +262,10 @@ public final class ConnectionStringParser {
         if (cacheQueries != null) {
             builder.preparedStatementCacheQueries(parseNonNegativeInt("preparedStatementCacheQueries", cacheQueries));
         }
+        String autosave = params.get("autosave");
+        if (autosave != null) {
+            builder.autosave(Autosave.fromString(autosave));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -317,6 +321,7 @@ public final class ConnectionStringParser {
             "defaultRowFetchSize",
             "prepareThreshold",
             "preparedStatementCacheQueries",
+            "autosave",
             "protocolVersion",
             "connect_timeout",
             "options");
