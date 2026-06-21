@@ -678,7 +678,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 22 -- Observability, resilience, core modularization (pg-java-core)
 
-- [ ] **C22.1** SLF4J-API logging across connect/auth/query/error; secrets never
+- [x] **C22.1** SLF4J-API logging across connect/auth/query/error; secrets never
   logged; URLs redacted. (unit)
 - [ ] **C22.2** Tracing/metrics adapters over the event SPI (optional side
   modules). (unit)

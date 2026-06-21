@@ -23,6 +23,7 @@
     <modules>
         <module>pg-java-protocol</module>
         <module>pg-java-core</module>
+        <module>pg-java-jdbc</module>
     </modules>
 
     <properties>
