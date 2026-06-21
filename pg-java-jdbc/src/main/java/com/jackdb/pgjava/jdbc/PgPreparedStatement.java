@@ -147,6 +147,17 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
+        // The connection is idle after Describe: resolve any user-defined result types now so the
+        // first execute decodes them (mirrors the warm-up the result set does on close).
+        if (resultMetadata != null) {
+            for (int i = 1; i <= resultMetadata.columnCount(); i++) {
+                try {
+                    core.resolveType(resultMetadata.column(i).typeOid());
+                } catch (RuntimeException ignored) {
+                    // best-effort; decoding still works via the text fallback
+                }
+            }
+        }
         described = true;
     }
 

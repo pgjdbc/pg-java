@@ -1,8 +1,10 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
@@ -102,6 +104,33 @@ final class PgResultSet implements ResultSet {
             stream.close();
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
+        }
+        warmUpUserTypes();
+    }
+
+    /**
+     * After the cursor closes (the connection is now idle), resolve any unknown column type OIDs so
+     * a subsequent query decodes user-defined enums/domains/composites instead of falling back to
+     * text. Resolution runs catalog queries, so it is confined to the autocommit/idle case to avoid
+     * injecting reads into a caller's explicit transaction; resolved types are cached per connection.
+     */
+    private void warmUpUserTypes() {
+        if (!(statement instanceof PgStatement pg)) {
+            return;
+        }
+        CoreConnection core = pg.core;
+        if (!core.isOpen()
+                || core.isBroken()
+                || !core.isAutoCommit()
+                || core.transactionStatus() != TransactionStatus.IDLE) {
+            return;
+        }
+        for (int i = 1; i <= metadata.columnCount(); i++) {
+            try {
+                core.resolveType(metadata.column(i).typeOid());
+            } catch (RuntimeException ignored) {
+                // best-effort warm-up; decoding still works via the text fallback
+            }
         }
     }
 
