@@ -254,6 +254,14 @@ public final class ConnectionStringParser {
         if (fetchSize != null) {
             builder.defaultFetchSize(parseFetchSize(fetchSize));
         }
+        String prepareThreshold = params.get("prepareThreshold");
+        if (prepareThreshold != null) {
+            builder.prepareThreshold(parseNonNegativeInt("prepareThreshold", prepareThreshold));
+        }
+        String cacheQueries = params.get("preparedStatementCacheQueries");
+        if (cacheQueries != null) {
+            builder.preparedStatementCacheQueries(parseNonNegativeInt("preparedStatementCacheQueries", cacheQueries));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -307,6 +315,8 @@ public final class ConnectionStringParser {
             "stringtype",
             "preferQueryMode",
             "defaultRowFetchSize",
+            "prepareThreshold",
+            "preparedStatementCacheQueries",
             "protocolVersion",
             "connect_timeout",
             "options");
@@ -359,6 +369,18 @@ public final class ConnectionStringParser {
 
     private static void putIfAbsent(Map<String, String> params, String key, String value) {
         params.putIfAbsent(key, value);
+    }
+
+    private static int parseNonNegativeInt(String name, String value) {
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            if (parsed < 0) {
+                throw new PgConfigurationException(name + " must be >= 0: " + value);
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new PgConfigurationException("invalid " + name + ": " + value, e);
+        }
     }
 
     private static int parseFetchSize(String value) {

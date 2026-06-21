@@ -35,6 +35,8 @@ public final class PgConnectionConfig {
     private final StringType stringType;
     private final QueryMode queryMode;
     private final int defaultFetchSize;
+    private final int prepareThreshold;
+    private final int preparedStatementCacheQueries;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -60,6 +62,8 @@ public final class PgConnectionConfig {
         this.stringType = builder.stringType;
         this.queryMode = builder.queryMode;
         this.defaultFetchSize = builder.defaultFetchSize;
+        this.prepareThreshold = builder.prepareThreshold;
+        this.preparedStatementCacheQueries = builder.preparedStatementCacheQueries;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -149,6 +153,16 @@ public final class PgConnectionConfig {
         return defaultFetchSize;
     }
 
+    /** Server-prepare a statement after this many executions; 0 disables server-prepared statements. */
+    public int prepareThreshold() {
+        return prepareThreshold;
+    }
+
+    /** Max server-prepared statements cached per connection; 0 disables the cache. */
+    public int preparedStatementCacheQueries() {
+        return preparedStatementCacheQueries;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -209,6 +223,8 @@ public final class PgConnectionConfig {
         private StringType stringType = StringType.VARCHAR;
         private QueryMode queryMode = QueryMode.EXTENDED;
         private int defaultFetchSize;
+        private int prepareThreshold = 5;
+        private int preparedStatementCacheQueries = 256;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -317,6 +333,22 @@ public final class PgConnectionConfig {
                 throw new PgConfigurationException("defaultFetchSize must be >= 0");
             }
             this.defaultFetchSize = defaultFetchSize;
+            return this;
+        }
+
+        public Builder prepareThreshold(int prepareThreshold) {
+            if (prepareThreshold < 0) {
+                throw new PgConfigurationException("prepareThreshold must be >= 0");
+            }
+            this.prepareThreshold = prepareThreshold;
+            return this;
+        }
+
+        public Builder preparedStatementCacheQueries(int preparedStatementCacheQueries) {
+            if (preparedStatementCacheQueries < 0) {
+                throw new PgConfigurationException("preparedStatementCacheQueries must be >= 0");
+            }
+            this.preparedStatementCacheQueries = preparedStatementCacheQueries;
             return this;
         }
 
