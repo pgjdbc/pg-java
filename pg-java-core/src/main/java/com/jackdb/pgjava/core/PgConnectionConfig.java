@@ -33,6 +33,7 @@ public final class PgConnectionConfig {
     private final ChannelBindingMode channelBinding;
     private final RequireAuth requireAuth;
     private final StringType stringType;
+    private final QueryMode queryMode;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -56,6 +57,7 @@ public final class PgConnectionConfig {
         this.channelBinding = builder.channelBinding;
         this.requireAuth = builder.requireAuth;
         this.stringType = builder.stringType;
+        this.queryMode = builder.queryMode;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -135,6 +137,11 @@ public final class PgConnectionConfig {
         return stringType;
     }
 
+    /** The preferred query-protocol mode (default extended). */
+    public QueryMode queryMode() {
+        return queryMode;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -193,6 +200,7 @@ public final class PgConnectionConfig {
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
         private RequireAuth requireAuth;
         private StringType stringType = StringType.VARCHAR;
+        private QueryMode queryMode = QueryMode.EXTENDED;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -288,6 +296,11 @@ public final class PgConnectionConfig {
 
         public Builder stringType(StringType stringType) {
             this.stringType = stringType != null ? stringType : StringType.VARCHAR;
+            return this;
+        }
+
+        public Builder queryMode(QueryMode queryMode) {
+            this.queryMode = queryMode != null ? queryMode : QueryMode.EXTENDED;
             return this;
         }
 

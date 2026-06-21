@@ -4,11 +4,17 @@ import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
+import com.jackdb.pgjava.protocol.message.Bind;
+import com.jackdb.pgjava.protocol.message.Describe;
+import com.jackdb.pgjava.protocol.message.Execute;
+import com.jackdb.pgjava.protocol.message.Parse;
 import com.jackdb.pgjava.protocol.message.Query;
+import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -61,6 +67,33 @@ public final class CoreConnection implements AutoCloseable {
             return new SimpleQueryResultStream(this, sql);
         } catch (RuntimeException e) {
             // prime() drained to ReadyForQuery (server error) or broke the connection; either way unbusy it
+            busy = false;
+            throw e;
+        }
+    }
+
+    /**
+     * Runs a parameterized statement via the extended query protocol (unnamed statement and
+     * portal fast path, ADR-0012) and returns a pull-based result stream. Parameters are encoded
+     * by the registered codecs; the connection is busy until the stream is drained or closed.
+     */
+    public PgResultStream execute(String sql, List<Object> parameters) {
+        requireOpen();
+        if (busy) {
+            throw new PgException("connection is busy: drain or close the open result stream before the next query");
+        }
+        ParameterEncoder.Encoded encoded =
+                ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
+        channel.send(
+                new Parse("", sql, encoded.typeOids()),
+                new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), new int[0]),
+                Describe.portal(""),
+                Execute.unlimited(""),
+                Sync.instance());
+        busy = true;
+        try {
+            return new ExtendedQueryResultStream(this);
+        } catch (RuntimeException e) {
             busy = false;
             throw e;
         }

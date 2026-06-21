@@ -246,6 +246,10 @@ public final class ConnectionStringParser {
         if (stringType != null) {
             builder.stringType(StringType.fromString(stringType));
         }
+        String queryMode = params.get("preferQueryMode");
+        if (queryMode != null) {
+            builder.queryMode(QueryMode.fromString(queryMode));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -297,6 +301,7 @@ public final class ConnectionStringParser {
             "channel_binding",
             "require_auth",
             "stringtype",
+            "preferQueryMode",
             "protocolVersion",
             "connect_timeout",
             "options");
