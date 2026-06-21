@@ -4,12 +4,23 @@ import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
+import com.jackdb.pgjava.protocol.message.BackendMessage;
 import com.jackdb.pgjava.protocol.message.Bind;
+import com.jackdb.pgjava.protocol.message.Close;
 import com.jackdb.pgjava.protocol.message.Describe;
+import com.jackdb.pgjava.protocol.message.ErrorResponse;
 import com.jackdb.pgjava.protocol.message.Execute;
 import com.jackdb.pgjava.protocol.message.Flush;
+import com.jackdb.pgjava.protocol.message.NoData;
+import com.jackdb.pgjava.protocol.message.NoticeResponse;
+import com.jackdb.pgjava.protocol.message.NotificationResponse;
+import com.jackdb.pgjava.protocol.message.ParameterDescription;
+import com.jackdb.pgjava.protocol.message.ParameterStatus;
 import com.jackdb.pgjava.protocol.message.Parse;
+import com.jackdb.pgjava.protocol.message.ParseComplete;
 import com.jackdb.pgjava.protocol.message.Query;
+import com.jackdb.pgjava.protocol.message.ReadyForQuery;
+import com.jackdb.pgjava.protocol.message.RowDescription;
 import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
@@ -41,6 +52,7 @@ public final class CoreConnection implements AutoCloseable {
     private boolean open = true;
     private boolean busy;
     private boolean broken;
+    private int statementCounter;
 
     CoreConnection(
             WireChannel channel, PgConnectionConfig config, StartupResult startup, PgConnectionListener listener) {
@@ -112,6 +124,123 @@ public final class CoreConnection implements AutoCloseable {
         } catch (RuntimeException e) {
             busy = false;
             throw e;
+        }
+    }
+
+    /**
+     * Prepares a named server statement (ADR-0012): parses it once and describes it to capture the
+     * parameter type OIDs and result column metadata. Reusable via {@link CorePreparedStatement}.
+     */
+    public CorePreparedStatement prepare(String sql) {
+        requireOpen();
+        requireIdle();
+        String name = "pgjava_s" + (++statementCounter);
+        channel.send(new Parse(name, sql, new int[0]), Describe.statement(name), Sync.instance());
+        busy = true;
+        int[] parameterOids = new int[0];
+        RowMetadata resultMetadata = SimpleRowMetadata.EMPTY;
+        while (true) {
+            BackendMessage message = pullNonAsync();
+            switch (message) {
+                case ParseComplete ignored -> { /* parsed */ }
+                case ParameterDescription description -> parameterOids = description.parameterTypeOids();
+                case RowDescription description -> resultMetadata = SimpleRowMetadata.of(description);
+                case NoData ignored -> resultMetadata = SimpleRowMetadata.EMPTY;
+                case ErrorResponse error -> throw failSynchronousExchange(error);
+                case ReadyForQuery ready -> {
+                    onQueryComplete(ready.status());
+                    return new CorePreparedStatement(this, name, sql, parameterOids, resultMetadata);
+                }
+                default -> throw unexpectedSynchronous(message);
+            }
+        }
+    }
+
+    /** Binds and runs a prepared statement without re-parsing it (ADR-0012). */
+    PgResultStream executePrepared(CorePreparedStatement statement, List<Object> parameters, int fetchSize) {
+        requireOpen();
+        requireIdle();
+        ParameterEncoder.Encoded encoded =
+                ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
+        Bind bind = new Bind(
+                "", statement.name(), encoded.parameterFormatCodes(), encoded.values(),
+                resultFormatPolicy.forUnknownColumns());
+        if (fetchSize > 0) {
+            channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+        } else {
+            channel.send(bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+        }
+        busy = true;
+        try {
+            return new ExtendedQueryResultStream(this, fetchSize);
+        } catch (RuntimeException e) {
+            busy = false;
+            throw e;
+        }
+    }
+
+    /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */
+    void deallocate(CorePreparedStatement statement) {
+        if (!isOpen() || busy) {
+            return;
+        }
+        channel.send(Close.statement(statement.name()), Sync.instance());
+        busy = true;
+        try {
+            onQueryComplete(drainSynchronous());
+        } catch (RuntimeException e) {
+            markBroken();
+        }
+    }
+
+    /** Reads the next non-async backend message, marking broken on a socket failure. */
+    private BackendMessage pullNonAsync() {
+        while (true) {
+            BackendMessage message;
+            try {
+                message = channel.next();
+            } catch (PgException e) {
+                markBroken();
+                throw e;
+            }
+            switch (message) {
+                case NoticeResponse notice -> onNotice(ServerErrors.toNotice(notice.fields()));
+                case ParameterStatus status -> applyParameterStatus(status.name(), status.value());
+                case NotificationResponse notification ->
+                    onNotification(new PgNotification(
+                            notification.processId(), notification.channel(), notification.payload()));
+                default -> {
+                    return message;
+                }
+            }
+        }
+    }
+
+    /** Reads to ReadyForQuery (discarding intervening messages) and returns the transaction status. */
+    private TransactionStatus drainSynchronous() {
+        while (true) {
+            if (pullNonAsync() instanceof ReadyForQuery ready) {
+                return ready.status();
+            }
+        }
+    }
+
+    /** Drains to ReadyForQuery, releases the connection, and maps the server error to an exception. */
+    private PgException failSynchronousExchange(ErrorResponse error) {
+        PgServerMessage serverMessage = ServerErrors.toServerMessage(error.fields());
+        onQueryComplete(drainSynchronous());
+        return PgExceptions.fromServerMessage(serverMessage);
+    }
+
+    private PgException unexpectedSynchronous(BackendMessage message) {
+        markBroken();
+        return new PgConnectionException(
+                "unexpected message during prepared-statement exchange: " + message.getClass().getSimpleName());
+    }
+
+    private void requireIdle() {
+        if (busy) {
+            throw new PgException("connection is busy: drain or close the open result stream before the next query");
         }
     }
 
