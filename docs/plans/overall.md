@@ -684,7 +684,7 @@ driver exists after the first few items; later slices are post-MVP.
   modules). (unit)
 - [ ] **C22.3** Failure-injection/resilience tests; protocol-violation and
   resource-exhaustion hardening. (unit + it)
-- [ ] **C22.4** `module-info.java` for `pg-java-core`. (unit)
+- [x] **C22.4** `module-info.java` for `pg-java-core`. (unit)
 
 ## Phase 23 -- JDBC layer (pg-java-jdbc)
 
@@ -692,37 +692,37 @@ Lean first, breadth later. M5 = the walking skeleton (through C23.8); M6 adds
 production features; advanced items are explicitly later.
 
 - [x] **C23.1** Create the module; register in parent; depend on core. (no tests)
-- [ ] **C23.2** **SQL rewrite/parse layer** (before PreparedStatement): a real
+- [x] **C23.2** **SQL rewrite/parse layer** (before PreparedStatement): a real
   lexer handling single-quoted/escaped strings, double-quoted identifiers, line/
   block comments, dollar-quoted strings, `?` -> `$n` (skipping `?` in literals/
   comments/operators), casts like `?::uuid`, and JDBC escape syntax
   (`{fn ...}`, `{call ...}`, date/time literals, outer joins). (epic) (unit)
-- [ ] **C23.3** `java.sql.Driver` + auto-registration, `acceptsURL`,
+- [x] **C23.3** `java.sql.Driver` + auto-registration, `acceptsURL`,
   `getPropertyInfo`, URL/property -> core config (secret boundary, ADR-0010).
   (unit + it)
-- [ ] **C23.4** `Connection`: autocommit, isolation, read-only, close, isValid,
+- [x] **C23.4** `Connection`: autocommit, isolation, read-only, close, isValid,
   warnings, unwrap. (unit + it)
-- [ ] **C23.5** Simple `DataSource` (returns plain connections; no pool): JDBC
+- [x] **C23.5** Simple `DataSource` (returns plain connections; no pool): JDBC
   users expect a `DataSource` early, often before advanced metadata.
   `ConnectionPoolDataSource`/`XADataSource` stay later (C23.16). [MVP] (unit + it)
-- [ ] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, multiple results,
+- [x] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, multiple results,
   update counts, fetch size, max rows, escape processing. (unit + it)
-- [ ] **C23.7** Forward-only `ResultSet` + `ResultSetMetaData`: getXxx, wasNull,
+- [x] **C23.7** Forward-only `ResultSet` + `ResultSetMetaData`: getXxx, wasNull,
   conversions, single-value streams (`getBinaryStream`/`getCharacterStream`).
   (unit + it)
-- [ ] **C23.8** `PreparedStatement` (uses C23.2) + `ParameterMetaData`. **M5.**
+- [x] **C23.8** `PreparedStatement` (uses C23.2) + `ParameterMetaData`. **M5.**
   (unit + it)
-- [ ] **C23.9** JDBC <-> core type mapping (`getObject`/`setObject`,
+- [x] **C23.9** JDBC <-> core type mapping (`getObject`/`setObject`,
   `java.sql.Types`, java.time + legacy date/time, calendars). (unit + it)
-- [ ] **C23.10** `SQLException` mapping from `PgException` SQLSTATE classes;
+- [x] **C23.10** `SQLException` mapping from `PgException` SQLSTATE classes;
   warnings. (unit + it)
-- [ ] **C23.11** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
+- [x] **C23.11** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
   + it)
-- [ ] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type
+- [x] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type
   info). (unit + it)
-- [ ] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
+- [x] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
   once C11.4 lands). (unit + it)
-- [ ] **C23.14** `module-info.java` (requires `java.sql`). (unit)
+- [x] **C23.14** `module-info.java` (requires `java.sql`). (unit)
 - [ ] **C23.15** JDBC compliance / conformance suite **with a triage matrix**
   classifying every feature as: fully supported / supported-with-limitation /
   deliberately unsupported / deferred / not-applicable-to-PostgreSQL. Cover at
