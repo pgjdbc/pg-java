@@ -31,6 +31,7 @@ abstract class PullResultStream implements PgResultStream {
     private boolean readyForQuerySeen;
     private TransactionStatus finalStatus;
     private boolean closed;
+    private Runnable onCloseHook;
 
     protected PullResultStream(CoreConnection connection) {
         this.connection = connection;
@@ -112,6 +113,11 @@ abstract class PullResultStream implements PgResultStream {
         return summary;
     }
 
+    /** Registers an action to run when the stream is closed (used to cancel a query-timeout timer). */
+    final void onClose(Runnable action) {
+        this.onCloseHook = action;
+    }
+
     @Override
     public void close() {
         if (closed) {
@@ -119,14 +125,19 @@ abstract class PullResultStream implements PgResultStream {
         }
         closed = true;
         rowAvailable = false;
-        if (connection.isBroken()) {
-            return;
-        }
         try {
-            drainToReadyForQuery();
-            connection.onQueryComplete(finalStatus != null ? finalStatus : connection.transactionStatus());
-        } catch (RuntimeException e) {
-            connection.markBroken();
+            if (!connection.isBroken()) {
+                try {
+                    drainToReadyForQuery();
+                    connection.onQueryComplete(finalStatus != null ? finalStatus : connection.transactionStatus());
+                } catch (RuntimeException e) {
+                    connection.markBroken();
+                }
+            }
+        } finally {
+            if (onCloseHook != null) {
+                onCloseHook.run();
+            }
         }
     }
 
