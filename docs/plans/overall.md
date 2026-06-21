@@ -608,13 +608,13 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 13 -- Transactions and session state (pg-java-core)
 
-- [ ] **C13.1** Transaction control: autocommit semantics (when to send `BEGIN`),
+- [x] **C13.1** Transaction control: autocommit semantics (when to send `BEGIN`),
   implicit transactions in multi-statement simple queries, commit/rollback,
   status from `ReadyForQuery`. (unit + it)
-- [ ] **C13.2** Failed-transaction state: reject most commands until rollback;
+- [x] **C13.2** Failed-transaction state: reject most commands until rollback;
   optional savepoint-based autosave/retry mode (for cached-plan failures). (unit
   + it)
-- [ ] **C13.3** Savepoints; isolation level and read-only timing
+- [x] **C13.3** Savepoints; isolation level and read-only timing
   (`BEGIN ...` vs `SET SESSION CHARACTERISTICS`); search_path/application_name.
   (unit + it)
 
