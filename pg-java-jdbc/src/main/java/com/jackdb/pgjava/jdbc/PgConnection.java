@@ -423,23 +423,23 @@ public final class PgConnection implements Connection {
     }
 
     @Override
-    public Clob createClob() throws SQLException {
-        throw new SQLFeatureNotSupportedException("createClob is not supported");
+    public Clob createClob() {
+        return new PgClob("");
     }
 
     @Override
-    public Blob createBlob() throws SQLException {
-        throw new SQLFeatureNotSupportedException("createBlob is not supported");
+    public Blob createBlob() {
+        return new PgBlob(new byte[0]);
     }
 
     @Override
-    public NClob createNClob() throws SQLException {
-        throw new SQLFeatureNotSupportedException("createNClob is not supported");
+    public NClob createNClob() {
+        return new PgClob("");
     }
 
     @Override
-    public SQLXML createSQLXML() throws SQLException {
-        throw new SQLFeatureNotSupportedException("createSQLXML is not supported");
+    public SQLXML createSQLXML() {
+        return new PgSQLXML(null);
     }
 
     @Override
@@ -448,8 +448,8 @@ public final class PgConnection implements Connection {
     }
 
     @Override
-    public Struct createStruct(String typeName, Object[] attributes) throws SQLException {
-        throw new SQLFeatureNotSupportedException("createStruct is not supported");
+    public Struct createStruct(String typeName, Object[] attributes) {
+        return new PgStruct(typeName, attributes);
     }
 
     // -- Client info. --

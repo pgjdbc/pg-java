@@ -751,32 +751,35 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Blob getBlob(int columnIndex) throws SQLException {
-        throw notSupported("getBlob");
+        byte[] bytes = getBytes(columnIndex);
+        return bytes == null ? null : new PgBlob(bytes);
     }
 
     @Override
     public Blob getBlob(String columnLabel) throws SQLException {
-        throw notSupported("getBlob");
+        return getBlob(findColumn(columnLabel));
     }
 
     @Override
     public Clob getClob(int columnIndex) throws SQLException {
-        throw notSupported("getClob");
+        String value = getString(columnIndex);
+        return value == null ? null : new PgClob(value);
     }
 
     @Override
     public Clob getClob(String columnLabel) throws SQLException {
-        throw notSupported("getClob");
+        return getClob(findColumn(columnLabel));
     }
 
     @Override
     public NClob getNClob(int columnIndex) throws SQLException {
-        throw notSupported("getNClob");
+        String value = getString(columnIndex);
+        return value == null ? null : new PgClob(value);
     }
 
     @Override
     public NClob getNClob(String columnLabel) throws SQLException {
-        throw notSupported("getNClob");
+        return getNClob(findColumn(columnLabel));
     }
 
     @Override
@@ -818,12 +821,13 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public SQLXML getSQLXML(int columnIndex) throws SQLException {
-        throw notSupported("getSQLXML");
+        String value = getString(columnIndex);
+        return value == null ? null : new PgSQLXML(value);
     }
 
     @Override
     public SQLXML getSQLXML(String columnLabel) throws SQLException {
-        throw notSupported("getSQLXML");
+        return getSQLXML(findColumn(columnLabel));
     }
 
     // -- Updaters: all unsupported (read-only result set). --

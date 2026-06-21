@@ -196,6 +196,9 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
             case Timestamp ts -> ts.toLocalDateTime();
             case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
             case URL u -> u.toString();
+            case java.sql.Blob b -> b.getBytes(1, (int) b.length());
+            case java.sql.Clob c -> c.getSubString(1, (int) c.length());
+            case java.sql.SQLXML x -> x.getString();
             case Reader r -> readAll(r);
             case InputStream in -> readAll(in);
             default -> value;
@@ -414,7 +417,7 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
 
     @Override
     public void setBlob(int parameterIndex, Blob x) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setBlob is not supported");
+        bind(parameterIndex, x == null ? null : x.getBytes(1, (int) x.length()));
     }
 
     @Override
@@ -429,7 +432,7 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
 
     @Override
     public void setClob(int parameterIndex, Clob x) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setClob is not supported");
+        bind(parameterIndex, x == null ? null : x.getSubString(1, (int) x.length()));
     }
 
     @Override
@@ -444,7 +447,7 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
 
     @Override
     public void setNClob(int parameterIndex, NClob value) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setNClob is not supported");
+        setClob(parameterIndex, value);
     }
 
     @Override
@@ -469,7 +472,7 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
 
     @Override
     public void setSQLXML(int parameterIndex, SQLXML xmlObject) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setSQLXML is not supported");
+        bind(parameterIndex, xmlObject == null ? null : xmlObject.getString());
     }
 
     // -- Batch: each entry is a parameter snapshot replayed as an update (C23.13). --
