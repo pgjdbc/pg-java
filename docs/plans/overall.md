@@ -600,9 +600,9 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 12 -- Prepared statements and cache (pg-java-core)
 
-- [ ] **C12.1** Prepared statement objects (named); Describe for param/result
+- [x] **C12.1** Prepared statement objects (named); Describe for param/result
   metadata; reuse. (unit + it)
-- [ ] **C12.2** prepareThreshold + cache (search_path-sensitive key, memory
+- [x] **C12.2** prepareThreshold + cache (search_path-sensitive key, memory
   budget, disable mode, unnamed path); transparent re-prepare on 0A000. (epic)
   (unit + it)
 
