@@ -38,6 +38,8 @@ public final class PgConnectionConfig {
     private final int prepareThreshold;
     private final int preparedStatementCacheQueries;
     private final Autosave autosave;
+    private final TargetServerType targetServerType;
+    private final boolean loadBalanceHosts;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -66,6 +68,8 @@ public final class PgConnectionConfig {
         this.prepareThreshold = builder.prepareThreshold;
         this.preparedStatementCacheQueries = builder.preparedStatementCacheQueries;
         this.autosave = builder.autosave;
+        this.targetServerType = builder.targetServerType;
+        this.loadBalanceHosts = builder.loadBalanceHosts;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -170,6 +174,16 @@ public final class PgConnectionConfig {
         return autosave;
     }
 
+    /** Which server (by read-only state) to select among multiple hosts (default any). */
+    public TargetServerType targetServerType() {
+        return targetServerType;
+    }
+
+    /** Whether to try the configured hosts in a random order to spread load (default false). */
+    public boolean loadBalanceHosts() {
+        return loadBalanceHosts;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -233,6 +247,8 @@ public final class PgConnectionConfig {
         private int prepareThreshold = 5;
         private int preparedStatementCacheQueries = 256;
         private Autosave autosave = Autosave.NEVER;
+        private TargetServerType targetServerType = TargetServerType.ANY;
+        private boolean loadBalanceHosts;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -372,6 +388,16 @@ public final class PgConnectionConfig {
          * on session state (named prepared statements, LISTEN/NOTIFY, session GUCs spanning
          * statements, advisory locks, WITH HOLD cursors) remain unavailable under such poolers.
          */
+        public Builder targetServerType(TargetServerType targetServerType) {
+            this.targetServerType = targetServerType != null ? targetServerType : TargetServerType.ANY;
+            return this;
+        }
+
+        public Builder loadBalanceHosts(boolean loadBalanceHosts) {
+            this.loadBalanceHosts = loadBalanceHosts;
+            return this;
+        }
+
         public Builder poolerCompatible() {
             this.queryMode = QueryMode.UNNAMED_ONLY;
             this.prepareThreshold = 0;

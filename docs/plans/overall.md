@@ -663,7 +663,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 19 -- Large objects (pg-java-core, deferrable)
 
-- [ ] **C19.1** `lo_*` fastpath API. (unit + it)
+- [x] **C19.1** `lo_*` fastpath API. (unit + it)
 
 ## Phase 20 -- Multi-host and failover (pg-java-core)
 

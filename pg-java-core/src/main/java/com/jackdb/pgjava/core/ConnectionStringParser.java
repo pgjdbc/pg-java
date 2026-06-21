@@ -266,6 +266,14 @@ public final class ConnectionStringParser {
         if (autosave != null) {
             builder.autosave(Autosave.fromString(autosave));
         }
+        String targetServerType = firstNonNull(params.get("targetServerType"), env.get("PGTARGETSESSIONATTRS"));
+        if (targetServerType != null) {
+            builder.targetServerType(TargetServerType.fromString(targetServerType));
+        }
+        String loadBalance = params.get("loadBalanceHosts");
+        if (loadBalance != null) {
+            builder.loadBalanceHosts(isTruthy(loadBalance));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -322,6 +330,8 @@ public final class ConnectionStringParser {
             "prepareThreshold",
             "preparedStatementCacheQueries",
             "autosave",
+            "targetServerType",
+            "loadBalanceHosts",
             "protocolVersion",
             "connect_timeout",
             "options");

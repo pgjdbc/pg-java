@@ -5,6 +5,8 @@ import com.jackdb.pgjava.core.auth.StandardAuthenticator;
 import com.jackdb.pgjava.core.transport.SocketTransport;
 import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.core.transport.UnixSocketTransport;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -17,9 +19,10 @@ import java.util.List;
  * plaintext; {@code allow} tries plaintext first and falls back to TLS; {@code require} and
  * the verify modes demand TLS and fail closed if it cannot be established.
  *
- * <p>Multi-host connection strings parse but are rejected here until multi-host support
- * lands (Phase 20). A host that is empty or an absolute path uses a Unix-domain socket
- * (always plaintext: a local socket needs no transport encryption).
+ * <p>With multiple hosts it tries them in order (or shuffled when load-balancing) and fails
+ * over on a connect error, honoring {@code targetServerType} (Phase 20). A host that is empty
+ * or an absolute path uses a Unix-domain socket (always plaintext: a local socket needs no
+ * transport encryption).
  */
 public final class PgConnections {
 
@@ -31,10 +34,52 @@ public final class PgConnections {
 
     public static CoreConnection connect(
             PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
-        if (config.isMultiHost()) {
-            throw new PgConfigurationException("connecting with more than one host is not yet supported (Phase 20)");
+        List<HostAndPort> hosts = orderedHosts(config);
+        TargetServerType target = config.targetServerType();
+        // Preferred types make two passes: the preferred server type, then any server.
+        boolean[] relaxedPasses = target.isPreferred() ? new boolean[] {false, true} : new boolean[] {false};
+        RuntimeException lastFailure = null;
+        for (boolean relaxed : relaxedPasses) {
+            for (HostAndPort host : hosts) {
+                CoreConnection connection = null;
+                try {
+                    connection = connectSingle(host, config, authenticator, listener);
+                    if (relaxed || target == TargetServerType.ANY || target.accepts(isServerReadOnly(connection))) {
+                        return connection;
+                    }
+                    connection.close(); // wrong server type for this pass; try the next host
+                } catch (RuntimeException e) {
+                    lastFailure = e;
+                    if (connection != null) {
+                        connection.close();
+                    }
+                }
+            }
         }
-        HostAndPort host = config.firstHost();
+        throw lastFailure != null
+                ? lastFailure
+                : new PgConnectionException("could not connect to any of " + hosts);
+    }
+
+    /** The hosts in connect order, shuffled when load-balancing is enabled. */
+    private static List<HostAndPort> orderedHosts(PgConnectionConfig config) {
+        List<HostAndPort> hosts = new ArrayList<>(config.hosts());
+        if (config.loadBalanceHosts() && hosts.size() > 1) {
+            Collections.shuffle(hosts);
+        }
+        return hosts;
+    }
+
+    /** Whether the connected server reports {@code transaction_read_only = on} (a standby). */
+    private static boolean isServerReadOnly(CoreConnection connection) {
+        try (PgResultStream stream = connection.execute("show transaction_read_only")) {
+            return stream.next() && "on".equalsIgnoreCase(stream.currentRow().getString(1));
+        }
+    }
+
+    /** Connects to a single host: selects the transport, negotiates TLS, runs startup. */
+    private static CoreConnection connectSingle(
+            HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
         if (isUnixSocket(host.host())) {
             Transport transport =
                     UnixSocketTransport.connect(UnixSocketTransport.postgresSocketPath(host.host(), host.port()));
