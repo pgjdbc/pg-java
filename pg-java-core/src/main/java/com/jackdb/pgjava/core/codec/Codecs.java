@@ -17,6 +17,7 @@ public final class Codecs {
         TemporalCodecs.register(registry);
         MiscCodecs.register(registry);
         RangeCodecs.register(registry);
+        ArrayCodecs.register(registry);
         return registry;
     }
 }
