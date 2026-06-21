@@ -70,17 +70,45 @@ public final class Oids {
     public static final int BIT = 1560;
     public static final int VARBIT = 1562;
 
-    // Commonly seen array OIDs (the _name form). Array support is post-MVP, but the
-    // OIDs are well-known and convenient to name here.
+    // Commonly seen array OIDs (the _name form). The element OID for each is resolved by
+    // ArrayCodecs; built-in array OIDs are global and stable.
     public static final int BOOL_ARRAY = 1000;
     public static final int BYTEA_ARRAY = 1001;
+    public static final int CHAR_ARRAY = 1002;
+    public static final int NAME_ARRAY = 1003;
     public static final int INT2_ARRAY = 1005;
     public static final int INT4_ARRAY = 1007;
     public static final int INT8_ARRAY = 1016;
     public static final int TEXT_ARRAY = 1009;
+    public static final int BPCHAR_ARRAY = 1014;
     public static final int VARCHAR_ARRAY = 1015;
     public static final int FLOAT4_ARRAY = 1021;
     public static final int FLOAT8_ARRAY = 1022;
+    public static final int OID_ARRAY = 1028;
     public static final int NUMERIC_ARRAY = 1231;
     public static final int UUID_ARRAY = 2951;
+    public static final int JSON_ARRAY = 199;
+    public static final int JSONB_ARRAY = 3807;
+    public static final int DATE_ARRAY = 1182;
+    public static final int TIME_ARRAY = 1183;
+    public static final int TIMETZ_ARRAY = 1270;
+    public static final int TIMESTAMP_ARRAY = 1115;
+    public static final int TIMESTAMPTZ_ARRAY = 1185;
+    public static final int INTERVAL_ARRAY = 1187;
+
+    // Range types (PG-builtin). The element ("subtype") OID is resolved by RangeCodecs.
+    public static final int INT4RANGE = 3904;
+    public static final int NUMRANGE = 3906;
+    public static final int TSRANGE = 3908;
+    public static final int TSTZRANGE = 3910;
+    public static final int DATERANGE = 3912;
+    public static final int INT8RANGE = 3926;
+
+    // Multirange types (PG14+).
+    public static final int INT4MULTIRANGE = 4451;
+    public static final int NUMMULTIRANGE = 4532;
+    public static final int TSMULTIRANGE = 4533;
+    public static final int TSTZMULTIRANGE = 4534;
+    public static final int DATEMULTIRANGE = 4535;
+    public static final int INT8MULTIRANGE = 4536;
 }
