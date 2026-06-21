@@ -1,0 +1,97 @@
+package com.jackdb.pgjava.jdbc;
+
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A JDBC {@link Array} over a core array value (C23.16 slice / type-system integration). The core
+ * array codec decodes a PostgreSQL array to a (possibly nested) {@link List}; this adapts it to
+ * {@code java.sql.Array}, exposing the element type from {@link PgTypes} and materializing the
+ * elements as a Java array (nested arrays for multi-dimensional values).
+ */
+final class PgArray implements Array {
+
+    private final List<?> elements;
+    private final int elementOid;
+
+    PgArray(List<?> elements, int elementOid) {
+        this.elements = elements;
+        this.elementOid = elementOid;
+    }
+
+    @Override
+    public String getBaseTypeName() {
+        return PgTypes.typeName(elementOid);
+    }
+
+    @Override
+    public int getBaseType() {
+        return PgTypes.sqlType(elementOid);
+    }
+
+    @Override
+    public Object getArray() {
+        return toArray(elements);
+    }
+
+    @Override
+    public Object getArray(Map<String, Class<?>> map) {
+        return getArray();
+    }
+
+    @Override
+    public Object getArray(long index, int count) throws SQLException {
+        return toArray(slice(index, count));
+    }
+
+    @Override
+    public Object getArray(long index, int count, Map<String, Class<?>> map) throws SQLException {
+        return getArray(index, count);
+    }
+
+    private List<?> slice(long index, int count) throws SQLException {
+        if (index < 1 || count < 0 || index - 1 + count > elements.size()) {
+            throw new SQLException("array slice out of range: index=" + index + ", count=" + count);
+        }
+        return elements.subList((int) (index - 1), (int) (index - 1) + count);
+    }
+
+    /** Materializes a (possibly nested) list to a Java array, recursing into nested lists. */
+    private static Object[] toArray(List<?> list) {
+        Object[] out = new Object[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            Object value = list.get(i);
+            out[i] = value instanceof List<?> nested ? toArray(nested) : value;
+        }
+        return out;
+    }
+
+    @Override
+    public ResultSet getResultSet() throws SQLException {
+        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+    }
+
+    @Override
+    public ResultSet getResultSet(Map<String, Class<?>> map) throws SQLException {
+        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+    }
+
+    @Override
+    public ResultSet getResultSet(long index, int count) throws SQLException {
+        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+    }
+
+    @Override
+    public ResultSet getResultSet(long index, int count, Map<String, Class<?>> map) throws SQLException {
+        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+    }
+
+    @Override
+    public void free() {
+        // nothing to release; the elements are an in-memory list
+    }
+}

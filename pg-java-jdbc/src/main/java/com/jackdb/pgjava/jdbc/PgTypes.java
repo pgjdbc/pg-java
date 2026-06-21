@@ -36,18 +36,40 @@ final class PgTypes {
             case Oids.BIT -> Types.BIT;
             case Oids.VARBIT -> Types.OTHER;
             case Oids.UUID -> Types.OTHER;
-            case Oids.BOOL_ARRAY,
-                    Oids.BYTEA_ARRAY,
-                    Oids.INT2_ARRAY,
-                    Oids.INT4_ARRAY,
-                    Oids.INT8_ARRAY,
-                    Oids.TEXT_ARRAY,
-                    Oids.VARCHAR_ARRAY,
-                    Oids.FLOAT4_ARRAY,
-                    Oids.FLOAT8_ARRAY,
-                    Oids.NUMERIC_ARRAY,
-                    Oids.UUID_ARRAY -> Types.ARRAY;
-            default -> Types.OTHER;
+            default -> arrayElementOid(oid) != Oids.UNSPECIFIED ? Types.ARRAY : Types.OTHER;
+        };
+    }
+
+    /**
+     * The element type OID for a built-in array OID, or {@link Oids#UNSPECIFIED} if {@code oid} is
+     * not a known array type. Used to recognize array columns and to describe their element type.
+     */
+    static int arrayElementOid(int oid) {
+        return switch (oid) {
+            case Oids.BOOL_ARRAY -> Oids.BOOL;
+            case Oids.BYTEA_ARRAY -> Oids.BYTEA;
+            case Oids.CHAR_ARRAY -> Oids.CHAR;
+            case Oids.NAME_ARRAY -> Oids.NAME;
+            case Oids.INT2_ARRAY -> Oids.INT2;
+            case Oids.INT4_ARRAY -> Oids.INT4;
+            case Oids.INT8_ARRAY -> Oids.INT8;
+            case Oids.OID_ARRAY -> Oids.OID;
+            case Oids.TEXT_ARRAY -> Oids.TEXT;
+            case Oids.BPCHAR_ARRAY -> Oids.BPCHAR;
+            case Oids.VARCHAR_ARRAY -> Oids.VARCHAR;
+            case Oids.FLOAT4_ARRAY -> Oids.FLOAT4;
+            case Oids.FLOAT8_ARRAY -> Oids.FLOAT8;
+            case Oids.NUMERIC_ARRAY -> Oids.NUMERIC;
+            case Oids.UUID_ARRAY -> Oids.UUID;
+            case Oids.JSON_ARRAY -> Oids.JSON;
+            case Oids.JSONB_ARRAY -> Oids.JSONB;
+            case Oids.DATE_ARRAY -> Oids.DATE;
+            case Oids.TIME_ARRAY -> Oids.TIME;
+            case Oids.TIMETZ_ARRAY -> Oids.TIMETZ;
+            case Oids.TIMESTAMP_ARRAY -> Oids.TIMESTAMP;
+            case Oids.TIMESTAMPTZ_ARRAY -> Oids.TIMESTAMPTZ;
+            case Oids.INTERVAL_ARRAY -> Oids.INTERVAL;
+            default -> Oids.UNSPECIFIED;
         };
     }
 
@@ -85,7 +107,22 @@ final class PgTypes {
             case Oids.MACADDR8 -> "macaddr8";
             case Oids.BIT -> "bit";
             case Oids.VARBIT -> "varbit";
-            default -> "unknown";
+            case Oids.INT4RANGE -> "int4range";
+            case Oids.INT8RANGE -> "int8range";
+            case Oids.NUMRANGE -> "numrange";
+            case Oids.DATERANGE -> "daterange";
+            case Oids.TSRANGE -> "tsrange";
+            case Oids.TSTZRANGE -> "tstzrange";
+            case Oids.INT4MULTIRANGE -> "int4multirange";
+            case Oids.INT8MULTIRANGE -> "int8multirange";
+            case Oids.NUMMULTIRANGE -> "nummultirange";
+            case Oids.DATEMULTIRANGE -> "datemultirange";
+            case Oids.TSMULTIRANGE -> "tsmultirange";
+            case Oids.TSTZMULTIRANGE -> "tstzmultirange";
+            default -> {
+                int element = arrayElementOid(oid);
+                yield element != Oids.UNSPECIFIED ? "_" + typeName(element) : "unknown";
+            }
         };
     }
 

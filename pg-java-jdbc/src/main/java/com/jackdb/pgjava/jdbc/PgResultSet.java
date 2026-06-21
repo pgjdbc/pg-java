@@ -32,6 +32,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -215,7 +216,12 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Object getObject(int columnIndex) throws SQLException {
-        return read(columnIndex, Row::getObject);
+        Object value = read(columnIndex, Row::getObject);
+        // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
+        if (value instanceof List<?> list && PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()) != 0) {
+            return new PgArray(list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+        }
+        return value;
     }
 
     @Override
@@ -746,12 +752,19 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Array getArray(int columnIndex) throws SQLException {
-        throw notSupported("getArray");
+        Object value = read(columnIndex, Row::getObject);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof List<?> list) {
+            return new PgArray(list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+        }
+        throw new SQLException("column " + columnIndex + " is not an array");
     }
 
     @Override
     public Array getArray(String columnLabel) throws SQLException {
-        throw notSupported("getArray");
+        return getArray(findColumn(columnLabel));
     }
 
     @Override
