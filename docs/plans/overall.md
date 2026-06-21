@@ -634,11 +634,11 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 15 -- Resource lifecycle (pg-java-core)
 
-- [ ] **C15.1** Close semantics: `close()` while a query/result stream is active;
+- [x] **C15.1** Close semantics: `close()` while a query/result stream is active;
   socket EOF mid-message; mark connection broken vs reusable. (unit + it)
-- [ ] **C15.2** Cleanup after failed auth/startup and after a protocol violation;
+- [x] **C15.2** Cleanup after failed auth/startup and after a protocol violation;
   leak detection policy; warning chain. (unit + it)
-- [ ] **C15.3** Connection reset/validate for external pools: `RESET ALL`,
+- [x] **C15.3** Connection reset/validate for external pools: `RESET ALL`,
   `DISCARD ALL` (rollback first; clears the prepared-statement cache), `SELECT 1`
   liveness, graceful `Terminate`. No built-in pool. (unit + it)
 

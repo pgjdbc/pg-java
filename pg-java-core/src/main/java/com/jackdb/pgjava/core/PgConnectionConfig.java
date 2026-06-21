@@ -365,6 +365,20 @@ public final class PgConnectionConfig {
             return this;
         }
 
+        /**
+         * Configures the connection for transaction-pooling middleware (PgBouncer and similar,
+         * ADR-0013): unnamed-only query mode with the named-statement cache disabled, so no
+         * server-side statement state accumulates across pooled transactions. Features that rely
+         * on session state (named prepared statements, LISTEN/NOTIFY, session GUCs spanning
+         * statements, advisory locks, WITH HOLD cursors) remain unavailable under such poolers.
+         */
+        public Builder poolerCompatible() {
+            this.queryMode = QueryMode.UNNAMED_ONLY;
+            this.prepareThreshold = 0;
+            this.preparedStatementCacheQueries = 0;
+            return this;
+        }
+
         public Builder connectTimeout(Duration connectTimeout) {
             this.connectTimeout = connectTimeout;
             return this;
