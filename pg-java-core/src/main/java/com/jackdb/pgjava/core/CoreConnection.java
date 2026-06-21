@@ -35,6 +35,7 @@ public final class CoreConnection implements AutoCloseable {
     private final Capabilities capabilities;
     private final Map<String, String> runtimeParameters;
     private final CodecRegistry codecs = Codecs.defaultRegistry();
+    private final ResultFormatPolicy resultFormatPolicy = ResultFormatPolicy.TEXT;
     private SessionState sessionState;
     private TransactionStatus transactionStatus;
     private boolean open = true;
@@ -96,7 +97,9 @@ public final class CoreConnection implements AutoCloseable {
         ParameterEncoder.Encoded encoded =
                 ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
         Parse parse = new Parse("", sql, encoded.typeOids());
-        Bind bind = new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), new int[0]);
+        // Unnamed fast path: result columns are not known until Describe, so use the uniform format.
+        int[] resultFormats = resultFormatPolicy.forUnknownColumns();
+        Bind bind = new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), resultFormats);
         if (fetchSize > 0) {
             // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
             channel.send(parse, bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
