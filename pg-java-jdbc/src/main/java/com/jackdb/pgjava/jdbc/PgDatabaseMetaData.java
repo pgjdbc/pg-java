@@ -1,10 +1,14 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.protocol.Oids;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.RowIdLifetime;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * {@link DatabaseMetaData} basics (C23.12): product/driver identification, identifier handling,
@@ -795,59 +799,189 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return false;
     }
 
-    // -- Catalog result sets (empty in this first cut; populated later, C23.16). --
+    // -- Catalog query plumbing (C23.16). --
+
+    /** Maps one row of a catalog query result into the JDBC column shape. */
+    private interface RowMapper {
+        Object[] map(ResultSet rs) throws SQLException;
+    }
+
+    /** Runs a parameterized catalog query and materializes its rows via {@code mapper}. */
+    private List<Object[]> query(String sql, List<Object> params, RowMapper mapper) throws SQLException {
+        List<Object[]> rows = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            for (int i = 0; i < params.size(); i++) {
+                ps.setObject(i + 1, params.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(mapper.map(rs));
+                }
+            }
+        }
+        return rows;
+    }
+
+    /** A null pattern matches everything; otherwise it is used as a SQL LIKE pattern. */
+    private static String pattern(String value) {
+        return value == null ? "%" : value;
+    }
+
+    private String catalogName() {
+        return connection.config().database();
+    }
+
+    // -- Catalog result sets (C23.16). --
 
     @Override
-    public ResultSet getTables(String catalog, String schemaPattern, String tableNamePattern, String[] types) {
-        return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", "TYPE_CAT", "TYPE_SCHEM",
+    public ResultSet getTables(String catalog, String schemaPattern, String tableNamePattern, String[] types)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, c.relname AS name, c.relkind AS kind, "
+                + "pg_catalog.obj_description(c.oid, 'pg_class') AS remarks "
+                + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname LIKE ? AND c.relname LIKE ? "
+                + "AND n.nspname NOT LIKE 'pg\\_temp%' AND n.nspname NOT LIKE 'pg\\_toast%' "
+                + "ORDER BY c.relkind, n.nspname, c.relname";
+        List<String> wanted = types == null ? null : List.of(types);
+        List<Object[]> rows = new ArrayList<>();
+        for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> {
+            String type = tableType(rs.getString("kind"));
+            return new Object[] {
+                catalogName(), rs.getString("schem"), rs.getString("name"), type, rs.getString("remarks"),
+                null, null, null, null, null
+            };
+        })) {
+            if (wanted == null || wanted.contains((String) row[3])) {
+                rows.add(row);
+            }
+        }
+        return ResultSets.of(
+                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", "TYPE_CAT", "TYPE_SCHEM",
                 "TYPE_NAME", "SELF_REFERENCING_COL_NAME", "REF_GENERATION");
+    }
+
+    private static String tableType(String relkind) {
+        return switch (relkind) {
+            case "r" -> "TABLE";
+            case "p" -> "PARTITIONED TABLE";
+            case "v" -> "VIEW";
+            case "m" -> "MATERIALIZED VIEW";
+            case "f" -> "FOREIGN TABLE";
+            default -> "TABLE";
+        };
     }
 
     @Override
     public ResultSet getColumns(
-            String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern) {
-        return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE",
-                "BUFFER_LENGTH", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS", "COLUMN_DEF",
-                "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE",
-                "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE", "IS_AUTOINCREMENT",
-                "IS_GENERATEDCOLUMN");
+            String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
+                + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
+                + "pg_catalog.format_type(a.atttypid, a.atttypmod) AS typname, "
+                + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
+                + "pg_catalog.col_description(c.oid, a.attnum) AS remarks, "
+                + "a.attidentity AS identity, a.attgenerated AS generated "
+                + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
+                + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
+                + "WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') "
+                + "AND n.nspname LIKE ? AND c.relname LIKE ? AND a.attname LIKE ? "
+                + "ORDER BY n.nspname, c.relname, a.attnum";
+        List<Object[]> rows = query(
+                sql,
+                List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)),
+                rs -> {
+                    int oid = rs.getInt("typid");
+                    int typmod = rs.getInt("typmod");
+                    boolean notNull = rs.getBoolean("notnull");
+                    boolean identity = !rs.getString("identity").isEmpty();
+                    boolean generated = !rs.getString("generated").isEmpty();
+                    return new Object[] {
+                        catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getString("col"),
+                        PgTypes.sqlType(oid), rs.getString("typname"), PgTypes.precision(oid, typmod), null,
+                        PgTypes.scale(oid, typmod), 10, notNull ? columnNoNulls : columnNullable,
+                        rs.getString("remarks"), rs.getString("def"), 0, 0, null, rs.getInt("ord"),
+                        notNull ? "NO" : "YES", null, null, null, null, identity ? "YES" : "NO",
+                        generated ? "YES" : "NO"
+                    };
+                });
+        return ResultSets.of(
+                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME",
+                "COLUMN_SIZE", "BUFFER_LENGTH", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS",
+                "COLUMN_DEF", "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION",
+                "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE",
+                "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN");
     }
 
     @Override
-    public ResultSet getSchemas() {
-        return ResultSets.empty("TABLE_SCHEM", "TABLE_CATALOG");
+    public ResultSet getSchemas() throws SQLException {
+        return getSchemas(null, null);
     }
 
     @Override
-    public ResultSet getSchemas(String catalog, String schemaPattern) {
-        return getSchemas();
+    public ResultSet getSchemas(String catalog, String schemaPattern) throws SQLException {
+        String sql = "SELECT nspname AS schem FROM pg_catalog.pg_namespace "
+                + "WHERE nspname LIKE ? AND nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%' "
+                + "ORDER BY nspname";
+        List<Object[]> rows =
+                query(sql, List.of(pattern(schemaPattern)), rs -> new Object[] {rs.getString("schem"), catalogName()});
+        return ResultSets.of(rows, "TABLE_SCHEM", "TABLE_CATALOG");
     }
 
     @Override
-    public ResultSet getCatalogs() {
-        return ResultSets.empty("TABLE_CAT");
+    public ResultSet getCatalogs() throws SQLException {
+        String sql = "SELECT datname FROM pg_catalog.pg_database "
+                + "WHERE datallowconn AND NOT datistemplate ORDER BY datname";
+        List<Object[]> rows = query(sql, List.of(), rs -> new Object[] {rs.getString("datname")});
+        return ResultSets.of(rows, "TABLE_CAT");
     }
 
     @Override
     public ResultSet getTableTypes() {
-        return ResultSets.empty("TABLE_TYPE");
+        List<Object[]> rows = new ArrayList<>();
+        for (String type : new String[] {
+            "FOREIGN TABLE", "MATERIALIZED VIEW", "PARTITIONED TABLE", "TABLE", "VIEW"
+        }) {
+            rows.add(new Object[] {type});
+        }
+        return ResultSets.of(rows, "TABLE_TYPE");
     }
 
     @Override
-    public ResultSet getPrimaryKeys(String catalog, String schema, String table) {
-        return ResultSets.empty("TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME");
+    public ResultSet getPrimaryKeys(String catalog, String schema, String table) throws SQLException {
+        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, k.ord AS seq, ci.relname AS pk "
+                + "FROM pg_catalog.pg_index ix "
+                + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
+                + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
+                + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
+                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
+                + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
+                + "ORDER BY a.attname";
+        List<Object[]> rows = query(
+                sql,
+                List.of(pattern(schema), table == null ? "" : table),
+                rs -> new Object[] {
+                    catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getString("col"),
+                    (short) rs.getInt("seq"), rs.getString("pk")
+                });
+        return ResultSets.of(rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME");
     }
 
     @Override
-    public ResultSet getImportedKeys(String catalog, String schema, String table) {
-        return foreignKeys();
+    public ResultSet getImportedKeys(String catalog, String schema, String table) throws SQLException {
+        return foreignKeys(
+                "fc.relname = ? AND fn.nspname LIKE ?",
+                List.of(nullToEmpty(table), pattern(schema)),
+                "pn.nspname, pc.relname, k.ord");
     }
 
     @Override
-    public ResultSet getExportedKeys(String catalog, String schema, String table) {
-        return foreignKeys();
+    public ResultSet getExportedKeys(String catalog, String schema, String table) throws SQLException {
+        return foreignKeys(
+                "pc.relname = ? AND pn.nspname LIKE ?",
+                List.of(nullToEmpty(table), pattern(schema)),
+                "fn.nspname, fc.relname, k.ord");
     }
 
     @Override
@@ -857,28 +991,112 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             String parentTable,
             String foreignCatalog,
             String foreignSchema,
-            String foreignTable) {
-        return foreignKeys();
+            String foreignTable)
+            throws SQLException {
+        return foreignKeys(
+                "pc.relname = ? AND pn.nspname LIKE ? AND fc.relname = ? AND fn.nspname LIKE ?",
+                List.of(nullToEmpty(parentTable), pattern(parentSchema), nullToEmpty(foreignTable),
+                        pattern(foreignSchema)),
+                "fn.nspname, fc.relname, k.ord");
     }
 
-    private ResultSet foreignKeys() {
-        return ResultSets.empty(
-                "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME", "FKTABLE_CAT", "FKTABLE_SCHEM",
+    private ResultSet foreignKeys(String where, List<Object> params, String orderBy) throws SQLException {
+        String sql = "SELECT pn.nspname AS pkschem, pc.relname AS pktbl, pa.attname AS pkcol, "
+                + "fn.nspname AS fkschem, fc.relname AS fktbl, fa.attname AS fkcol, k.ord AS seq, "
+                + "con.confupdtype AS upd, con.confdeltype AS del, con.conname AS fkname, pcon.conname AS pkname, "
+                + "con.condeferrable AS deferrable, con.condeferred AS deferred "
+                + "FROM pg_catalog.pg_constraint con "
+                + "JOIN pg_catalog.pg_class fc ON fc.oid = con.conrelid "
+                + "JOIN pg_catalog.pg_namespace fn ON fn.oid = fc.relnamespace "
+                + "JOIN pg_catalog.pg_class pc ON pc.oid = con.confrelid "
+                + "JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace "
+                + "JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(fkattnum, pkattnum, ord) ON true "
+                + "JOIN pg_catalog.pg_attribute fa ON fa.attrelid = fc.oid AND fa.attnum = k.fkattnum "
+                + "JOIN pg_catalog.pg_attribute pa ON pa.attrelid = pc.oid AND pa.attnum = k.pkattnum "
+                + "LEFT JOIN pg_catalog.pg_constraint pcon ON pcon.conrelid = pc.oid AND pcon.contype = 'p' "
+                + "WHERE con.contype = 'f' AND " + where + " ORDER BY " + orderBy;
+        List<Object[]> rows = query(sql, params, rs -> new Object[] {
+            catalogName(), rs.getString("pkschem"), rs.getString("pktbl"), rs.getString("pkcol"),
+            catalogName(), rs.getString("fkschem"), rs.getString("fktbl"), rs.getString("fkcol"),
+            (short) rs.getInt("seq"), foreignKeyRule(rs.getString("upd")), foreignKeyRule(rs.getString("del")),
+            rs.getString("fkname"), rs.getString("pkname"),
+            deferrability(rs.getBoolean("deferrable"), rs.getBoolean("deferred"))
+        });
+        return ResultSets.of(
+                rows, "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME", "FKTABLE_CAT", "FKTABLE_SCHEM",
                 "FKTABLE_NAME", "FKCOLUMN_NAME", "KEY_SEQ", "UPDATE_RULE", "DELETE_RULE", "FK_NAME", "PK_NAME",
                 "DEFERRABILITY");
     }
 
-    @Override
-    public ResultSet getIndexInfo(String catalog, String schema, String table, boolean unique, boolean approximate) {
-        return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE", "INDEX_QUALIFIER", "INDEX_NAME", "TYPE",
-                "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC", "CARDINALITY", "PAGES", "FILTER_CONDITION");
+    private static short foreignKeyRule(String pgType) {
+        return (short)
+                switch (pgType) {
+                    case "c" -> importedKeyCascade;
+                    case "r" -> importedKeyRestrict;
+                    case "n" -> importedKeySetNull;
+                    case "d" -> importedKeySetDefault;
+                    default -> importedKeyNoAction;
+                };
+    }
+
+    private static short deferrability(boolean deferrable, boolean deferred) {
+        if (deferred) {
+            return importedKeyInitiallyDeferred;
+        }
+        return (short) (deferrable ? importedKeyInitiallyImmediate : importedKeyNotDeferrable);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     @Override
+    public ResultSet getIndexInfo(String catalog, String schema, String table, boolean unique, boolean approximate)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, ct.relname AS tbl, NOT ix.indisunique AS nonuniq, "
+                + "ci.relname AS idx, k.ord AS ord, a.attname AS col "
+                + "FROM pg_catalog.pg_index ix "
+                + "JOIN pg_catalog.pg_class ct ON ct.oid = ix.indrelid "
+                + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
+                + "JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace "
+                + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
+                + "LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum "
+                + "WHERE n.nspname LIKE ? AND ct.relname = ? AND (NOT ? OR ix.indisunique) "
+                + "ORDER BY nonuniq, ci.relname, k.ord";
+        List<Object[]> rows = query(
+                sql,
+                List.of(pattern(schema), nullToEmpty(table), unique),
+                rs -> new Object[] {
+                    catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getBoolean("nonuniq"), null,
+                    rs.getString("idx"), (short) tableIndexOther, (short) rs.getInt("ord"), rs.getString("col"),
+                    "A", 0L, 0L, null
+                });
+        return ResultSets.of(
+                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE", "INDEX_QUALIFIER", "INDEX_NAME",
+                "TYPE", "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC", "CARDINALITY", "PAGES", "FILTER_CONDITION");
+    }
+
+    /** The built-in scalar types surfaced by {@code getTypeInfo}, as PostgreSQL type OIDs. */
+    private static final int[] TYPE_INFO_OIDS = {
+        Oids.BOOL, Oids.BYTEA, Oids.INT2, Oids.INT4, Oids.INT8, Oids.FLOAT4, Oids.FLOAT8, Oids.NUMERIC,
+        Oids.VARCHAR, Oids.TEXT, Oids.BPCHAR, Oids.NAME, Oids.DATE, Oids.TIME, Oids.TIMETZ, Oids.TIMESTAMP,
+        Oids.TIMESTAMPTZ, Oids.UUID, Oids.JSON, Oids.JSONB, Oids.XML
+    };
+
+    @Override
     public ResultSet getTypeInfo() {
-        return ResultSets.empty(
-                "TYPE_NAME", "DATA_TYPE", "PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX", "CREATE_PARAMS",
+        List<Object[]> rows = new ArrayList<>();
+        for (int oid : TYPE_INFO_OIDS) {
+            int sqlType = PgTypes.sqlType(oid);
+            boolean text = sqlType == java.sql.Types.VARCHAR || sqlType == java.sql.Types.CHAR;
+            rows.add(new Object[] {
+                PgTypes.typeName(oid), sqlType, PgTypes.precision(oid, -1), text ? "'" : null, text ? "'" : null,
+                null, (short) typeNullable, text, (short) typeSearchable, !PgTypes.isSigned(oid), false, false,
+                null, (short) 0, (short) 0, 0, 0, 10
+            });
+        }
+        return ResultSets.of(
+                rows, "TYPE_NAME", "DATA_TYPE", "PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX", "CREATE_PARAMS",
                 "NULLABLE", "CASE_SENSITIVE", "SEARCHABLE", "UNSIGNED_ATTRIBUTE", "FIXED_PREC_SCALE",
                 "AUTO_INCREMENT", "LOCAL_TYPE_NAME", "MINIMUM_SCALE", "MAXIMUM_SCALE", "SQL_DATA_TYPE",
                 "SQL_DATETIME_SUB", "NUM_PREC_RADIX");
