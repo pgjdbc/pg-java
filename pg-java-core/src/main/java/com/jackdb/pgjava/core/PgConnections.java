@@ -8,6 +8,8 @@ import com.jackdb.pgjava.core.transport.UnixSocketTransport;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Entry point for opening core connections: it selects a transport, negotiates TLS where
@@ -25,6 +27,8 @@ import java.util.List;
  * transport encryption).
  */
 public final class PgConnections {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PgConnections.class);
 
     private PgConnections() {}
 
@@ -45,11 +49,13 @@ public final class PgConnections {
                 try {
                     connection = connectSingle(host, config, authenticator, listener);
                     if (relaxed || target == TargetServerType.ANY || target.accepts(isServerReadOnly(connection))) {
+                        LOG.debug("connected to {} (database={}, user={})", host, config.database(), config.user());
                         return connection;
                     }
                     connection.close(); // wrong server type for this pass; try the next host
                 } catch (RuntimeException e) {
                     lastFailure = e;
+                    LOG.debug("connect attempt to {} failed: {}", host, e.getMessage());
                     if (connection != null) {
                         connection.close();
                     }

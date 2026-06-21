@@ -27,6 +27,12 @@
             <artifactId>scram-client</artifactId>
         </dependency>
 
+        <!-- Logging API only (no bundled binding); the protocol module stays log-free (Phase 22). -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

@@ -667,7 +667,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 20 -- Multi-host and failover (pg-java-core)
 
-- [ ] **C20.1** Multi-host connect, `targetServerType` (primary/secondary/any),
+- [x] **C20.1** Multi-host connect, `targetServerType` (primary/secondary/any),
   load balancing, failover on connect. (it)
 
 ## Phase 21 -- Replication (pg-java-core, advanced/optional)
