@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
@@ -90,6 +91,18 @@ public final class CoreConnection implements AutoCloseable {
                 && config.prepareThreshold() > 0
                 && config.queryMode().allowsNamedStatements();
         this.statementCache = cacheEnabled ? new PreparedStatementCache(config.preparedStatementCacheQueries()) : null;
+        // Apply application-supplied codecs over the built-ins (C10.11).
+        config.codecs().forEach(codecs::register);
+    }
+
+    /**
+     * Registers an application-supplied {@link Codec} on this connection's registry (C10.11). A
+     * codec registered for a built-in OID does not displace the built-in (first registration wins);
+     * use it to teach the driver a user-defined type, or register before the built-ins via the
+     * config to take precedence.
+     */
+    public void registerCodec(Codec<?> codec) {
+        codecs.register(codec);
     }
 
     /**

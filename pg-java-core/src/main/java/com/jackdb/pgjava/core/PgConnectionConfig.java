@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.core.codec.Codec;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -47,6 +48,7 @@ public final class PgConnectionConfig {
     private final Duration cancelTimeout;
     private final SizeLimits sizeLimits;
     private final boolean forceSessionDefaults;
+    private final List<Codec<?>> codecs;
 
     private PgConnectionConfig(Builder builder) {
         this.hosts = List.copyOf(builder.hosts);
@@ -77,6 +79,7 @@ public final class PgConnectionConfig {
         this.cancelTimeout = builder.cancelTimeout;
         this.sizeLimits = builder.sizeLimits;
         this.forceSessionDefaults = builder.forceSessionDefaults;
+        this.codecs = List.copyOf(builder.codecs);
     }
 
     public static Builder builder() {
@@ -212,6 +215,11 @@ public final class PgConnectionConfig {
         return forceSessionDefaults;
     }
 
+    /** Application-supplied codecs registered on every connection opened with this config (C10.11). */
+    public List<Codec<?>> codecs() {
+        return codecs;
+    }
+
     @Override
     public String toString() {
         return "PgConnectionConfig{hosts=" + hosts
@@ -256,6 +264,7 @@ public final class PgConnectionConfig {
         private Duration cancelTimeout;
         private SizeLimits sizeLimits = SizeLimits.unlimited();
         private boolean forceSessionDefaults = true;
+        private final List<Codec<?>> codecs = new ArrayList<>();
 
         private Builder() {}
 
@@ -437,6 +446,12 @@ public final class PgConnectionConfig {
 
         public Builder forceSessionDefaults(boolean forceSessionDefaults) {
             this.forceSessionDefaults = forceSessionDefaults;
+            return this;
+        }
+
+        /** Registers an application-supplied codec (C10.11), applied to every connection opened. */
+        public Builder codec(Codec<?> codec) {
+            this.codecs.add(codec);
             return this;
         }
 
