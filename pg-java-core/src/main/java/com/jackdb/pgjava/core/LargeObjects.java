@@ -1,0 +1,47 @@
+package com.jackdb.pgjava.core;
+
+/**
+ * Constants and helpers for the large-object fastpath API (Phase 19). The {@code lo_*} function
+ * OIDs are stable built-ins, safe to hard-code; values are exchanged in binary over the legacy
+ * function-call protocol. Large objects must be used inside a transaction.
+ */
+final class LargeObjects {
+
+    private LargeObjects() {}
+
+    // Stable lo_* function OIDs.
+    static final int LO_CREAT = 957;
+    static final int LO_CREATE = 715;
+    static final int LO_OPEN = 952;
+    static final int LO_CLOSE = 953;
+    static final int LO_READ = 954;
+    static final int LO_WRITE = 955;
+    static final int LO_LSEEK = 956;
+    static final int LO_TELL = 958;
+    static final int LO_UNLINK = 964;
+
+    // Open modes (pg_largeobject inv_api).
+    static final int INV_WRITE = 0x00020000;
+    static final int INV_READ = 0x00040000;
+
+    // lo_lseek whence values.
+    static final int SEEK_SET = 0;
+    static final int SEEK_CUR = 1;
+    static final int SEEK_END = 2;
+
+    /** Encodes an int as 4 big-endian bytes (the binary int4/oid wire form). */
+    static byte[] int4(int value) {
+        return new byte[] {
+            (byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value
+        };
+    }
+
+    /** Decodes a 4-byte big-endian int result (int4/oid/fd). */
+    static int toInt4(byte[] bytes) {
+        if (bytes == null || bytes.length != 4) {
+            throw new PgException("expected a 4-byte large-object result, got "
+                    + (bytes == null ? "null" : bytes.length + " bytes"));
+        }
+        return ((bytes[0] & 0xFF) << 24) | ((bytes[1] & 0xFF) << 16) | ((bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
+    }
+}

@@ -1,0 +1,62 @@
+package com.jackdb.pgjava.core;
+
+/**
+ * An open large object (Phase 19), backed by a server-side file descriptor obtained from
+ * {@code lo_open}. Read/write/seek operate via the legacy fastpath; the object is valid only
+ * within the transaction that opened it and must be {@link #close() closed}.
+ */
+public final class PgLargeObject implements AutoCloseable {
+
+    private final CoreConnection connection;
+    private final int fd;
+    private boolean closed;
+
+    PgLargeObject(CoreConnection connection, int fd) {
+        this.connection = connection;
+        this.fd = fd;
+    }
+
+    /** Reads up to {@code length} bytes from the current position. */
+    public byte[] read(int length) {
+        requireOpen();
+        byte[] result = connection.fastpathCall(
+                LargeObjects.LO_READ, new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(length)});
+        return result != null ? result : new byte[0];
+    }
+
+    /** Writes {@code data} at the current position and returns the number of bytes written. */
+    public int write(byte[] data) {
+        requireOpen();
+        return LargeObjects.toInt4(
+                connection.fastpathCall(LargeObjects.LO_WRITE, new byte[][] {LargeObjects.int4(fd), data}));
+    }
+
+    /** Seeks to {@code offset} relative to {@code whence} ({@code SEEK_SET}/{@code CUR}/{@code END}). */
+    public int seek(int offset, int whence) {
+        requireOpen();
+        return LargeObjects.toInt4(connection.fastpathCall(
+                LargeObjects.LO_LSEEK,
+                new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(offset), LargeObjects.int4(whence)}));
+    }
+
+    /** The current read/write position. */
+    public int tell() {
+        requireOpen();
+        return LargeObjects.toInt4(connection.fastpathCall(LargeObjects.LO_TELL, new byte[][] {LargeObjects.int4(fd)}));
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw new PgException("large object is closed");
+        }
+    }
+
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        connection.fastpathCall(LargeObjects.LO_CLOSE, new byte[][] {LargeObjects.int4(fd)});
+    }
+}
