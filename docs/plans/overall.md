@@ -650,8 +650,8 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 17 -- COPY (pg-java-core)
 
-- [ ] **C17.1** COPY OUT stream (respect value-size limits). (unit + it)
-- [ ] **C17.2** COPY IN stream (`CopyDone`/`CopyFail`). (unit + it)
+- [x] **C17.1** COPY OUT stream (respect value-size limits). (unit + it)
+- [x] **C17.2** COPY IN stream (`CopyDone`/`CopyFail`). (unit + it)
 - [ ] **C17.3** COPY format helpers (text/CSV/binary). Deferrable. (unit + it)
 
 ## Phase 18 -- LISTEN / NOTIFY (pg-java-core)
