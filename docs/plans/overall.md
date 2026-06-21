@@ -644,7 +644,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 16 -- Pooler and proxy compatibility (pg-java-core)
 
-- [ ] **C16.1** Pooler-compatible mode (ADR-0013): unnamed-only/simple-query
+- [x] **C16.1** Pooler-compatible mode (ADR-0013): unnamed-only/simple-query
   modes, disable named-statement cache, document unavailable features under
   transaction pooling; PgBouncer tests where feasible. (epic) (it)
 
