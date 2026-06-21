@@ -7,6 +7,7 @@ import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import com.jackdb.pgjava.protocol.message.Bind;
 import com.jackdb.pgjava.protocol.message.Describe;
 import com.jackdb.pgjava.protocol.message.Execute;
+import com.jackdb.pgjava.protocol.message.Flush;
 import com.jackdb.pgjava.protocol.message.Parse;
 import com.jackdb.pgjava.protocol.message.Query;
 import com.jackdb.pgjava.protocol.message.Sync;
@@ -78,21 +79,33 @@ public final class CoreConnection implements AutoCloseable {
      * by the registered codecs; the connection is busy until the stream is drained or closed.
      */
     public PgResultStream execute(String sql, List<Object> parameters) {
+        return execute(sql, parameters, config.defaultFetchSize());
+    }
+
+    /**
+     * Runs a parameterized statement, fetching rows in batches of {@code fetchSize} (0 = all at
+     * once) via {@code PortalSuspended} resumption on the unnamed portal (ADR-0005). A positive
+     * fetch size keeps result-set memory bounded; it generally requires an open transaction so the
+     * portal survives between batches.
+     */
+    public PgResultStream execute(String sql, List<Object> parameters, int fetchSize) {
         requireOpen();
         if (busy) {
             throw new PgException("connection is busy: drain or close the open result stream before the next query");
         }
         ParameterEncoder.Encoded encoded =
                 ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
-        channel.send(
-                new Parse("", sql, encoded.typeOids()),
-                new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), new int[0]),
-                Describe.portal(""),
-                Execute.unlimited(""),
-                Sync.instance());
+        Parse parse = new Parse("", sql, encoded.typeOids());
+        Bind bind = new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), new int[0]);
+        if (fetchSize > 0) {
+            // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
+            channel.send(parse, bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+        } else {
+            channel.send(parse, bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+        }
         busy = true;
         try {
-            return new ExtendedQueryResultStream(this);
+            return new ExtendedQueryResultStream(this, fetchSize);
         } catch (RuntimeException e) {
             busy = false;
             throw e;

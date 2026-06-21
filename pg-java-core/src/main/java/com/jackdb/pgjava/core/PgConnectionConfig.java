@@ -34,6 +34,7 @@ public final class PgConnectionConfig {
     private final RequireAuth requireAuth;
     private final StringType stringType;
     private final QueryMode queryMode;
+    private final int defaultFetchSize;
     private final Duration connectTimeout;
     private final Duration loginTimeout;
     private final Duration socketTimeout;
@@ -58,6 +59,7 @@ public final class PgConnectionConfig {
         this.requireAuth = builder.requireAuth;
         this.stringType = builder.stringType;
         this.queryMode = builder.queryMode;
+        this.defaultFetchSize = builder.defaultFetchSize;
         this.connectTimeout = builder.connectTimeout;
         this.loginTimeout = builder.loginTimeout;
         this.socketTimeout = builder.socketTimeout;
@@ -142,6 +144,11 @@ public final class PgConnectionConfig {
         return queryMode;
     }
 
+    /** The default fetch size for parameterized queries (0 = fetch the whole result at once). */
+    public int defaultFetchSize() {
+        return defaultFetchSize;
+    }
+
     public Duration connectTimeout() {
         return connectTimeout;
     }
@@ -201,6 +208,7 @@ public final class PgConnectionConfig {
         private RequireAuth requireAuth;
         private StringType stringType = StringType.VARCHAR;
         private QueryMode queryMode = QueryMode.EXTENDED;
+        private int defaultFetchSize;
         private Duration connectTimeout;
         private Duration loginTimeout;
         private Duration socketTimeout;
@@ -301,6 +309,14 @@ public final class PgConnectionConfig {
 
         public Builder queryMode(QueryMode queryMode) {
             this.queryMode = queryMode != null ? queryMode : QueryMode.EXTENDED;
+            return this;
+        }
+
+        public Builder defaultFetchSize(int defaultFetchSize) {
+            if (defaultFetchSize < 0) {
+                throw new PgConfigurationException("defaultFetchSize must be >= 0");
+            }
+            this.defaultFetchSize = defaultFetchSize;
             return this;
         }
 

@@ -137,8 +137,16 @@ abstract class PullResultStream implements PgResultStream {
         throw PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
     }
 
+    /**
+     * Hook to finish the protocol cycle before draining. The extended executor in fetch-size mode
+     * defers its {@code Sync} (it uses {@code Flush} between batches); it sends the deferred
+     * {@code Sync} here so a {@code ReadyForQuery} arrives to drain to. Default: nothing.
+     */
+    protected void ensureSyncSent() {}
+
     /** Reads (and discards) any remaining messages through ReadyForQuery. */
     protected final void drainToReadyForQuery() {
+        ensureSyncSent();
         while (!readyForQuerySeen) {
             BackendMessage message = pull();
             if (message instanceof ReadyForQuery ready) {

@@ -250,6 +250,10 @@ public final class ConnectionStringParser {
         if (queryMode != null) {
             builder.queryMode(QueryMode.fromString(queryMode));
         }
+        String fetchSize = params.get("defaultRowFetchSize");
+        if (fetchSize != null) {
+            builder.defaultFetchSize(parseFetchSize(fetchSize));
+        }
         builder.sslConfig(buildSslConfig(params, env));
         String sslNegotiation = firstNonNull(params.get("sslnegotiation"), env.get("PGSSLNEGOTIATION"));
         if (sslNegotiation != null) {
@@ -302,6 +306,7 @@ public final class ConnectionStringParser {
             "require_auth",
             "stringtype",
             "preferQueryMode",
+            "defaultRowFetchSize",
             "protocolVersion",
             "connect_timeout",
             "options");
@@ -354,6 +359,18 @@ public final class ConnectionStringParser {
 
     private static void putIfAbsent(Map<String, String> params, String key, String value) {
         params.putIfAbsent(key, value);
+    }
+
+    private static int parseFetchSize(String value) {
+        try {
+            int fetchSize = Integer.parseInt(value.trim());
+            if (fetchSize < 0) {
+                throw new PgConfigurationException("defaultRowFetchSize must be >= 0: " + value);
+            }
+            return fetchSize;
+        } catch (NumberFormatException e) {
+            throw new PgConfigurationException("invalid defaultRowFetchSize: " + value, e);
+        }
     }
 
     /** A boolean-ish property value; an empty value (bare {@code ssl}) counts as true. */
