@@ -656,7 +656,7 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 18 -- LISTEN / NOTIFY (pg-java-core)
 
-- [ ] **C18.1** Notification ownership design: polling delivery as baseline;
+- [x] **C18.1** Notification ownership design: polling delivery as baseline;
   background delivery only on a connection the app dedicates to listening, via a
   virtual-thread reader, with the single-threaded-per-use conflict spelled out;
   deliver via the event SPI. (epic) (unit + it)
