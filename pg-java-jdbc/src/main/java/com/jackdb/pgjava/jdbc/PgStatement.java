@@ -127,10 +127,15 @@ public class PgStatement implements Statement {
             return false; // an INSERT ... RETURNING is reported as an update with keys on the side
         }
         if (stream.metadata().columnCount() > 0) {
-            currentResultSet = new PgResultSet(this, stream);
-            currentResultSet.setMaxRows(maxRows);
-            if (fetchSize > 0) {
-                currentResultSet.setFetchSize(fetchSize);
+            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY) {
+                // Scroll-insensitive result sets buffer the whole result so the cursor can move freely.
+                currentResultSet = new PgResultSet(this, MaterializedResultStream.drain(stream), resultSetType);
+            } else {
+                currentResultSet = new PgResultSet(this, stream);
+                currentResultSet.setMaxRows(maxRows);
+                if (fetchSize > 0) {
+                    currentResultSet.setFetchSize(fetchSize);
+                }
             }
             updateCount = -1;
             return true;

@@ -53,6 +53,8 @@ final class PgResultSet implements ResultSet {
     private final Statement statement;
     private final PgResultStream stream;
     private final RowMetadata metadata;
+    private final int resultSetType;
+    private final MaterializedResultStream scrollStream;
     private Row currentRow;
     private int rowNumber;
     private boolean closed;
@@ -62,9 +64,23 @@ final class PgResultSet implements ResultSet {
     private int maxRows;
 
     PgResultSet(Statement statement, PgResultStream stream) {
+        this(statement, stream, TYPE_FORWARD_ONLY);
+    }
+
+    PgResultSet(Statement statement, PgResultStream stream, int resultSetType) {
         this.statement = statement;
         this.stream = stream;
         this.metadata = stream.metadata();
+        this.resultSetType = resultSetType;
+        this.scrollStream = resultSetType != TYPE_FORWARD_ONLY && stream instanceof MaterializedResultStream ms
+                ? ms
+                : null;
+    }
+
+    /** Sets the current row after a scroll movement and returns whether a row is now current. */
+    private boolean moved(boolean onRow) {
+        currentRow = onRow ? scrollStream.currentRow() : null;
+        return onRow;
     }
 
     // -- Cursor movement. --
@@ -73,6 +89,9 @@ final class PgResultSet implements ResultSet {
     public boolean next() throws SQLException {
         if (closed) {
             throw new SQLException("result set is closed");
+        }
+        if (scrollStream != null) {
+            return moved(scrollStream.next());
         }
         if (maxRows > 0 && rowNumber >= maxRows) {
             currentRow = null;
@@ -568,32 +587,47 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public int getRow() {
+        if (scrollStream != null) {
+            return scrollStream.rowNumber();
+        }
         return afterLast ? 0 : rowNumber;
     }
 
     @Override
     public boolean isBeforeFirst() {
+        if (scrollStream != null) {
+            return scrollStream.isBeforeFirst();
+        }
         return rowNumber == 0 && !afterLast;
     }
 
     @Override
     public boolean isAfterLast() {
+        if (scrollStream != null) {
+            return scrollStream.isAfterLast();
+        }
         return afterLast;
     }
 
     @Override
     public boolean isFirst() {
+        if (scrollStream != null) {
+            return scrollStream.isFirst();
+        }
         return rowNumber == 1;
     }
 
     @Override
     public boolean isLast() throws SQLException {
+        if (scrollStream != null) {
+            return scrollStream.isLast();
+        }
         throw new SQLFeatureNotSupportedException("isLast is not supported on a forward-only result set");
     }
 
     @Override
     public int getType() {
-        return TYPE_FORWARD_ONLY;
+        return resultSetType;
     }
 
     @Override
@@ -631,8 +665,11 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void setFetchDirection(int direction) throws SQLException {
-        if (direction != FETCH_FORWARD) {
-            throw new SQLFeatureNotSupportedException("only FETCH_FORWARD is supported");
+        if (direction != FETCH_FORWARD && direction != FETCH_REVERSE && direction != FETCH_UNKNOWN) {
+            throw new SQLException("invalid fetch direction: " + direction);
+        }
+        if (direction != FETCH_FORWARD && scrollStream == null) {
+            throw new SQLFeatureNotSupportedException("only FETCH_FORWARD is supported on a forward-only result set");
         }
     }
 
@@ -640,41 +677,55 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void beforeFirst() throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        scrollStream.beforeFirst();
+        currentRow = null;
     }
 
     @Override
     public void afterLast() throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        scrollStream.afterLast();
+        currentRow = null;
     }
 
     @Override
     public boolean first() throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        return moved(scrollStream.first());
     }
 
     @Override
     public boolean last() throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        return moved(scrollStream.last());
     }
 
     @Override
     public boolean absolute(int row) throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        return moved(scrollStream.absolute(row));
     }
 
     @Override
     public boolean relative(int rows) throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        return moved(scrollStream.relative(rows));
     }
 
     @Override
     public boolean previous() throws SQLException {
-        throw scrollNotSupported();
+        requireScrollable();
+        return moved(scrollStream.previous());
     }
 
-    private static SQLException scrollNotSupported() {
-        return new SQLFeatureNotSupportedException("result set is forward-only");
+    private void requireScrollable() throws SQLException {
+        if (closed) {
+            throw new SQLException("result set is closed");
+        }
+        if (scrollStream == null) {
+            throw new SQLFeatureNotSupportedException("result set is forward-only");
+        }
     }
 
     // -- Row-status / update operations: unsupported (read-only). --

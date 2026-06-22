@@ -48,12 +48,96 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
         this.row = new MaterializedRow(metadata);
     }
 
+    /** Drains a live stream into an in-memory, scrollable stream (for scroll-insensitive result sets). */
+    static MaterializedResultStream drain(com.jackdb.pgjava.core.PgResultStream live) {
+        RowMetadata metadata = live.metadata();
+        int columns = metadata.columnCount();
+        List<Object[]> rows = new java.util.ArrayList<>();
+        while (live.next()) {
+            Row source = live.currentRow();
+            Object[] values = new Object[columns];
+            for (int c = 0; c < columns; c++) {
+                values[c] = source.getObject(c + 1);
+            }
+            rows.add(values);
+        }
+        live.close();
+        return new MaterializedResultStream(metadata, rows);
+    }
+
     @Override
     public boolean next() {
-        if (cursor + 1 >= rows.size()) {
+        return seek(cursor + 1);
+    }
+
+    // -- Random access for scroll-insensitive result sets (C23.16). --
+
+    boolean previous() {
+        return seek(cursor - 1);
+    }
+
+    boolean first() {
+        return seek(0);
+    }
+
+    boolean last() {
+        return seek(rows.size() - 1);
+    }
+
+    boolean absolute(int row) {
+        if (row == 0) {
+            cursor = -1;
             return false;
         }
-        cursor++;
+        return seek(row > 0 ? row - 1 : rows.size() + row);
+    }
+
+    boolean relative(int offset) {
+        return seek(cursor + offset);
+    }
+
+    void beforeFirst() {
+        cursor = -1;
+    }
+
+    void afterLast() {
+        cursor = rows.size();
+    }
+
+    int size() {
+        return rows.size();
+    }
+
+    int rowNumber() {
+        return cursor >= 0 && cursor < rows.size() ? cursor + 1 : 0;
+    }
+
+    boolean isBeforeFirst() {
+        return cursor < 0 && !rows.isEmpty();
+    }
+
+    boolean isAfterLast() {
+        return cursor >= rows.size() && !rows.isEmpty();
+    }
+
+    boolean isFirst() {
+        return cursor == 0 && !rows.isEmpty();
+    }
+
+    boolean isLast() {
+        return cursor == rows.size() - 1 && !rows.isEmpty();
+    }
+
+    private boolean seek(int target) {
+        if (target < 0) {
+            cursor = -1;
+            return false;
+        }
+        if (target >= rows.size()) {
+            cursor = rows.size();
+            return false;
+        }
+        cursor = target;
         row.update(rows.get(cursor));
         return true;
     }
