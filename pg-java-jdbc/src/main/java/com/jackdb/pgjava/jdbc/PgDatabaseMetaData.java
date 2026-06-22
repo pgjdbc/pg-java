@@ -1103,9 +1103,23 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getProcedures(String catalog, String schemaPattern, String procedureNamePattern) {
-        return ResultSets.empty(
-                "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "RESERVED1", "RESERVED2", "RESERVED3",
+    public ResultSet getProcedures(String catalog, String schemaPattern, String procedureNamePattern)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, "
+                + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
+                + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+                + "WHERE p.prokind = 'p' AND n.nspname LIKE ? AND p.proname LIKE ? "
+                + "ORDER BY n.nspname, p.proname";
+        List<Object[]> rows = query(
+                sql,
+                List.of(pattern(schemaPattern), pattern(procedureNamePattern)),
+                rs -> new Object[] {
+                    catalogName(), rs.getString("schem"), rs.getString("name"), null, null, null,
+                    rs.getString("remarks"), (short) procedureResultUnknown,
+                    rs.getString("name") + "_" + rs.getString("oid")
+                });
+        return ResultSets.of(
+                rows, "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "RESERVED1", "RESERVED2", "RESERVED3",
                 "REMARKS", "PROCEDURE_TYPE", "SPECIFIC_NAME");
     }
 
@@ -1120,9 +1134,23 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getFunctions(String catalog, String schemaPattern, String functionNamePattern) {
-        return ResultSets.empty(
-                "FUNCTION_CAT", "FUNCTION_SCHEM", "FUNCTION_NAME", "REMARKS", "FUNCTION_TYPE", "SPECIFIC_NAME");
+    public ResultSet getFunctions(String catalog, String schemaPattern, String functionNamePattern)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, p.proretset AS retset, "
+                + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
+                + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+                + "WHERE p.prokind IN ('f','a','w') AND n.nspname LIKE ? AND p.proname LIKE ? "
+                + "ORDER BY n.nspname, p.proname";
+        List<Object[]> rows = query(
+                sql,
+                List.of(pattern(schemaPattern), pattern(functionNamePattern)),
+                rs -> new Object[] {
+                    catalogName(), rs.getString("schem"), rs.getString("name"), rs.getString("remarks"),
+                    (short) (rs.getBoolean("retset") ? functionReturnsTable : functionNoTable),
+                    rs.getString("name") + "_" + rs.getString("oid")
+                });
+        return ResultSets.of(
+                rows, "FUNCTION_CAT", "FUNCTION_SCHEM", "FUNCTION_NAME", "REMARKS", "FUNCTION_TYPE", "SPECIFIC_NAME");
     }
 
     @Override
@@ -1162,9 +1190,43 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getUDTs(String catalog, String schemaPattern, String typeNamePattern, int[] types) {
-        return ResultSets.empty(
-                "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS", "BASE_TYPE");
+    public ResultSet getUDTs(String catalog, String schemaPattern, String typeNamePattern, int[] types)
+            throws SQLException {
+        String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, "
+                + "pg_catalog.obj_description(t.oid, 'pg_type') AS remarks "
+                + "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
+                + "WHERE t.typtype IN ('c','d','e') AND n.nspname LIKE ? AND t.typname LIKE ? "
+                + "ORDER BY n.nspname, t.typname";
+        List<Object[]> rows = new ArrayList<>();
+        for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(typeNamePattern)), rs -> {
+            String kind = rs.getString("kind");
+            int dataType =
+                    switch (kind) {
+                        case "c" -> java.sql.Types.STRUCT;
+                        case "d" -> java.sql.Types.DISTINCT;
+                        default -> java.sql.Types.VARCHAR;
+                    };
+            String className = "c".equals(kind) ? java.sql.Struct.class.getName() : String.class.getName();
+            return new Object[] {
+                catalogName(), rs.getString("schem"), rs.getString("name"), className, dataType,
+                rs.getString("remarks"), null
+            };
+        })) {
+            if (types == null || containsInt(types, (Integer) row[4])) {
+                rows.add(row);
+            }
+        }
+        return ResultSets.of(rows, "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS",
+                "BASE_TYPE");
+    }
+
+    private static boolean containsInt(int[] values, int target) {
+        for (int value : values) {
+            if (value == target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
