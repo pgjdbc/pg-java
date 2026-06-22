@@ -1,0 +1,723 @@
+package com.jackdb.pgjava.jdbc;
+
+import java.io.InputStream;
+import java.io.Reader;
+import java.math.BigDecimal;
+import java.net.URL;
+import java.sql.Array;
+import java.sql.Blob;
+import java.sql.CallableStatement;
+import java.sql.Clob;
+import java.sql.Date;
+import java.sql.NClob;
+import java.sql.Ref;
+import java.sql.ResultSet;
+import java.sql.RowId;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.SQLXML;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+
+/**
+ * A JDBC {@link CallableStatement} for PostgreSQL functions (C23.16).
+ *
+ * <p>PostgreSQL exposes routine outputs as result columns, so {@code {call fn(...)}} is executed as
+ * {@code SELECT * FROM fn(...)} with only the IN arguments, and OUT/INOUT values are read from the
+ * single result row via the {@code getXxx} accessors (the j-th registered OUT parameter maps to the
+ * j-th result column). Output accessors are read by column label too. Name-bound parameters and
+ * registrations are not supported (PostgreSQL resolves call arguments positionally).
+ */
+public final class PgCallableStatement extends PgPreparedStatement implements CallableStatement {
+
+    private final String routineName;
+    private final TreeSet<Integer> outParameters = new TreeSet<>();
+    private boolean outRowLoaded;
+    private boolean outRowPresent;
+
+    PgCallableStatement(
+            PgConnection connection,
+            String sql,
+            int resultSetType,
+            int resultSetConcurrency) {
+        super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
+        this.routineName = parseRoutineName(sql);
+    }
+
+    /** Extracts the routine name from a {@code {call name(...)}} form, or null for a passthrough query. */
+    private static String parseRoutineName(String jdbcSql) {
+        String s = jdbcSql.strip();
+        if (s.startsWith("{") && s.endsWith("}")) {
+            s = s.substring(1, s.length() - 1).strip();
+        }
+        if (s.startsWith("?")) {
+            int eq = s.indexOf('=');
+            if (eq >= 0) {
+                s = s.substring(eq + 1).strip();
+            }
+        }
+        if (!s.regionMatches(true, 0, "call", 0, 4)) {
+            return null;
+        }
+        s = s.substring(4).strip();
+        int paren = s.indexOf('(');
+        String name = (paren >= 0 ? s.substring(0, paren) : s).strip();
+        return name.isEmpty() ? null : name;
+    }
+
+    @Override
+    public boolean execute() throws SQLException {
+        checkOpen();
+        closeCurrentResult();
+        updateCount = -1;
+        outRowLoaded = false;
+        outRowPresent = false;
+        if (routineName == null) {
+            return super.execute(); // passthrough: all placeholders are IN
+        }
+        List<Object> args = inArguments();
+        String sql = "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
+        try {
+            return consume(getFetchSize() > 0 ? core.execute(sql, args, getFetchSize()) : core.execute(sql, args));
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    /** The IN argument values in order, skipping registered OUT parameters. */
+    private List<Object> inArguments() throws SQLException {
+        List<Object> args = new ArrayList<>();
+        for (int i = 1; i <= parameterCount; i++) {
+            if (outParameters.contains(i)) {
+                continue;
+            }
+            if (!bound[i - 1]) {
+                throw new SQLException("parameter " + i + " is not set");
+            }
+            args.add(parameters[i - 1]);
+        }
+        return args;
+    }
+
+    private static String placeholders(int count) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 1; i <= count; i++) {
+            if (i > 1) {
+                out.append(", ");
+            }
+            out.append('$').append(i);
+        }
+        return out.toString();
+    }
+
+    /** Positions the result cursor at the single output row on first access. */
+    private PgResultSet outRow() throws SQLException {
+        if (!outRowLoaded) {
+            outRowLoaded = true;
+            outRowPresent = currentResultSet != null && currentResultSet.next();
+        }
+        if (!outRowPresent) {
+            throw new SQLException("the call produced no output row");
+        }
+        return currentResultSet;
+    }
+
+    /** Maps a registered OUT parameter index to its 1-based output column. */
+    private int outColumn(int parameterIndex) {
+        if (outParameters.isEmpty()) {
+            return parameterIndex;
+        }
+        int position = 1;
+        for (int out : outParameters) {
+            if (out == parameterIndex) {
+                return position;
+            }
+            position++;
+        }
+        return parameterIndex;
+    }
+
+    // -- OUT parameter registration (positional only). --
+
+    @Override
+    public void registerOutParameter(int parameterIndex, int sqlType) {
+        outParameters.add(parameterIndex);
+    }
+
+    @Override
+    public void registerOutParameter(int parameterIndex, int sqlType, int scale) {
+        outParameters.add(parameterIndex);
+    }
+
+    @Override
+    public void registerOutParameter(int parameterIndex, int sqlType, String typeName) {
+        outParameters.add(parameterIndex);
+    }
+
+    @Override
+    public boolean wasNull() throws SQLException {
+        return outRow().wasNull();
+    }
+
+    // -- OUT accessors by index (delegate to the captured result row). --
+
+    @Override
+    public String getString(int parameterIndex) throws SQLException {
+        return outRow().getString(outColumn(parameterIndex));
+    }
+
+    @Override
+    public boolean getBoolean(int parameterIndex) throws SQLException {
+        return outRow().getBoolean(outColumn(parameterIndex));
+    }
+
+    @Override
+    public byte getByte(int parameterIndex) throws SQLException {
+        return outRow().getByte(outColumn(parameterIndex));
+    }
+
+    @Override
+    public short getShort(int parameterIndex) throws SQLException {
+        return outRow().getShort(outColumn(parameterIndex));
+    }
+
+    @Override
+    public int getInt(int parameterIndex) throws SQLException {
+        return outRow().getInt(outColumn(parameterIndex));
+    }
+
+    @Override
+    public long getLong(int parameterIndex) throws SQLException {
+        return outRow().getLong(outColumn(parameterIndex));
+    }
+
+    @Override
+    public float getFloat(int parameterIndex) throws SQLException {
+        return outRow().getFloat(outColumn(parameterIndex));
+    }
+
+    @Override
+    public double getDouble(int parameterIndex) throws SQLException {
+        return outRow().getDouble(outColumn(parameterIndex));
+    }
+
+    @Override
+    @Deprecated
+    public BigDecimal getBigDecimal(int parameterIndex, int scale) throws SQLException {
+        return outRow().getBigDecimal(outColumn(parameterIndex), scale);
+    }
+
+    @Override
+    public BigDecimal getBigDecimal(int parameterIndex) throws SQLException {
+        return outRow().getBigDecimal(outColumn(parameterIndex));
+    }
+
+    @Override
+    public byte[] getBytes(int parameterIndex) throws SQLException {
+        return outRow().getBytes(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Date getDate(int parameterIndex) throws SQLException {
+        return outRow().getDate(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Date getDate(int parameterIndex, Calendar cal) throws SQLException {
+        return outRow().getDate(outColumn(parameterIndex), cal);
+    }
+
+    @Override
+    public Time getTime(int parameterIndex) throws SQLException {
+        return outRow().getTime(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Time getTime(int parameterIndex, Calendar cal) throws SQLException {
+        return outRow().getTime(outColumn(parameterIndex), cal);
+    }
+
+    @Override
+    public Timestamp getTimestamp(int parameterIndex) throws SQLException {
+        return outRow().getTimestamp(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Timestamp getTimestamp(int parameterIndex, Calendar cal) throws SQLException {
+        return outRow().getTimestamp(outColumn(parameterIndex), cal);
+    }
+
+    @Override
+    public Object getObject(int parameterIndex) throws SQLException {
+        return outRow().getObject(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Object getObject(int parameterIndex, Map<String, Class<?>> map) throws SQLException {
+        return outRow().getObject(outColumn(parameterIndex), map);
+    }
+
+    @Override
+    public <T> T getObject(int parameterIndex, Class<T> type) throws SQLException {
+        return outRow().getObject(outColumn(parameterIndex), type);
+    }
+
+    @Override
+    public Ref getRef(int parameterIndex) throws SQLException {
+        return outRow().getRef(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Blob getBlob(int parameterIndex) throws SQLException {
+        return outRow().getBlob(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Clob getClob(int parameterIndex) throws SQLException {
+        return outRow().getClob(outColumn(parameterIndex));
+    }
+
+    @Override
+    public NClob getNClob(int parameterIndex) throws SQLException {
+        return outRow().getNClob(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Array getArray(int parameterIndex) throws SQLException {
+        return outRow().getArray(outColumn(parameterIndex));
+    }
+
+    @Override
+    public URL getURL(int parameterIndex) throws SQLException {
+        return outRow().getURL(outColumn(parameterIndex));
+    }
+
+    @Override
+    public RowId getRowId(int parameterIndex) throws SQLException {
+        return outRow().getRowId(outColumn(parameterIndex));
+    }
+
+    @Override
+    public SQLXML getSQLXML(int parameterIndex) throws SQLException {
+        return outRow().getSQLXML(outColumn(parameterIndex));
+    }
+
+    @Override
+    public String getNString(int parameterIndex) throws SQLException {
+        return outRow().getNString(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Reader getNCharacterStream(int parameterIndex) throws SQLException {
+        return outRow().getNCharacterStream(outColumn(parameterIndex));
+    }
+
+    @Override
+    public Reader getCharacterStream(int parameterIndex) throws SQLException {
+        return outRow().getCharacterStream(outColumn(parameterIndex));
+    }
+
+    // -- OUT accessors by name (treated as a result-column label). --
+
+    @Override
+    public String getString(String parameterName) throws SQLException {
+        return outRow().getString(parameterName);
+    }
+
+    @Override
+    public boolean getBoolean(String parameterName) throws SQLException {
+        return outRow().getBoolean(parameterName);
+    }
+
+    @Override
+    public byte getByte(String parameterName) throws SQLException {
+        return outRow().getByte(parameterName);
+    }
+
+    @Override
+    public short getShort(String parameterName) throws SQLException {
+        return outRow().getShort(parameterName);
+    }
+
+    @Override
+    public int getInt(String parameterName) throws SQLException {
+        return outRow().getInt(parameterName);
+    }
+
+    @Override
+    public long getLong(String parameterName) throws SQLException {
+        return outRow().getLong(parameterName);
+    }
+
+    @Override
+    public float getFloat(String parameterName) throws SQLException {
+        return outRow().getFloat(parameterName);
+    }
+
+    @Override
+    public double getDouble(String parameterName) throws SQLException {
+        return outRow().getDouble(parameterName);
+    }
+
+    @Override
+    public BigDecimal getBigDecimal(String parameterName) throws SQLException {
+        return outRow().getBigDecimal(parameterName);
+    }
+
+    @Override
+    public byte[] getBytes(String parameterName) throws SQLException {
+        return outRow().getBytes(parameterName);
+    }
+
+    @Override
+    public Date getDate(String parameterName) throws SQLException {
+        return outRow().getDate(parameterName);
+    }
+
+    @Override
+    public Date getDate(String parameterName, Calendar cal) throws SQLException {
+        return outRow().getDate(parameterName, cal);
+    }
+
+    @Override
+    public Time getTime(String parameterName) throws SQLException {
+        return outRow().getTime(parameterName);
+    }
+
+    @Override
+    public Time getTime(String parameterName, Calendar cal) throws SQLException {
+        return outRow().getTime(parameterName, cal);
+    }
+
+    @Override
+    public Timestamp getTimestamp(String parameterName) throws SQLException {
+        return outRow().getTimestamp(parameterName);
+    }
+
+    @Override
+    public Timestamp getTimestamp(String parameterName, Calendar cal) throws SQLException {
+        return outRow().getTimestamp(parameterName, cal);
+    }
+
+    @Override
+    public Object getObject(String parameterName) throws SQLException {
+        return outRow().getObject(parameterName);
+    }
+
+    @Override
+    public Object getObject(String parameterName, Map<String, Class<?>> map) throws SQLException {
+        return outRow().getObject(parameterName, map);
+    }
+
+    @Override
+    public <T> T getObject(String parameterName, Class<T> type) throws SQLException {
+        return outRow().getObject(parameterName, type);
+    }
+
+    @Override
+    public Ref getRef(String parameterName) throws SQLException {
+        return outRow().getRef(parameterName);
+    }
+
+    @Override
+    public Blob getBlob(String parameterName) throws SQLException {
+        return outRow().getBlob(parameterName);
+    }
+
+    @Override
+    public Clob getClob(String parameterName) throws SQLException {
+        return outRow().getClob(parameterName);
+    }
+
+    @Override
+    public NClob getNClob(String parameterName) throws SQLException {
+        return outRow().getNClob(parameterName);
+    }
+
+    @Override
+    public Array getArray(String parameterName) throws SQLException {
+        return outRow().getArray(parameterName);
+    }
+
+    @Override
+    public URL getURL(String parameterName) throws SQLException {
+        return outRow().getURL(parameterName);
+    }
+
+    @Override
+    public RowId getRowId(String parameterName) throws SQLException {
+        return outRow().getRowId(parameterName);
+    }
+
+    @Override
+    public SQLXML getSQLXML(String parameterName) throws SQLException {
+        return outRow().getSQLXML(parameterName);
+    }
+
+    @Override
+    public String getNString(String parameterName) throws SQLException {
+        return outRow().getNString(parameterName);
+    }
+
+    @Override
+    public Reader getNCharacterStream(String parameterName) throws SQLException {
+        return outRow().getNCharacterStream(parameterName);
+    }
+
+    @Override
+    public Reader getCharacterStream(String parameterName) throws SQLException {
+        return outRow().getCharacterStream(parameterName);
+    }
+
+    // -- Name-bound registration and setters are not supported (positional only). --
+
+    private static SQLException namedNotSupported() {
+        return new SQLFeatureNotSupportedException(
+                "name-bound callable parameters are not supported; PostgreSQL resolves call arguments positionally");
+    }
+
+    @Override
+    public void registerOutParameter(String parameterName, int sqlType) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void registerOutParameter(String parameterName, int sqlType, int scale) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void registerOutParameter(String parameterName, int sqlType, String typeName) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setURL(String parameterName, URL val) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNull(String parameterName, int sqlType) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNull(String parameterName, int sqlType, String typeName) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBoolean(String parameterName, boolean x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setByte(String parameterName, byte x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setShort(String parameterName, short x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setInt(String parameterName, int x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setLong(String parameterName, long x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setFloat(String parameterName, float x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setDouble(String parameterName, double x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBigDecimal(String parameterName, BigDecimal x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setString(String parameterName, String x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBytes(String parameterName, byte[] x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setDate(String parameterName, Date x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setDate(String parameterName, Date x, Calendar cal) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setTime(String parameterName, Time x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setTime(String parameterName, Time x, Calendar cal) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setTimestamp(String parameterName, Timestamp x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setTimestamp(String parameterName, Timestamp x, Calendar cal) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setAsciiStream(String parameterName, InputStream x, int length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setAsciiStream(String parameterName, InputStream x, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setAsciiStream(String parameterName, InputStream x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBinaryStream(String parameterName, InputStream x, int length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBinaryStream(String parameterName, InputStream x, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBinaryStream(String parameterName, InputStream x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setCharacterStream(String parameterName, Reader reader, int length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setCharacterStream(String parameterName, Reader reader, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setCharacterStream(String parameterName, Reader reader) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNCharacterStream(String parameterName, Reader value, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNCharacterStream(String parameterName, Reader value) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setObject(String parameterName, Object x, int targetSqlType, int scale) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setObject(String parameterName, Object x, int targetSqlType) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setObject(String parameterName, Object x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setRowId(String parameterName, RowId x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNString(String parameterName, String value) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNClob(String parameterName, NClob value) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNClob(String parameterName, Reader reader, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setNClob(String parameterName, Reader reader) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setClob(String parameterName, Clob x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setClob(String parameterName, Reader reader, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setClob(String parameterName, Reader reader) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBlob(String parameterName, Blob x) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBlob(String parameterName, InputStream inputStream, long length) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setBlob(String parameterName, InputStream inputStream) throws SQLException {
+        throw namedNotSupported();
+    }
+
+    @Override
+    public void setSQLXML(String parameterName, SQLXML xmlObject) throws SQLException {
+        throw namedNotSupported();
+    }
+}

@@ -38,12 +38,12 @@ import java.util.List;
  * policy (ADR-0012). {@code getMetaData}/{@code getParameterMetaData} lazily {@code Describe} the
  * statement to obtain result and parameter type information.
  */
-public final class PgPreparedStatement extends PgStatement implements PreparedStatement {
+public class PgPreparedStatement extends PgStatement implements PreparedStatement {
 
-    private final String nativeSql;
-    private final int parameterCount;
-    private final Object[] parameters;
-    private final boolean[] bound;
+    final String nativeSql;
+    final int parameterCount;
+    final Object[] parameters;
+    final boolean[] bound;
     private final boolean keysRequested;
 
     private boolean described;
@@ -109,7 +109,7 @@ public final class PgPreparedStatement extends PgStatement implements PreparedSt
         return updateCount;
     }
 
-    private List<Object> boundParameters() throws SQLException {
+    List<Object> boundParameters() throws SQLException {
         for (int i = 0; i < parameterCount; i++) {
             if (!bound[i]) {
                 throw new SQLException("parameter " + (i + 1) + " is not set");

@@ -124,18 +124,19 @@ public final class PgConnection implements Connection {
 
     @Override
     public CallableStatement prepareCall(String sql) throws SQLException {
-        throw new SQLFeatureNotSupportedException("CallableStatement is not supported");
+        return prepareCall(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, holdability);
     }
 
     @Override
     public CallableStatement prepareCall(String sql, int resultSetType, int resultSetConcurrency) throws SQLException {
-        throw new SQLFeatureNotSupportedException("CallableStatement is not supported");
+        return prepareCall(sql, resultSetType, resultSetConcurrency, holdability);
     }
 
     @Override
     public CallableStatement prepareCall(
             String sql, int resultSetType, int resultSetConcurrency, int resultSetHoldability) throws SQLException {
-        throw new SQLFeatureNotSupportedException("CallableStatement is not supported");
+        checkOpen();
+        return new PgCallableStatement(this, sql, resultSetType, resultSetConcurrency);
     }
 
     @Override
