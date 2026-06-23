@@ -24,6 +24,7 @@
         <module>pg-java-protocol</module>
         <module>pg-java-core</module>
         <module>pg-java-jdbc</module>
+        <module>pg-java-pgjdbc-compat</module>
     </modules>
 
     <properties>
@@ -68,6 +69,11 @@
             <dependency>
                 <groupId>com.jackdb.pgjava</groupId>
                 <artifactId>pg-java-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jackdb.pgjava</groupId>
+                <artifactId>pg-java-jdbc</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
