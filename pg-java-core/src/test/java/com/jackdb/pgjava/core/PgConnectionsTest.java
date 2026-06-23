@@ -33,6 +33,12 @@ class PgConnectionsTest {
                 .database("appdb")
                 .connectTimeout(java.time.Duration.ofSeconds(5))
                 .socketTimeout(java.time.Duration.ofSeconds(5))
+                // The loopback fake speaks plaintext only; be explicit so the test does not
+                // inherit the PREFER default and attempt an SSLRequest the fake cannot answer.
+                .sslMode(SslMode.DISABLE)
+                // The fake answers only the scripted startup/query; it does not implement the
+                // post-connect SET round-trips that forcing session defaults would issue.
+                .forceSessionDefaults(false)
                 .build();
     }
 
@@ -70,21 +76,43 @@ class PgConnectionsTest {
     }
 
     @Test
-    void multiHostConnectIsRejected() {
-        PgConnectionConfig config = PgConnectionConfig.builder()
-                .host("a", 5432)
-                .host("b", 5433)
-                .user("app")
-                .build();
-        assertThrows(PgConfigurationException.class, () -> PgConnections.connect(config));
+    void multiHostFailsOverToReachableHost() throws IOException {
+        // Multi-host is supported: connect tries the hosts in order and uses the first
+        // reachable one. The .invalid TLD never resolves, so the first host is skipped and
+        // the loopback fake (second) serves the connection.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.readyForQuery('I')));
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host("nonexistent.invalid", 5432)
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.DISABLE)
+                    .forceSessionDefaults(false)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(5))
+                    .build();
+
+            try (CoreConnection connection = PgConnections.connect(config)) {
+                assertTrue(connection.isOpen());
+            }
+        }
     }
 
     @Test
     void selectOneEndToEndOverRealSocket() throws IOException {
         // Milestone M1 over the real SocketTransport (loopback, no Docker).
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
-            server.onStartup((frame, out) ->
-                            writeAll(out, BackendWire.authenticationOk(), BackendWire.readyForQuery('I')))
+            server.onStartup((frame, out) -> writeAll(
+                            out,
+                            BackendWire.authenticationOk(),
+                            BackendWire.parameterStatus("client_encoding", "UTF8"),
+                            BackendWire.readyForQuery('I')))
                     .onMessage((frame, out) -> writeAll(
                             out,
                             BackendWire.rowDescription("?column?"),
@@ -105,8 +133,13 @@ class PgConnectionsTest {
     @Test
     void closeIsIdempotent() throws IOException {
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
-            server.onStartup(
-                    (frame, out) -> writeAll(out, BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    // Report client_encoding so session bootstrap resolves it from ParameterStatus
+                    // instead of issuing a SHOW the fake would not answer.
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.readyForQuery('I')));
 
             CoreConnection connection = PgConnections.connect(config(server));
             connection.close();
