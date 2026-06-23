@@ -402,7 +402,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   optional SpotBugs/Error Prone. (no tests)
 - [ ] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
   18/17/16/15/14 + a PgBouncer job). (no tests)
-- [ ] **C0.10** Test-support: Testcontainers base class + reachability smoke
+- [x] **C0.10** Test-support: Testcontainers base class + reachability smoke
   test. (it)
 
 ## Phase 1 -- Protocol primitives (pg-java-protocol)
