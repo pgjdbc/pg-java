@@ -21,7 +21,7 @@ import javax.sql.StatementEventListener;
  * it; a fatal {@link SQLException} (SQLSTATE class 08) fires {@code connectionErrorOccurred}. The
  * driver ships no pool of its own (ADR design); this is the SPI an external pooler builds on.
  */
-final class PgPooledConnection implements PooledConnection {
+class PgPooledConnection implements PooledConnection {
 
     private final List<ConnectionEventListener> listeners = new CopyOnWriteArrayList<>();
     private Connection physical;
@@ -29,6 +29,11 @@ final class PgPooledConnection implements PooledConnection {
 
     PgPooledConnection(Connection physical) {
         this.physical = physical;
+    }
+
+    /** The underlying physical connection (for the XA resource), or null once closed. */
+    protected final Connection physical() {
+        return physical;
     }
 
     @Override
