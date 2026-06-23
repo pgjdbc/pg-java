@@ -3,22 +3,34 @@ package com.jackdb.pgjava.jdbc;
 import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.RowMetadata;
 import com.jackdb.pgjava.protocol.Oids;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
- * {@link ResultSetMetaData} over a core {@link RowMetadata} (C23.7).
+ * {@link ResultSetMetaData} over a core {@link RowMetadata} (C23.7, C23.16).
  *
  * <p>Per-column type facts (JDBC type code, type name, class name, precision/scale, signedness)
- * come from {@link PgTypes}. Table/schema/catalog identification is not resolved (the core column
- * descriptor does not carry table OIDs in the first cut), so those report empty strings.
+ * come from {@link PgTypes}. A column that is a direct table reference carries its source table OID
+ * and {@code attnum}; columns that are expressions, literals, or aggregates carry 0 and are reported
+ * read-only. Table and schema names are resolved lazily against {@code pg_catalog} (one round trip,
+ * cached) the first time they are requested; if the connection is unavailable they report empty.
  */
 final class PgResultSetMetaData implements ResultSetMetaData {
 
     private final RowMetadata metadata;
+    private final Statement statement;
+    /** tableOid -> {schemaName, tableName}, populated lazily. A null value marks an unresolvable OID. */
+    private Map<Integer, String[]> tableNames;
 
-    PgResultSetMetaData(RowMetadata metadata) {
+    PgResultSetMetaData(RowMetadata metadata, Statement statement) {
         this.metadata = metadata;
+        this.statement = statement;
     }
 
     private ColumnMetadata column(int column) throws SQLException {
@@ -112,14 +124,13 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public boolean isReadOnly(int column) throws SQLException {
-        column(column);
-        return false;
+        // A column that is not a direct table reference (expression, literal, aggregate) is read-only.
+        return column(column).tableOid() == 0;
     }
 
     @Override
     public boolean isWritable(int column) throws SQLException {
-        column(column);
-        return true;
+        return !isReadOnly(column);
     }
 
     @Override
@@ -136,14 +147,56 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public String getSchemaName(int column) throws SQLException {
-        column(column);
-        return "";
+        String[] names = resolveTable(column(column).tableOid());
+        return names == null ? "" : names[0];
     }
 
     @Override
     public String getTableName(int column) throws SQLException {
-        column(column);
-        return "";
+        String[] names = resolveTable(column(column).tableOid());
+        return names == null ? "" : names[1];
+    }
+
+    /**
+     * Resolve a table OID to its {@code {schema, table}} names via {@code pg_catalog}, caching the
+     * result (including misses). Returns null when the OID is 0 (no table), when no connection is
+     * available, or when the lookup fails.
+     */
+    private String[] resolveTable(int tableOid) {
+        if (tableOid == 0 || statement == null) {
+            return null;
+        }
+        if (tableNames == null) {
+            tableNames = new HashMap<>();
+        } else if (tableNames.containsKey(tableOid)) {
+            return tableNames.get(tableOid);
+        }
+        String[] names = lookupTable(tableOid);
+        tableNames.put(tableOid, names);
+        return names;
+    }
+
+    private String[] lookupTable(int tableOid) {
+        String sql = "SELECT n.nspname, c.relname FROM pg_catalog.pg_class c"
+                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = ?";
+        try {
+            Connection connection = statement.getConnection();
+            if (connection == null || connection.isClosed()) {
+                return null;
+            }
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setInt(1, tableOid);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return new String[] {rs.getString(1), rs.getString(2)};
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            // Best effort: a closed/broken connection or a transaction in an aborted state simply
+            // leaves the table identity unresolved.
+        }
+        return null;
     }
 
     @Override

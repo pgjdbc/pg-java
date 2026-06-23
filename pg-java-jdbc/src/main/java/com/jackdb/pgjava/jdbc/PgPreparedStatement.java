@@ -167,7 +167,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         describe();
         return resultMetadata == null || resultMetadata.columnCount() == 0
                 ? null
-                : new PgResultSetMetaData(resultMetadata);
+                : new PgResultSetMetaData(resultMetadata, this);
     }
 
     @Override

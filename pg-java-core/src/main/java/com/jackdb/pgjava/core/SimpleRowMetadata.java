@@ -19,7 +19,12 @@ final class SimpleRowMetadata implements RowMetadata {
     static SimpleRowMetadata of(RowDescription description) {
         List<ColumnMetadata> columns = new ArrayList<>(description.fieldCount());
         for (FieldDescription field : description.fields()) {
-            columns.add(new SimpleColumnMetadata(field.name(), field.typeOid(), field.typeModifier()));
+            columns.add(new SimpleColumnMetadata(
+                    field.name(),
+                    field.typeOid(),
+                    field.typeModifier(),
+                    field.tableOid(),
+                    field.columnAttributeNumber()));
         }
         return new SimpleRowMetadata(List.copyOf(columns));
     }

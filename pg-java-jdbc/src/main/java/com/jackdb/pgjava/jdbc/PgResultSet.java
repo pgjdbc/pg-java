@@ -562,7 +562,7 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public ResultSetMetaData getMetaData() {
-        return new PgResultSetMetaData(metadata);
+        return new PgResultSetMetaData(metadata, statement);
     }
 
     @Override

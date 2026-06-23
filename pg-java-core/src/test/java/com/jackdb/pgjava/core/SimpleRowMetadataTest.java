@@ -1,0 +1,54 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.jackdb.pgjava.protocol.message.FieldDescription;
+import com.jackdb.pgjava.protocol.message.RowDescription;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Tests that {@link SimpleRowMetadata} threads the source table OID and attnum through. */
+class SimpleRowMetadataTest {
+
+    @Test
+    void carriesTableOidAndAttributeNumberFromRowDescription() {
+        // A direct table column reference and an expression column (no table backing).
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("id", 1234, 2, 23, 4, -1, 0),
+                new FieldDescription("computed", 0, 0, 23, 4, -1, 0)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        ColumnMetadata id = metadata.column(1);
+        assertEquals(1234, id.tableOid());
+        assertEquals(2, id.columnAttributeNumber());
+
+        ColumnMetadata computed = metadata.column(2);
+        assertEquals(0, computed.tableOid());
+        assertEquals(0, computed.columnAttributeNumber());
+    }
+
+    @Test
+    void columnMetadataDefaultsToNoTable() {
+        // The default methods on the interface report "no table" for synthetic implementations.
+        ColumnMetadata synthetic = new ColumnMetadata() {
+            @Override
+            public String name() {
+                return "x";
+            }
+
+            @Override
+            public int typeOid() {
+                return 23;
+            }
+
+            @Override
+            public int typeModifier() {
+                return -1;
+            }
+        };
+
+        assertEquals(0, synthetic.tableOid());
+        assertEquals(0, synthetic.columnAttributeNumber());
+    }
+}
