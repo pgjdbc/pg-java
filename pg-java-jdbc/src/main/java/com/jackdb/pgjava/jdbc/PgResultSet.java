@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.Clob;
+import java.sql.Connection;
 import java.sql.Date;
 import java.sql.NClob;
 import java.sql.Ref;
@@ -33,7 +34,10 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -54,6 +58,7 @@ final class PgResultSet implements ResultSet {
     private final PgResultStream stream;
     private final RowMetadata metadata;
     private final int resultSetType;
+    private final int concurrency;
     private final MaterializedResultStream scrollStream;
     private Row currentRow;
     private int rowNumber;
@@ -63,24 +68,46 @@ final class PgResultSet implements ResultSet {
     private int fetchSize;
     private int maxRows;
 
+    // Updatable result set state (C23.16); all null/false until the first update operation.
+    private Updatability updatability;
+    private Map<Integer, Object> pendingUpdates;
+    private boolean onInsertRow;
+    private boolean rowUpdated;
+    private boolean rowInserted;
+    private boolean rowDeleted;
+
     PgResultSet(Statement statement, PgResultStream stream) {
-        this(statement, stream, TYPE_FORWARD_ONLY);
+        this(statement, stream, TYPE_FORWARD_ONLY, CONCUR_READ_ONLY);
     }
 
-    PgResultSet(Statement statement, PgResultStream stream, int resultSetType) {
+    PgResultSet(Statement statement, PgResultStream stream, int resultSetType, int concurrency) {
         this.statement = statement;
         this.stream = stream;
         this.metadata = stream.metadata();
         this.resultSetType = resultSetType;
-        this.scrollStream = resultSetType != TYPE_FORWARD_ONLY && stream instanceof MaterializedResultStream ms
+        this.concurrency = concurrency;
+        this.scrollStream = stream instanceof MaterializedResultStream ms
+                && (resultSetType != TYPE_FORWARD_ONLY || concurrency == CONCUR_UPDATABLE)
                 ? ms
                 : null;
     }
 
     /** Sets the current row after a scroll movement and returns whether a row is now current. */
     private boolean moved(boolean onRow) {
+        resetRowEdits();
         currentRow = onRow ? scrollStream.currentRow() : null;
         return onRow;
+    }
+
+    /** Discards any uncommitted row edit/insert state; called whenever the cursor moves. */
+    private void resetRowEdits() {
+        if (pendingUpdates != null) {
+            pendingUpdates.clear();
+        }
+        onInsertRow = false;
+        rowUpdated = false;
+        rowInserted = false;
+        rowDeleted = false;
     }
 
     // -- Cursor movement. --
@@ -99,6 +126,7 @@ final class PgResultSet implements ResultSet {
             return false; // honor Statement.setMaxRows; remaining rows drain on close()
         }
         try {
+            resetRowEdits();
             boolean hasRow = stream.next();
             if (hasRow) {
                 currentRow = stream.currentRow();
@@ -632,7 +660,7 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public int getConcurrency() {
-        return CONCUR_READ_ONLY;
+        return concurrency;
     }
 
     @Override
@@ -668,7 +696,7 @@ final class PgResultSet implements ResultSet {
         if (direction != FETCH_FORWARD && direction != FETCH_REVERSE && direction != FETCH_UNKNOWN) {
             throw new SQLException("invalid fetch direction: " + direction);
         }
-        if (direction != FETCH_FORWARD && scrollStream == null) {
+        if (direction != FETCH_FORWARD && (scrollStream == null || resultSetType == TYPE_FORWARD_ONLY)) {
             throw new SQLFeatureNotSupportedException("only FETCH_FORWARD is supported on a forward-only result set");
         }
     }
@@ -723,30 +751,30 @@ final class PgResultSet implements ResultSet {
         if (closed) {
             throw new SQLException("result set is closed");
         }
-        if (scrollStream == null) {
+        if (scrollStream == null || resultSetType == TYPE_FORWARD_ONLY) {
             throw new SQLFeatureNotSupportedException("result set is forward-only");
         }
     }
 
-    // -- Row-status / update operations: unsupported (read-only). --
+    // -- Row-status / update operations (C23.16). --
 
     @Override
     public boolean rowUpdated() {
-        return false;
+        return rowUpdated;
     }
 
     @Override
     public boolean rowInserted() {
-        return false;
+        return rowInserted;
     }
 
     @Override
     public boolean rowDeleted() {
-        return false;
+        return rowDeleted;
     }
 
     private static SQLException notUpdatable() {
-        return new SQLFeatureNotSupportedException("result set is read-only");
+        return new SQLFeatureNotSupportedException("result set is not updatable");
     }
 
     private static SQLException notSupported(String feature) {
@@ -754,38 +782,269 @@ final class PgResultSet implements ResultSet {
     }
 
     @Override
-    public void insertRow() throws SQLException {
-        throw notUpdatable();
+    public void updateRow() throws SQLException {
+        Updatability u = ensureUpdatable();
+        if (onInsertRow) {
+            throw new SQLException("cannot updateRow on the insert row; use insertRow");
+        }
+        if (currentRow == null) {
+            throw new SQLException("no current row to update");
+        }
+        if (pendingUpdates == null || pendingUpdates.isEmpty()) {
+            return; // nothing changed
+        }
+        Object[] values = scrollStream.currentValues();
+        List<String> setColumns = new ArrayList<>();
+        List<Object> bindings = new ArrayList<>();
+        for (Map.Entry<Integer, Object> e : pendingUpdates.entrySet()) {
+            setColumns.add(u.columnName(e.getKey()));
+            bindings.add(e.getValue());
+        }
+        for (int keyColumn : u.keyColumns) {
+            bindings.add(values[keyColumn - 1]);
+        }
+        String sql = UpdatableResultSetSupport.buildUpdate(u.table, setColumns, u.keyColumnNames());
+        executeDml(sql, bindings);
+        for (Map.Entry<Integer, Object> e : pendingUpdates.entrySet()) {
+            values[e.getKey() - 1] = e.getValue(); // reflect the change in the buffered row
+        }
+        pendingUpdates.clear();
+        rowUpdated = true;
     }
 
     @Override
-    public void updateRow() throws SQLException {
-        throw notUpdatable();
+    public void insertRow() throws SQLException {
+        Updatability u = ensureUpdatable();
+        if (!onInsertRow) {
+            throw new SQLException("not on the insert row; call moveToInsertRow first");
+        }
+        if (pendingUpdates == null || pendingUpdates.isEmpty()) {
+            throw new SQLException("no column values set for the insert row");
+        }
+        List<String> columns = new ArrayList<>();
+        List<Object> bindings = new ArrayList<>();
+        for (Map.Entry<Integer, Object> e : pendingUpdates.entrySet()) {
+            columns.add(u.columnName(e.getKey()));
+            bindings.add(e.getValue());
+        }
+        String sql = UpdatableResultSetSupport.buildInsert(u.table, columns);
+        executeDml(sql, bindings);
+        pendingUpdates.clear();
+        rowInserted = true; // the inserted row is not made visible in the buffered scroll window
     }
 
     @Override
     public void deleteRow() throws SQLException {
-        throw notUpdatable();
+        Updatability u = ensureUpdatable();
+        if (onInsertRow) {
+            throw new SQLException("cannot deleteRow on the insert row");
+        }
+        if (currentRow == null) {
+            throw new SQLException("no current row to delete");
+        }
+        Object[] values = scrollStream.currentValues();
+        List<Object> bindings = new ArrayList<>();
+        for (int keyColumn : u.keyColumns) {
+            bindings.add(values[keyColumn - 1]);
+        }
+        String sql = UpdatableResultSetSupport.buildDelete(u.table, u.keyColumnNames());
+        executeDml(sql, bindings);
+        scrollStream.deleteCurrentRow();
+        currentRow = null;
+        rowDeleted = true;
     }
 
     @Override
     public void refreshRow() throws SQLException {
-        throw notUpdatable();
+        ensureUpdatable();
+        if (onInsertRow) {
+            throw new SQLException("cannot refresh the insert row");
+        }
+        // Discard pending edits; the buffered row is the last known server state.
+        if (pendingUpdates != null) {
+            pendingUpdates.clear();
+        }
     }
 
     @Override
     public void cancelRowUpdates() throws SQLException {
-        throw notUpdatable();
+        ensureUpdatable();
+        if (pendingUpdates != null) {
+            pendingUpdates.clear();
+        }
     }
 
     @Override
     public void moveToInsertRow() throws SQLException {
-        throw notUpdatable();
+        ensureUpdatable();
+        onInsertRow = true;
+        currentRow = null; // reads on the insert row are not supported in this first cut
+        if (pendingUpdates != null) {
+            pendingUpdates.clear();
+        }
     }
 
     @Override
     public void moveToCurrentRow() throws SQLException {
-        throw notUpdatable();
+        ensureUpdatable();
+        onInsertRow = false;
+        if (pendingUpdates != null) {
+            pendingUpdates.clear();
+        }
+        currentRow = scrollStream.rowNumber() > 0 ? scrollStream.currentRow() : null;
+    }
+
+    // -- Updatable result set support (C23.16). --
+
+    /** Buffers a column value for the current (or insert) row; resolves and validates updatability lazily. */
+    private void updateValue(int columnIndex, Object value) throws SQLException {
+        ensureUpdatable();
+        if (columnIndex < 1 || columnIndex > metadata.columnCount()) {
+            throw new SQLException("column index out of range: " + columnIndex);
+        }
+        if (!onInsertRow && currentRow == null) {
+            throw new SQLException("no current row to update");
+        }
+        if (pendingUpdates == null) {
+            pendingUpdates = new LinkedHashMap<>();
+        }
+        pendingUpdates.put(columnIndex, value);
+    }
+
+    private void updateValue(String columnLabel, Object value) throws SQLException {
+        updateValue(findColumn(columnLabel), value);
+    }
+
+    /** Resolves (and caches) the base table, its key columns, and per-column names, or throws if not updatable. */
+    private Updatability ensureUpdatable() throws SQLException {
+        if (closed) {
+            throw new SQLException("result set is closed");
+        }
+        if (updatability != null) {
+            return updatability;
+        }
+        if (concurrency != CONCUR_UPDATABLE || scrollStream == null) {
+            throw notUpdatable();
+        }
+        int baseOid = UpdatableResultSetSupport.baseTableOid(metadata).orElseThrow(PgResultSet::notUpdatable);
+        Connection connection = statementConnection();
+        String[] table = lookupTableName(connection, baseOid);
+        if (table == null) {
+            throw notUpdatable();
+        }
+        Map<Integer, String> attNames = new HashMap<>();
+        java.util.Set<Integer> primaryKey = new java.util.LinkedHashSet<>();
+        lookupColumns(connection, baseOid, attNames, primaryKey);
+        if (primaryKey.isEmpty()) {
+            throw new SQLFeatureNotSupportedException("result set is not updatable: table has no primary key");
+        }
+        // Map result columns to underlying table column names, and locate the key columns.
+        String[] columnNames = new String[metadata.columnCount() + 1];
+        Map<Integer, Integer> attnumToColumn = new HashMap<>();
+        for (int i = 1; i <= metadata.columnCount(); i++) {
+            ColumnMetadataRef ref = new ColumnMetadataRef(metadata.column(i).tableOid(), metadata.column(i).columnAttributeNumber());
+            if (ref.tableOid() == baseOid && ref.attnum() > 0) {
+                columnNames[i] = attNames.get(ref.attnum());
+                attnumToColumn.putIfAbsent(ref.attnum(), i);
+            }
+        }
+        int[] keyColumns = new int[primaryKey.size()];
+        int k = 0;
+        for (int attnum : primaryKey) {
+            Integer column = attnumToColumn.get(attnum);
+            if (column == null) {
+                throw new SQLFeatureNotSupportedException(
+                        "result set is not updatable: a primary key column is not in the result");
+            }
+            keyColumns[k++] = column;
+        }
+        updatability = new Updatability(
+                UpdatableResultSetSupport.qualifiedName(table[0], table[1]), columnNames, keyColumns);
+        return updatability;
+    }
+
+    private Connection statementConnection() throws SQLException {
+        Connection connection = statement.getConnection();
+        if (connection == null || connection.isClosed()) {
+            throw new SQLException("connection is not available for an updatable result set");
+        }
+        return connection;
+    }
+
+    private String[] lookupTableName(Connection connection, int tableOid) throws SQLException {
+        String sql = "SELECT n.nspname, c.relname FROM pg_catalog.pg_class c"
+                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = ?";
+        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, tableOid);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new String[] {rs.getString(1), rs.getString(2)} : null;
+            }
+        }
+    }
+
+    private void lookupColumns(
+            Connection connection, int tableOid, Map<Integer, String> attNames, java.util.Set<Integer> primaryKey)
+            throws SQLException {
+        String sql = "SELECT a.attnum, a.attname,"
+                + " COALESCE(i.indisprimary, false) AS is_pk"
+                + " FROM pg_catalog.pg_attribute a"
+                + " LEFT JOIN pg_catalog.pg_index i"
+                + "   ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)"
+                + " WHERE a.attrelid = ? AND a.attnum > 0 AND NOT a.attisdropped"
+                + " ORDER BY a.attnum";
+        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, tableOid);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int attnum = rs.getInt(1);
+                    attNames.put(attnum, rs.getString(2));
+                    if (rs.getBoolean(3)) {
+                        primaryKey.add(attnum);
+                    }
+                }
+            }
+        }
+    }
+
+    private void executeDml(String sql, List<Object> bindings) throws SQLException {
+        try (java.sql.PreparedStatement ps = statementConnection().prepareStatement(sql)) {
+            for (int i = 0; i < bindings.size(); i++) {
+                ps.setObject(i + 1, bindings.get(i));
+            }
+            ps.executeUpdate();
+        }
+    }
+
+    /** A single attnum/tableOid pair, used while mapping result columns to base-table columns. */
+    private record ColumnMetadataRef(int tableOid, int attnum) {}
+
+    /** Resolved updatability facts for this result set's single base table. */
+    private static final class Updatability {
+        private final String table; // schema-qualified, quoted
+        private final String[] columnNames; // 1-based; null for non-table-backed columns
+        private final int[] keyColumns; // result column indices forming the primary key
+
+        Updatability(String table, String[] columnNames, int[] keyColumns) {
+            this.table = table;
+            this.columnNames = columnNames;
+            this.keyColumns = keyColumns;
+        }
+
+        String columnName(int columnIndex) throws SQLException {
+            String name = columnNames[columnIndex];
+            if (name == null) {
+                throw new SQLException("column " + columnIndex + " is not an updatable table column");
+            }
+            return name;
+        }
+
+        List<String> keyColumnNames() throws SQLException {
+            List<String> names = new ArrayList<>(keyColumns.length);
+            for (int column : keyColumns) {
+                names.add(columnName(column));
+            }
+            return names;
+        }
     }
 
     // -- Advanced value types: unsupported in the first cut. --
@@ -885,192 +1144,192 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void updateNull(int columnIndex) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, null);
     }
 
     @Override
     public void updateBoolean(int columnIndex, boolean x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateByte(int columnIndex, byte x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateShort(int columnIndex, short x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateInt(int columnIndex, int x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateLong(int columnIndex, long x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateFloat(int columnIndex, float x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateDouble(int columnIndex, double x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateBigDecimal(int columnIndex, BigDecimal x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateString(int columnIndex, String x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateBytes(int columnIndex, byte[] x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateDate(int columnIndex, Date x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateTime(int columnIndex, Time x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateTimestamp(int columnIndex, Timestamp x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateAsciiStream(int columnIndex, InputStream x, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateAsciiStream");
     }
 
     @Override
     public void updateBinaryStream(int columnIndex, InputStream x, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateBinaryStream");
     }
 
     @Override
     public void updateCharacterStream(int columnIndex, Reader x, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateCharacterStream");
     }
 
     @Override
     public void updateObject(int columnIndex, Object x, int scaleOrLength) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateObject(int columnIndex, Object x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, x);
     }
 
     @Override
     public void updateNull(String columnLabel) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, null);
     }
 
     @Override
     public void updateBoolean(String columnLabel, boolean x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateByte(String columnLabel, byte x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateShort(String columnLabel, short x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateInt(String columnLabel, int x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateLong(String columnLabel, long x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateFloat(String columnLabel, float x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateDouble(String columnLabel, double x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateBigDecimal(String columnLabel, BigDecimal x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateString(String columnLabel, String x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateBytes(String columnLabel, byte[] x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateDate(String columnLabel, Date x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateTime(String columnLabel, Time x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateTimestamp(String columnLabel, Timestamp x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateAsciiStream(String columnLabel, InputStream x, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateAsciiStream");
     }
 
     @Override
     public void updateBinaryStream(String columnLabel, InputStream x, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateBinaryStream");
     }
 
     @Override
     public void updateCharacterStream(String columnLabel, Reader reader, int length) throws SQLException {
-        throw notUpdatable();
+        throw notSupported("updateCharacterStream");
     }
 
     @Override
     public void updateObject(String columnLabel, Object x, int scaleOrLength) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
     public void updateObject(String columnLabel, Object x) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, x);
     }
 
     @Override
@@ -1125,12 +1384,12 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void updateNString(int columnIndex, String nString) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnIndex, nString);
     }
 
     @Override
     public void updateNString(String columnLabel, String nString) throws SQLException {
-        throw notUpdatable();
+        updateValue(columnLabel, nString);
     }
 
     @Override

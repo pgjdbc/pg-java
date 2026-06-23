@@ -108,6 +108,19 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
         return rows.size();
     }
 
+    // -- In-place mutation for updatable result sets (C23.16). --
+
+    /** The backing value array of the current row, for reading key values and applying local edits. */
+    Object[] currentValues() {
+        return rows.get(cursor);
+    }
+
+    /** Removes the current row and steps the cursor back so a following {@code next()} resumes in order. */
+    void deleteCurrentRow() {
+        rows.remove(cursor);
+        cursor--;
+    }
+
     int rowNumber() {
         return cursor >= 0 && cursor < rows.size() ? cursor + 1 : 0;
     }

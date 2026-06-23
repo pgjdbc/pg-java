@@ -127,9 +127,12 @@ public class PgStatement implements Statement {
             return false; // an INSERT ... RETURNING is reported as an update with keys on the side
         }
         if (stream.metadata().columnCount() > 0) {
-            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY) {
-                // Scroll-insensitive result sets buffer the whole result so the cursor can move freely.
-                currentResultSet = new PgResultSet(this, MaterializedResultStream.drain(stream), resultSetType);
+            // Scroll-insensitive and updatable result sets buffer the whole result: the cursor must
+            // move freely (scroll) and edits apply against an in-memory copy (update).
+            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY
+                    || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE) {
+                currentResultSet = new PgResultSet(
+                        this, MaterializedResultStream.drain(stream), resultSetType, resultSetConcurrency);
             } else {
                 currentResultSet = new PgResultSet(this, stream);
                 currentResultSet.setMaxRows(maxRows);
