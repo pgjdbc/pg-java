@@ -49,6 +49,12 @@
 
         <!-- Test dependency versions -->
         <junit.version>5.11.4</junit.version>
+        <testcontainers.version>1.20.6</testcontainers.version>
+
+        <!-- Docker Engine API version the integration-test JVM advertises to the daemon.
+             1.41 is supported by every Docker since 2021 and satisfies modern daemons that
+             reject docker-java's stale 1.32 default. See the failsafe config below. -->
+        <docker.api.version>1.41</docker.api.version>
     </properties>
 
     <dependencyManagement>
@@ -83,6 +89,16 @@
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>
                 <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Testcontainers BOM: aligns the Testcontainers module tree so the
+                 enforcer's dependencyConvergence rule stays satisfied (ADR-0002/0003).
+                 Integration-only; modules opt in at test scope (C0.10). -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -191,6 +207,18 @@
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <!-- The docker-java client bundled with Testcontainers pins its
+                                 API version to 1.32 by default, which modern Docker daemons
+                                 (Engine 25+, minimum API 1.40) reject with "client version is
+                                 too old". docker-java reads this only from the `api.version`
+                                 system property (it has no DOCKER_API_VERSION env support), so
+                                 it must be set on the forked test JVM. Override per Docker
+                                 version with -Ddocker.api.version=... in CI if needed. -->
+                            <systemPropertyVariables>
+                                <api.version>${docker.api.version}</api.version>
+                            </systemPropertyVariables>
+                        </configuration>
                         <executions>
                             <execution>
                                 <id>integration-test</id>

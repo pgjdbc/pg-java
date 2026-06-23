@@ -38,5 +38,27 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- Integration tests against a real PostgreSQL. Test scope only; the
+             tests run under the `integration-tests` profile (Failsafe) and need
+             Docker, but a plain `mvn test` never executes them (ADR-0003, C0.10). -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- An SLF4J binding so test/integration diagnostics (incl. Testcontainers'
+             Docker-environment discovery) are visible instead of silently dropped. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
