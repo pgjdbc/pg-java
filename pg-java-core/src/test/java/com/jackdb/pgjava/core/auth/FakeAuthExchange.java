@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core.auth;
 
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.protocol.message.FrontendMessage;
+import com.jackdb.pgjava.protocol.message.PasswordMessage;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,7 +22,18 @@ final class FakeAuthExchange implements AuthExchange {
 
     @Override
     public void send(FrontendMessage message) {
-        sent.add(message);
+        // The real exchange encodes the message synchronously (copying its bytes into the wire
+        // buffer) before send() returns, after which authenticators zero their secret buffers
+        // (ADR-0010). Snapshot the secret-bearing bytes here so that later zeroing in the
+        // caller's finally block does not blank what we recorded.
+        sent.add(snapshot(message));
+    }
+
+    private static FrontendMessage snapshot(FrontendMessage message) {
+        if (message instanceof PasswordMessage password) {
+            return new PasswordMessage(password.password().clone());
+        }
+        return message;
     }
 
     @Override
