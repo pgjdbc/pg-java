@@ -285,7 +285,19 @@ public final class ConnectionStringParser {
         }
         String connectTimeout = firstNonNull(params.get("connect_timeout"), env.get("PGCONNECT_TIMEOUT"));
         if (connectTimeout != null) {
-            builder.connectTimeout(parseSecondsTimeout(connectTimeout));
+            builder.connectTimeout(parseSecondsTimeout("connect_timeout", connectTimeout));
+        }
+        String loginTimeout = params.get("loginTimeout");
+        if (loginTimeout != null) {
+            builder.loginTimeout(parseSecondsTimeout("loginTimeout", loginTimeout));
+        }
+        String socketTimeout = params.get("socketTimeout");
+        if (socketTimeout != null) {
+            builder.socketTimeout(parseSecondsTimeout("socketTimeout", socketTimeout));
+        }
+        String cancelSignalTimeout = params.get("cancelSignalTimeout");
+        if (cancelSignalTimeout != null) {
+            builder.cancelTimeout(parseSecondsTimeout("cancelSignalTimeout", cancelSignalTimeout));
         }
         String options = firstNonNull(params.get("options"), env.get("PGOPTIONS"));
         if (options != null) {
@@ -334,6 +346,9 @@ public final class ConnectionStringParser {
             "loadBalanceHosts",
             "protocolVersion",
             "connect_timeout",
+            "loginTimeout",
+            "socketTimeout",
+            "cancelSignalTimeout",
             "options");
 
     /** Builds the TLS trust material from {@code ssl*} keys and {@code PGSSL*} env vars. */
@@ -374,11 +389,15 @@ public final class ConnectionStringParser {
         return ssl.build();
     }
 
-    private static Duration parseSecondsTimeout(String seconds) {
+    private static Duration parseSecondsTimeout(String name, String seconds) {
         try {
-            return Duration.ofSeconds(Long.parseLong(seconds.trim()));
+            long value = Long.parseLong(seconds.trim());
+            if (value < 0) {
+                throw new PgConfigurationException(name + " must be >= 0: " + seconds);
+            }
+            return Duration.ofSeconds(value);
         } catch (NumberFormatException e) {
-            throw new PgConfigurationException("invalid connect_timeout: " + seconds, e);
+            throw new PgConfigurationException("invalid " + name + ": " + seconds, e);
         }
     }
 

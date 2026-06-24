@@ -117,6 +117,22 @@ class ConnectionStringParserTest {
     }
 
     @Test
+    void loginSocketAndCancelTimeoutsParsedAsSeconds() {
+        PgConnectionConfig c =
+                parse("postgresql://h/db?user=app&loginTimeout=20&socketTimeout=30&cancelSignalTimeout=5");
+        assertEquals(Duration.ofSeconds(20), c.loginTimeout());
+        assertEquals(Duration.ofSeconds(30), c.socketTimeout());
+        assertEquals(Duration.ofSeconds(5), c.cancelTimeout());
+    }
+
+    @Test
+    void rejectsNegativeTimeout() {
+        assertThrows(
+                PgConfigurationException.class,
+                () -> ConnectionStringParser.parse("postgresql://h/db?user=app&socketTimeout=-1", Map.of()));
+    }
+
+    @Test
     void unrecognizedParamsBecomeRuntimeParameters() {
         PgConnectionConfig c = parse("postgresql://h/db?user=app&search_path=public,extensions");
         assertEquals("public,extensions", c.runtimeParameters().get("search_path"));
