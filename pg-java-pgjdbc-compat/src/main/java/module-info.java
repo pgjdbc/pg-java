@@ -13,6 +13,7 @@ module com.jackdb.pgjava.pgjdbc {
     requires org.slf4j;
 
     exports org.postgresql;
+    exports org.postgresql.util;
 
     provides java.sql.Driver with
             org.postgresql.Driver;

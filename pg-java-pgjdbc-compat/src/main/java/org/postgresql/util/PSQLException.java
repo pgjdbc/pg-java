@@ -1,0 +1,65 @@
+package org.postgresql.util;
+
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.PgServerMessage;
+import java.sql.SQLException;
+
+/**
+ * The pgjdbc exception type, re-implemented for compatibility with
+ * {@code org.postgresql.util.PSQLException}. pgjdbc throws this for essentially every failure, and
+ * application/test code routinely does {@code catch (PSQLException e)} and reads
+ * {@code e.getServerErrorMessage()}.
+ *
+ * <p>Extends {@link SQLException} so existing {@code catch (SQLException)} blocks keep working. The
+ * compat layer ({@code org.postgresql.Driver}) installs a factory into the pg-java JDBC layer so
+ * that server errors surface as instances of this type with their full {@link ServerErrorMessage}
+ * attached.
+ */
+public class PSQLException extends SQLException {
+
+    private static final long serialVersionUID = 1L;
+
+    private final transient ServerErrorMessage serverError;
+
+    public PSQLException(String message, PSQLState state) {
+        this(message, state, null);
+    }
+
+    public PSQLException(String message, PSQLState state, Throwable cause) {
+        super(message, state == null ? null : state.getState(), cause);
+        this.serverError = null;
+    }
+
+    public PSQLException(ServerErrorMessage serverError) {
+        super(serverError.toString(), serverError.getSQLState());
+        this.serverError = serverError;
+    }
+
+    private PSQLException(ServerErrorMessage serverError, Throwable cause) {
+        super(serverError.toString(), serverError.getSQLState(), cause);
+        this.serverError = serverError;
+    }
+
+    private PSQLException(String message, String sqlState, Throwable cause) {
+        super(message, sqlState, cause);
+        this.serverError = null;
+    }
+
+    /** The structured server error, or {@code null} for a client-side failure. */
+    public ServerErrorMessage getServerErrorMessage() {
+        return serverError;
+    }
+
+    /**
+     * Builds a {@link PSQLException} from a core {@link PgException}, attaching the full server
+     * error fields when present. Used by the compat exception factory.
+     */
+    public static PSQLException from(PgException pg) {
+        PgServerMessage server = pg.serverMessage();
+        if (server != null) {
+            return new PSQLException(new ServerErrorMessage(server), pg);
+        }
+        // A client-side failure (connection, config, protocol) carrying at most a SQLSTATE string.
+        return new PSQLException(pg.getMessage(), pg.sqlState(), pg);
+    }
+}
