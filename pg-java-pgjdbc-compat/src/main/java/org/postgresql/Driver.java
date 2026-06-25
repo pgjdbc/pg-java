@@ -1,6 +1,7 @@
 package org.postgresql;
 
 import com.jackdb.pgjava.jdbc.PgDriver;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.DriverPropertyInfo;
@@ -13,7 +14,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import org.postgresql.PgPropertyMappings.Mapping;
+import org.postgresql.PgPropertyMappings.Support;
+import org.slf4j.LoggerFactory;
 
 /**
  * A pgjdbc-compatible {@link java.sql.Driver} layered atop the pg-java JDBC driver.
@@ -21,9 +27,15 @@ import java.util.logging.Logger;
  * <p>This class deliberately lives in the {@code org.postgresql} package and is named
  * {@code Driver} so that code written for pgjdbc -- and eventually the pgjdbc test suite, which
  * references {@code org.postgresql.Driver} directly -- uses it unchanged. It accepts the same
- * {@code jdbc:postgresql:} URLs as pgjdbc, translates pgjdbc connection-property names into the
- * spellings the pg-java JDBC driver and core understand, then delegates the actual connection to
- * {@link PgDriver}. Support for properties is added incrementally; see {@link #PGJDBC_TO_CORE}.
+ * {@code jdbc:postgresql:} URLs as pgjdbc, translates pgjdbc connection-property names and values
+ * into the spellings the pg-java JDBC driver and core understand (see {@link PgPropertyMappings}),
+ * then delegates the actual connection to {@link PgDriver}.
+ *
+ * <p>Translation policy: a property that maps to a core knob is forwarded (with value translation
+ * where pgjdbc and core spell enums differently); a property pg-java emulates (for example
+ * {@code currentSchema}, {@code readOnly}) is synthesized here; a recognized-but-unsupported
+ * property, or an unknown name, is dropped with a one-time warning rather than forwarded as a
+ * bogus server runtime parameter.
  *
  * <p>Loading this class deregisters the native {@link PgDriver} (which auto-registers itself for
  * {@code jdbc:postgresql:}) from the {@link DriverManager}, so this compatibility driver is the
@@ -32,40 +44,12 @@ import java.util.logging.Logger;
  */
 public final class Driver implements java.sql.Driver {
 
+    private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(Driver.class);
+
     private static final String URL_PREFIX = "jdbc:postgresql:";
 
-    /**
-     * Maps pgjdbc connection-property names to the names the pg-java JDBC driver and core parser
-     * accept. Many pgjdbc names (for example {@code preferQueryMode}, {@code prepareThreshold})
-     * are already understood verbatim by core and map to themselves; others are renamed to the
-     * libpq/core spelling. Properties not listed here are not yet supported and are dropped during
-     * translation rather than forwarded as bogus server runtime parameters. This table grows as
-     * more properties are implemented.
-     */
-    static final Map<String, String> PGJDBC_TO_CORE = Map.ofEntries(
-            Map.entry("user", "user"),
-            Map.entry("password", "password"),
-            Map.entry("PGDBNAME", "dbname"),
-            Map.entry("PGHOST", "host"),
-            Map.entry("PGPORT", "port"),
-            Map.entry("ssl", "ssl"),
-            Map.entry("sslmode", "sslmode"),
-            Map.entry("sslrootcert", "sslrootcert"),
-            Map.entry("sslcert", "sslcert"),
-            Map.entry("sslkey", "sslkey"),
-            Map.entry("sslpassword", "sslpassword"),
-            Map.entry("ApplicationName", "application_name"),
-            Map.entry("applicationName", "application_name"),
-            Map.entry("connectTimeout", "connect_timeout"),
-            Map.entry("channelBinding", "channel_binding"),
-            Map.entry("preferQueryMode", "preferQueryMode"),
-            Map.entry("defaultRowFetchSize", "defaultRowFetchSize"),
-            Map.entry("prepareThreshold", "prepareThreshold"),
-            Map.entry("preparedStatementCacheQueries", "preparedStatementCacheQueries"),
-            Map.entry("autosave", "autosave"),
-            Map.entry("targetServerType", "targetServerType"),
-            Map.entry("loadBalanceHosts", "loadBalanceHosts"),
-            Map.entry("options", "options"));
+    /** Tracks property names already warned about, so each warning is emitted at most once. */
+    private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
     /** The native driver, used for delegation. Initialized before the static block runs. */
     private static final PgDriver NATIVE = new PgDriver();
@@ -98,14 +82,104 @@ public final class Driver implements java.sql.Driver {
         if (!acceptsURL(url)) {
             return null; // not our URL: let the next driver try (JDBC contract)
         }
-        return NATIVE.connect(translateUrl(url), translateProperties(info));
+        Connection connection = NATIVE.connect(translateUrl(url), translateProperties(info));
+        // readOnly is emulated: applied to the connection after it is established.
+        if (isTruthy(rawProperty(url, info, "readOnly"))) {
+            connection.setReadOnly(true);
+        }
+        return connection;
+    }
+
+    // -- Translation ---------------------------------------------------------------------------
+
+    /** The result of translating a set of pgjdbc name/value pairs into core parameters. */
+    private static final class Translated {
+        final LinkedHashMap<String, String> coreParams = new LinkedHashMap<>();
     }
 
     /**
-     * Rewrites a pgjdbc URL into one the native driver understands: the base (scheme, host,
-     * port, database) is preserved and only the query-string parameter names are translated.
-     * Unsupported parameters are dropped; values are left verbatim so any percent-encoding is
-     * preserved for core's decoder.
+     * Translates an ordered map of pgjdbc property name/value pairs into core parameters, applying
+     * the {@link PgPropertyMappings} table: rename + value-map for {@code MAPPED}, synthesize for
+     * {@code EMULATED}, warn-and-drop for {@code UNSUPPORTED} and unknown names. Used by both the
+     * URL and {@code Properties} paths so they cannot diverge.
+     */
+    private static Translated translate(LinkedHashMap<String, String> pgPairs) {
+        Translated out = new Translated();
+        String explicitOptions = null;
+        String searchPath = null;
+        for (Map.Entry<String, String> entry : pgPairs.entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            Mapping mapping = PgPropertyMappings.get(name);
+            if (mapping == null) {
+                warnOnce(name, "unknown pgjdbc connection property; ignoring");
+                continue;
+            }
+            if (mapping.support == Support.UNSUPPORTED) {
+                warnOnce(name, "connection property is not supported by pg-java; ignoring");
+                continue;
+            }
+            if (mapping.support == Support.EMULATED) {
+                if (name.equals("currentSchema")) {
+                    searchPath = value;
+                }
+                // readOnly is applied post-connect in connect(); nothing to forward here.
+                continue;
+            }
+            // MAPPED.
+            String coreValue = mapping.mapValue(value);
+            if ("options".equals(mapping.coreName)) {
+                explicitOptions = coreValue;
+            } else {
+                out.coreParams.put(mapping.coreName, coreValue);
+            }
+        }
+        String mergedOptions = mergeOptions(explicitOptions, searchPath);
+        if (mergedOptions != null) {
+            out.coreParams.put("options", mergedOptions);
+        }
+        return out;
+    }
+
+    /** Folds a {@code currentSchema} value into an {@code options} string as {@code -c search_path=...}. */
+    private static String mergeOptions(String explicitOptions, String searchPath) {
+        if (searchPath == null) {
+            return explicitOptions;
+        }
+        String fragment = "-c search_path=" + searchPath;
+        if (explicitOptions == null || explicitOptions.isEmpty()) {
+            return fragment;
+        }
+        return explicitOptions + " " + fragment;
+    }
+
+    /**
+     * Returns a copy of {@code info} with pgjdbc property names/values translated to core
+     * spellings. Properties that are unsupported or unknown are dropped with a one-time warning.
+     */
+    static Properties translateProperties(Properties info) {
+        Properties out = new Properties();
+        if (info == null) {
+            return out;
+        }
+        LinkedHashMap<String, String> pairs = new LinkedHashMap<>();
+        for (String name : info.stringPropertyNames()) {
+            String value = info.getProperty(name);
+            if (value != null) {
+                pairs.put(name, value);
+            }
+        }
+        for (Map.Entry<String, String> e : translate(pairs).coreParams.entrySet()) {
+            out.setProperty(e.getKey(), e.getValue());
+        }
+        return out;
+    }
+
+    /**
+     * Rewrites a pgjdbc URL into one the native driver understands: the base (scheme, host, port,
+     * database) is preserved and the query-string parameters are translated by name and value.
+     * Query values are percent-decoded before translation and re-encoded on output, so the URL and
+     * {@code Properties} paths share one translation routine.
      */
     static String translateUrl(String url) {
         int question = url.indexOf('?');
@@ -114,68 +188,109 @@ public final class Driver implements java.sql.Driver {
         }
         String base = url.substring(0, question);
         String query = url.substring(question + 1);
-        StringBuilder out = new StringBuilder(base);
-        char separator = '?';
+        LinkedHashMap<String, String> pairs = new LinkedHashMap<>();
         for (String pair : query.split("&")) {
             if (pair.isEmpty()) {
                 continue;
             }
             int eq = pair.indexOf('=');
             String name = eq < 0 ? pair : pair.substring(0, eq);
-            String core = PGJDBC_TO_CORE.get(name);
-            if (core == null) {
-                continue; // unsupported pgjdbc parameter; drop it
-            }
-            out.append(separator).append(core);
-            if (eq >= 0) {
-                out.append('=').append(pair.substring(eq + 1));
-            }
+            String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
+            pairs.put(name, value);
+        }
+        StringBuilder out = new StringBuilder(base);
+        char separator = '?';
+        for (Map.Entry<String, String> e : translate(pairs).coreParams.entrySet()) {
+            out.append(separator).append(e.getKey()).append('=').append(encode(e.getValue()));
             separator = '&';
         }
         return out.toString();
     }
 
-    /**
-     * Returns a copy of {@code info} with pgjdbc property names translated to core spellings.
-     * Properties not in {@link #PGJDBC_TO_CORE} are dropped rather than forwarded.
-     */
-    static Properties translateProperties(Properties info) {
-        Properties out = new Properties();
-        if (info == null) {
-            return out;
+    private static void warnOnce(String name, String message) {
+        if (WARNED.add(name)) {
+            LOG.warn("pgjdbc compat: {} ({})", message, name);
         }
-        for (String name : info.stringPropertyNames()) {
-            String core = PGJDBC_TO_CORE.get(name);
-            if (core == null) {
-                continue; // unsupported pgjdbc property; drop it
-            }
-            String value = info.getProperty(name);
-            if (value != null) {
-                out.setProperty(core, value);
+    }
+
+    /** Reads a raw (untranslated) property value from the URL query or {@code Properties}. */
+    private static String rawProperty(String url, Properties info, String name) {
+        if (url != null) {
+            int question = url.indexOf('?');
+            if (question >= 0) {
+                for (String pair : url.substring(question + 1).split("&")) {
+                    int eq = pair.indexOf('=');
+                    String key = eq < 0 ? pair : pair.substring(0, eq);
+                    if (key.equals(name)) {
+                        return eq < 0 ? "" : decode(pair.substring(eq + 1));
+                    }
+                }
             }
         }
-        return out;
+        return info == null ? null : info.getProperty(name);
+    }
+
+    /** A boolean-ish value; an empty value (a bare flag) counts as true, like libpq/core. */
+    private static boolean isTruthy(String value) {
+        if (value == null) {
+            return false;
+        }
+        String v = value.trim().toLowerCase(Locale.ROOT);
+        return v.isEmpty() || v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
+    }
+
+    // -- Percent-coding (RFC 3986 unreserved set), matching core's decoder. --
+
+    private static String decode(String s) {
+        if (s.indexOf('%') < 0) {
+            return s;
+        }
+        byte[] bytes = new byte[s.length()];
+        int len = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '%' && i + 2 < s.length()) {
+                bytes[len++] = (byte) Integer.parseInt(s.substring(i + 1, i + 3), 16);
+                i += 2;
+            } else {
+                bytes[len++] = (byte) c;
+            }
+        }
+        return new String(bytes, 0, len, StandardCharsets.UTF_8);
+    }
+
+    private static String encode(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        for (byte b : s.getBytes(StandardCharsets.UTF_8)) {
+            int c = b & 0xFF;
+            boolean unreserved = (c >= 'A' && c <= 'Z')
+                    || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9')
+                    || c == '-'
+                    || c == '_'
+                    || c == '.'
+                    || c == '~';
+            if (unreserved) {
+                out.append((char) c);
+            } else {
+                out.append('%').append(String.format(Locale.ROOT, "%02X", c));
+            }
+        }
+        return out.toString();
     }
 
     @Override
     public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
-        // Report the pgjdbc property names this driver currently understands.
-        Map<String, String> descriptions = new LinkedHashMap<>();
-        descriptions.put("user", "The database user to connect as.");
-        descriptions.put("password", "The user's password.");
-        descriptions.put("ssl", "Whether to use a TLS connection.");
-        descriptions.put("sslmode", "TLS policy: disable, allow, prefer, require, verify-ca, verify-full.");
-        descriptions.put("ApplicationName", "The reported application_name.");
-        descriptions.put("connectTimeout", "Connection establishment timeout, in seconds.");
-        descriptions.put("preferQueryMode", "Query protocol preference.");
-        descriptions.put("prepareThreshold", "Executions before a statement is server-prepared.");
-        descriptions.put("defaultRowFetchSize", "Default fetch size for parameterized queries.");
-
+        // Report the pgjdbc property names this driver actually honors (mapped or emulated).
         List<DriverPropertyInfo> props = new ArrayList<>();
-        for (Map.Entry<String, String> entry : descriptions.entrySet()) {
+        for (Mapping mapping : PgPropertyMappings.all().values()) {
+            if (mapping.support == Support.UNSUPPORTED) {
+                continue;
+            }
+            String current = info == null ? null : info.getProperty(mapping.pgName);
             DriverPropertyInfo prop =
-                    new DriverPropertyInfo(entry.getKey(), info == null ? null : info.getProperty(entry.getKey()));
-            prop.description = entry.getValue();
+                    new DriverPropertyInfo(mapping.pgName, current != null ? current : mapping.defaultValue);
+            prop.description = mapping.description;
             props.add(prop);
         }
         return props.toArray(new DriverPropertyInfo[0]);

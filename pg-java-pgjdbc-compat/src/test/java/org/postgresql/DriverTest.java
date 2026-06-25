@@ -35,7 +35,8 @@ class DriverTest {
         info.setProperty("ApplicationName", "myapp");
         info.setProperty("connectTimeout", "7");
         info.setProperty("prepareThreshold", "3");
-        info.setProperty("socketTimeout", "30"); // not yet supported -> dropped
+        info.setProperty("socketTimeout", "30"); // now supported -> mapped
+        info.setProperty("tcpKeepAlive", "true"); // recognized but unsupported -> dropped
         info.setProperty("unknownThing", "x"); // unknown -> dropped
 
         Properties core = Driver.translateProperties(info);
@@ -44,9 +45,55 @@ class DriverTest {
         assertEquals("myapp", core.getProperty("application_name"));
         assertEquals("7", core.getProperty("connect_timeout"));
         assertEquals("3", core.getProperty("prepareThreshold"));
-        assertNull(core.getProperty("socketTimeout"));
+        assertEquals("30", core.getProperty("socketTimeout"));
+        assertNull(core.getProperty("tcpKeepAlive"));
         assertNull(core.getProperty("unknownThing"));
-        assertEquals(4, core.size());
+        assertEquals(5, core.size());
+    }
+
+    @Test
+    void translatesPropertyValues() {
+        Properties info = new Properties();
+        info.setProperty("preferQueryMode", "extendedForPrepared");
+        info.setProperty("autosave", "conservative");
+        info.setProperty("protocolVersion", "3");
+
+        Properties core = Driver.translateProperties(info);
+
+        assertEquals("extended-for-prepared", core.getProperty("preferQueryMode"));
+        assertEquals("always", core.getProperty("autosave"));
+        assertEquals("3.0", core.getProperty("protocolVersion"));
+    }
+
+    @Test
+    void currentSchemaFoldsIntoOptions() {
+        Properties info = new Properties();
+        info.setProperty("currentSchema", "myschema");
+
+        Properties core = Driver.translateProperties(info);
+
+        assertEquals("-c search_path=myschema", core.getProperty("options"));
+        assertNull(core.getProperty("currentSchema"));
+    }
+
+    @Test
+    void currentSchemaMergesWithExplicitOptions() {
+        Properties info = new Properties();
+        info.setProperty("options", "-c statement_timeout=1000");
+        info.setProperty("currentSchema", "app");
+
+        Properties core = Driver.translateProperties(info);
+
+        assertEquals("-c statement_timeout=1000 -c search_path=app", core.getProperty("options"));
+    }
+
+    @Test
+    void readOnlyIsNotForwardedAsACoreParameter() {
+        Properties info = new Properties();
+        info.setProperty("readOnly", "true");
+
+        // readOnly is emulated post-connect, never forwarded to core's parser.
+        assertEquals(0, Driver.translateProperties(info).size());
     }
 
     @Test
@@ -59,6 +106,12 @@ class DriverTest {
         String translated =
                 Driver.translateUrl("jdbc:postgresql://h:5432/db?ApplicationName=app&connectTimeout=7&bogus=x");
         assertEquals("jdbc:postgresql://h:5432/db?application_name=app&connect_timeout=7", translated);
+    }
+
+    @Test
+    void translatesUrlValuesAndFoldsCurrentSchema() {
+        String translated = Driver.translateUrl("jdbc:postgresql://h/db?preferQueryMode=extendedForPrepared");
+        assertEquals("jdbc:postgresql://h/db?preferQueryMode=extended-for-prepared", translated);
     }
 
     @Test

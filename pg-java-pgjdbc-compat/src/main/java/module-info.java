@@ -10,6 +10,7 @@
 module com.jackdb.pgjava.pgjdbc {
     requires transitive java.sql;
     requires com.jackdb.pgjava.jdbc;
+    requires org.slf4j;
 
     exports org.postgresql;
 
