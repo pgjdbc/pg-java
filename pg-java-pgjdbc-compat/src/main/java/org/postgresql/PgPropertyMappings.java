@@ -217,8 +217,13 @@ final class PgPropertyMappings {
         unsupported("hostRecheckSeconds", "How long to cache multi-host status.");
         unsupported("groupStartupParameters", "Group startup parameters in the startup message.");
 
+        unsupported("sslResponseTimeout", "Timeout awaiting the server's SSLRequest response.");
+        unsupported("quoteReturningIdentifiers", "Quote identifiers in generated-key RETURNING clauses.");
+        unsupported("authenticationPluginClassName", "Custom authentication plugin class.");
+
         // -- GSS / Kerberos / SSPI: out of scope (ADR-0004). --
         unsupported("gssEncMode", "GSSAPI transport encryption mode (GSS is out of scope).");
+        unsupported("sspiServiceClass", "SSPI service class (SSPI is out of scope).");
         unsupported("gsslib", "GSSAPI library selection (GSS is out of scope).");
         unsupported("jaasApplicationName", "JAAS application name (GSS is out of scope).");
         unsupported("jaasLogin", "Whether to perform a JAAS login (GSS is out of scope).");
