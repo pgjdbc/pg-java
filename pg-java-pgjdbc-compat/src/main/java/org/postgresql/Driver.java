@@ -54,22 +54,51 @@ public final class Driver implements java.sql.Driver {
     /** The native driver, used for delegation. Initialized before the static block runs. */
     private static final PgDriver NATIVE = new PgDriver();
 
+    /** The currently registered compat driver instance, or {@code null} if deregistered. */
+    private static Driver registeredDriver;
+
     static {
         try {
-            // Loading PgDriver above auto-registered it for jdbc:postgresql. Remove every such
-            // registration so this compatibility driver is the only handler for those URLs and
-            // pgjdbc property names are always translated before reaching core.
-            Enumeration<java.sql.Driver> drivers = DriverManager.getDrivers();
-            while (drivers.hasMoreElements()) {
-                java.sql.Driver driver = drivers.nextElement();
-                if (driver instanceof PgDriver) {
-                    DriverManager.deregisterDriver(driver);
-                }
-            }
-            DriverManager.registerDriver(new Driver());
+            register();
         } catch (SQLException e) {
             throw new ExceptionInInitializerError(e);
         }
+    }
+
+    /**
+     * Registers this compatibility driver as the sole handler for {@code jdbc:postgresql:} URLs,
+     * deregistering the native {@link PgDriver} (which auto-registers itself) so pgjdbc property
+     * names are always translated before reaching core. Idempotent.
+     */
+    public static void register() throws SQLException {
+        if (isRegistered()) {
+            return;
+        }
+        // Loading PgDriver auto-registered it for jdbc:postgresql; remove every such registration.
+        Enumeration<java.sql.Driver> drivers = DriverManager.getDrivers();
+        while (drivers.hasMoreElements()) {
+            java.sql.Driver driver = drivers.nextElement();
+            if (driver instanceof PgDriver) {
+                DriverManager.deregisterDriver(driver);
+            }
+        }
+        Driver driver = new Driver();
+        DriverManager.registerDriver(driver);
+        registeredDriver = driver;
+    }
+
+    /** Deregisters the compatibility driver from the {@link DriverManager}. */
+    public static void deregister() throws SQLException {
+        if (registeredDriver == null) {
+            throw new IllegalStateException("Driver is not registered (or it has not been registered using Driver.register() method)");
+        }
+        DriverManager.deregisterDriver(registeredDriver);
+        registeredDriver = null;
+    }
+
+    /** Whether the compatibility driver is currently registered. */
+    public static boolean isRegistered() {
+        return registeredDriver != null;
     }
 
     @Override
