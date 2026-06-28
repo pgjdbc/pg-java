@@ -23,7 +23,8 @@ final class SessionBootstrap {
         Map<String, String> parameters = connection.parameters();
         if (config.forceSessionDefaults()) {
             ensure(connection, parameters, "client_encoding", "UTF8", value -> value.equalsIgnoreCase("UTF8"));
-            ensure(connection, parameters, "DateStyle", "ISO", value -> value.toUpperCase(Locale.ROOT).startsWith("ISO"));
+            ensure(connection, parameters, "DateStyle", "ISO", value -> value.toUpperCase(Locale.ROOT)
+                    .startsWith("ISO"));
             ensure(connection, parameters, "IntervalStyle", "iso_8601", value -> value.equalsIgnoreCase("iso_8601"));
         }
 
@@ -40,7 +41,10 @@ final class SessionBootstrap {
 
     /** Verifies a forced session default, re-asserting it with SET (and re-checking) if needed. */
     private static void ensure(
-            CoreConnection connection, Map<String, String> parameters, String name, String required,
+            CoreConnection connection,
+            Map<String, String> parameters,
+            String name,
+            String required,
             java.util.function.Predicate<String> matches) {
         String reported = parameters.get(name);
         if (reported != null && matches.test(reported)) {
@@ -49,9 +53,8 @@ final class SessionBootstrap {
         setParameter(connection, name, required);
         String confirmed = runShow(connection, name);
         if (confirmed == null || !matches.test(confirmed)) {
-            throw new PgConnectionException(
-                    "server would not honor the required session setting " + name + "=" + required
-                            + " (reported '" + confirmed + "'); set forceSessionDefaults(false) to relax this");
+            throw new PgConnectionException("server would not honor the required session setting " + name + "="
+                    + required + " (reported '" + confirmed + "'); set forceSessionDefaults(false) to relax this");
         }
     }
 
@@ -76,5 +79,4 @@ final class SessionBootstrap {
             return null;
         }
     }
-
 }

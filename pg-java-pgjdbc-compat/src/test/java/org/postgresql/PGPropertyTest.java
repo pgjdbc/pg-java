@@ -16,8 +16,7 @@ class PGPropertyTest {
         for (PGProperty property : PGProperty.values()) {
             assertNotNull(
                     PgPropertyMappings.get(property.getName()),
-                    "PGProperty." + property.name() + " (" + property.getName()
-                            + ") has no PgPropertyMappings entry");
+                    "PGProperty." + property.name() + " (" + property.getName() + ") has no PgPropertyMappings entry");
         }
     }
 

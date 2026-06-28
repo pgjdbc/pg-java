@@ -16,7 +16,8 @@ class MiscCodecsTest {
 
     private Object decode(int oid, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        return registry.forOid(oid).decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+        return registry.forOid(oid)
+                .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
     @Test

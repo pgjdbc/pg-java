@@ -279,7 +279,8 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
             if (type == String.class) {
                 return type.cast(value.toString());
             }
-            throw new IllegalArgumentException("cannot convert " + value.getClass().getName() + " to " + type.getName());
+            throw new IllegalArgumentException(
+                    "cannot convert " + value.getClass().getName() + " to " + type.getName());
         }
     }
 }

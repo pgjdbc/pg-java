@@ -87,7 +87,7 @@ final class PgResultSet implements ResultSet {
         this.resultSetType = resultSetType;
         this.concurrency = concurrency;
         this.scrollStream = stream instanceof MaterializedResultStream ms
-                && (resultSetType != TYPE_FORWARD_ONLY || concurrency == CONCUR_UPDATABLE)
+                        && (resultSetType != TYPE_FORWARD_ONLY || concurrency == CONCUR_UPDATABLE)
                 ? ms
                 : null;
     }
@@ -294,8 +294,10 @@ final class PgResultSet implements ResultSet {
     public Object getObject(int columnIndex) throws SQLException {
         Object value = read(columnIndex, Row::getObject);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
-        if (value instanceof List<?> list && PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()) != 0) {
-            return new PgArray(list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+        if (value instanceof List<?> list
+                && PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()) != 0) {
+            return new PgArray(
+                    list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
         }
         return value;
     }
@@ -321,12 +323,15 @@ final class PgResultSet implements ResultSet {
         if (value == null) {
             return null;
         }
-        LocalDate date = switch (value) {
-            case LocalDate d -> d;
-            case LocalDateTime dt -> dt.toLocalDate();
-            case OffsetDateTime dt -> dt.toLocalDate();
-            default -> LocalDate.parse(text.trim().substring(0, Math.min(10, text.trim().length())));
-        };
+        LocalDate date =
+                switch (value) {
+                    case LocalDate d -> d;
+                    case LocalDateTime dt -> dt.toLocalDate();
+                    case OffsetDateTime dt -> dt.toLocalDate();
+                    default ->
+                        LocalDate.parse(text.trim()
+                                .substring(0, Math.min(10, text.trim().length())));
+                };
         return Date.valueOf(date);
     }
 
@@ -334,13 +339,14 @@ final class PgResultSet implements ResultSet {
         if (value == null) {
             return null;
         }
-        LocalTime time = switch (value) {
-            case LocalTime t -> t;
-            case OffsetTime t -> t.toLocalTime();
-            case LocalDateTime dt -> dt.toLocalTime();
-            case OffsetDateTime dt -> dt.toLocalTime();
-            default -> LocalTime.parse(text.trim());
-        };
+        LocalTime time =
+                switch (value) {
+                    case LocalTime t -> t;
+                    case OffsetTime t -> t.toLocalTime();
+                    case LocalDateTime dt -> dt.toLocalTime();
+                    case OffsetDateTime dt -> dt.toLocalTime();
+                    default -> LocalTime.parse(text.trim());
+                };
         return Time.valueOf(time);
     }
 
@@ -942,7 +948,8 @@ final class PgResultSet implements ResultSet {
         String[] columnNames = new String[metadata.columnCount() + 1];
         Map<Integer, Integer> attnumToColumn = new HashMap<>();
         for (int i = 1; i <= metadata.columnCount(); i++) {
-            ColumnMetadataRef ref = new ColumnMetadataRef(metadata.column(i).tableOid(), metadata.column(i).columnAttributeNumber());
+            ColumnMetadataRef ref = new ColumnMetadataRef(
+                    metadata.column(i).tableOid(), metadata.column(i).columnAttributeNumber());
             if (ref.tableOid() == baseOid && ref.attnum() > 0) {
                 columnNames[i] = attNames.get(ref.attnum());
                 attnumToColumn.putIfAbsent(ref.attnum(), i);
@@ -958,8 +965,8 @@ final class PgResultSet implements ResultSet {
             }
             keyColumns[k++] = column;
         }
-        updatability = new Updatability(
-                UpdatableResultSetSupport.qualifiedName(table[0], table[1]), columnNames, keyColumns);
+        updatability =
+                new Updatability(UpdatableResultSetSupport.qualifiedName(table[0], table[1]), columnNames, keyColumns);
         return updatability;
     }
 
@@ -1099,7 +1106,8 @@ final class PgResultSet implements ResultSet {
             return null;
         }
         if (value instanceof List<?> list) {
-            return new PgArray(list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+            return new PgArray(
+                    list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
         }
         throw new SQLException("column " + columnIndex + " is not an array");
     }

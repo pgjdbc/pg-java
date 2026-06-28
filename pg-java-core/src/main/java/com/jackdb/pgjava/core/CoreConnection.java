@@ -14,9 +14,9 @@ import com.jackdb.pgjava.protocol.message.Describe;
 import com.jackdb.pgjava.protocol.message.EmptyQueryResponse;
 import com.jackdb.pgjava.protocol.message.ErrorResponse;
 import com.jackdb.pgjava.protocol.message.Execute;
+import com.jackdb.pgjava.protocol.message.Flush;
 import com.jackdb.pgjava.protocol.message.FunctionCall;
 import com.jackdb.pgjava.protocol.message.FunctionCallResponse;
-import com.jackdb.pgjava.protocol.message.Flush;
 import com.jackdb.pgjava.protocol.message.NoData;
 import com.jackdb.pgjava.protocol.message.NoticeResponse;
 import com.jackdb.pgjava.protocol.message.NotificationResponse;
@@ -241,7 +241,9 @@ public final class CoreConnection implements AutoCloseable {
         while (true) {
             BackendMessage message = pullNonAsync();
             switch (message) {
-                case ParseComplete ignored -> { /* parsed */ }
+                case ParseComplete ignored -> {
+                    /* parsed */
+                }
                 case ParameterDescription description -> parameterOids = description.parameterTypeOids();
                 case RowDescription description -> resultMetadata = SimpleRowMetadata.of(description);
                 case NoData ignored -> resultMetadata = SimpleRowMetadata.EMPTY;
@@ -270,7 +272,10 @@ public final class CoreConnection implements AutoCloseable {
         ParameterEncoder.Encoded encoded =
                 ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
         Bind bind = new Bind(
-                "", statement.name(), encoded.parameterFormatCodes(), encoded.values(),
+                "",
+                statement.name(),
+                encoded.parameterFormatCodes(),
+                encoded.values(),
                 resultFormatPolicy.forUnknownColumns());
         if (fetchSize > 0) {
             channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
@@ -311,13 +316,15 @@ public final class CoreConnection implements AutoCloseable {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return stream;
         }
-        java.util.concurrent.ScheduledFuture<?> future = QueryTimers.schedule(() -> {
-            try {
-                cancel();
-            } catch (RuntimeException ignored) {
-                // a failed cancel is non-fatal; the query continues
-            }
-        }, timeout);
+        java.util.concurrent.ScheduledFuture<?> future = QueryTimers.schedule(
+                () -> {
+                    try {
+                        cancel();
+                    } catch (RuntimeException ignored) {
+                        // a failed cancel is non-fatal; the query continues
+                    }
+                },
+                timeout);
         ((PullResultStream) stream).onClose(() -> future.cancel(false));
         return stream;
     }
@@ -363,8 +370,8 @@ public final class CoreConnection implements AutoCloseable {
 
     private PgException unexpectedSynchronous(BackendMessage message) {
         markBroken();
-        return new PgConnectionException(
-                "unexpected message during prepared-statement exchange: " + message.getClass().getSimpleName());
+        return new PgConnectionException("unexpected message during prepared-statement exchange: "
+                + message.getClass().getSimpleName());
     }
 
     // -- Transaction control (ADR-0012, Phase 13). --
@@ -497,14 +504,15 @@ public final class CoreConnection implements AutoCloseable {
     /** Creates a new large object (read/write) and returns its OID. */
     public long createLargeObject() {
         byte[] result = fastpathCall(
-                LargeObjects.LO_CREAT, new byte[][] {LargeObjects.int4(LargeObjects.INV_READ | LargeObjects.INV_WRITE)});
+                LargeObjects.LO_CREAT,
+                new byte[][] {LargeObjects.int4(LargeObjects.INV_READ | LargeObjects.INV_WRITE)});
         return Integer.toUnsignedLong(LargeObjects.toInt4(result));
     }
 
     /** Opens an existing large object, returning a handle valid within the current transaction. */
     public PgLargeObject openLargeObject(long oid, int mode) {
-        byte[] result =
-                fastpathCall(LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)});
+        byte[] result = fastpathCall(
+                LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)});
         return new PgLargeObject(this, LargeObjects.toInt4(result));
     }
 
@@ -637,8 +645,12 @@ public final class CoreConnection implements AutoCloseable {
         while (true) {
             BackendMessage message = pullNonAsync();
             switch (message) {
-                case CommandComplete ignored -> { /* ok */ }
-                case EmptyQueryResponse ignored -> { /* ok */ }
+                case CommandComplete ignored -> {
+                    /* ok */
+                }
+                case EmptyQueryResponse ignored -> {
+                    /* ok */
+                }
                 case ErrorResponse failure -> error = ServerErrors.toServerMessage(failure.fields());
                 case ReadyForQuery ready -> {
                     onQueryComplete(ready.status());
@@ -789,21 +801,46 @@ public final class CoreConnection implements AutoCloseable {
             return; // still bootstrapping; the initial state is built once bootstrap completes
         }
         this.sessionState = switch (name) {
-            case "client_encoding" -> new SessionState(
-                    s.capabilities(), PgEncodings.toCharset(value), s.integerDatetimes(), s.timeZone(),
-                    s.dateStyle(), s.standardConformingStrings());
-            case "TimeZone" -> new SessionState(
-                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), value,
-                    s.dateStyle(), s.standardConformingStrings());
-            case "DateStyle" -> new SessionState(
-                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), s.timeZone(),
-                    value, s.standardConformingStrings());
-            case "standard_conforming_strings" -> new SessionState(
-                    s.capabilities(), s.clientEncoding(), s.integerDatetimes(), s.timeZone(),
-                    s.dateStyle(), !"off".equalsIgnoreCase(value));
-            case "integer_datetimes" -> new SessionState(
-                    s.capabilities(), s.clientEncoding(), !"off".equalsIgnoreCase(value), s.timeZone(),
-                    s.dateStyle(), s.standardConformingStrings());
+            case "client_encoding" ->
+                new SessionState(
+                        s.capabilities(),
+                        PgEncodings.toCharset(value),
+                        s.integerDatetimes(),
+                        s.timeZone(),
+                        s.dateStyle(),
+                        s.standardConformingStrings());
+            case "TimeZone" ->
+                new SessionState(
+                        s.capabilities(),
+                        s.clientEncoding(),
+                        s.integerDatetimes(),
+                        value,
+                        s.dateStyle(),
+                        s.standardConformingStrings());
+            case "DateStyle" ->
+                new SessionState(
+                        s.capabilities(),
+                        s.clientEncoding(),
+                        s.integerDatetimes(),
+                        s.timeZone(),
+                        value,
+                        s.standardConformingStrings());
+            case "standard_conforming_strings" ->
+                new SessionState(
+                        s.capabilities(),
+                        s.clientEncoding(),
+                        s.integerDatetimes(),
+                        s.timeZone(),
+                        s.dateStyle(),
+                        !"off".equalsIgnoreCase(value));
+            case "integer_datetimes" ->
+                new SessionState(
+                        s.capabilities(),
+                        s.clientEncoding(),
+                        !"off".equalsIgnoreCase(value),
+                        s.timeZone(),
+                        s.dateStyle(),
+                        s.standardConformingStrings());
             default -> s;
         };
     }

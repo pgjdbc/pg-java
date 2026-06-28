@@ -40,7 +40,8 @@ final class PreparedStatementCache {
     CorePreparedStatement put(String key, CorePreparedStatement statement) {
         entries.put(key, statement);
         if (entries.size() > capacity) {
-            Iterator<Map.Entry<String, CorePreparedStatement>> it = entries.entrySet().iterator();
+            Iterator<Map.Entry<String, CorePreparedStatement>> it =
+                    entries.entrySet().iterator();
             CorePreparedStatement evicted = it.next().getValue();
             it.remove();
             return evicted;

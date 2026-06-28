@@ -37,14 +37,13 @@ final class ScramAuthentication {
     static ScramAuthentication begin(AuthenticationRequest.Sasl request, AuthExchange exchange) {
         Secret password = exchange.config().password();
         if (password == null) {
-            throw new PgAuthenticationException(
-                    "server requested SASL authentication but no password was configured");
+            throw new PgAuthenticationException("server requested SASL authentication but no password was configured");
         }
         List<String> advertised = request.mechanisms();
         boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
         byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
-        boolean useChannelBinding =
-                decideChannelBinding(exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
+        boolean useChannelBinding = decideChannelBinding(
+                exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
 
         ScramClient.FinalBuildStage builder = ScramClient.builder()
                 .advertisedMechanisms(useChannelBinding ? advertised : nonPlus(advertised))
@@ -113,7 +112,8 @@ final class ScramAuthentication {
 
     /** The advertised mechanisms with the channel-binding (PLUS) variants removed. */
     private static List<String> nonPlus(List<String> advertised) {
-        List<String> plain = advertised.stream().filter(name -> !name.endsWith("-PLUS")).toList();
+        List<String> plain =
+                advertised.stream().filter(name -> !name.endsWith("-PLUS")).toList();
         if (plain.isEmpty()) {
             throw new PgAuthenticationException(
                     "server offered only channel-binding SCRAM mechanisms but channel binding is not in use: "

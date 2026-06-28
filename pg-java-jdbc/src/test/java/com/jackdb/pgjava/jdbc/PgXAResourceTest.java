@@ -25,8 +25,7 @@ import org.junit.jupiter.api.Test;
  */
 class PgXAResourceTest {
 
-    private static final Xid XID = new TestXid(
-            0x1234, new byte[] {1, 2, 3, 4}, new byte[] {9, 8, 7});
+    private static final Xid XID = new TestXid(0x1234, new byte[] {1, 2, 3, 4}, new byte[] {9, 8, 7});
 
     @Test
     void startTurnsOffAutoCommit() throws Exception {
@@ -208,8 +207,8 @@ class PgXAResourceTest {
         List<String> recoverRows = List.of();
 
         Connection proxy() {
-            return (Connection) Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {Connection.class}, this);
+            return (Connection)
+                    Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Connection.class}, this);
         }
 
         @Override
@@ -274,8 +273,8 @@ class PgXAResourceTest {
                     }
                 }
             };
-            return (Statement) Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {Statement.class}, handler);
+            return (Statement)
+                    Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Statement.class}, handler);
         }
 
         private ResultSet resultSetProxy() {
@@ -300,8 +299,8 @@ class PgXAResourceTest {
                     }
                 }
             };
-            return (ResultSet) Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
+            return (ResultSet)
+                    Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
         }
 
         private static Object defaultValue(Class<?> type) {

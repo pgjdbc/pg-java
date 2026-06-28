@@ -55,7 +55,8 @@ public final class PgCopyInStream implements AutoCloseable {
         while (true) {
             BackendMessage message = connection.pullNonAsync();
             switch (message) {
-                case CommandComplete complete -> affectedRows = complete.hasAffectedRows() ? complete.affectedRows() : 0;
+                case CommandComplete complete ->
+                    affectedRows = complete.hasAffectedRows() ? complete.affectedRows() : 0;
                 case ErrorResponse error -> throw failAndDrain(error);
                 case ReadyForQuery ready -> {
                     connection.onQueryComplete(ready.status());
@@ -115,6 +116,7 @@ public final class PgCopyInStream implements AutoCloseable {
 
     private PgException unexpected(BackendMessage message) {
         connection.markBroken();
-        return new PgConnectionException("unexpected message during COPY IN: " + message.getClass().getSimpleName());
+        return new PgConnectionException(
+                "unexpected message during COPY IN: " + message.getClass().getSimpleName());
     }
 }

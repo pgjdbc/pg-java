@@ -14,8 +14,7 @@ package com.jackdb.pgjava.core;
  * @param seconds whole-second component
  * @param microseconds fractional-second component in microseconds
  */
-public record PgInterval(
-        int years, int months, int days, int hours, int minutes, int seconds, int microseconds) {
+public record PgInterval(int years, int months, int days, int hours, int minutes, int seconds, int microseconds) {
 
     public static final PgInterval ZERO = new PgInterval(0, 0, 0, 0, 0, 0, 0);
 }

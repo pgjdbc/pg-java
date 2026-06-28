@@ -142,7 +142,9 @@ public final class UserTypeCodecs {
                 return raw; // more fields than expected: surface the raw text rather than fail
             }
             byte[] bytes = raw.getBytes(context.encoding());
-            return fieldCodecs.get(field).decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+            return fieldCodecs
+                    .get(field)
+                    .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
         }
     }
 }

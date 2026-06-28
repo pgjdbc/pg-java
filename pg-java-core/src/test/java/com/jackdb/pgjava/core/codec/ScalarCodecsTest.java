@@ -22,7 +22,8 @@ class ScalarCodecsTest {
 
     private Object decode(int oid, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        return registry.forOid(oid).decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+        return registry.forOid(oid)
+                .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
     @Test
@@ -52,8 +53,8 @@ class ScalarCodecsTest {
 
     @Test
     void decodesByteaHex() {
-        assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF},
-                (byte[]) decode(Oids.BYTEA, "\\xdeadbeef"));
+        assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}, (byte[])
+                decode(Oids.BYTEA, "\\xdeadbeef"));
     }
 
     @Test
@@ -66,8 +67,7 @@ class ScalarCodecsTest {
         assertEquals(LocalDate.of(2024, 1, 15), decode(Oids.DATE, "2024-01-15"));
         assertEquals(LocalDateTime.of(2024, 1, 15, 12, 34, 56), decode(Oids.TIMESTAMP, "2024-01-15 12:34:56"));
         assertEquals(
-                OffsetDateTime.parse("2024-01-15T12:34:56+02:00"),
-                decode(Oids.TIMESTAMPTZ, "2024-01-15 12:34:56+02"));
+                OffsetDateTime.parse("2024-01-15T12:34:56+02:00"), decode(Oids.TIMESTAMPTZ, "2024-01-15 12:34:56+02"));
         assertEquals(LocalDate.MAX, decode(Oids.DATE, "infinity"));
     }
 

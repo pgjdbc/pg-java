@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.RowMetadata;
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -24,9 +23,7 @@ class PgResultSetMetaDataTest {
 
     @Test
     void tableBackedColumnIsWritableExpressionColumnIsReadOnly() throws SQLException {
-        RowMetadata metadata = rowMetadata(
-                new Column("id", 23, -1, 1234, 1),
-                new Column("upper", 25, -1, 0, 0));
+        RowMetadata metadata = rowMetadata(new Column("id", 23, -1, 1234, 1), new Column("upper", 25, -1, 0, 0));
         ResultSetMetaData md = new PgResultSetMetaData(metadata, null);
 
         assertFalse(md.isReadOnly(1));
@@ -71,8 +68,7 @@ class PgResultSetMetaDataTest {
         assertEquals(0, catalog.queries);
 
         // No statement at all -> empty, no failure.
-        ResultSetMetaData detached = new PgResultSetMetaData(
-                rowMetadata(new Column("id", 23, -1, 1234, 1)), null);
+        ResultSetMetaData detached = new PgResultSetMetaData(rowMetadata(new Column("id", 23, -1, 1234, 1)), null);
         assertEquals("", detached.getTableName(1));
     }
 

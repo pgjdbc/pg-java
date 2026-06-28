@@ -11,7 +11,6 @@ import java.sql.Clob;
 import java.sql.Date;
 import java.sql.NClob;
 import java.sql.Ref;
-import java.sql.ResultSet;
 import java.sql.RowId;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
@@ -40,11 +39,7 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     private boolean outRowLoaded;
     private boolean outRowPresent;
 
-    PgCallableStatement(
-            PgConnection connection,
-            String sql,
-            int resultSetType,
-            int resultSetConcurrency) {
+    PgCallableStatement(PgConnection connection, String sql, int resultSetType, int resultSetConcurrency) {
         super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
         this.routineName = parseRoutineName(sql);
     }

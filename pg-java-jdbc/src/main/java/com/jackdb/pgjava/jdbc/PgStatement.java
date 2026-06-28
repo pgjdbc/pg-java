@@ -110,7 +110,8 @@ public class PgStatement implements Statement {
         keysCaptureActive = false;
         if (generatedKeysRequested) {
             String withReturning = appendReturning(native_, keyColumns);
-            keysCaptureActive = !withReturning.equals(native_) || RETURNING.matcher(native_).find();
+            keysCaptureActive =
+                    !withReturning.equals(native_) || RETURNING.matcher(native_).find();
             native_ = withReturning;
         }
         try {
@@ -129,8 +130,7 @@ public class PgStatement implements Statement {
         if (stream.metadata().columnCount() > 0) {
             // Scroll-insensitive and updatable result sets buffer the whole result: the cursor must
             // move freely (scroll) and edits apply against an in-memory copy (update).
-            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY
-                    || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE) {
+            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE) {
                 currentResultSet = new PgResultSet(
                         this, MaterializedResultStream.drain(stream), resultSetType, resultSetConcurrency);
             } else {
@@ -226,7 +226,8 @@ public class PgStatement implements Statement {
         checkOpen();
         return generatedKeys != null
                 ? generatedKeys
-                : new PgResultSet(this, new MaterializedResultStream(MaterializedResultStream.EMPTY_METADATA, List.of()));
+                : new PgResultSet(
+                        this, new MaterializedResultStream(MaterializedResultStream.EMPTY_METADATA, List.of()));
     }
 
     /** Appends a {@code RETURNING} clause to a DML statement that lacks one, for generated keys. */

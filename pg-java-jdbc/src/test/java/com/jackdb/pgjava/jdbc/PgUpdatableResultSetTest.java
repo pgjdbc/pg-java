@@ -103,9 +103,8 @@ class PgUpdatableResultSetTest {
     @Test
     void multiTableResultSetIsNotUpdatable() throws SQLException {
         FakeDb db = accountsDb();
-        RowMetadata metadata = metadata(
-                new Column("id", 23, -1, ACCOUNTS_OID, 1),
-                new Column("other", 23, -1, 5678, 1));
+        RowMetadata metadata =
+                metadata(new Column("id", 23, -1, ACCOUNTS_OID, 1), new Column("other", 23, -1, 5678, 1));
         PgResultSet rs = new PgResultSet(
                 db.statement(),
                 new MaterializedResultStream(metadata, rows(row(1, 2))),
@@ -120,9 +119,7 @@ class PgUpdatableResultSetTest {
     void tableWithoutPrimaryKeyIsNotUpdatable() throws SQLException {
         FakeDb db = new FakeDb(
                 Map.of(ACCOUNTS_OID, new String[] {"public", "accounts"}),
-                Map.of(ACCOUNTS_OID, List.of(
-                        new Object[] {1, "id", false},
-                        new Object[] {2, "name", false})));
+                Map.of(ACCOUNTS_OID, List.of(new Object[] {1, "id", false}, new Object[] {2, "name", false})));
         PgResultSet rs = updatableAccounts(db, row(1, "Alice"));
 
         assertTrue(rs.next());
@@ -137,15 +134,11 @@ class PgUpdatableResultSetTest {
     private static FakeDb accountsDb() {
         return new FakeDb(
                 Map.of(ACCOUNTS_OID, new String[] {"public", "accounts"}),
-                Map.of(ACCOUNTS_OID, List.of(
-                        new Object[] {1, "id", true},
-                        new Object[] {2, "name", false})));
+                Map.of(ACCOUNTS_OID, List.of(new Object[] {1, "id", true}, new Object[] {2, "name", false})));
     }
 
     private static RowMetadata accountsMetadata() {
-        return metadata(
-                new Column("id", 23, -1, ACCOUNTS_OID, 1),
-                new Column("name", 25, -1, ACCOUNTS_OID, 2));
+        return metadata(new Column("id", 23, -1, ACCOUNTS_OID, 1), new Column("name", 25, -1, ACCOUNTS_OID, 2));
     }
 
     private static PgResultSet updatableAccounts(FakeDb db, Object[]... rows) {
@@ -269,9 +262,8 @@ class PgUpdatableResultSetTest {
             int oid = (int) params.get(0);
             if (sql.contains("pg_class")) {
                 String[] table = tableByOid.get(oid);
-                return rowSet(table == null
-                        ? List.<Object[]>of()
-                        : List.<Object[]>of(new Object[] {table[0], table[1]}));
+                return rowSet(
+                        table == null ? List.<Object[]>of() : List.<Object[]>of(new Object[] {table[0], table[1]}));
             }
             return rowSet(columnsByOid.getOrDefault(oid, List.of()));
         }
@@ -291,8 +283,8 @@ class PgUpdatableResultSetTest {
                 case "equals" -> proxy == args[0];
                 default -> defaultValue(method.getReturnType());
             };
-            return (ResultSet) Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
+            return (ResultSet)
+                    Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
         }
 
         private static Object defaultValue(Class<?> type) {

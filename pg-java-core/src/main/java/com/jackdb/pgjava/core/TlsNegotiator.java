@@ -38,10 +38,12 @@ final class TlsNegotiator {
         return switch (response) {
             case SSL_YES -> upgrade(plain, config, host, port);
             case SSL_NO -> null;
-            case SSL_ERROR -> throw new PgTlsException(
-                    "server returned an error to SSLRequest (it is likely too old to support TLS)");
-            default -> throw new PgTlsException(
-                    "unexpected SSLRequest response byte from server: 0x" + Integer.toHexString(response & 0xFF));
+            case SSL_ERROR ->
+                throw new PgTlsException(
+                        "server returned an error to SSLRequest (it is likely too old to support TLS)");
+            default ->
+                throw new PgTlsException(
+                        "unexpected SSLRequest response byte from server: 0x" + Integer.toHexString(response & 0xFF));
         };
     }
 

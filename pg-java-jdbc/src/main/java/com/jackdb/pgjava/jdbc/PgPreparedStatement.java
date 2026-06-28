@@ -78,9 +78,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         keysCaptureActive = keysRequested;
         List<Object> values = boundParameters();
         try {
-            return consume(getFetchSize() > 0
-                    ? core.execute(nativeSql, values, getFetchSize())
-                    : core.execute(nativeSql, values));
+            return consume(
+                    getFetchSize() > 0
+                            ? core.execute(nativeSql, values, getFetchSize())
+                            : core.execute(nativeSql, values));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }

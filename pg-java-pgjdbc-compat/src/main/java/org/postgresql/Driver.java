@@ -90,7 +90,8 @@ public final class Driver implements java.sql.Driver {
     /** Deregisters the compatibility driver from the {@link DriverManager}. */
     public static void deregister() throws SQLException {
         if (registeredDriver == null) {
-            throw new IllegalStateException("Driver is not registered (or it has not been registered using Driver.register() method)");
+            throw new IllegalStateException(
+                    "Driver is not registered (or it has not been registered using Driver.register() method)");
         }
         DriverManager.deregisterDriver(registeredDriver);
         registeredDriver = null;

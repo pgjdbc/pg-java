@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 class StandardAuthenticatorTest {
 
     private static PgConnectionConfig config(String password) {
-        PgConnectionConfig.Builder builder = PgConnectionConfig.builder().host("h").user("app").database("appdb");
+        PgConnectionConfig.Builder builder =
+                PgConnectionConfig.builder().host("h").user("app").database("appdb");
         if (password != null) {
             builder.password(password);
         }
@@ -37,9 +38,8 @@ class StandardAuthenticatorTest {
     @Test
     void cleartextWithoutPasswordFails() {
         FakeAuthExchange exchange = new FakeAuthExchange(config(null), false, null);
-        assertThrows(
-                PgAuthenticationException.class,
-                () -> new StandardAuthenticator().handle(new AuthenticationRequest.CleartextPassword(), exchange));
+        assertThrows(PgAuthenticationException.class, () -> new StandardAuthenticator()
+                .handle(new AuthenticationRequest.CleartextPassword(), exchange));
     }
 
     @Test

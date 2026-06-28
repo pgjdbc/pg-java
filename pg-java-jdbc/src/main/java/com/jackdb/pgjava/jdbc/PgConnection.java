@@ -118,8 +118,12 @@ public final class PgConnection implements Connection {
     public PreparedStatement prepareStatement(String sql, String[] columnNames) throws SQLException {
         checkOpen();
         return new PgPreparedStatement(
-                this, sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY,
-                Statement.RETURN_GENERATED_KEYS, columnNames);
+                this,
+                sql,
+                ResultSet.TYPE_FORWARD_ONLY,
+                ResultSet.CONCUR_READ_ONLY,
+                Statement.RETURN_GENERATED_KEYS,
+                columnNames);
     }
 
     @Override

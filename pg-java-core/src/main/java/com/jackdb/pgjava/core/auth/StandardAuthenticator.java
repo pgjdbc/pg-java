@@ -32,10 +32,11 @@ public final class StandardAuthenticator implements Authenticator {
             case AuthenticationRequest.GssContinue ignored -> throw unsupportedMechanism("GSSAPI");
             case AuthenticationRequest.Sspi ignored -> throw unsupportedMechanism("SSPI");
             case AuthenticationRequest.KerberosV5 ignored -> throw unsupportedMechanism("Kerberos V5");
-            case AuthenticationRequest.Unknown unknown -> throw new PgAuthenticationException(
-                    "unsupported authentication mechanism: unknown request subtype " + unknown.subtype());
-            case AuthenticationRequest.Ok ignored -> throw new PgAuthenticationException(
-                    "unexpected AuthenticationOk delivered to the authenticator");
+            case AuthenticationRequest.Unknown unknown ->
+                throw new PgAuthenticationException(
+                        "unsupported authentication mechanism: unknown request subtype " + unknown.subtype());
+            case AuthenticationRequest.Ok ignored ->
+                throw new PgAuthenticationException("unexpected AuthenticationOk delivered to the authenticator");
         }
     }
 

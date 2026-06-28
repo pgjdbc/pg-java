@@ -25,8 +25,9 @@ public enum SslNegotiation {
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "postgres" -> POSTGRES;
             case "direct" -> DIRECT;
-            default -> throw new PgConfigurationException(
-                    "invalid sslnegotiation: " + value + " (expected postgres or direct)");
+            default ->
+                throw new PgConfigurationException(
+                        "invalid sslnegotiation: " + value + " (expected postgres or direct)");
         };
     }
 }

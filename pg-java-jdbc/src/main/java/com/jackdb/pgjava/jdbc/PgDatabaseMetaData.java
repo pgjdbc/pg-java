@@ -771,8 +771,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public boolean supportsResultSetHoldability(int holdability) {
-        return holdability == ResultSet.HOLD_CURSORS_OVER_COMMIT
-                || holdability == ResultSet.CLOSE_CURSORS_AT_COMMIT;
+        return holdability == ResultSet.HOLD_CURSORS_OVER_COMMIT || holdability == ResultSet.CLOSE_CURSORS_AT_COMMIT;
     }
 
     @Override
@@ -848,8 +847,16 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> {
             String type = tableType(rs.getString("kind"));
             return new Object[] {
-                catalogName(), rs.getString("schem"), rs.getString("name"), type, rs.getString("remarks"),
-                null, null, null, null, null
+                catalogName(),
+                rs.getString("schem"),
+                rs.getString("name"),
+                type,
+                rs.getString("remarks"),
+                null,
+                null,
+                null,
+                null,
+                null
             };
         })) {
             if (wanted == null || wanted.contains((String) row[3])) {
@@ -857,8 +864,17 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             }
         }
         return ResultSets.of(
-                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", "TYPE_CAT", "TYPE_SCHEM",
-                "TYPE_NAME", "SELF_REFERENCING_COL_NAME", "REF_GENERATION");
+                rows,
+                "TABLE_CAT",
+                "TABLE_SCHEM",
+                "TABLE_NAME",
+                "TABLE_TYPE",
+                "REMARKS",
+                "TYPE_CAT",
+                "TYPE_SCHEM",
+                "TYPE_NAME",
+                "SELF_REFERENCING_COL_NAME",
+                "REF_GENERATION");
     }
 
     private static String tableType(String relkind) {
@@ -873,8 +889,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getColumns(
-            String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern)
+    public ResultSet getColumns(String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern)
             throws SQLException {
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
                 + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
@@ -889,29 +904,65 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "AND n.nspname LIKE ? AND c.relname LIKE ? AND a.attname LIKE ? "
                 + "ORDER BY n.nspname, c.relname, a.attnum";
         List<Object[]> rows = query(
-                sql,
-                List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)),
-                rs -> {
+                sql, List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)), rs -> {
                     int oid = rs.getInt("typid");
                     int typmod = rs.getInt("typmod");
                     boolean notNull = rs.getBoolean("notnull");
                     boolean identity = !rs.getString("identity").isEmpty();
                     boolean generated = !rs.getString("generated").isEmpty();
                     return new Object[] {
-                        catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getString("col"),
-                        PgTypes.sqlType(oid), rs.getString("typname"), PgTypes.precision(oid, typmod), null,
-                        PgTypes.scale(oid, typmod), 10, notNull ? columnNoNulls : columnNullable,
-                        rs.getString("remarks"), rs.getString("def"), 0, 0, null, rs.getInt("ord"),
-                        notNull ? "NO" : "YES", null, null, null, null, identity ? "YES" : "NO",
+                        catalogName(),
+                        rs.getString("schem"),
+                        rs.getString("tbl"),
+                        rs.getString("col"),
+                        PgTypes.sqlType(oid),
+                        rs.getString("typname"),
+                        PgTypes.precision(oid, typmod),
+                        null,
+                        PgTypes.scale(oid, typmod),
+                        10,
+                        notNull ? columnNoNulls : columnNullable,
+                        rs.getString("remarks"),
+                        rs.getString("def"),
+                        0,
+                        0,
+                        null,
+                        rs.getInt("ord"),
+                        notNull ? "NO" : "YES",
+                        null,
+                        null,
+                        null,
+                        null,
+                        identity ? "YES" : "NO",
                         generated ? "YES" : "NO"
                     };
                 });
         return ResultSets.of(
-                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME",
-                "COLUMN_SIZE", "BUFFER_LENGTH", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS",
-                "COLUMN_DEF", "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION",
-                "IS_NULLABLE", "SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE",
-                "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN");
+                rows,
+                "TABLE_CAT",
+                "TABLE_SCHEM",
+                "TABLE_NAME",
+                "COLUMN_NAME",
+                "DATA_TYPE",
+                "TYPE_NAME",
+                "COLUMN_SIZE",
+                "BUFFER_LENGTH",
+                "DECIMAL_DIGITS",
+                "NUM_PREC_RADIX",
+                "NULLABLE",
+                "REMARKS",
+                "COLUMN_DEF",
+                "SQL_DATA_TYPE",
+                "SQL_DATETIME_SUB",
+                "CHAR_OCTET_LENGTH",
+                "ORDINAL_POSITION",
+                "IS_NULLABLE",
+                "SCOPE_CATALOG",
+                "SCOPE_SCHEMA",
+                "SCOPE_TABLE",
+                "SOURCE_DATA_TYPE",
+                "IS_AUTOINCREMENT",
+                "IS_GENERATEDCOLUMN");
     }
 
     @Override
@@ -940,9 +991,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getTableTypes() {
         List<Object[]> rows = new ArrayList<>();
-        for (String type : new String[] {
-            "FOREIGN TABLE", "MATERIALIZED VIEW", "PARTITIONED TABLE", "TABLE", "VIEW"
-        }) {
+        for (String type : new String[] {"FOREIGN TABLE", "MATERIALIZED VIEW", "PARTITIONED TABLE", "TABLE", "VIEW"}) {
             rows.add(new Object[] {type});
         }
         return ResultSets.of(rows, "TABLE_TYPE");
@@ -959,13 +1008,14 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
                 + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
                 + "ORDER BY a.attname";
-        List<Object[]> rows = query(
-                sql,
-                List.of(pattern(schema), table == null ? "" : table),
-                rs -> new Object[] {
-                    catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getString("col"),
-                    (short) rs.getInt("seq"), rs.getString("pk")
-                });
+        List<Object[]> rows = query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> new Object[] {
+            catalogName(),
+            rs.getString("schem"),
+            rs.getString("tbl"),
+            rs.getString("col"),
+            (short) rs.getInt("seq"),
+            rs.getString("pk")
+        });
         return ResultSets.of(rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME");
     }
 
@@ -996,7 +1046,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             throws SQLException {
         return foreignKeys(
                 "pc.relname = ? AND pn.nspname LIKE ? AND fc.relname = ? AND fn.nspname LIKE ?",
-                List.of(nullToEmpty(parentTable), pattern(parentSchema), nullToEmpty(foreignTable),
+                List.of(
+                        nullToEmpty(parentTable),
+                        pattern(parentSchema),
+                        nullToEmpty(foreignTable),
                         pattern(foreignSchema)),
                 "fn.nspname, fc.relname, k.ord");
     }
@@ -1017,15 +1070,36 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "LEFT JOIN pg_catalog.pg_constraint pcon ON pcon.conrelid = pc.oid AND pcon.contype = 'p' "
                 + "WHERE con.contype = 'f' AND " + where + " ORDER BY " + orderBy;
         List<Object[]> rows = query(sql, params, rs -> new Object[] {
-            catalogName(), rs.getString("pkschem"), rs.getString("pktbl"), rs.getString("pkcol"),
-            catalogName(), rs.getString("fkschem"), rs.getString("fktbl"), rs.getString("fkcol"),
-            (short) rs.getInt("seq"), foreignKeyRule(rs.getString("upd")), foreignKeyRule(rs.getString("del")),
-            rs.getString("fkname"), rs.getString("pkname"),
+            catalogName(),
+            rs.getString("pkschem"),
+            rs.getString("pktbl"),
+            rs.getString("pkcol"),
+            catalogName(),
+            rs.getString("fkschem"),
+            rs.getString("fktbl"),
+            rs.getString("fkcol"),
+            (short) rs.getInt("seq"),
+            foreignKeyRule(rs.getString("upd")),
+            foreignKeyRule(rs.getString("del")),
+            rs.getString("fkname"),
+            rs.getString("pkname"),
             deferrability(rs.getBoolean("deferrable"), rs.getBoolean("deferred"))
         });
         return ResultSets.of(
-                rows, "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME", "FKTABLE_CAT", "FKTABLE_SCHEM",
-                "FKTABLE_NAME", "FKCOLUMN_NAME", "KEY_SEQ", "UPDATE_RULE", "DELETE_RULE", "FK_NAME", "PK_NAME",
+                rows,
+                "PKTABLE_CAT",
+                "PKTABLE_SCHEM",
+                "PKTABLE_NAME",
+                "PKCOLUMN_NAME",
+                "FKTABLE_CAT",
+                "FKTABLE_SCHEM",
+                "FKTABLE_NAME",
+                "FKCOLUMN_NAME",
+                "KEY_SEQ",
+                "UPDATE_RULE",
+                "DELETE_RULE",
+                "FK_NAME",
+                "PK_NAME",
                 "DEFERRABILITY");
     }
 
@@ -1064,17 +1138,36 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum "
                 + "WHERE n.nspname LIKE ? AND ct.relname = ? AND (NOT ? OR ix.indisunique) "
                 + "ORDER BY nonuniq, ci.relname, k.ord";
-        List<Object[]> rows = query(
-                sql,
-                List.of(pattern(schema), nullToEmpty(table), unique),
-                rs -> new Object[] {
-                    catalogName(), rs.getString("schem"), rs.getString("tbl"), rs.getBoolean("nonuniq"), null,
-                    rs.getString("idx"), (short) tableIndexOther, (short) rs.getInt("ord"), rs.getString("col"),
-                    "A", 0L, 0L, null
-                });
+        List<Object[]> rows = query(sql, List.of(pattern(schema), nullToEmpty(table), unique), rs -> new Object[] {
+            catalogName(),
+            rs.getString("schem"),
+            rs.getString("tbl"),
+            rs.getBoolean("nonuniq"),
+            null,
+            rs.getString("idx"),
+            (short) tableIndexOther,
+            (short) rs.getInt("ord"),
+            rs.getString("col"),
+            "A",
+            0L,
+            0L,
+            null
+        });
         return ResultSets.of(
-                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE", "INDEX_QUALIFIER", "INDEX_NAME",
-                "TYPE", "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC", "CARDINALITY", "PAGES", "FILTER_CONDITION");
+                rows,
+                "TABLE_CAT",
+                "TABLE_SCHEM",
+                "TABLE_NAME",
+                "NON_UNIQUE",
+                "INDEX_QUALIFIER",
+                "INDEX_NAME",
+                "TYPE",
+                "ORDINAL_POSITION",
+                "COLUMN_NAME",
+                "ASC_OR_DESC",
+                "CARDINALITY",
+                "PAGES",
+                "FILTER_CONDITION");
     }
 
     /** The built-in scalar types surfaced by {@code getTypeInfo}, as PostgreSQL type OIDs. */
@@ -1091,16 +1184,46 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             int sqlType = PgTypes.sqlType(oid);
             boolean text = sqlType == java.sql.Types.VARCHAR || sqlType == java.sql.Types.CHAR;
             rows.add(new Object[] {
-                PgTypes.typeName(oid), sqlType, PgTypes.precision(oid, -1), text ? "'" : null, text ? "'" : null,
-                null, (short) typeNullable, text, (short) typeSearchable, !PgTypes.isSigned(oid), false, false,
-                null, (short) 0, (short) 0, 0, 0, 10
+                PgTypes.typeName(oid),
+                sqlType,
+                PgTypes.precision(oid, -1),
+                text ? "'" : null,
+                text ? "'" : null,
+                null,
+                (short) typeNullable,
+                text,
+                (short) typeSearchable,
+                !PgTypes.isSigned(oid),
+                false,
+                false,
+                null,
+                (short) 0,
+                (short) 0,
+                0,
+                0,
+                10
             });
         }
         return ResultSets.of(
-                rows, "TYPE_NAME", "DATA_TYPE", "PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX", "CREATE_PARAMS",
-                "NULLABLE", "CASE_SENSITIVE", "SEARCHABLE", "UNSIGNED_ATTRIBUTE", "FIXED_PREC_SCALE",
-                "AUTO_INCREMENT", "LOCAL_TYPE_NAME", "MINIMUM_SCALE", "MAXIMUM_SCALE", "SQL_DATA_TYPE",
-                "SQL_DATETIME_SUB", "NUM_PREC_RADIX");
+                rows,
+                "TYPE_NAME",
+                "DATA_TYPE",
+                "PRECISION",
+                "LITERAL_PREFIX",
+                "LITERAL_SUFFIX",
+                "CREATE_PARAMS",
+                "NULLABLE",
+                "CASE_SENSITIVE",
+                "SEARCHABLE",
+                "UNSIGNED_ATTRIBUTE",
+                "FIXED_PREC_SCALE",
+                "AUTO_INCREMENT",
+                "LOCAL_TYPE_NAME",
+                "MINIMUM_SCALE",
+                "MAXIMUM_SCALE",
+                "SQL_DATA_TYPE",
+                "SQL_DATETIME_SUB",
+                "NUM_PREC_RADIX");
     }
 
     @Override
@@ -1111,26 +1234,54 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind = 'p' AND n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname";
-        List<Object[]> rows = query(
-                sql,
-                List.of(pattern(schemaPattern), pattern(procedureNamePattern)),
-                rs -> new Object[] {
-                    catalogName(), rs.getString("schem"), rs.getString("name"), null, null, null,
-                    rs.getString("remarks"), (short) procedureResultUnknown,
+        List<Object[]> rows =
+                query(sql, List.of(pattern(schemaPattern), pattern(procedureNamePattern)), rs -> new Object[] {
+                    catalogName(),
+                    rs.getString("schem"),
+                    rs.getString("name"),
+                    null,
+                    null,
+                    null,
+                    rs.getString("remarks"),
+                    (short) procedureResultUnknown,
                     rs.getString("name") + "_" + rs.getString("oid")
                 });
         return ResultSets.of(
-                rows, "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "RESERVED1", "RESERVED2", "RESERVED3",
-                "REMARKS", "PROCEDURE_TYPE", "SPECIFIC_NAME");
+                rows,
+                "PROCEDURE_CAT",
+                "PROCEDURE_SCHEM",
+                "PROCEDURE_NAME",
+                "RESERVED1",
+                "RESERVED2",
+                "RESERVED3",
+                "REMARKS",
+                "PROCEDURE_TYPE",
+                "SPECIFIC_NAME");
     }
 
     @Override
     public ResultSet getProcedureColumns(
             String catalog, String schemaPattern, String procedureNamePattern, String columnNamePattern) {
         return ResultSets.empty(
-                "PROCEDURE_CAT", "PROCEDURE_SCHEM", "PROCEDURE_NAME", "COLUMN_NAME", "COLUMN_TYPE", "DATA_TYPE",
-                "TYPE_NAME", "PRECISION", "LENGTH", "SCALE", "RADIX", "NULLABLE", "REMARKS", "COLUMN_DEF",
-                "SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE",
+                "PROCEDURE_CAT",
+                "PROCEDURE_SCHEM",
+                "PROCEDURE_NAME",
+                "COLUMN_NAME",
+                "COLUMN_TYPE",
+                "DATA_TYPE",
+                "TYPE_NAME",
+                "PRECISION",
+                "LENGTH",
+                "SCALE",
+                "RADIX",
+                "NULLABLE",
+                "REMARKS",
+                "COLUMN_DEF",
+                "SQL_DATA_TYPE",
+                "SQL_DATETIME_SUB",
+                "CHAR_OCTET_LENGTH",
+                "ORDINAL_POSITION",
+                "IS_NULLABLE",
                 "SPECIFIC_NAME");
     }
 
@@ -1142,11 +1293,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind IN ('f','a','w') AND n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname";
-        List<Object[]> rows = query(
-                sql,
-                List.of(pattern(schemaPattern), pattern(functionNamePattern)),
-                rs -> new Object[] {
-                    catalogName(), rs.getString("schem"), rs.getString("name"), rs.getString("remarks"),
+        List<Object[]> rows =
+                query(sql, List.of(pattern(schemaPattern), pattern(functionNamePattern)), rs -> new Object[] {
+                    catalogName(),
+                    rs.getString("schem"),
+                    rs.getString("name"),
+                    rs.getString("remarks"),
                     (short) (rs.getBoolean("retset") ? functionReturnsTable : functionNoTable),
                     rs.getString("name") + "_" + rs.getString("oid")
                 });
@@ -1158,15 +1310,35 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     public ResultSet getFunctionColumns(
             String catalog, String schemaPattern, String functionNamePattern, String columnNamePattern) {
         return ResultSets.empty(
-                "FUNCTION_CAT", "FUNCTION_SCHEM", "FUNCTION_NAME", "COLUMN_NAME", "COLUMN_TYPE", "DATA_TYPE",
-                "TYPE_NAME", "PRECISION", "LENGTH", "SCALE", "RADIX", "NULLABLE", "REMARKS", "CHAR_OCTET_LENGTH",
-                "ORDINAL_POSITION", "IS_NULLABLE", "SPECIFIC_NAME");
+                "FUNCTION_CAT",
+                "FUNCTION_SCHEM",
+                "FUNCTION_NAME",
+                "COLUMN_NAME",
+                "COLUMN_TYPE",
+                "DATA_TYPE",
+                "TYPE_NAME",
+                "PRECISION",
+                "LENGTH",
+                "SCALE",
+                "RADIX",
+                "NULLABLE",
+                "REMARKS",
+                "CHAR_OCTET_LENGTH",
+                "ORDINAL_POSITION",
+                "IS_NULLABLE",
+                "SPECIFIC_NAME");
     }
 
     @Override
     public ResultSet getColumnPrivileges(String catalog, String schema, String table, String columnNamePattern) {
         return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "GRANTOR", "GRANTEE", "PRIVILEGE",
+                "TABLE_CAT",
+                "TABLE_SCHEM",
+                "TABLE_NAME",
+                "COLUMN_NAME",
+                "GRANTOR",
+                "GRANTEE",
+                "PRIVILEGE",
                 "IS_GRANTABLE");
     }
 
@@ -1179,14 +1351,26 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getBestRowIdentifier(String catalog, String schema, String table, int scope, boolean nullable) {
         return ResultSets.empty(
-                "SCOPE", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH", "DECIMAL_DIGITS",
+                "SCOPE",
+                "COLUMN_NAME",
+                "DATA_TYPE",
+                "TYPE_NAME",
+                "COLUMN_SIZE",
+                "BUFFER_LENGTH",
+                "DECIMAL_DIGITS",
                 "PSEUDO_COLUMN");
     }
 
     @Override
     public ResultSet getVersionColumns(String catalog, String schema, String table) {
         return ResultSets.empty(
-                "SCOPE", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH", "DECIMAL_DIGITS",
+                "SCOPE",
+                "COLUMN_NAME",
+                "DATA_TYPE",
+                "TYPE_NAME",
+                "COLUMN_SIZE",
+                "BUFFER_LENGTH",
+                "DECIMAL_DIGITS",
                 "PSEUDO_COLUMN");
     }
 
@@ -1209,16 +1393,21 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                     };
             String className = "c".equals(kind) ? java.sql.Struct.class.getName() : String.class.getName();
             return new Object[] {
-                catalogName(), rs.getString("schem"), rs.getString("name"), className, dataType,
-                rs.getString("remarks"), null
+                catalogName(),
+                rs.getString("schem"),
+                rs.getString("name"),
+                className,
+                dataType,
+                rs.getString("remarks"),
+                null
             };
         })) {
             if (types == null || containsInt(types, (Integer) row[4])) {
                 rows.add(row);
             }
         }
-        return ResultSets.of(rows, "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS",
-                "BASE_TYPE");
+        return ResultSets.of(
+                rows, "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "CLASS_NAME", "DATA_TYPE", "REMARKS", "BASE_TYPE");
     }
 
     private static boolean containsInt(int[] values, int target) {
@@ -1245,10 +1434,27 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     public ResultSet getAttributes(
             String catalog, String schemaPattern, String typeNamePattern, String attributeNamePattern) {
         return ResultSets.empty(
-                "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "ATTR_NAME", "DATA_TYPE", "ATTR_TYPE_NAME", "ATTR_SIZE",
-                "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS", "ATTR_DEF", "SQL_DATA_TYPE",
-                "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE", "SCOPE_CATALOG",
-                "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE");
+                "TYPE_CAT",
+                "TYPE_SCHEM",
+                "TYPE_NAME",
+                "ATTR_NAME",
+                "DATA_TYPE",
+                "ATTR_TYPE_NAME",
+                "ATTR_SIZE",
+                "DECIMAL_DIGITS",
+                "NUM_PREC_RADIX",
+                "NULLABLE",
+                "REMARKS",
+                "ATTR_DEF",
+                "SQL_DATA_TYPE",
+                "SQL_DATETIME_SUB",
+                "CHAR_OCTET_LENGTH",
+                "ORDINAL_POSITION",
+                "IS_NULLABLE",
+                "SCOPE_CATALOG",
+                "SCOPE_SCHEMA",
+                "SCOPE_TABLE",
+                "SOURCE_DATA_TYPE");
     }
 
     @Override
@@ -1260,8 +1466,18 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     public ResultSet getPseudoColumns(
             String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern) {
         return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "COLUMN_SIZE",
-                "DECIMAL_DIGITS", "NUM_PREC_RADIX", "COLUMN_USAGE", "REMARKS", "CHAR_OCTET_LENGTH", "IS_NULLABLE");
+                "TABLE_CAT",
+                "TABLE_SCHEM",
+                "TABLE_NAME",
+                "COLUMN_NAME",
+                "DATA_TYPE",
+                "COLUMN_SIZE",
+                "DECIMAL_DIGITS",
+                "NUM_PREC_RADIX",
+                "COLUMN_USAGE",
+                "REMARKS",
+                "CHAR_OCTET_LENGTH",
+                "IS_NULLABLE");
     }
 
     // -- Wrapping. --

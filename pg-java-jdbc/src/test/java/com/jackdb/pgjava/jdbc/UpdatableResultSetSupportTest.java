@@ -14,20 +14,22 @@ class UpdatableResultSetSupportTest {
 
     @Test
     void baseTableOidIsTheSingleSharedTable() {
-        OptionalInt oid = UpdatableResultSetSupport.baseTableOid(metadata(
-                new Col(1234, 1), new Col(1234, 2), new Col(0, 0)));
+        OptionalInt oid =
+                UpdatableResultSetSupport.baseTableOid(metadata(new Col(1234, 1), new Col(1234, 2), new Col(0, 0)));
         assertTrue(oid.isPresent());
         assertEquals(1234, oid.getAsInt());
     }
 
     @Test
     void baseTableOidEmptyWhenNoTableBackedColumn() {
-        assertTrue(UpdatableResultSetSupport.baseTableOid(metadata(new Col(0, 0))).isEmpty());
+        assertTrue(
+                UpdatableResultSetSupport.baseTableOid(metadata(new Col(0, 0))).isEmpty());
     }
 
     @Test
     void baseTableOidEmptyWhenColumnsSpanTwoTables() {
-        assertTrue(UpdatableResultSetSupport.baseTableOid(metadata(new Col(1, 1), new Col(2, 1))).isEmpty());
+        assertTrue(UpdatableResultSetSupport.baseTableOid(metadata(new Col(1, 1), new Col(2, 1)))
+                .isEmpty());
     }
 
     @Test

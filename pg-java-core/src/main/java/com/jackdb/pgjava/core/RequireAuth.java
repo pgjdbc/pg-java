@@ -15,8 +15,7 @@ import java.util.Set;
  */
 public final class RequireAuth {
 
-    private static final Set<String> KNOWN =
-            Set.of("none", "password", "md5", "scram-sha-256", "gss", "sspi");
+    private static final Set<String> KNOWN = Set.of("none", "password", "md5", "scram-sha-256", "gss", "sspi");
 
     private final Set<String> tokens;
     private final boolean negated;
@@ -52,8 +51,7 @@ public final class RequireAuth {
             if (negated == null) {
                 negated = entryNegated;
             } else if (negated != entryNegated) {
-                throw new PgConfigurationException(
-                        "require_auth cannot mix negated and non-negated methods: " + value);
+                throw new PgConfigurationException("require_auth cannot mix negated and non-negated methods: " + value);
             }
             tokens.add(token);
         }

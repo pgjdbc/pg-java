@@ -26,8 +26,9 @@ public enum StringType {
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "varchar" -> VARCHAR;
             case "unspecified" -> UNSPECIFIED;
-            default -> throw new PgConfigurationException(
-                    "invalid stringtype: " + value + " (expected varchar or unspecified)");
+            default ->
+                throw new PgConfigurationException(
+                        "invalid stringtype: " + value + " (expected varchar or unspecified)");
         };
     }
 }

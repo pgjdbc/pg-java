@@ -59,7 +59,8 @@ final class UpdatableResultSetSupport {
 
     /** {@code INSERT INTO <table> (<c>, ...) VALUES (?, ...)} in column order. */
     static String buildInsert(String qualifiedTable, List<String> columns) {
-        StringBuilder sql = new StringBuilder("INSERT INTO ").append(qualifiedTable).append(" (");
+        StringBuilder sql =
+                new StringBuilder("INSERT INTO ").append(qualifiedTable).append(" (");
         for (int i = 0; i < columns.size(); i++) {
             if (i > 0) {
                 sql.append(", ");
@@ -75,7 +76,8 @@ final class UpdatableResultSetSupport {
 
     /** {@code DELETE FROM <table> WHERE <pk>=? AND ...} in key-column order. */
     static String buildDelete(String qualifiedTable, List<String> keyColumns) {
-        StringBuilder sql = new StringBuilder("DELETE FROM ").append(qualifiedTable).append(" WHERE ");
+        StringBuilder sql =
+                new StringBuilder("DELETE FROM ").append(qualifiedTable).append(" WHERE ");
         appendAssignments(sql, keyColumns, " AND ");
         return sql.toString();
     }

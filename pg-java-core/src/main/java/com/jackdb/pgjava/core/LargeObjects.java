@@ -31,16 +31,14 @@ final class LargeObjects {
 
     /** Encodes an int as 4 big-endian bytes (the binary int4/oid wire form). */
     static byte[] int4(int value) {
-        return new byte[] {
-            (byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value
-        };
+        return new byte[] {(byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value};
     }
 
     /** Decodes a 4-byte big-endian int result (int4/oid/fd). */
     static int toInt4(byte[] bytes) {
         if (bytes == null || bytes.length != 4) {
-            throw new PgException("expected a 4-byte large-object result, got "
-                    + (bytes == null ? "null" : bytes.length + " bytes"));
+            throw new PgException(
+                    "expected a 4-byte large-object result, got " + (bytes == null ? "null" : bytes.length + " bytes"));
         }
         return ((bytes[0] & 0xFF) << 24) | ((bytes[1] & 0xFF) << 16) | ((bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
     }

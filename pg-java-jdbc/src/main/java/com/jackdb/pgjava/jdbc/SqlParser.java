@@ -304,7 +304,9 @@ public final class SqlParser {
 
         StringBuilder body = new StringBuilder();
         int after = lex(sql, bodyStart, end, body, state, true, replace, true);
-        out.append(prefix).append(fn ? translateFn(body.toString()) : body.toString()).append(suffix);
+        out.append(prefix)
+                .append(fn ? translateFn(body.toString()) : body.toString())
+                .append(suffix);
         return after < end ? after + 1 : end; // consume the closing '}'
     }
 

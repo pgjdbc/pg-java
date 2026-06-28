@@ -116,9 +116,8 @@ public final class StartupOrchestrator implements AuthExchange {
     private void enforceRequireAuth(AuthMethod method) {
         RequireAuth requireAuth = config.requireAuth();
         if (requireAuth != null && !requireAuth.allows(method)) {
-            throw new PgAuthenticationException(
-                    "authentication method '" + method.token() + "' is not permitted by require_auth ("
-                            + requireAuth + ")");
+            throw new PgAuthenticationException("authentication method '" + method.token()
+                    + "' is not permitted by require_auth (" + requireAuth + ")");
         }
     }
 

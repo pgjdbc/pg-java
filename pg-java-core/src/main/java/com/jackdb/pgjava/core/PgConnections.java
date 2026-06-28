@@ -62,9 +62,7 @@ public final class PgConnections {
                 }
             }
         }
-        throw lastFailure != null
-                ? lastFailure
-                : new PgConnectionException("could not connect to any of " + hosts);
+        throw lastFailure != null ? lastFailure : new PgConnectionException("could not connect to any of " + hosts);
     }
 
     /** The hosts in connect order, shuffled when load-balancing is enabled. */
@@ -96,7 +94,8 @@ public final class PgConnections {
 
     private static CoreConnection connectTcp(
             HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
-        if (config.sslNegotiation() == SslNegotiation.DIRECT && !config.sslMode().requiresEncryption()) {
+        if (config.sslNegotiation() == SslNegotiation.DIRECT
+                && !config.sslMode().requiresEncryption()) {
             throw new PgConfigurationException(
                     "sslnegotiation=direct requires sslmode=require or stronger (there is no plaintext fallback)");
         }
@@ -117,9 +116,7 @@ public final class PgConnections {
                 lastFailure = e;
             }
         }
-        throw lastFailure != null
-                ? lastFailure
-                : new PgConnectionException("failed to connect to " + host);
+        throw lastFailure != null ? lastFailure : new PgConnectionException("failed to connect to " + host);
     }
 
     private static CoreConnection openTcp(
@@ -160,7 +157,10 @@ public final class PgConnections {
     }
 
     private static CoreConnection assemble(
-            Transport transport, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
+            Transport transport,
+            PgConnectionConfig config,
+            Authenticator authenticator,
+            PgConnectionListener listener) {
         try {
             WireChannel channel = new WireChannel(transport, config.sizeLimits());
             StartupResult startup = new StartupOrchestrator(channel, config, authenticator, listener).run();

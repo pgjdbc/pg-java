@@ -18,8 +18,8 @@ class ArrayCodecsTest {
     @SuppressWarnings("unchecked")
     private List<Object> decode(int oid, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        return (List<Object>)
-                registry.forOid(oid).decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+        return (List<Object>) registry.forOid(oid)
+                .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
     @Test

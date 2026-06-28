@@ -86,7 +86,8 @@ public enum PGProperty {
     AUTOSAVE("autosave", "never", "Savepoint mode in transactions: never, always, conservative."),
     CLEANUP_SAVEPOINTS("cleanupSavepoints", "false", "Release autosave savepoints eagerly."),
     REWRITE_BATCHED_INSERTS("reWriteBatchedInserts", "false", "Rewrite batched INSERTs as multi-row."),
-    ESCAPE_SYNTAX_CALL_MODE("escapeSyntaxCallMode", "select", "How {call} is translated: select, callIfNoReturn, call."),
+    ESCAPE_SYNTAX_CALL_MODE(
+            "escapeSyntaxCallMode", "select", "How {call} is translated: select, callIfNoReturn, call."),
     HIDE_UNPRIVILEGED_OBJECTS("hideUnprivilegedObjects", "false", "Hide inaccessible objects in metadata."),
     QUOTE_RETURNING_IDENTIFIERS("quoteReturningIdentifiers", "true", "Quote identifiers in RETURNING clauses."),
     XML_FACTORY_FACTORY("xmlFactoryFactory", "", "Class name of a custom XML factory."),

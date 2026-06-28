@@ -14,8 +14,24 @@ class PSQLExceptionTest {
 
     private static PgServerMessage serverMessage(String sqlState, String message) {
         return new PgServerMessage(
-                "ERROR", "ERROR", sqlState, message, "the detail", "the hint", 7, null, null, null, null, "t", "c",
-                null, "t_pkey", null, null, null);
+                "ERROR",
+                "ERROR",
+                sqlState,
+                message,
+                "the detail",
+                "the hint",
+                7,
+                null,
+                null,
+                null,
+                null,
+                "t",
+                "c",
+                null,
+                "t_pkey",
+                null,
+                null,
+                null);
     }
 
     @Test

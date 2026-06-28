@@ -1,7 +1,6 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,7 +23,8 @@ class PgResultStreamAdaptersTest {
 
     @Test
     void mapCollectsMappedValues() {
-        List<String> values = new FakeResultStream(List.of("x", "y")).map(row -> row.getString(1).toUpperCase());
+        List<String> values = new FakeResultStream(List.of("x", "y"))
+                .map(row -> row.getString(1).toUpperCase());
         assertEquals(List.of("X", "Y"), values);
     }
 
@@ -38,18 +38,15 @@ class PgResultStreamAdaptersTest {
     void oneRequiresExactlyOneRow() {
         assertEquals("only", new FakeResultStream(List.of("only")).one(row -> row.getString(1)));
         assertThrows(PgException.class, () -> new FakeResultStream(List.of()).one(row -> row.getString(1)));
-        assertThrows(
-                PgException.class, () -> new FakeResultStream(List.of("a", "b")).one(row -> row.getString(1)));
+        assertThrows(PgException.class, () -> new FakeResultStream(List.of("a", "b")).one(row -> row.getString(1)));
     }
 
     @Test
     void atMostOneAllowsZeroOrOne() {
         assertEquals(Optional.empty(), new FakeResultStream(List.of()).atMostOne(row -> row.getString(1)));
-        assertEquals(
-                Optional.of("solo"), new FakeResultStream(List.of("solo")).atMostOne(row -> row.getString(1)));
+        assertEquals(Optional.of("solo"), new FakeResultStream(List.of("solo")).atMostOne(row -> row.getString(1)));
         assertThrows(
-                PgException.class,
-                () -> new FakeResultStream(List.of("a", "b")).atMostOne(row -> row.getString(1)));
+                PgException.class, () -> new FakeResultStream(List.of("a", "b")).atMostOne(row -> row.getString(1)));
     }
 
     /** A minimal {@link PgResultStream} over a list of single-column string rows. */

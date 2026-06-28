@@ -49,8 +49,12 @@ public final class PgCopyOutStream implements AutoCloseable {
                 case CopyData data -> {
                     return data.data();
                 }
-                case CopyDone ignored -> { /* data finished; read CommandComplete then RFQ */ }
-                case CommandComplete ignored -> { /* read on to ReadyForQuery */ }
+                case CopyDone ignored -> {
+                    /* data finished; read CommandComplete then RFQ */
+                }
+                case CommandComplete ignored -> {
+                    /* read on to ReadyForQuery */
+                }
                 case ReadyForQuery ready -> {
                     ended = true;
                     connection.onQueryComplete(ready.status());
@@ -95,6 +99,7 @@ public final class PgCopyOutStream implements AutoCloseable {
 
     private PgException unexpected(BackendMessage message) {
         connection.markBroken();
-        return new PgConnectionException("unexpected message during COPY OUT: " + message.getClass().getSimpleName());
+        return new PgConnectionException(
+                "unexpected message during COPY OUT: " + message.getClass().getSimpleName());
     }
 }

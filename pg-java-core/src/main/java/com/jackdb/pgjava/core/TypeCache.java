@@ -74,10 +74,9 @@ final class TypeCache {
     private void registerComposite(int oid, int relationOid) {
         List<String> names = new ArrayList<>();
         List<Codec<?>> codecs = new ArrayList<>();
-        try (PgResultStream rs = connection.execute(
-                "SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
-                        + Integer.toUnsignedString(relationOid)
-                        + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
+        try (PgResultStream rs = connection.execute("SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
+                + Integer.toUnsignedString(relationOid)
+                + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
             while (rs.next()) {
                 Row row = rs.currentRow();
                 names.add(row.getString(1));

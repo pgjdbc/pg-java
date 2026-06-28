@@ -80,7 +80,9 @@ class SqlParserTest {
     void expandsDateTimeEscapes() {
         assertEquals("DATE '2020-01-01'", parse("{d '2020-01-01'}").nativeSql());
         assertEquals("TIME '12:00:00'", parse("{t '12:00:00'}").nativeSql());
-        assertEquals("TIMESTAMP '2020-01-01 12:00:00'", parse("{ts '2020-01-01 12:00:00'}").nativeSql());
+        assertEquals(
+                "TIMESTAMP '2020-01-01 12:00:00'",
+                parse("{ts '2020-01-01 12:00:00'}").nativeSql());
     }
 
     @Test
