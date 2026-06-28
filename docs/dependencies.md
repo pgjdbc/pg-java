@@ -60,6 +60,7 @@ library is taken.
 | `maven-failsafe-plugin` | Apache-2.0 | integration tests (`integration-tests` profile) |
 | `maven-enforcer-plugin` | Apache-2.0 | build/dependency hygiene gate |
 | `spotless-maven-plugin` | Apache-2.0 | formatting / ASCII-safe source check |
+| `jacoco-maven-plugin` | EPL-2.0 | code coverage reports (unit + integration tests) |
 
 ## Adding a dependency
 
