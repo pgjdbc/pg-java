@@ -69,4 +69,38 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- When the integration tests run (mvn verify -Pintegration-tests), produce a second
+             aggregate pass at the verify phase, after failsafe has written each module's
+             jacoco-it.exec. It reads both the unit (jacoco.exec) and integration (jacoco-it.exec)
+             data files, so the combined report at target/site/jacoco-aggregate/ then reflects
+             unit + integration coverage, overwriting the unit-only report from the test phase. -->
+        <profile>
+            <id>integration-tests</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>jacoco-report-aggregate-all</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report-aggregate</goal>
+                                </goals>
+                                <configuration>
+                                    <dataFileIncludes>
+                                        <dataFileInclude>target/jacoco.exec</dataFileInclude>
+                                        <dataFileInclude>target/jacoco-it.exec</dataFileInclude>
+                                    </dataFileIncludes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
