@@ -10,6 +10,7 @@ import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgDataException;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgIntegrityConstraintException;
+import com.jackdb.pgjava.core.PgResultStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,20 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
     static void close() {
         if (connection != null) {
             connection.close();
+        }
+    }
+
+    /**
+     * Runs {@code sql} and fully consumes the result. A failing INSERT/DELETE reports its error
+     * before any row, so closing the stream is enough; but a failing {@code SELECT value::domain}
+     * sends RowDescription first and only raises the domain error while producing the row, which
+     * surfaces from {@code next()} -- {@code close()} alone would drain it silently.
+     */
+    private static void consume(String sql) {
+        try (PgResultStream rs = connection.execute(sql)) {
+            while (rs.next()) {
+                // drain; execution-time errors are thrown from next()
+            }
         }
     }
 
@@ -90,18 +105,15 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
         connection
                 .execute("CREATE DOMAIN cv_posint_dom AS int CHECK (VALUE > 0)")
                 .close();
-        PgException ex = assertThrows(
-                PgIntegrityConstraintException.class,
-                () -> connection.execute("SELECT (-1)::cv_posint_dom").close());
+        PgException ex =
+                assertThrows(PgIntegrityConstraintException.class, () -> consume("SELECT (-1)::cv_posint_dom"));
         assertEquals("23514", ex.sqlState());
     }
 
     @Test
     void notNullViaDomain() {
         connection.execute("CREATE DOMAIN cv_notnull_dom AS int NOT NULL").close();
-        PgException ex = assertThrows(
-                PgDataException.class,
-                () -> connection.execute("SELECT NULL::cv_notnull_dom").close());
+        PgException ex = assertThrows(PgDataException.class, () -> consume("SELECT NULL::cv_notnull_dom"));
         assertEquals("22004", ex.sqlState());
     }
 
