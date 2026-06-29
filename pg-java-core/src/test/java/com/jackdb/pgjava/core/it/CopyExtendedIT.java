@@ -104,8 +104,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
                 PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
 
-            try (PgCopyInStream in =
-                    connection.copyIn("COPY t FROM STDIN WITH (DELIMITER '|')")) {
+            try (PgCopyInStream in = connection.copyIn("COPY t FROM STDIN WITH (DELIMITER '|')")) {
                 in.write("1|a\n2|b\n".getBytes(StandardCharsets.UTF_8));
                 assertEquals(2, in.done());
             }
@@ -130,18 +129,15 @@ class CopyExtendedIT extends AbstractPostgresIT {
                     .execute("CREATE TEMP TABLE t (id int, name text, flag boolean, d date, amount numeric)")
                     .close();
             connection
-                    .execute(
-                            "INSERT INTO t VALUES "
-                                    + "(1, 'a', true, '2021-01-01', 1.50), "
-                                    + "(2, 'b', false, '2021-12-31', 2.25)")
+                    .execute("INSERT INTO t VALUES "
+                            + "(1, 'a', true, '2021-01-01', 1.50), "
+                            + "(2, 'b', false, '2021-12-31', 2.25)")
                     .close();
 
             // Values are chosen so the text rendering is deterministic: booleans as t/f, dates as
             // YYYY-MM-DD, and the numeric literals printed back exactly as inserted.
-            try (PgCopyOutStream out =
-                    connection.copyOut("COPY (SELECT * FROM t ORDER BY id) TO STDOUT")) {
-                String expected =
-                        "1\ta\tt\t2021-01-01\t1.50\n" + "2\tb\tf\t2021-12-31\t2.25\n";
+            try (PgCopyOutStream out = connection.copyOut("COPY (SELECT * FROM t ORDER BY id) TO STDOUT")) {
+                String expected = "1\ta\tt\t2021-01-01\t1.50\n" + "2\tb\tf\t2021-12-31\t2.25\n";
                 assertEquals(expected, drainText(out));
             }
         }
@@ -154,8 +150,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
             connection.execute("INSERT INTO t VALUES (1, NULL)").close();
 
-            try (PgCopyOutStream out =
-                    connection.copyOut("COPY (SELECT * FROM t ORDER BY id) TO STDOUT")) {
+            try (PgCopyOutStream out = connection.copyOut("COPY (SELECT * FROM t ORDER BY id) TO STDOUT")) {
                 String text = drainText(out);
                 assertTrue(text.contains("\\N"), "the text NULL marker should be backslash-N");
             }
@@ -174,8 +169,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
             // Copy the rows out as text, then feed those exact bytes into an identical table.
             byte[] text;
-            try (PgCopyOutStream out =
-                    connection.copyOut("COPY (SELECT * FROM src ORDER BY id) TO STDOUT")) {
+            try (PgCopyOutStream out = connection.copyOut("COPY (SELECT * FROM src ORDER BY id) TO STDOUT")) {
                 text = drain(out);
             }
             try (PgCopyInStream in = connection.copyIn("COPY dst FROM STDIN")) {
@@ -185,12 +179,10 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
             // A symmetric difference of zero rows means the tables are identical. Each EXCEPT is
             // parenthesized so the set-operator precedence cannot reassociate the comparison.
-            try (PgResultStream rs =
-                    connection.execute(
-                            "SELECT count(*) FROM ("
-                                    + "(SELECT * FROM src EXCEPT SELECT * FROM dst)"
-                                    + " UNION ALL "
-                                    + "(SELECT * FROM dst EXCEPT SELECT * FROM src)) diff")) {
+            try (PgResultStream rs = connection.execute("SELECT count(*) FROM ("
+                    + "(SELECT * FROM src EXCEPT SELECT * FROM dst)"
+                    + " UNION ALL "
+                    + "(SELECT * FROM dst EXCEPT SELECT * FROM src)) diff")) {
                 assertTrue(rs.next());
                 assertEquals(0L, rs.currentRow().getLong(1), "src and dst must match exactly");
             }

@@ -66,7 +66,8 @@ class ConnectionStringIT extends AbstractPostgresIT {
     @Test
     void sslModeParsedFromUrl() {
         assertEquals(
-                SslMode.DISABLE, ConnectionStringParser.parse(baseUrl() + "?sslmode=disable").sslMode());
+                SslMode.DISABLE,
+                ConnectionStringParser.parse(baseUrl() + "?sslmode=disable").sslMode());
     }
 
     @Test

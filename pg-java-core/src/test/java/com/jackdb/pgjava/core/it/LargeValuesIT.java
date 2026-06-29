@@ -55,7 +55,9 @@ class LargeValuesIT extends AbstractPostgresIT {
     @Test
     void largeTextThroughToastTable() {
         String big = "a".repeat(1_000_000);
-        connection.execute("CREATE TEMP TABLE large_text_toast (id int, body text)").close();
+        connection
+                .execute("CREATE TEMP TABLE large_text_toast (id int, body text)")
+                .close();
         connection
                 .execute("INSERT INTO large_text_toast (id, body) VALUES (1, $1)", List.<Object>of(big))
                 .close();

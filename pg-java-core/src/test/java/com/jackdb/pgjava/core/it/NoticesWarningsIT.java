@@ -62,7 +62,9 @@ class NoticesWarningsIT extends AbstractPostgresIT {
     @Test
     void raiseNoticeIsCollected() {
         connection.clearWarnings();
-        connection.execute("DO $$ BEGIN RAISE NOTICE 'hello notice %', 42; END $$;").close();
+        connection
+                .execute("DO $$ BEGIN RAISE NOTICE 'hello notice %', 42; END $$;")
+                .close();
         List<PgNotice> w = connection.warnings();
         assertFalse(w.isEmpty(), "expected at least one notice");
         assertTrue(anyMessageContains(w, "hello notice 42"), "expected a notice mentioning 'hello notice 42'");

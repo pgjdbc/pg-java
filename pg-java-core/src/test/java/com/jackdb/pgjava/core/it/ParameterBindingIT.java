@@ -42,8 +42,7 @@ class ParameterBindingIT extends AbstractPostgresIT {
     @Test
     void manyParameters() {
         try (PgResultStream rs = connection.execute(
-                "SELECT $1::int4 + $2::int4 + $3::int4 + $4::int4 + $5::int4",
-                List.<Object>of(1, 2, 3, 4, 5))) {
+                "SELECT $1::int4 + $2::int4 + $3::int4 + $4::int4 + $5::int4", List.<Object>of(1, 2, 3, 4, 5))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(15, rs.currentRow().getInt(1));
         }
@@ -60,8 +59,7 @@ class ParameterBindingIT extends AbstractPostgresIT {
     @Test
     void mixedTypeParameters() {
         try (PgResultStream rs = connection.execute(
-                "SELECT $1::int4, $2::text, $3::bool, $4::float8",
-                List.<Object>of(7, "hi", true, 2.5))) {
+                "SELECT $1::int4, $2::text, $3::bool, $4::float8", List.<Object>of(7, "hi", true, 2.5))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(7, rs.currentRow().getInt(1));
             assertEquals("hi", rs.currentRow().getString(2));
@@ -72,8 +70,7 @@ class ParameterBindingIT extends AbstractPostgresIT {
 
     @Test
     void repeatedParameterReference() {
-        try (PgResultStream rs = connection.execute(
-                "SELECT $1::int4 + $1::int4", List.<Object>of(21))) {
+        try (PgResultStream rs = connection.execute("SELECT $1::int4 + $1::int4", List.<Object>of(21))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(42, rs.currentRow().getInt(1));
         }
@@ -81,14 +78,12 @@ class ParameterBindingIT extends AbstractPostgresIT {
 
     @Test
     void nullParameterWithCast() {
-        try (PgResultStream rs = connection.execute(
-                "SELECT $1::int4 IS NULL", Collections.singletonList(null))) {
+        try (PgResultStream rs = connection.execute("SELECT $1::int4 IS NULL", Collections.singletonList(null))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(Boolean.TRUE, rs.currentRow().get(1, Boolean.class));
         }
 
-        try (PgResultStream rs = connection.execute(
-                "SELECT $1::text", Collections.singletonList(null))) {
+        try (PgResultStream rs = connection.execute("SELECT $1::text", Collections.singletonList(null))) {
             assertTrue(rs.next(), "expected one row");
             assertNull(rs.currentRow().getString(1));
         }
@@ -96,8 +91,8 @@ class ParameterBindingIT extends AbstractPostgresIT {
 
     @Test
     void parameterOrderIsRespected() {
-        try (PgResultStream rs = connection.execute(
-                "SELECT $1::text || $2::text || $3::text", List.<Object>of("a", "b", "c"))) {
+        try (PgResultStream rs =
+                connection.execute("SELECT $1::text || $2::text || $3::text", List.<Object>of("a", "b", "c"))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals("abc", rs.currentRow().getString(1));
         }
@@ -116,8 +111,7 @@ class ParameterBindingIT extends AbstractPostgresIT {
         // Quotes, a backslash, and a newline: the extended protocol carries the value
         // out-of-band, so it round-trips byte-for-byte with no SQL escaping involved.
         String value = "a'b\\c\nd";
-        try (PgResultStream rs = connection.execute(
-                "SELECT $1::text", Collections.singletonList(value))) {
+        try (PgResultStream rs = connection.execute("SELECT $1::text", Collections.singletonList(value))) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(value, rs.currentRow().getString(1));
         }

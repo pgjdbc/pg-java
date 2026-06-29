@@ -71,8 +71,7 @@ class ReturningClauseIT extends AbstractPostgresIT {
     void insertMultipleRowsReturning() {
         createTable("ret2");
         List<Integer> ids = new ArrayList<>();
-        try (PgResultStream rs =
-                connection.execute("INSERT INTO ret2 (name) VALUES ('a'),('b'),('c') RETURNING id")) {
+        try (PgResultStream rs = connection.execute("INSERT INTO ret2 (name) VALUES ('a'),('b'),('c') RETURNING id")) {
             while (rs.next()) {
                 ids.add(rs.currentRow().getInt(1));
             }
@@ -111,8 +110,7 @@ class ReturningClauseIT extends AbstractPostgresIT {
             assertTrue(rs.next(), "expected the seeded 'drop' row");
             dropId = rs.currentRow().getInt(1);
         }
-        try (PgResultStream rs =
-                connection.execute("DELETE FROM ret4 WHERE id = $1 RETURNING name", List.of(dropId))) {
+        try (PgResultStream rs = connection.execute("DELETE FROM ret4 WHERE id = $1 RETURNING name", List.of(dropId))) {
             assertTrue(rs.next(), "the deleted row should be returned");
             assertEquals("drop", rs.currentRow().getString(1));
             assertFalse(rs.next(), "only one row should be deleted");
@@ -139,9 +137,7 @@ class ReturningClauseIT extends AbstractPostgresIT {
         createTable("ret6");
         try (PgResultStream rs = connection.execute("INSERT INTO ret6 (name) VALUES ('z') RETURNING *")) {
             assertTrue(rs.next(), "expected the returned row");
-            assertTrue(
-                    rs.metadata().columnCount() >= 2,
-                    "RETURNING * should expose both id and name columns");
+            assertTrue(rs.metadata().columnCount() >= 2, "RETURNING * should expose both id and name columns");
         }
     }
 }

@@ -49,9 +49,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
         try (CoreConnection c = PgConnections.connect(connectionConfig()
                 .runtimeParameter("search_path", "public, pg_catalog")
                 .build())) {
-            assertTrue(
-                    setting(c, "search_path").contains("public"),
-                    "search_path should contain public");
+            assertTrue(setting(c, "search_path").contains("public"), "search_path should contain public");
         }
     }
 
@@ -59,12 +57,8 @@ class RuntimeParametersIT extends AbstractPostgresIT {
     void forcedDateStyleIsIso() {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             // The driver forces DateStyle=ISO; the server reports it via ParameterStatus.
-            assertTrue(
-                    c.parameters().get("DateStyle").startsWith("ISO"),
-                    "reported DateStyle should start with ISO");
-            assertTrue(
-                    setting(c, "DateStyle").contains("ISO"),
-                    "current_setting DateStyle should contain ISO");
+            assertTrue(c.parameters().get("DateStyle").startsWith("ISO"), "reported DateStyle should start with ISO");
+            assertTrue(setting(c, "DateStyle").contains("ISO"), "current_setting DateStyle should contain ISO");
         }
     }
 
