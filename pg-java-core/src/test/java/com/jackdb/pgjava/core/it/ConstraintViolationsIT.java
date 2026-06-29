@@ -1,0 +1,117 @@
+package com.jackdb.pgjava.core.it;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.jackdb.pgjava.core.CoreConnection;
+import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.PgDataException;
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.PgIntegrityConstraintException;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Verifies that the remaining SQLSTATE class 23 (integrity constraint) and class 22 (data)
+ * constraint violations surface as the typed {@link PgException} subtype chosen from the
+ * SQLSTATE class, with the SQLSTATE preserved on the thrown instance (ADR-0007 exception/
+ * warning model, ADR-0003).
+ *
+ * <p>Unique (23505) and not-null (23502) violations are already covered by {@code ErrorMappingIT};
+ * this class adds foreign-key (23503), check (23514), and domain constraint cases. Per
+ * {@code PgExceptions.fromServerMessage}, SQLSTATE class "23" maps to
+ * {@link PgIntegrityConstraintException} and class "22" to {@link PgDataException}. Each failing
+ * statement is self-contained, so a single shared autocommit connection is reused: after a server
+ * error each statement is independent, and the supporting tables/domains are created in their own
+ * statements before the statement that is expected to fail.
+ */
+@Timeout(60)
+class ConstraintViolationsIT extends AbstractPostgresIT {
+
+    private static CoreConnection connection;
+
+    @BeforeAll
+    static void open() {
+        connection = PgConnections.connect(connectionConfig().build());
+    }
+
+    @AfterAll
+    static void close() {
+        if (connection != null) {
+            connection.close();
+        }
+    }
+
+    @Test
+    void foreignKeyViolationOnInsert() {
+        connection
+                .execute("CREATE TEMP TABLE cv_fk_ins_parent (id int PRIMARY KEY)")
+                .close();
+        connection
+                .execute("CREATE TEMP TABLE cv_fk_ins_child (id int REFERENCES cv_fk_ins_parent(id))")
+                .close();
+        PgException ex = assertThrows(PgIntegrityConstraintException.class, () -> connection
+                .execute("INSERT INTO cv_fk_ins_child (id) VALUES (999)")
+                .close());
+        assertEquals("23503", ex.sqlState());
+    }
+
+    @Test
+    void foreignKeyViolationOnDelete() {
+        connection
+                .execute("CREATE TEMP TABLE cv_fk_del_parent (id int PRIMARY KEY)")
+                .close();
+        connection
+                .execute("CREATE TEMP TABLE cv_fk_del_child (id int REFERENCES cv_fk_del_parent(id))")
+                .close();
+        connection.execute("INSERT INTO cv_fk_del_parent (id) VALUES (1)").close();
+        connection.execute("INSERT INTO cv_fk_del_child (id) VALUES (1)").close();
+        PgException ex = assertThrows(PgIntegrityConstraintException.class, () -> connection
+                .execute("DELETE FROM cv_fk_del_parent WHERE id = 1")
+                .close());
+        assertEquals("23503", ex.sqlState());
+    }
+
+    @Test
+    void checkConstraintViolation() {
+        connection.execute("CREATE TEMP TABLE cv_check_t (n int CHECK (n > 0))").close();
+        PgException ex = assertThrows(PgIntegrityConstraintException.class, () -> connection
+                .execute("INSERT INTO cv_check_t (n) VALUES (-5)")
+                .close());
+        assertEquals("23514", ex.sqlState());
+    }
+
+    @Test
+    void domainCheckViolation() {
+        connection
+                .execute("CREATE DOMAIN cv_posint_dom AS int CHECK (VALUE > 0)")
+                .close();
+        PgException ex = assertThrows(
+                PgIntegrityConstraintException.class,
+                () -> connection.execute("SELECT (-1)::cv_posint_dom").close());
+        assertEquals("23514", ex.sqlState());
+    }
+
+    @Test
+    void notNullViaDomain() {
+        connection.execute("CREATE DOMAIN cv_notnull_dom AS int NOT NULL").close();
+        PgException ex = assertThrows(
+                PgDataException.class,
+                () -> connection.execute("SELECT NULL::cv_notnull_dom").close());
+        assertEquals("22004", ex.sqlState());
+    }
+
+    @Test
+    void constraintViolationExposesServerMessage() {
+        connection.execute("CREATE TEMP TABLE cv_msg_t (n int CHECK (n > 0))").close();
+        PgException ex = assertThrows(
+                PgIntegrityConstraintException.class,
+                () -> connection.execute("INSERT INTO cv_msg_t (n) VALUES (-5)").close());
+        assertNotNull(ex.serverMessage());
+        assertFalse(ex.getMessage().isEmpty());
+    }
+}
