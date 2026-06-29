@@ -75,7 +75,9 @@ class LargeValuesIT extends AbstractPostgresIT {
         }
         try (PgResultStream rs = connection.execute("SELECT $1::bytea", List.<Object>of(big))) {
             assertTrue(rs.next(), "expected one row");
-            assertArrayEquals(big, rs.currentRow().getBytes(1));
+            // get(.., byte[].class) decodes via the bytea codec; getBytes() returns the raw
+            // column text (the "\x..." hex), so use the codec path for a decoded round trip.
+            assertArrayEquals(big, rs.currentRow().get(1, byte[].class));
         }
     }
 
