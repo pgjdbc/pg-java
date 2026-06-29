@@ -23,6 +23,14 @@ import javax.net.ssl.X509TrustManager;
  */
 final class TlsContexts {
 
+    /**
+     * The ALPN protocol identifier PostgreSQL registers for its wire protocol. Direct TLS
+     * negotiation (PG17+, {@code sslnegotiation=direct}) requires the client to advertise it;
+     * a server accepting a direct connection that sees no {@code postgresql} ALPN protocol
+     * drops the connection rather than speaking the protocol over an unconfirmed channel.
+     */
+    private static final String PG_ALPN_PROTOCOL = "postgresql";
+
     private TlsContexts() {}
 
     /** Builds the {@link SSLContext} for the configured {@link SslMode} and trust material. */
@@ -72,6 +80,11 @@ final class TlsContexts {
         String[] protocols = SslMaterials.protocols(context, ssl.minProtocolVersion(), ssl.maxProtocolVersion());
         if (protocols != null) {
             parameters.setProtocols(protocols);
+        }
+        if (config.sslNegotiation() == SslNegotiation.DIRECT) {
+            // PG17+ direct TLS requires the postgresql ALPN protocol; without it the server
+            // closes the connection right after the handshake (ADR-0009, ADR-0003).
+            parameters.setApplicationProtocols(new String[] {PG_ALPN_PROTOCOL});
         }
         return parameters;
     }
