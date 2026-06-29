@@ -148,10 +148,12 @@ class CastingIT extends AbstractPostgresIT {
     }
 
     @Test
-    void charToVarcharPadding() {
-        // char(5) blank-pads to its declared width, and the cast to varchar keeps that padding.
+    void charToVarcharTrimsPadding() {
+        // char(5) blank-pads to its declared width, but casting bpchar to varchar/text trims the
+        // trailing blanks, so the padding is dropped (PostgreSQL semantics).
+        assertEquals("ab   ", str("SELECT 'ab'::char(5)"));
         String value = str("SELECT 'ab'::char(5)::varchar");
-        assertEquals(5, value.length());
-        assertEquals("ab   ", value);
+        assertEquals("ab", value);
+        assertEquals(2, value.length());
     }
 }
