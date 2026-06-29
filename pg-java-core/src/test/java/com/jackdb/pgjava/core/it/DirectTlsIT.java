@@ -1,0 +1,119 @@
+package com.jackdb.pgjava.core.it;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.core.CoreConnection;
+import com.jackdb.pgjava.core.PgConfigurationException;
+import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.PgResultStream;
+import com.jackdb.pgjava.core.SslConfig;
+import com.jackdb.pgjava.core.SslMode;
+import com.jackdb.pgjava.core.SslNegotiation;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Direct TLS negotiation against a real, TLS-enabled PostgreSQL 17 server (ADR-0009, ADR-0003).
+ * With {@code sslnegotiation=direct} the client starts the TLS handshake immediately, skipping
+ * the historical {@code SSLRequest} round trip, which PG17+ servers support.
+ *
+ * <p>The positive path proves direct TLS yields a genuinely encrypted session across the
+ * require/verify-ca/verify-full spectrum, confirmed from the server's own {@code pg_stat_ssl}
+ * view. The negative path proves direct TLS fails closed under modes that permit plaintext: it
+ * requires {@code sslmode=require} or stronger because there is no plaintext fallback, so
+ * pairing it with {@code prefer} or {@code disable} is a configuration error.
+ */
+@Timeout(120)
+class DirectTlsIT extends AbstractTlsPostgresIT {
+
+    /** Whether the server reports the current backend's connection as TLS-encrypted. */
+    private static boolean sessionIsEncrypted(CoreConnection connection) {
+        try (PgResultStream rs = connection.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) {
+            assertTrue(rs.next(), "pg_stat_ssl should report a row for the current backend");
+            return Boolean.TRUE.equals(rs.currentRow().getBoolean(1));
+        }
+    }
+
+    private static SslConfig trustingCa() {
+        return SslConfig.builder().rootCertFile(CA_CERT).build();
+    }
+
+    @Test
+    void directTlsWithRequireConnects() {
+        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+                .sslMode(SslMode.REQUIRE)
+                .sslNegotiation(SslNegotiation.DIRECT)
+                .build())) {
+            assertTrue(
+                    sessionIsEncrypted(connection), "direct TLS with sslmode=require must yield an encrypted session");
+        }
+    }
+
+    @Test
+    void directTlsWithVerifyFullConnects() {
+        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+                .sslMode(SslMode.VERIFY_FULL)
+                .sslConfig(trustingCa())
+                .sslNegotiation(SslNegotiation.DIRECT)
+                .build())) {
+            assertTrue(
+                    sessionIsEncrypted(connection),
+                    "direct TLS with verify-full and a matching SAN must connect and encrypt");
+            // Sanity-check the encrypted session still round-trips a query.
+            try (PgResultStream rs = connection.execute("SELECT 1")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.currentRow().getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void directTlsWithVerifyCaConnects() {
+        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+                .sslMode(SslMode.VERIFY_CA)
+                .sslConfig(trustingCa())
+                .sslNegotiation(SslNegotiation.DIRECT)
+                .build())) {
+            assertTrue(
+                    sessionIsEncrypted(connection),
+                    "direct TLS with verify-ca against the issuing CA must connect and encrypt");
+        }
+    }
+
+    @Test
+    void directTlsRejectedWithPreferMode() {
+        // Direct TLS requires require-or-stronger; prefer permits a plaintext fallback that
+        // direct cannot provide, so this is a configuration error (raised at connect time).
+        assertThrows(
+                PgConfigurationException.class,
+                () -> PgConnections.connect(connectionConfig("localhost")
+                        .sslMode(SslMode.PREFER)
+                        .sslNegotiation(SslNegotiation.DIRECT)
+                        .build()));
+    }
+
+    @Test
+    void directTlsRejectedWithDisableMode() {
+        // sslmode=disable cannot be combined with direct TLS: there is nothing to upgrade to.
+        assertThrows(
+                PgConfigurationException.class,
+                () -> PgConnections.connect(connectionConfig("localhost")
+                        .sslMode(SslMode.DISABLE)
+                        .sslNegotiation(SslNegotiation.DIRECT)
+                        .build()));
+    }
+
+    @Test
+    void defaultNegotiationStillWorks() {
+        // Contrast: the default POSTGRES negotiation (SSLRequest handshake) still encrypts,
+        // confirming only the direct path carries the require-or-stronger restriction.
+        try (CoreConnection connection = PgConnections.connect(
+                connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
+            assertTrue(
+                    sessionIsEncrypted(connection),
+                    "default (postgres) negotiation with sslmode=require must yield an encrypted session");
+        }
+    }
+}
