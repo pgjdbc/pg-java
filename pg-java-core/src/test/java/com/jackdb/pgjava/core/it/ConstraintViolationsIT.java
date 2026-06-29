@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
-import com.jackdb.pgjava.core.PgDataException;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgIntegrityConstraintException;
 import com.jackdb.pgjava.core.PgResultStream;
@@ -17,17 +16,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Verifies that the remaining SQLSTATE class 23 (integrity constraint) and class 22 (data)
- * constraint violations surface as the typed {@link PgException} subtype chosen from the
- * SQLSTATE class, with the SQLSTATE preserved on the thrown instance (ADR-0007 exception/
- * warning model, ADR-0003).
+ * Verifies that SQLSTATE class 23 (integrity constraint) violations surface as the typed
+ * {@link PgIntegrityConstraintException}, with the SQLSTATE preserved on the thrown instance
+ * (ADR-0007 exception/warning model, ADR-0003).
  *
  * <p>Unique (23505) and not-null (23502) violations are already covered by {@code ErrorMappingIT};
- * this class adds foreign-key (23503), check (23514), and domain constraint cases. Per
+ * this class adds foreign-key (23503), check (23514), and domain constraint cases (a domain CHECK
+ * is 23514 and a domain NOT NULL is 23502 -- both class 23). Per
  * {@code PgExceptions.fromServerMessage}, SQLSTATE class "23" maps to
- * {@link PgIntegrityConstraintException} and class "22" to {@link PgDataException}. Each failing
- * statement is self-contained, so a single shared autocommit connection is reused: after a server
- * error each statement is independent, and the supporting tables/domains are created in their own
+ * {@link PgIntegrityConstraintException}. Each failing statement is self-contained, so a single
+ * shared autocommit connection is reused: after a server error each statement is independent, and
+ * the supporting tables/domains are created in their own
  * statements before the statement that is expected to fail.
  */
 @Timeout(60)
@@ -113,8 +112,11 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
     @Test
     void notNullViaDomain() {
         connection.execute("CREATE DOMAIN cv_notnull_dom AS int NOT NULL").close();
-        PgException ex = assertThrows(PgDataException.class, () -> consume("SELECT NULL::cv_notnull_dom"));
-        assertEquals("22004", ex.sqlState());
+        // A domain NOT NULL violation is reported as not_null_violation (SQLSTATE 23502, class 23),
+        // so it maps to PgIntegrityConstraintException -- not the class-22 PgDataException.
+        PgException ex =
+                assertThrows(PgIntegrityConstraintException.class, () -> consume("SELECT NULL::cv_notnull_dom"));
+        assertEquals("23502", ex.sqlState());
     }
 
     @Test
