@@ -46,7 +46,9 @@ class EmptyResultMetadataIT extends AbstractPostgresIT {
 
     @Test
     void ddlHasEmptyMetadata() {
-        RowMetadata m = meta("CREATE TEMP TABLE erm_t (id int)");
+        // Own table name (plain CREATE) so it does not collide with the IF NOT EXISTS erm_t
+        // that the INSERT/UPDATE/DELETE tests share on the same connection.
+        RowMetadata m = meta("CREATE TEMP TABLE erm_ddl (id int)");
         assertEquals(0, m.columnCount());
         assertTrue(m.columns().isEmpty());
     }

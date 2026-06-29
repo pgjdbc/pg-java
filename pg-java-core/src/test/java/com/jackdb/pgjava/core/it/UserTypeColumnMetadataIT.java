@@ -62,15 +62,14 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
     }
 
     @Test
-    void domainColumnReportsDomainOid() {
+    void domainColumnReportsBaseType() {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP DOMAIN IF EXISTS utm_pos").close();
             c.execute("CREATE DOMAIN utm_pos AS int CHECK (VALUE > 0)").close();
-            // PostgreSQL carries the domain's own OID in the RowDescription, not the base int4 OID.
-            assertEquals(
-                    oidOf(c, "utm_pos"),
-                    Integer.toUnsignedLong(colOid(c, "SELECT 1::utm_pos")),
-                    "domain column should report the domain type OID");
+            // For a cast-to-domain expression PostgreSQL reports the domain's underlying BASE type
+            // in the RowDescription, not the domain's own OID, so utm_pos (over int) comes back as
+            // int4 (OID 23). (Contrast: enum/composite columns report their own type OID.)
+            assertEquals(23, colOid(c, "SELECT 1::utm_pos"), "domain column reports its base type OID (int4)");
         }
     }
 
