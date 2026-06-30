@@ -797,19 +797,20 @@ regardless of feature count. N1 and N2 come first and may run in parallel.
 Convert every claim into something fixed or verified by automation. Highest-leverage
 milestone in the plan.
 
-- [ ] **N1.1** Resolve H1 (pull stream auto-close on full drain): release the
+- [x] **N1.1** Resolve H1 (pull stream auto-close on full drain): release the
   connection on the terminal row, or correct ADR-0005 + the Javadoc to require explicit
   `close()`. Make code and docs agree. (sharpest gap)
 - [ ] **N1.2** Resolve H2: enforce JDBC `setQueryTimeout`/`setNetworkTimeout`/
   `maxFieldSize` via core's out-of-band timeout, or document as unsupported. Never
   silently ignore.
-- [ ] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
+- [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
-- [ ] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
+- [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
   .getString` uses session `client_encoding`), M6 (prune `useCounts` on eviction).
 - [ ] **N1.5** Low cluster: `CoreConnection implements PgConnection` + widen to
   `List<?>`; memoize `CommandComplete`; fix the misleading `SocketTransport.close()`
-  doc.
+  doc. (done: `SocketTransport.close()` doc; remaining: `PgConnection` interface,
+  `List<?>` widening, `CommandComplete` memoization)
 - [ ] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix across
   `pg.it.image` = postgres 14/15/16/17/18 + the PgBouncer transaction-pooling job.
 - [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
