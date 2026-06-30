@@ -81,19 +81,62 @@ public final class PgConnections {
         }
     }
 
-    /** Connects to a single host: selects the transport, negotiates TLS, runs startup. */
+    /**
+     * Connects to a single host: selects the transport, negotiates TLS, runs startup. The whole
+     * handshake (TCP/TLS, startup, and auth) is bounded by {@code loginTimeout} via a
+     * {@link LoginDeadline}; on expiry the in-progress transport is aborted and the failure is
+     * reported as a {@link PgTimeoutException}. The deadline is per host attempt, mirroring the
+     * per-host {@code connectTimeout}.
+     */
     private static CoreConnection connectSingle(
             HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
+        LoginDeadline deadline = LoginDeadline.start(config.loginTimeout());
+        CoreConnection connection;
+        try {
+            connection = openHandshake(host, config, authenticator, listener, deadline);
+        } catch (RuntimeException e) {
+            if (deadline != null && deadline.finish()) {
+                throw loginTimedOut(host, config.loginTimeout(), e);
+            }
+            throw e;
+        }
+        // Succeeded, but the deadline may have fired in the window before we cancel it; in that
+        // race the transport was closed under us, so discard the (now broken) connection.
+        if (deadline != null && deadline.finish()) {
+            connection.close();
+            throw loginTimedOut(host, config.loginTimeout(), null);
+        }
+        return connection;
+    }
+
+    private static CoreConnection openHandshake(
+            HostAndPort host,
+            PgConnectionConfig config,
+            Authenticator authenticator,
+            PgConnectionListener listener,
+            LoginDeadline deadline) {
         if (isUnixSocket(host.host())) {
             Transport transport =
                     UnixSocketTransport.connect(UnixSocketTransport.postgresSocketPath(host.host(), host.port()));
+            if (deadline != null) {
+                deadline.track(transport);
+            }
             return assemble(transport, config, authenticator, listener);
         }
-        return connectTcp(host, config, authenticator, listener);
+        return connectTcp(host, config, authenticator, listener, deadline);
+    }
+
+    private static PgTimeoutException loginTimedOut(HostAndPort host, java.time.Duration timeout, Throwable cause) {
+        String message = "login to " + host + " timed out after " + timeout;
+        return cause == null ? new PgTimeoutException(message) : new PgTimeoutException(message, cause);
     }
 
     private static CoreConnection connectTcp(
-            HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
+            HostAndPort host,
+            PgConnectionConfig config,
+            Authenticator authenticator,
+            PgConnectionListener listener,
+            LoginDeadline deadline) {
         if (config.sslNegotiation() == SslNegotiation.DIRECT
                 && !config.sslMode().requiresEncryption()) {
             throw new PgConfigurationException(
@@ -105,7 +148,7 @@ public final class PgConnections {
             boolean useSsl = attempts.get(i);
             boolean hasMoreAttempts = i < attempts.size() - 1;
             try {
-                return openTcp(host, config, authenticator, listener, useSsl, hasMoreAttempts);
+                return openTcp(host, config, authenticator, listener, useSsl, hasMoreAttempts, deadline);
             } catch (SslDeclinedRetry retry) {
                 // server declined TLS under prefer; fall through to the plaintext attempt
                 lastFailure = retry.cause;
@@ -125,9 +168,15 @@ public final class PgConnections {
             Authenticator authenticator,
             PgConnectionListener listener,
             boolean useSsl,
-            boolean hasMoreAttempts) {
+            boolean hasMoreAttempts,
+            LoginDeadline deadline) {
         SocketTransport plain =
                 SocketTransport.connect(host, config.connectTimeout(), config.socketTimeout(), true, true);
+        // Track the plain socket: TLS layers an SSLSocket over this same socket and the startup
+        // exchange runs through it, so closing it aborts every later phase of the handshake.
+        if (deadline != null) {
+            deadline.track(plain);
+        }
         Transport transport;
         try {
             transport = useSsl ? negotiateTls(plain, config, host) : plain;
