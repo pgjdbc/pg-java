@@ -206,7 +206,7 @@ public final class CoreConnection implements AutoCloseable {
      * type" error (SQLSTATE 0A000) after DDL (ADR-0012).
      */
     private PgResultStream executeCached(String sql, List<Object> parameters, int fetchSize) {
-        String key = sql + ' ' + runtimeParameters.getOrDefault("search_path", "");
+        String key = sql + '\0' + runtimeParameters.getOrDefault("search_path", "");
         CorePreparedStatement statement = statementCache.get(key);
         if (statement == null) {
             // Only count uses while un-cached; once promoted, the cache hit above short-circuits and
