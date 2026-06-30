@@ -64,6 +64,9 @@ public final class UnixSocketTransport implements Transport {
                 channel.write(buffer);
             }
         } catch (IOException e) {
+            // A failed write breaks the connection: close the channel so isOpen() reports it and the
+            // owning CoreConnection registers as broken (not silently reusable by a pool).
+            close();
             throw new PgConnectionException("unix socket write failed", e);
         } finally {
             writeLock.unlock();

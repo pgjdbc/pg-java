@@ -914,7 +914,10 @@ public final class CoreConnection implements AutoCloseable {
 
     /** Whether the connection has broken (socket/protocol failure) and is no longer reusable. */
     public boolean isBroken() {
-        return broken;
+        // A write failure closes the transport without going through markBroken(); treat a transport
+        // that went down while we still believed the connection open as broken so a pool does not
+        // reuse it (only a clean close() clears `open`, which is not a break).
+        return broken || (open && !channel.isOpen());
     }
 
     /** Whether this connection is encrypted with TLS. */

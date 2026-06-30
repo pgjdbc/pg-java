@@ -108,6 +108,9 @@ public final class TlsTransport implements Transport {
         try {
             out.write(data, offset, length);
         } catch (IOException e) {
+            // A failed write breaks the connection: close the socket so isOpen() reports it and the
+            // owning CoreConnection registers as broken (not silently reusable by a pool).
+            closeOnFailure();
             throw new PgConnectionException("socket write failed", e);
         } finally {
             writeLock.unlock();
@@ -120,6 +123,7 @@ public final class TlsTransport implements Transport {
         try {
             out.flush();
         } catch (IOException e) {
+            closeOnFailure();
             throw new PgConnectionException("socket flush failed", e);
         } finally {
             writeLock.unlock();
@@ -129,6 +133,10 @@ public final class TlsTransport implements Transport {
     @Override
     public boolean isOpen() {
         return !closed && !socket.isClosed();
+    }
+
+    private void closeOnFailure() {
+        close();
     }
 
     @Override
