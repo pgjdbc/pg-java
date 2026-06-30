@@ -22,8 +22,9 @@ import javax.net.ssl.SSLSocketFactory;
  * translating {@link SocketTimeoutException} into {@link PgTimeoutException} and other
  * {@link IOException}s into {@link PgConnectionException}. Writes are guarded by a
  * {@link ReentrantLock} (never {@code synchronized}), so a virtual thread is not pinned
- * across I/O (ADR-0001). {@link #close()} closes the socket directly, which unblocks a
- * read in progress on another thread (used by cancellation).
+ * across I/O (ADR-0001). {@link #close()} closes the socket directly, which unblocks any
+ * read in progress on another thread; query cancellation, by contrast, is out-of-band on
+ * a separate side connection and does not close this transport (ADR-0004).
  */
 public final class SocketTransport implements Transport {
 
