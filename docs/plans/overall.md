@@ -780,8 +780,11 @@ production features; advanced items are explicitly later.
 
 Phases 0-24 build a usable, hardened driver. This section sequences the work that
 makes pg-java the **best** PostgreSQL driver on the JVM, not merely a clean one. It
-distills `docs/analysis.md` (severity-tagged findings H1-H4, M1-M9), the still-open
-C-items above, and the gap-to-pgjdbc analysis into eight ordered milestones.
+distills `docs/analysis.md` (severity-tagged findings H1-H4, M1-M9) and the
+second-round review `docs/analysis-002.md`, the still-open C-items above, and the
+gap-to-pgjdbc analysis into eight ordered milestones. (Second-round Tier-0 items
+already resolved: the literal NUL byte in `CoreConnection.java` is escaped, the
+C0.6-C0.8 build hardening is in place, and multi-host connect is implemented.)
 
 **What "best" means (measurable, not a vibe):**
 
@@ -822,9 +825,14 @@ milestone in the plan.
 - [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
   `-Djdk.tracePinnedThreads`). Verifies the central architectural differentiator.
 - [ ] **N1.8** Make the ASCII-only policy a real gate (Spotless step or CI grep), not
-  the pom's currently-fictional "gated in CI" comment.
-- [ ] **N1.9** JaCoCo coverage gates (C24.4) + ErrorProne/NullAway for the
-  nullability/immutability invariants the ADRs assume.
+  the pom's currently-fictional "gated in CI" comment. Extend it to reject control
+  characters in source (the analysis-002 NUL-byte incident, since fixed).
+- [ ] **N1.9** Coverage and static-analysis gates: JaCoCo thresholds (C24.4);
+  ErrorProne + NullAway for the nullability/immutability invariants the ADRs assume;
+  SpotBugs (with security rules), forbidden-apis, and dependency-vulnerability +
+  license/notice checks; revapi/japicmp once the public API is frozen (N7.3). Clean
+  the existing `javac -Xlint:all` warnings (try-with-resources, raw types, deprecated
+  API use, missing `serialVersionUID`).
 - [ ] **N1.10** Reconcile the README status and the stale C0.6-C0.8 checkboxes with the
   implemented build.
 
@@ -842,15 +850,24 @@ posture-and-docs gap so "secure by default" is true.
 - [ ] **N2.2** Resolve M2: safe non-zero default message cap in the protocol facade (or
   assert core always supplies one) to close the accumulation-buffer DoS vector.
 - [ ] **N2.3** Document that `sslmode=require` encrypts but does NOT authenticate; emit
-  a connect-time warning on unvalidated/plaintext-fallback; steer to `verify-full` +
-  `channel_binding=require`.
+  a connect-time warning on unvalidated/plaintext-fallback; steer to a documented
+  secure profile (`verify-full` + `channel_binding=require` +
+  `require_auth=scram-sha-256-plus,scram-sha-256`), with insecure modes as explicit
+  opt-ins.
 - [ ] **N2.4** Finish secret zeroing (`Secret.toUtf8Bytes`, `PBEKeySpec.clearPassword`,
   derived key-password copies); document the `byte[]`-record identity semantics (M1).
 - [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
   cases wired into CI.
+- [ ] **N2.6** Protocol encoder/decoder hardening (analysis-002): validate 16-bit count
+  fields before encoding (`Bind` parameter/format counts, `FunctionCall` args) so
+  > 65535 fails fast instead of silently truncating the frame; decide and test a
+  strict-vs-lenient policy for trailing payload bytes on fixed-shape backend messages.
+- [ ] **N2.7** Malicious-server test matrix (analysis-002): oversized/malformed frames
+  against the default message cap (N2.2), SCRAM/channel-binding downgrade attempts, and
+  cancellation-race cases, wired into CI alongside N2.5.
 
 Exit: defaults match the documented promise (or the promise is corrected); the
-security/TLS matrix runs in CI.
+security/TLS matrix and the malicious-server matrix run in CI.
 
 ### N3 -- Feature-complete for mainstream apps
 
@@ -875,6 +892,15 @@ unmodified on the JDBC layer.
 - [ ] **N3.5** JDBC conformance / triage suite (C23.15).
 - [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
   suite is almost entirely core-level).
+- [ ] **N3.7** JDBC contract correctness (analysis-002): drain or close the portal when
+  `maxRows` is hit so the connection frees without an explicit close; detect numeric
+  overflow in ResultSet getters (`getByte`/`getShort`/...) instead of silently
+  narrowing; harden generated-keys rewriting (trailing `;`/comments, an existing
+  `RETURNING`, `WITH ... SELECT`, `ON CONFLICT`, the column-index fallback); fix JDBC
+  escape-translation bugs (`dayofmonth`, `locate` argument reordering,
+  `{fn user|database}`) and reject unknown `{...}` escapes instead of silently
+  rewriting them; bound stream setters and the `Blob`/`Clob` `int`-length casts for
+  large values.
 
 Exit: the conformance matrix is published; an ORM-backed app boots and runs its
 migration + CRUD suite unmodified, direct and through PgBouncer.
@@ -900,6 +926,11 @@ Make migration a non-event.
   driver loads it from `authenticationPluginClassName`; and the compat layer adapts
   a pgjdbc `org.postgresql.plugin.AuthenticationPlugin` to it, moving that property
   from UNSUPPORTED to supported.
+- [ ] **N4.6** Define the compat scope explicitly (analysis-002): state in the docs
+  whether `pg-java-pgjdbc-compat` is a thin property/driver-name adapter, a migration
+  aid, or a true drop-in, and describe it conservatively until N4.1-N4.3 land. The
+  "drop-in" claim gates on `PSQLException` + `ServerErrorMessage` parity (N4.1) and the
+  vendor-extension ring (N4.3).
 
 Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the driver
 coordinate changed; every claimed compat behavior is real and tested.
@@ -940,6 +971,11 @@ side modules, not core surgery.
   pooler-compatible-mode policing (ADR-0013 open question).
 - [ ] **N6.6** Optional JSON adapter side module (ADR open question): codec-agnostic by
   default, with a Jackson/JSON-P binding out-of-core.
+- [ ] **N6.7** A small, stable, hard-to-misuse extensibility SPI (analysis-002):
+  consolidate the existing hooks -- custom codecs / type lookup, transport/socket
+  policy, TLS-material loading, the event SPI (notices/notifications/tracing/metrics),
+  the new `AuthenticationProvider` (N4.5), and row mapping above the native core --
+  into one documented, versioned surface.
 
 Exit: observability modules published and demoed end-to-end; resilience suite in CI; at
 least two "pgjdbc can't do this cleanly" capabilities documented with examples.
