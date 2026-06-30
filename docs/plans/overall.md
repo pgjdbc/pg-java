@@ -412,13 +412,14 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   buffers). (no tests)
 - [x] **C0.5** ADR-0009..0013 (TLS/security, secret boundary, type strategy,
   prepared/query-mode, pooler compatibility). (no tests)
-- [ ] **C0.6** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
+- [x] **C0.6** Build hardening: `maven-enforcer-plugin` (require Java 21, ban
   convergent/duplicate deps), Surefire + Failsafe, integration-test profile. (no
   tests)
-- [ ] **C0.7** Dependency license gate: verify ongres SCRAM and slf4j-api are
-  PostgreSQL-License-compatible. (no tests)
-- [ ] **C0.8** Code style + static analysis: ASCII-safe formatter, `.editorconfig`,
-  optional SpotBugs/Error Prone. (no tests)
+- [x] **C0.7** Dependency license gate: verify ongres SCRAM and slf4j-api are
+  PostgreSQL-License-compatible (recorded in `docs/dependencies.md`). (no tests)
+- [x] **C0.8** Code style: Spotless (palantir-java-format) + `.editorconfig`. (no
+  tests) Note: the ASCII-only policy and heavier static analysis (SpotBugs/Error
+  Prone) are not yet gated; tracked by N1.8/N1.9.
 - [ ] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
   18/17/16/15/14 + a PgBouncer job). (no tests)
 - [x] **C0.10** Test-support: Testcontainers base class + reachability smoke
@@ -503,10 +504,8 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   secrets redacted in `toString`. (unit)
 - [x] **C5.2** Connection string parsing: `postgresql://` URIs and key-value,
   multi-host host/port matching, IPv6 host parsing, `hostaddr`, `PG*` env vars,
-  percent-decoding, precedence. **Multi-host syntax parses, but connecting with
-  more than one host is rejected with a clear "not yet supported" error until
-  Phase 20** (likewise `target_session_attrs`/load-balancing semantics), so users
-  are never silently given behavior the connector does not yet honor. (unit)
+  percent-decoding, precedence. Multi-host connect and `targetServerType`/
+  load-balancing semantics are now implemented (Phase 20, C20.1). (unit)
 - [x] **C5.3** `.pgpass`/passfile and `pg_service.conf` resolution. (unit)
 - [x] **C5.4** `Transport` interface + in-memory `ScriptedTransport`. (unit)
 - [x] **C5.5** Programmable mock PostgreSQL server (test-only, ADR-0003). (unit)
@@ -750,7 +749,14 @@ production features; advanced items are explicitly later.
 - [ ] **C23.16** Advanced (deferred): `CallableStatement`, full
   `DatabaseMetaData` catalog queries, scrollable/updatable result sets,
   `XADataSource`, `ConnectionPoolDataSource`, `Array`/`Blob`/`Clob`/`SQLXML`/
-  `Struct`. (epic) (unit + it)
+  `Struct`. (epic) (unit + it) **Largely implemented:** `PgCallableStatement`
+  (function form; name-bound setters throw), `PgXADataSource`/`PgXAConnection`/
+  `PgXAResource` (real 2PC over `PREPARE TRANSACTION`), `PgConnectionPoolDataSource`/
+  `PgPooledConnection`, scroll-insensitive/updatable `PgResultSet`
+  (`MaterializedResultStream` + `UpdatableResultSetSupport`), and read-side
+  `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`. **Remaining:** `setArray`/`createArrayOf`
+  write-side (N3.1), `CALL`-procedure + INOUT semantics (N3.4), the residual empty
+  catalog methods (N3.3), and the conformance/triage matrix (C23.15).
 
 ## Phase 24 -- Quality, packaging, release
 
@@ -855,7 +861,13 @@ unmodified on the JDBC layer.
 - [ ] **N3.2** Binary result format broadly (also a perf win): thread the negotiated
   per-column format through `SimpleRow.getObject/get`, then enable binary for stable
   built-in types per ADR-0011's conservative policy.
-- [ ] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
+- [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
+  (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
+  IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.
+  Remaining: ~11 secondary methods -- getProcedureColumns, getFunctionColumns, the
+  *Privileges, getBestRowIdentifier, getAttributes, getPseudoColumns,
+  getClientInfoProperties, etc. -- still return shaped-empty results; the class
+  Javadoc is stale.)
 - [ ] **N3.4** JDBC type cluster (M8): propagate type on `setNull`/
   `setObject(targetSqlType)`; multiple result sets; `CALL` procedures
   (`escapeSyntaxCallMode=call`); fix INOUT; generated-keys by column index;
@@ -882,6 +894,12 @@ Make migration a non-event.
 - [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
   module, restoring the strict `jdbc -> core -> protocol` chain.
+- [x] **N4.5** Runtime credential provider: a core `AuthenticationProvider` seam
+  (supplies the secret per connection from the chosen mechanism + target host/port/
+  user, e.g. an AWS RDS IAM token), wired through `StandardAuthenticator`; the JDBC
+  driver loads it from `authenticationPluginClassName`; and the compat layer adapts
+  a pgjdbc `org.postgresql.plugin.AuthenticationPlugin` to it, moving that property
+  from UNSUPPORTED to supported.
 
 Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the driver
 coordinate changed; every claimed compat behavior is real and tested.
