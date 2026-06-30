@@ -20,8 +20,11 @@ import java.util.Optional;
  * full result set is never buffered. The {@link Row} from {@link #currentRow()} is
  * transient and may reuse backing buffers, so consumers that retain data copy it out.
  *
- * <p>Closing drains or discards any remaining rows and returns the connection to a
- * clean, reusable state (the connection-busy contract, ADR-0005).
+ * <p>When the result is fully consumed (the {@link #next()} that returns {@code false}),
+ * the connection is released automatically and is immediately reusable (ADR-0005). If you
+ * stop reading early, call {@link #close()} to drain the remainder and release the
+ * connection; {@code try}-with-resources is the recommended idiom and is safe in both
+ * cases (close is idempotent). The aggregate adapters below always close the stream.
  */
 public interface PgResultStream extends AutoCloseable {
 

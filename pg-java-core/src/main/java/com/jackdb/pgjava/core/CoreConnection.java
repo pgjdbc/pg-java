@@ -316,6 +316,12 @@ public final class CoreConnection implements AutoCloseable {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return stream;
         }
+        // A zero-row/command result completes (and releases the connection) during priming, before
+        // we get here. Arming a timer then would later cancel an unrelated query on the reused
+        // connection, so skip it: there is nothing left to time out.
+        if (((PullResultStream) stream).isReleased()) {
+            return stream;
+        }
         java.util.concurrent.ScheduledFuture<?> future = QueryTimers.schedule(
                 () -> {
                     try {

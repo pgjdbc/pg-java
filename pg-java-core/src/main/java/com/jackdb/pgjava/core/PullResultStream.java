@@ -31,6 +31,7 @@ abstract class PullResultStream implements PgResultStream {
     private boolean readyForQuerySeen;
     private TransactionStatus finalStatus;
     private boolean closed;
+    private boolean released;
     private Runnable onCloseHook;
 
     protected PullResultStream(CoreConnection connection) {
@@ -42,6 +43,11 @@ abstract class PullResultStream implements PgResultStream {
     protected final void start() {
         prime();
         this.row = new SimpleRow(metadata, connection);
+        if (resultEnded) {
+            // A zero-row, command, or empty-query result completes during priming; release the
+            // connection now so the caller need not close() a stream that yielded no rows (ADR-0005).
+            completeAndRelease();
+        }
     }
 
     /** Reads up to the first row, the result tag, or an error; sets {@link #metadata}/{@link #summary}. */
@@ -65,6 +71,7 @@ abstract class PullResultStream implements PgResultStream {
                     summary = SimpleResultSummary.of(complete);
                     resultEnded = true;
                     rowAvailable = false;
+                    completeAndRelease();
                     return false;
                 }
                 case PortalSuspended ignored -> {
@@ -73,6 +80,7 @@ abstract class PullResultStream implements PgResultStream {
                     }
                     resultEnded = true;
                     rowAvailable = false;
+                    completeAndRelease();
                     return false;
                 }
                 case ErrorResponse error -> {
@@ -125,6 +133,27 @@ abstract class PullResultStream implements PgResultStream {
         }
         closed = true;
         rowAvailable = false;
+        // If the result was fully consumed it already released the connection (completeAndRelease is
+        // idempotent); otherwise this drains the remaining rows and releases here (early termination).
+        completeAndRelease();
+    }
+
+    /** Whether the connection has already been released (result fully drained or stream closed). */
+    final boolean isReleased() {
+        return released;
+    }
+
+    /**
+     * Finishes the protocol cycle and releases the connection exactly once: drains to
+     * {@code ReadyForQuery}, hands the final transaction status back to the connection, and runs the
+     * close hook (e.g. cancelling a query-timeout timer). Idempotent: called when the result is
+     * fully drained (auto-close, ADR-0005), on early {@link #close()}, and from {@link #failAndDrain}.
+     */
+    private void completeAndRelease() {
+        if (released) {
+            return;
+        }
+        released = true;
         try {
             if (!connection.isBroken()) {
                 try {
@@ -137,15 +166,16 @@ abstract class PullResultStream implements PgResultStream {
         } finally {
             if (onCloseHook != null) {
                 onCloseHook.run();
+                onCloseHook = null;
             }
         }
     }
 
-    /** Drains to ReadyForQuery and throws the server error (the connection stays reusable). */
+    /** Drains to ReadyForQuery, releases the connection, and throws the server error (stays reusable). */
     protected final void failAndDrain(ErrorResponse error) {
-        drainToReadyForQuery();
-        connection.onQueryComplete(finalStatus != null ? finalStatus : connection.transactionStatus());
-        throw PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
+        PgException exception = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
+        completeAndRelease();
+        throw exception;
     }
 
     /**
