@@ -19,6 +19,16 @@ public interface AuthExchange {
     /** The connection configuration, source of the user, password, and auth policies. */
     PgConnectionConfig config();
 
+    /**
+     * The host being connected to for this attempt (a hostname, or a directory path for a
+     * Unix-domain socket). Exposed because credential schemes such as AWS RDS IAM sign a secret for
+     * a specific host, which varies across multi-host failover.
+     */
+    String host();
+
+    /** The TCP port being connected to for this attempt. */
+    int port();
+
     /** Whether the connection is running over TLS (required for channel binding). */
     boolean isTls();
 

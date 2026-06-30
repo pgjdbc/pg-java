@@ -27,7 +27,7 @@ class CoreConnectionExecuteTest {
         server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
         WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
         StartupResult startup = new StartupOrchestrator(
-                        channel, config(), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                        channel, config(), HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
                 .run();
         return new CoreConnection(channel, config(), startup, PgConnectionListener.NO_OP);
     }

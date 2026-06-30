@@ -33,16 +33,19 @@ public final class StartupOrchestrator implements AuthExchange {
 
     private final WireChannel channel;
     private final PgConnectionConfig config;
+    private final HostAndPort host;
     private final Authenticator authenticator;
     private final PgConnectionListener listener;
 
     public StartupOrchestrator(
             WireChannel channel,
             PgConnectionConfig config,
+            HostAndPort host,
             Authenticator authenticator,
             PgConnectionListener listener) {
         this.channel = channel;
         this.config = config;
+        this.host = host;
         this.authenticator = authenticator;
         this.listener = listener;
     }
@@ -137,6 +140,16 @@ public final class StartupOrchestrator implements AuthExchange {
     @Override
     public PgConnectionConfig config() {
         return config;
+    }
+
+    @Override
+    public String host() {
+        return host == null ? null : host.host();
+    }
+
+    @Override
+    public int port() {
+        return host == null ? -1 : host.port();
     }
 
     @Override

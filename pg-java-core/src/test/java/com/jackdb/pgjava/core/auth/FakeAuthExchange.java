@@ -42,6 +42,16 @@ final class FakeAuthExchange implements AuthExchange {
     }
 
     @Override
+    public String host() {
+        return "test-host";
+    }
+
+    @Override
+    public int port() {
+        return 5432;
+    }
+
+    @Override
     public boolean isTls() {
         return tls;
     }

@@ -121,7 +121,7 @@ public final class PgConnections {
             if (deadline != null) {
                 deadline.track(transport);
             }
-            return assemble(transport, config, authenticator, listener);
+            return assemble(transport, host, config, authenticator, listener);
         }
         return connectTcp(host, config, authenticator, listener, deadline);
     }
@@ -184,7 +184,7 @@ public final class PgConnections {
             plain.close();
             throw e;
         }
-        return assemble(transport, config, authenticator, listener);
+        return assemble(transport, host, config, authenticator, listener);
     }
 
     /** Negotiates TLS for an attempt; on a non-required decline raises {@link SslDeclinedRetry}. */
@@ -207,12 +207,13 @@ public final class PgConnections {
 
     private static CoreConnection assemble(
             Transport transport,
+            HostAndPort host,
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener) {
         try {
             WireChannel channel = new WireChannel(transport, config.sizeLimits());
-            StartupResult startup = new StartupOrchestrator(channel, config, authenticator, listener).run();
+            StartupResult startup = new StartupOrchestrator(channel, config, host, authenticator, listener).run();
             CoreConnection connection = new CoreConnection(channel, config, startup, listener);
             connection.bootstrapSession();
             listener.onConnectionOpened();

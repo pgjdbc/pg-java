@@ -29,7 +29,9 @@ class StartupOrchestratorTest {
 
     private static StartupResult run(MockServer server, PgConnectionConfig config) {
         WireChannel channel = new WireChannel(server, config.sizeLimits());
-        return new StartupOrchestrator(channel, config, TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP).run();
+        return new StartupOrchestrator(
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
     }
 
     /** Decodes the StartupMessage parameters the client sent to the server. */
