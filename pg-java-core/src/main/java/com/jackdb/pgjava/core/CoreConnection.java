@@ -196,10 +196,11 @@ public final class CoreConnection implements AutoCloseable {
      */
     private PgResultStream executeCached(String sql, List<Object> parameters, int fetchSize) {
         String key = sql + ' ' + runtimeParameters.getOrDefault("search_path", "");
-        int uses = statementCache.recordUse(key);
         CorePreparedStatement statement = statementCache.get(key);
         if (statement == null) {
-            if (uses < prepareThreshold) {
+            // Only count uses while un-cached; once promoted, the cache hit above short-circuits and
+            // the counter is dropped, so the counter map never accumulates entries for cached SQL.
+            if (statementCache.recordUse(key) < prepareThreshold) {
                 return executeUnnamed(sql, parameters, fetchSize);
             }
             statement = cacheNewStatement(key, sql);
