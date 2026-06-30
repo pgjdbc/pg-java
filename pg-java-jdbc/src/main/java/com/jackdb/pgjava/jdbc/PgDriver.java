@@ -61,17 +61,28 @@ public final class PgDriver implements Driver {
 
     @Override
     public Connection connect(String url, Properties info) throws SQLException {
+        return connect(url, info, null);
+    }
+
+    /**
+     * Connects with an explicitly supplied {@link AuthenticationProvider}, which takes precedence
+     * over any {@code authenticationPluginClassName} property. This is the programmatic entry point
+     * the pgjdbc compatibility layer uses to inject a provider adapted from a pgjdbc
+     * {@code AuthenticationPlugin}; pass {@code null} for the standard behaviour.
+     */
+    public Connection connect(String url, Properties info, AuthenticationProvider provider) throws SQLException {
         String prefix = matchingPrefix(url);
         if (prefix == null) {
             return null; // not our URL: let the next driver try (JDBC contract)
         }
         Properties props = info == null ? new Properties() : info;
         PgConnectionConfig config = buildConfig(url, props);
-        AuthenticationProvider provider = loadAuthenticationProvider(authenticationPluginClassName(url, props));
+        AuthenticationProvider effective =
+                provider != null ? provider : loadAuthenticationProvider(authenticationPluginClassName(url, props));
         try {
-            CoreConnection core = provider == null
+            CoreConnection core = effective == null
                     ? PgConnections.connect(config)
-                    : PgConnections.connect(config, new StandardAuthenticator(provider), PgConnectionListener.NO_OP);
+                    : PgConnections.connect(config, new StandardAuthenticator(effective), PgConnectionListener.NO_OP);
             return new PgConnection(core, config);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
