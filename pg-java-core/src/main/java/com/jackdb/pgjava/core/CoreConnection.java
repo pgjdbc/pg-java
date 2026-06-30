@@ -155,6 +155,17 @@ public final class CoreConnection implements AutoCloseable {
      * portal survives between batches.
      */
     public PgResultStream execute(String sql, List<Object> parameters, int fetchSize) {
+        if (config.queryMode() == QueryMode.SIMPLE) {
+            // SIMPLE mode does not use the extended protocol, so it can neither bind server-side
+            // parameters nor open a portal for a bounded fetch; the caller inlines values into the
+            // SQL (ADR-0012). A parameterless query runs over the simple protocol; the fetch size is
+            // not applicable (the simple protocol returns the whole result).
+            if (!parameters.isEmpty()) {
+                throw new PgException("query mode SIMPLE does not support server-side parameters: "
+                        + "inline values into the SQL, or use the EXTENDED or UNNAMED_ONLY query mode");
+            }
+            return execute(sql);
+        }
         requireOpen();
         requireIdle();
         requireUsableTransaction();
