@@ -219,7 +219,12 @@ final class PgPropertyMappings {
 
         unsupported("sslResponseTimeout", "Timeout awaiting the server's SSLRequest response.");
         unsupported("quoteReturningIdentifiers", "Quote identifiers in generated-key RETURNING clauses.");
-        unsupported("authenticationPluginClassName", "Custom authentication plugin class.");
+        // Handled in the compat Driver: the class is instantiated and adapted to the core
+        // credential seam, so it is consumed here rather than forwarded to core.
+        emulated(
+                "authenticationPluginClassName",
+                null,
+                "Class name of an AuthenticationPlugin (or native AuthenticationProvider) supplying the credential.");
 
         // -- GSS / Kerberos / SSPI: out of scope (ADR-0004). --
         unsupported("gssEncMode", "GSSAPI transport encryption mode (GSS is out of scope).");

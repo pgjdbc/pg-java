@@ -1,5 +1,6 @@
 package org.postgresql;
 
+import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.jdbc.PgDriver;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -112,7 +113,12 @@ public final class Driver implements java.sql.Driver {
         if (!acceptsURL(url)) {
             return null; // not our URL: let the next driver try (JDBC contract)
         }
-        Connection connection = NATIVE.connect(translateUrl(url), translateProperties(info));
+        // authenticationPluginClassName is handled here (emulated): instantiate it, adapt a pgjdbc
+        // AuthenticationPlugin to the core seam, and pass it to the native driver programmatically
+        // rather than forwarding the name as a connection-string key.
+        AuthenticationProvider provider =
+                AuthenticationPlugins.load(rawProperty(url, info, "authenticationPluginClassName"));
+        Connection connection = NATIVE.connect(translateUrl(url), translateProperties(info), provider);
         // readOnly is emulated: applied to the connection after it is established.
         if (isTruthy(rawProperty(url, info, "readOnly"))) {
             connection.setReadOnly(true);
