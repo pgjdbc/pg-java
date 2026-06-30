@@ -351,6 +351,25 @@ rs.close();   // or auto-closed when fully drained
 - **M8 Release hardening:** benchmarks, docs, CI matrix, reproducible releases.
   (Phase 24)
 
+The milestones above (M0-M8) describe the build-out to a usable, hardened driver.
+The path from there to **best-in-class** (faster, smarter, easier, cleaner than
+pgjdbc) is sequenced as N1-N8, detailed in "Post-MVP milestones" below:
+
+- **N1 Correct and trustworthy:** close the contract-fidelity bugs; stand up CI;
+  commit the non-pinning test. (trust before everything else)
+- **N2 Secure by default, for real:** reconcile TLS defaults with ADR-0009; cap the
+  protocol accumulation buffer; finish secret zeroing.
+- **N3 Feature-complete for mainstream apps:** array/range/interval param binding,
+  binary results, full metadata, the JDBC type cluster, conformance suite.
+- **N4 Drop-in for pgjdbc:** wire the compat exception factory, fix the driver name,
+  build the vendor-extension ring, resolve the layering deviation.
+- **N5 Faster than pgjdbc:** benchmark harness, pipelining, batch rewrite, zero-copy
+  framing, differential harness.
+- **N6 Smarter and easier (the moat):** OpenTelemetry/Micrometer observability,
+  resilience, type-safe row mapping, pipelining ergonomics.
+- **N7 1.0 release:** reproducible signed Maven Central artifacts + complete docs.
+- **N8 Advanced/optional (post-1.0):** replication, advanced JDBC, LOB streaming.
+
 ## First useful JDBC release (the MVP cut line)
 
 The milestones above describe the full arc; this is the **ruthless minimum** for a
@@ -748,6 +767,200 @@ production features; advanced items are explicitly later.
 - [ ] **C24.7** PostgreSQL version matrix + PgBouncer job in CI. (it)
 - [ ] **C24.8** Release engineering: semver, changelog, signing, Maven Central,
   reproducible builds. (no tests)
+
+---
+
+## Post-MVP milestones (N1-N8): path to best-in-class
+
+Phases 0-24 build a usable, hardened driver. This section sequences the work that
+makes pg-java the **best** PostgreSQL driver on the JVM, not merely a clean one. It
+distills `docs/analysis.md` (severity-tagged findings H1-H4, M1-M9), the still-open
+C-items above, and the gap-to-pgjdbc analysis into eight ordered milestones.
+
+**What "best" means (measurable, not a vibe):**
+
+- **Faster:** reproducible JMH benchmarks vs pgjdbc on every key path; parity-or-better
+  everywhere, a decisive win under high virtual-thread concurrency.
+- **Smarter:** built-in observability, first-class pipelining, binary-everywhere, and
+  resilience that pgjdbc users otherwise bolt on themselves.
+- **Easier:** a misuse-resistant PostgreSQL-native API and a JDBC layer clean enough
+  that Hibernate/Flyway/Spring run unmodified.
+- **Cleaner:** strict layering with zero deviations, zero-dep protocol core, enforced
+  ASCII/format/static-analysis gates, reproducible signed releases, ADRs ahead of code.
+
+**Ordering principle (non-negotiable):** trust before breadth before speed before
+flash. A driver with known correctness bugs and no CI cannot credibly be "the best,"
+regardless of feature count. N1 and N2 come first and may run in parallel.
+
+### N1 -- Correct and trustworthy
+
+Convert every claim into something fixed or verified by automation. Highest-leverage
+milestone in the plan.
+
+- [ ] **N1.1** Resolve H1 (pull stream auto-close on full drain): release the
+  connection on the terminal row, or correct ADR-0005 + the Javadoc to require explicit
+  `close()`. Make code and docs agree. (sharpest gap)
+- [ ] **N1.2** Resolve H2: enforce JDBC `setQueryTimeout`/`setNetworkTimeout`/
+  `maxFieldSize` via core's out-of-band timeout, or document as unsupported. Never
+  silently ignore.
+- [ ] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
+  write/flush failure so `isBroken()` is trustworthy for external pools.
+- [ ] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
+  .getString` uses session `client_encoding`), M6 (prune `useCounts` on eviction).
+- [ ] **N1.5** Low cluster: `CoreConnection implements PgConnection` + widen to
+  `List<?>`; memoize `CommandComplete`; fix the misleading `SocketTransport.close()`
+  doc.
+- [ ] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix across
+  `pg.it.image` = postgres 14/15/16/17/18 + the PgBouncer transaction-pooling job.
+- [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
+  `-Djdk.tracePinnedThreads`). Verifies the central architectural differentiator.
+- [ ] **N1.8** Make the ASCII-only policy a real gate (Spotless step or CI grep), not
+  the pom's currently-fictional "gated in CI" comment.
+- [ ] **N1.9** JaCoCo coverage gates (C24.4) + ErrorProne/NullAway for the
+  nullability/immutability invariants the ADRs assume.
+- [ ] **N1.10** Reconcile the README status and the stale C0.6-C0.8 checkboxes with the
+  implemented build.
+
+Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
+High/Medium correctness findings; coverage and ASCII gates enforced.
+
+### N2 -- Secure by default, for real
+
+Implementation security is already sound (no Critical/High bug); close the
+posture-and-docs gap so "secure by default" is true.
+
+- [ ] **N2.1** Resolve M7: reconcile the default TLS posture with ADR-0009. Either ship
+  a stronger default `sslmode`/`channel_binding`, or correct the ADR's "validating
+  defaults" language to describe the libpq-matching `prefer` default. Stop disagreeing.
+- [ ] **N2.2** Resolve M2: safe non-zero default message cap in the protocol facade (or
+  assert core always supplies one) to close the accumulation-buffer DoS vector.
+- [ ] **N2.3** Document that `sslmode=require` encrypts but does NOT authenticate; emit
+  a connect-time warning on unvalidated/plaintext-fallback; steer to `verify-full` +
+  `channel_binding=require`.
+- [ ] **N2.4** Finish secret zeroing (`Secret.toUtf8Bytes`, `PBEKeySpec.clearPassword`,
+  derived key-password copies); document the `byte[]`-record identity semantics (M1).
+- [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
+  cases wired into CI.
+
+Exit: defaults match the documented promise (or the promise is corrected); the
+security/TLS matrix runs in CI.
+
+### N3 -- Feature-complete for mainstream apps
+
+The breadth that blocks adoption. After N3 a typical Spring/Hibernate/Flyway app runs
+unmodified on the JDBC layer.
+
+- [ ] **N3.1** Array / range / interval PARAMETER binding (the biggest functional gap).
+- [ ] **N3.2** Binary result format broadly (also a perf win): thread the negotiated
+  per-column format through `SimpleRow.getObject/get`, then enable binary for stable
+  built-in types per ADR-0011's conservative policy.
+- [ ] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
+- [ ] **N3.4** JDBC type cluster (M8): propagate type on `setNull`/
+  `setObject(targetSqlType)`; multiple result sets; `CALL` procedures
+  (`escapeSyntaxCallMode=call`); fix INOUT; generated-keys by column index;
+  `RETURNING` for `WITH ... SELECT`.
+- [ ] **N3.5** JDBC conformance / triage suite (C23.15).
+- [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
+  suite is almost entirely core-level).
+
+Exit: the conformance matrix is published; an ORM-backed app boots and runs its
+migration + CRUD suite unmodified, direct and through PgBouncer.
+
+### N4 -- Drop-in for pgjdbc
+
+Make migration a non-event.
+
+- [ ] **N4.1** Resolve H3: wire a pluggable `SQLException` factory so server errors
+  surface as `org.postgresql.util.PSQLException` with `ServerErrorMessage`
+  (`PSQLException.from()` is currently dead code).
+- [ ] **N4.2** `getDriverName()` returns a pgjdbc-shaped name so Hibernate/Flyway
+  dialect autodetection works.
+- [ ] **N4.3** The missing vendor-extension ring: `PGConnection`, `PGobject`
+  round-trip, geometric types + `PGInterval`, `org.postgresql.ds.PGSimpleDataSource`,
+  `CopyManager`, `LargeObjectManager` shims over the native equivalents.
+- [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
+  transaction-status and OID abstractions so jdbc need not `requires` the protocol
+  module, restoring the strict `jdbc -> core -> protocol` chain.
+
+Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the driver
+coordinate changed; every claimed compat behavior is real and tested.
+
+### N5 -- Faster than pgjdbc
+
+Measure first, then optimize, then publish. No vanity numbers.
+
+- [ ] **N5.1** JMH harness with explicit pgjdbc comparisons (C24.1) across all key
+  paths, plus a high-concurrency virtual-thread scenario.
+- [ ] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
+  semantics (C11.4), as both a native API and JDBC batch.
+- [ ] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
+- [ ] **N5.4** Protocol hot path: remove the per-frame `byte[]` copy in
+  `FrameReader.next()` (ring-buffer `ByteSlice`); avoid the full `toByteArray()`
+  materialization in `WireChannel.send` for large payloads.
+- [ ] **N5.5** Binary fast-path throughput (depends on N3.2).
+- [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
+
+Exit: a committed, reproducible benchmark report shows parity-or-better on every
+measured path and a decisive win under high virtual-thread concurrency.
+
+### N6 -- Smarter and easier (beyond pgjdbc)
+
+Where "best ever" lives. Most items ride the existing event SPI, so they are additive
+side modules, not core surgery.
+
+- [ ] **N6.1** Observability side modules (C22.2): OpenTelemetry tracing + Micrometer
+  metrics over the event SPI. pgjdbc has nothing comparable built in.
+- [ ] **N6.2** Resilience (C22.3): failure-injection and protocol-violation/
+  resource-exhaustion hardening; polish savepoint-based autosave/retry.
+- [ ] **N6.3** Native ergonomics: type-safe row mapping (record/column binding), fluent
+  result adapters, best-in-class error UX (surface the full SQLSTATE/detail/hint/
+  position already captured).
+- [ ] **N6.4** First-class pipelining ergonomics in the native API (async-free,
+  virtual-thread driven).
+- [ ] **N6.5** Multi-host/failover polish (harden Phase 20 with CI coverage) and richer
+  pooler-compatible-mode policing (ADR-0013 open question).
+- [ ] **N6.6** Optional JSON adapter side module (ADR open question): codec-agnostic by
+  default, with a Jackson/JSON-P binding out-of-core.
+
+Exit: observability modules published and demoed end-to-end; resilience suite in CI; at
+least two "pgjdbc can't do this cleanly" capabilities documented with examples.
+
+### N7 -- 1.0 release
+
+- [ ] **N7.1** Reproducible builds (`project.build.outputTimestamp`), signing, Maven
+  Central (C24.8); semver + changelog.
+- [ ] **N7.2** Javadoc, user guide, docs site (C24.6); migration-from-pgjdbc guide.
+- [ ] **N7.3** Finalize `module-info` surfaces; lock the public API; expanded fuzzing
+  (C24.5).
+
+Exit: signed, reproducible 1.0 artifacts on Maven Central with complete docs and a
+stable public API.
+
+### N8 -- Advanced / optional (post-1.0)
+
+Deferred breadth; none on the critical path to "best for mainstream use."
+
+- [ ] **N8.1** Physical + logical replication (C21.1/C21.2).
+- [ ] **N8.2** Advanced JDBC (C23.16): scrollable/updatable result sets, deeper
+  `XADataSource`/`ConnectionPoolDataSource`, `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`,
+  full `CallableStatement`.
+- [ ] **N8.3** LOB-style single-large-value streaming (ADR-0005/0008 open question).
+- [ ] **N8.4** GSSAPI/Kerberos/SSPI/OAUTHBEARER auth (currently out of scope; revisit
+  on demand).
+
+### Sequencing rationale
+
+1. **N1+N2 first, always.** Being "the best" with known bugs and no CI is not credible;
+   these cost the least and buy the most trust, and turn the virtual-thread advantage
+   from a claim into a verified, benchmarkable fact.
+2. **N3 before N4/N5.** Breadth (param binding, binary, metadata) is what lets real apps
+   run at all; drop-in compat and speed only matter once the app works.
+3. **N5 measure-first.** Commit the benchmark harness early so every later change is
+   measured; chase only the optimizations the numbers justify.
+4. **N6 is the moat.** Observability, pipelining ergonomics, and resilience are where we
+   beat pgjdbc rather than match it, but they are worthless on an unstable base.
+5. **N7 gates on N3+N4+N5, not N6.** A compelling 1.0 needs correct + complete +
+   compatible + fast; the beyond-pgjdbc differentiators can land across the 1.x line.
 
 ---
 
