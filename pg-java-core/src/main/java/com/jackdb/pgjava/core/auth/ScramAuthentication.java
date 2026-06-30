@@ -28,17 +28,19 @@ final class ScramAuthentication {
     private static final String TLS_SERVER_END_POINT = "tls-server-end-point";
 
     private final ScramClient client;
+    private final Secret password;
 
-    private ScramAuthentication(ScramClient client) {
+    private ScramAuthentication(ScramClient client, Secret password) {
         this.client = client;
+        this.password = password;
     }
 
-    /** Builds the client, selects a mechanism, and sends the client-first message. */
-    static ScramAuthentication begin(AuthenticationRequest.Sasl request, AuthExchange exchange) {
-        Secret password = exchange.config().password();
-        if (password == null) {
-            throw new PgAuthenticationException("server requested SASL authentication but no password was configured");
-        }
+    /**
+     * Builds the client, selects a mechanism, and sends the client-first message. Takes ownership of
+     * {@code password} (a driver-owned secret resolved by the caller) and zeroes it in {@link
+     * #finish}.
+     */
+    static ScramAuthentication begin(AuthenticationRequest.Sasl request, AuthExchange exchange, Secret password) {
         List<String> advertised = request.mechanisms();
         boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
         byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
@@ -58,7 +60,7 @@ final class ScramAuthentication {
         String clientFirst = client.clientFirstMessage().toString();
         exchange.send(new SASLInitialResponse(
                 client.getScramMechanism().getName(), clientFirst.getBytes(StandardCharsets.UTF_8)));
-        return new ScramAuthentication(client);
+        return new ScramAuthentication(client, password);
     }
 
     /** Processes the server-first message and sends the client-final message. */
@@ -78,6 +80,8 @@ final class ScramAuthentication {
             client.serverFinalMessage(new String(request.data(), StandardCharsets.UTF_8));
         } catch (ScramException e) {
             throw new PgAuthenticationException("SCRAM server signature verification failed", e);
+        } finally {
+            password.close();
         }
     }
 
