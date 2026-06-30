@@ -2,10 +2,12 @@ package com.jackdb.pgjava.core.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.QueryMode;
 import java.util.List;
@@ -15,10 +17,11 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Exercises the query-protocol modes (ADR-0012) against a real PostgreSQL (ADR-0003).
  *
- * <p>ADR-0012 defines four modes: SIMPLE inlines parameters client-side over the simple
- * query protocol, while EXTENDED, EXTENDED_FOR_PREPARED, and UNNAMED_ONLY use the extended
- * protocol's Parse/Bind/Execute. These tests prove parameter handling is correct in every
- * mode, that SIMPLE-mode client-side literal quoting escapes correctly, and that
+ * <p>ADR-0012 defines four modes: SIMPLE uses the simple query protocol with the caller
+ * inlining any values into the SQL, while EXTENDED, EXTENDED_FOR_PREPARED, and UNNAMED_ONLY
+ * use the extended protocol's Parse/Bind/Execute to bind server-side parameters. These tests
+ * prove server-side parameter handling is correct in every extended mode, that SIMPLE mode
+ * rejects server-side parameters and round-trips caller-inlined literals, and that
  * multi-statement scripts and empty queries behave as the simple-query protocol prescribes.
  * Each mode test opens a fresh connection via try-with-resources so no statement state leaks
  * between modes.
@@ -47,11 +50,21 @@ class QueryModesIT extends AbstractPostgresIT {
     }
 
     @Test
-    void parameterizedQueryWorksInEachMode() {
-        for (QueryMode mode : List.of(
-                QueryMode.SIMPLE, QueryMode.EXTENDED, QueryMode.EXTENDED_FOR_PREPARED, QueryMode.UNNAMED_ONLY)) {
+    void parameterizedQueryWorksInEachExtendedMode() {
+        for (QueryMode mode : List.of(QueryMode.EXTENDED, QueryMode.EXTENDED_FOR_PREPARED, QueryMode.UNNAMED_ONLY)) {
             assertEquals(123, selectIntInMode(mode, "SELECT $1::int4", List.<Object>of(123)), "mode " + mode);
         }
+    }
+
+    @Test
+    void simpleModeRejectsServerSideParameters() {
+        // SIMPLE mode uses the simple query protocol, which cannot bind server-side parameters;
+        // it rejects them with an actionable error (ADR-0012).
+        PgException ex = assertThrows(
+                PgException.class, () -> selectIntInMode(QueryMode.SIMPLE, "SELECT $1::int4", List.<Object>of(123)));
+        assertTrue(
+                ex.getMessage().contains("does not support server-side parameters"),
+                "unexpected message: " + ex.getMessage());
     }
 
     @Test
@@ -88,9 +101,9 @@ class QueryModesIT extends AbstractPostgresIT {
     }
 
     @Test
-    void textValueRoundTripsInSimpleMode() {
-        // SIMPLE mode inlines the parameter as a client-side literal, so this checks that the
-        // single quote in the value is quoted/escaped correctly when building the SQL text.
-        assertEquals("O'Brien", selectStringInMode(QueryMode.SIMPLE, "SELECT $1::text", List.<Object>of("O'Brien")));
+    void inlinedTextValueRoundTripsInSimpleMode() {
+        // SIMPLE mode does not bind server-side parameters; the caller inlines values into the SQL.
+        // This checks that a caller-inlined literal containing a single quote round-trips intact.
+        assertEquals("O'Brien", selectStringInMode(QueryMode.SIMPLE, "SELECT 'O''Brien'::text", List.of()));
     }
 }
