@@ -131,6 +131,63 @@ class PgConnectionsTest {
     }
 
     @Test
+    void loginTimeoutFiresWhenAuthStalls() throws IOException {
+        // The server accepts the startup message but never sends an auth reply, so the client
+        // blocks reading the handshake. loginTimeout bounds the whole login (not just one read),
+        // closes the transport, and surfaces a PgTimeoutException. socketTimeout is left long so
+        // only the login deadline can trip.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> {
+                // intentionally silent: stall the handshake after StartupMessage
+            });
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.DISABLE)
+                    .forceSessionDefaults(false)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(5))
+                    .loginTimeout(java.time.Duration.ofMillis(250))
+                    .build();
+
+            PgTimeoutException timeout = assertThrows(PgTimeoutException.class, () -> PgConnections.connect(config));
+            assertTrue(timeout.getMessage().contains("login"), timeout.getMessage());
+            // The deadline interrupts the connecting thread; the flag must not leak past connect().
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+
+    @Test
+    void loginTimeoutDoesNotTripFastHandshake() throws IOException {
+        // A handshake well within loginTimeout succeeds and leaves no interrupt behind.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.readyForQuery('I')));
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.DISABLE)
+                    .forceSessionDefaults(false)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(5))
+                    .loginTimeout(java.time.Duration.ofSeconds(10))
+                    .build();
+
+            try (CoreConnection connection = PgConnections.connect(config)) {
+                assertTrue(connection.isOpen());
+            }
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+
+    @Test
     void closeIsIdempotent() throws IOException {
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
             server.onStartup((frame, out) -> writeAll(
