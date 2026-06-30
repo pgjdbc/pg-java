@@ -3,8 +3,11 @@ package com.jackdb.pgjava.jdbc;
 import com.jackdb.pgjava.core.ConnectionStringParser;
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnectionConfig;
+import com.jackdb.pgjava.core.PgConnectionListener;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.auth.AuthenticationProvider;
+import com.jackdb.pgjava.core.auth.StandardAuthenticator;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -36,6 +39,13 @@ public final class PgDriver implements Driver {
     /** Property names that need translation to the core connection-string spelling. */
     private static final Map<String, String> PROPERTY_RENAMES = Map.of("ApplicationName", "application_name");
 
+    /**
+     * Names a class supplying credentials at connect time (an {@link AuthenticationProvider}). It is
+     * consumed by the JDBC layer — instantiated and passed to core programmatically — and never
+     * forwarded to the core parser as a connection-string key.
+     */
+    private static final String AUTH_PLUGIN_PROPERTY = "authenticationPluginClassName";
+
     static {
         try {
             DriverManager.registerDriver(new PgDriver());
@@ -55,12 +65,48 @@ public final class PgDriver implements Driver {
         if (prefix == null) {
             return null; // not our URL: let the next driver try (JDBC contract)
         }
-        PgConnectionConfig config = buildConfig(url, info == null ? new Properties() : info);
+        Properties props = info == null ? new Properties() : info;
+        PgConnectionConfig config = buildConfig(url, props);
+        AuthenticationProvider provider = loadAuthenticationProvider(authenticationPluginClassName(url, props));
         try {
-            CoreConnection core = PgConnections.connect(config);
+            CoreConnection core = provider == null
+                    ? PgConnections.connect(config)
+                    : PgConnections.connect(config, new StandardAuthenticator(provider), PgConnectionListener.NO_OP);
             return new PgConnection(core, config);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    /** The configured authentication-plugin class name: from the URL query (wins) or the properties. */
+    private static String authenticationPluginClassName(String url, Properties info) {
+        String fromUrl = queryParam(url, AUTH_PLUGIN_PROPERTY);
+        return fromUrl != null ? fromUrl : info.getProperty(AUTH_PLUGIN_PROPERTY);
+    }
+
+    /**
+     * Instantiates the named {@link AuthenticationProvider} via its public no-arg constructor, or
+     * returns {@code null} when no class is configured. The provider supplies the connection's
+     * secret at connect time (for example an AWS RDS IAM token).
+     */
+    private static AuthenticationProvider loadAuthenticationProvider(String className) throws SQLException {
+        if (className == null || className.isBlank()) {
+            return null;
+        }
+        String name = className.trim();
+        try {
+            Object instance = Class.forName(name).getDeclaredConstructor().newInstance();
+            if (instance instanceof AuthenticationProvider provider) {
+                return provider;
+            }
+            throw new SQLException(AUTH_PLUGIN_PROPERTY + " class " + name + " does not implement "
+                    + AuthenticationProvider.class.getName());
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("authentication plugin class not found: " + name, e);
+        } catch (NoSuchMethodException e) {
+            throw new SQLException("authentication plugin class " + name + " has no public no-arg constructor", e);
+        } catch (ReflectiveOperationException e) {
+            throw new SQLException("failed to instantiate authentication plugin class " + name, e);
         }
     }
 
@@ -69,6 +115,9 @@ public final class PgDriver implements Driver {
         StringBuilder uri = new StringBuilder(normalizeUri(url.substring("jdbc:".length())));
         char separator = uri.indexOf("?") >= 0 ? '&' : '?';
         for (String name : info.stringPropertyNames()) {
+            if (name.equals(AUTH_PLUGIN_PROPERTY)) {
+                continue; // JDBC-only: instantiated by the driver, not a core connection-string key
+            }
             String value = info.getProperty(name);
             if (value == null) {
                 continue;
@@ -77,11 +126,45 @@ public final class PgDriver implements Driver {
             uri.append(separator).append(encode(key)).append('=').append(encode(value));
             separator = '&';
         }
+        // The plugin name may also have arrived in the URL query; drop it so core never sees it.
         try {
-            return ConnectionStringParser.parse(uri.toString());
+            return ConnectionStringParser.parse(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY));
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
+    }
+
+    /** The raw value of query parameter {@code key} in a URL, or {@code null} when absent. */
+    private static String queryParam(String url, String key) {
+        int q = url.indexOf('?');
+        if (q < 0) {
+            return null;
+        }
+        for (String pair : url.substring(q + 1).split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq >= 0 && pair.substring(0, eq).equals(key)) {
+                return pair.substring(eq + 1);
+            }
+        }
+        return null;
+    }
+
+    /** Returns {@code uri} with every {@code key=...} query parameter removed. */
+    private static String stripQueryParam(String uri, String key) {
+        int q = uri.indexOf('?');
+        if (q < 0) {
+            return uri;
+        }
+        StringBuilder kept = new StringBuilder();
+        for (String pair : uri.substring(q + 1).split("&")) {
+            int eq = pair.indexOf('=');
+            String name = eq >= 0 ? pair.substring(0, eq) : pair;
+            if (name.equals(key)) {
+                continue;
+            }
+            kept.append(kept.length() == 0 ? "" : "&").append(pair);
+        }
+        return kept.length() == 0 ? uri.substring(0, q) : uri.substring(0, q) + "?" + kept;
     }
 
     /**
@@ -110,6 +193,10 @@ public final class PgDriver implements Driver {
         sslmode.choices = new String[] {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"};
         props.add(sslmode);
         props.add(property("application_name", info, "The reported application_name."));
+        props.add(property(
+                AUTH_PLUGIN_PROPERTY,
+                info,
+                "Class name of an AuthenticationProvider that supplies the credential at connect time."));
         props.add(property("prepareThreshold", info, "Executions before a statement is server-prepared."));
         DriverPropertyInfo queryMode = property("preferQueryMode", info, "Query protocol preference.");
         queryMode.choices = new String[] {"simple", "extended", "extendedForPrepared", "extendedCacheEverything"};
