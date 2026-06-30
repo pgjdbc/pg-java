@@ -115,7 +115,15 @@ public final class PgSimpleDataSource implements DataSource {
             info.setProperty("application_name", applicationName);
         }
         if (loginTimeoutSeconds > 0) {
-            info.setProperty("connect_timeout", Integer.toString(loginTimeoutSeconds));
+            // JDBC loginTimeout bounds the whole connection attempt, so map it to core's
+            // loginTimeout (the full handshake including auth). Also bound the TCP connect
+            // phase with the same budget unless the caller configured connect_timeout
+            // explicitly, since core's loginTimeout only starts once the socket is connected.
+            String seconds = Integer.toString(loginTimeoutSeconds);
+            info.setProperty("loginTimeout", seconds);
+            if (!info.containsKey("connect_timeout")) {
+                info.setProperty("connect_timeout", seconds);
+            }
         }
         Connection connection = driver.connect(effectiveUrl(), info);
         if (connection == null) {
