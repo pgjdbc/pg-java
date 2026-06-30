@@ -4,7 +4,6 @@ import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.DataRow;
-import java.nio.charset.StandardCharsets;
 
 /**
  * A transient {@link Row} over a simple-query {@link DataRow} (ADR-0005). Column indices are
@@ -46,7 +45,16 @@ final class SimpleRow implements Row {
     @Override
     public String getString(int columnIndex) {
         ByteSlice slice = dataRow.column(columnIndex - 1);
-        return slice == null ? null : new String(slice.array(), slice.offset(), slice.length(), StandardCharsets.UTF_8);
+        if (slice == null) {
+            return null;
+        }
+        // Decode with the live session client_encoding (ADR-0011), not a hardcoded charset, so a
+        // non-UTF8 session does not return mojibake; the codec path uses the same context.
+        return new String(
+                slice.array(),
+                slice.offset(),
+                slice.length(),
+                connection.codecContext().encoding());
     }
 
     @Override
