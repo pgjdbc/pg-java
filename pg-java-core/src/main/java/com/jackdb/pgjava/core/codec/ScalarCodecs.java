@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.util.function.Function;
@@ -58,6 +59,11 @@ final class ScalarCodecs {
         }
 
         @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
         protected String encodeAsText(Boolean value, CodecContext context) {
             return value ? "t" : "f";
         }
@@ -77,6 +83,11 @@ final class ScalarCodecs {
         protected Short decodeBinary(ByteSlice value, CodecContext context) {
             return binaryInt16(value);
         }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
     }
 
     static final class Int4Codec extends AbstractCodec<Integer> {
@@ -93,6 +104,11 @@ final class ScalarCodecs {
         protected Integer decodeBinary(ByteSlice value, CodecContext context) {
             return binaryInt32(value);
         }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
     }
 
     static final class Int8Codec extends AbstractCodec<Long> {
@@ -108,6 +124,11 @@ final class ScalarCodecs {
         @Override
         protected Long decodeBinary(ByteSlice value, CodecContext context) {
             return binaryInt64(value);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
     }
 
@@ -126,6 +147,11 @@ final class ScalarCodecs {
         protected Float decodeBinary(ByteSlice value, CodecContext context) {
             return Float.intBitsToFloat(binaryInt32(value));
         }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
     }
 
     static final class Float8Codec extends AbstractCodec<Double> {
@@ -141,6 +167,11 @@ final class ScalarCodecs {
         @Override
         protected Double decodeBinary(ByteSlice value, CodecContext context) {
             return Double.longBitsToDouble(binaryInt64(value));
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
     }
 
@@ -200,6 +231,11 @@ final class ScalarCodecs {
         @Override
         protected byte[] decodeBinary(ByteSlice value, CodecContext context) {
             return value.toByteArray(); // the binary wire form is the raw bytes
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
 
         @Override

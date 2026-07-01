@@ -288,7 +288,7 @@ public final class CoreConnection implements AutoCloseable {
                 statement.name(),
                 encoded.parameterFormatCodes(),
                 encoded.values(),
-                resultFormatPolicy.forUnknownColumns());
+                resultFormatPolicy.forColumns(columnTypeOids(statement.resultMetadata()), codecs));
         if (fetchSize > 0) {
             channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
         } else {
@@ -301,6 +301,16 @@ public final class CoreConnection implements AutoCloseable {
             busy = false;
             throw e;
         }
+    }
+
+    /** The result column type OIDs from described statement metadata, for the binary result policy. */
+    private static int[] columnTypeOids(RowMetadata metadata) {
+        List<ColumnMetadata> columns = metadata.columns();
+        int[] oids = new int[columns.size()];
+        for (int i = 0; i < oids.length; i++) {
+            oids[i] = columns.get(i).typeOid();
+        }
+        return oids;
     }
 
     /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */

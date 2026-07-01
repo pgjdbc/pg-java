@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.codec.Codec;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.DataRow;
 
@@ -49,8 +50,20 @@ final class SimpleRow implements Row {
         if (slice == null) {
             return null;
         }
-        // Decode with the live session client_encoding (ADR-0011), not a hardcoded charset, so a
-        // non-UTF8 session does not return mojibake; the codec path uses the same context.
+        ColumnMetadata column = metadata.column(columnIndex);
+        if (column.format() == ProtocolConstants.FORMAT_BINARY) {
+            // A binary column's bytes are not text; decode via its codec, then render as a string.
+            // This keeps the numeric getters (which route through getString) correct on binary rows.
+            Object value = connection
+                    .codecs()
+                    .forOid(column.typeOid())
+                    .decode(slice, column.format(), connection.codecContext());
+            return value instanceof byte[] bytes
+                    ? new String(bytes, connection.codecContext().encoding())
+                    : String.valueOf(value);
+        }
+        // Text format: decode with the live session client_encoding (ADR-0011), not a hardcoded
+        // charset, so a non-UTF8 session does not return mojibake; the codec path uses the same context.
         return new String(
                 slice.array(),
                 slice.offset(),
