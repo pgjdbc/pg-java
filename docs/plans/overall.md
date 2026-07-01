@@ -888,7 +888,15 @@ unmodified on the JDBC layer.
   server round-trip ITs are tracked under N3.6.
 - [ ] **N3.2** Binary result format broadly (also a perf win): thread the negotiated
   per-column format through `SimpleRow.getObject/get`, then enable binary for stable
-  built-in types per ADR-0011's conservative policy.
+  built-in types per ADR-0011's conservative policy. **Done so far:** binary decoders for
+  the stable scalars (bool, int2/int4/int8+oid, float4/float8, bytea, text family) with
+  big-endian read helpers; `ColumnMetadata.format()` populated from `RowDescription`; and
+  `SimpleRow.getObject/get` decode with the per-column format (behavior-preserving while the
+  driver still requests text). **Remaining (gated on IT coverage, N3.6):** flip
+  `Codec.preferredFormat()` to binary for the stable codecs and wire the executor to request
+  per-column binary (`ResultFormatPolicy.forColumns`), and make `SimpleRow`'s primitive
+  getters (`getInt`/`getString`/...) binary-aware so a binary column read through them is
+  coerced correctly rather than parsed as raw text.
 - [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
   (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
   IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.
