@@ -271,8 +271,10 @@ rs.close();   // or auto-closed when fully drained
 - **Status note (analysis-004):** the individual knobs above are implemented
   correctly, but the shipped **default is `sslmode=prefer` with a non-validating trust
   manager and silent plaintext fallback**, and cleartext auth is not gated on TLS -- so
-  "secure by default" is not yet true. Reconciling the default (or this ADR's language)
-  is tracked under N2.1; the TLS gate for cleartext/bearer-token auth under N2.9.
+  "secure by default" is not yet literally true. The ADR's language is now reconciled to
+  describe the `prefer` default accurately (N2.1 done); shipping a stronger *default* remains
+  a deliberate product choice, not yet made. The TLS gate for cleartext/bearer-token auth is
+  tracked under N2.9.
 
 ### ADR-0010: Secret-handling boundary
 
@@ -913,9 +915,12 @@ Implementation security is largely sound. Round 3 surfaced one **High** regressi
 (N2.8) introduced by the N4.5 credential-provider feature -- now fixed. The remaining
 work closes the posture-and-docs gap so "secure by default" is true.
 
-- [ ] **N2.1** Resolve M7: reconcile the default TLS posture with ADR-0009. Either ship
-  a stronger default `sslmode`/`channel_binding`, or correct the ADR's "validating
-  defaults" language to describe the libpq-matching `prefer` default. Stop disagreeing.
+- [x] **N2.1** Resolved M7 by reconciling ADR-0009's language with the shipped default:
+  the ADR's Decision/Consequences no longer claim "validating defaults"/"secure by default"
+  and now describe the `prefer` default accurately (opportunistic, non-validating,
+  libpq-compatible), steering security-sensitive users to `verify-full` +
+  `channel_binding=require`. Shipping a stronger *default* would break connections to servers
+  without a trusted cert, so it is left as a deliberate product choice, not made here.
 - [ ] **N2.2** Resolve M2: safe non-zero default message cap in the protocol facade (or
   assert core always supplies one) to close the accumulation-buffer DoS vector.
 - [ ] **N2.3** Document that `sslmode=require` encrypts but does NOT authenticate; emit

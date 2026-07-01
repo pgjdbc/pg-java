@@ -11,11 +11,17 @@ adds direct TLS negotiation.
 
 ## Decision
 
-A full `sslmode` spectrum with validating defaults, direct TLS gated to
-require-or-stronger, comprehensive trust material, and channel-binding policy.
+A full `sslmode` spectrum whose **default is `prefer`** (matching libpq: opportunistic
+TLS with a plaintext fallback and no server authentication), direct TLS gated to
+require-or-stronger, comprehensive trust material, and a channel-binding policy. Full
+validation (`verify-ca`/`verify-full`) is available and recommended but not imposed as the
+default, which would break connections to the many servers without a trusted certificate.
 
 - `sslmode` spectrum: disable, allow, prefer, require, verify-ca, verify-full
-  (with the prefer/allow reconnect dance).
+  (with the prefer/allow reconnect dance). **The default is `prefer`** (with
+  `channelBinding=prefer` and `require_auth` unset): opportunistic, non-validating, and
+  libpq-compatible. Security-sensitive deployments must set `verify-full` +
+  `channel_binding=require` for authenticated TLS.
 - `ssl=true` semantics: validate certificate AND hostname (pgjdbc behavior), not
   libpq's non-validating default for that spelling. Divergence documented per
   ADR-0004.
@@ -34,8 +40,12 @@ require-or-stronger, comprehensive trust material, and channel-binding policy.
 
 ## Consequences
 
-- Secure by default; the safer interpretation of ambiguous knobs is chosen and the
-  divergence is documented.
+- **Not** validating by default: the default `sslmode=prefer` / `channelBinding=prefer`
+  matches libpq (opportunistic TLS, no server authentication, plaintext fallback). Where a
+  knob is genuinely ambiguous (`ssl=true`) the safer interpretation (verify-full) is chosen
+  and the divergence is documented (ADR-0004). Authenticated TLS is opt-in via `verify-full`
+  + `channel_binding=require` (a connect-time warning on an unvalidated TLS session is
+  planned under N2.3).
 - Negative cases (hostname mismatch, expired/untrusted cert, downgrade attempts)
   are first-class tests (ADR-0003).
 - Channel binding and `require_auth` give deployments real downgrade protection.
