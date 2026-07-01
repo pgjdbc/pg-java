@@ -47,6 +47,8 @@ public class PgStatement implements Statement {
     long updateCount = -1;
 
     private static final Pattern RETURNING = Pattern.compile("\\breturning\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DATA_MODIFYING =
+            Pattern.compile("\\b(insert|update|delete|merge)\\b", Pattern.CASE_INSENSITIVE);
 
     private PgResultSet generatedKeys;
     boolean keysCaptureActive;
@@ -236,25 +238,39 @@ public class PgStatement implements Statement {
         boolean dml = trimmed.startsWith("insert")
                 || trimmed.startsWith("update")
                 || trimmed.startsWith("delete")
-                || trimmed.startsWith("merge")
-                || trimmed.startsWith("with");
+                || trimmed.startsWith("merge");
+        // A WITH statement supports RETURNING only when it is data-modifying (a WITH ... INSERT/
+        // UPDATE/DELETE/MERGE); appending RETURNING to a plain WITH ... SELECT is a syntax error.
+        if (trimmed.startsWith("with") && DATA_MODIFYING.matcher(sql).find()) {
+            dml = true;
+        }
         if (!dml || RETURNING.matcher(sql).find()) {
             return sql;
         }
-        String list;
-        if (keyColumns == null || keyColumns.length == 0) {
-            list = "*";
-        } else {
-            StringBuilder columns = new StringBuilder();
-            for (int i = 0; i < keyColumns.length; i++) {
-                if (i > 0) {
-                    columns.append(", ");
-                }
-                columns.append('"').append(keyColumns[i].replace("\"", "\"\"")).append('"');
-            }
-            list = columns.toString();
+        // Insert RETURNING before a trailing statement terminator so "INSERT ... ;" stays valid.
+        int end = sql.length();
+        while (end > 0 && Character.isWhitespace(sql.charAt(end - 1))) {
+            end--;
         }
-        return sql + " RETURNING " + list;
+        if (end > 0 && sql.charAt(end - 1) == ';') {
+            end--;
+        }
+        return sql.substring(0, end) + " RETURNING " + keyColumnList(keyColumns) + sql.substring(end);
+    }
+
+    /** Builds the {@code RETURNING} column list: {@code *} for no explicit columns, else quoted names. */
+    private static String keyColumnList(String[] keyColumns) {
+        if (keyColumns == null || keyColumns.length == 0) {
+            return "*";
+        }
+        StringBuilder columns = new StringBuilder();
+        for (int i = 0; i < keyColumns.length; i++) {
+            if (i > 0) {
+                columns.append(", ");
+            }
+            columns.append('"').append(keyColumns[i].replace("\"", "\"\"")).append('"');
+        }
+        return columns.toString();
     }
 
     /** Whether the SQL already carries a {@code RETURNING} clause. */
