@@ -64,6 +64,7 @@ final class PgResultSet implements ResultSet {
     private int rowNumber;
     private boolean closed;
     private boolean afterLast;
+    private boolean streamClosed;
     private boolean lastWasNull;
     private int fetchSize;
     private int maxRows;
@@ -123,7 +124,10 @@ final class PgResultSet implements ResultSet {
         if (maxRows > 0 && rowNumber >= maxRows) {
             currentRow = null;
             afterLast = true;
-            return false; // honor Statement.setMaxRows; remaining rows drain on close()
+            // Honor Statement.setMaxRows and free the connection now (drain/discard the remaining
+            // rows) rather than pinning it busy until an explicit close().
+            drainStream();
+            return false;
         }
         try {
             resetRowEdits();
@@ -147,12 +151,21 @@ final class PgResultSet implements ResultSet {
             return;
         }
         closed = true;
+        drainStream();
+        warmUpUserTypes();
+    }
+
+    /** Closes the underlying stream once, freeing the connection; safe to call more than once. */
+    private void drainStream() throws SQLException {
+        if (streamClosed) {
+            return;
+        }
+        streamClosed = true;
         try {
             stream.close();
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
-        warmUpUserTypes();
     }
 
     /**
