@@ -507,7 +507,9 @@ public final class PgConnection implements Connection {
         if (milliseconds < 0) {
             throw new SQLException("network timeout must be >= 0");
         }
+        checkOpen();
         this.networkTimeout = Duration.ofMillis(milliseconds);
+        core.setNetworkTimeout(this.networkTimeout);
     }
 
     @Override
