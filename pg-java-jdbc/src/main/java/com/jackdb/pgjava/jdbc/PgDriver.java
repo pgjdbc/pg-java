@@ -41,7 +41,7 @@ public final class PgDriver implements Driver {
 
     /**
      * Names a class supplying credentials at connect time (an {@link AuthenticationProvider}). It is
-     * consumed by the JDBC layer — instantiated and passed to core programmatically — and never
+     * consumed by the JDBC layer -- instantiated and passed to core programmatically -- and never
      * forwarded to the core parser as a connection-string key.
      *
      * <p><b>Trust boundary (N2.9).</b> The named class is loaded and its constructor runs with the
