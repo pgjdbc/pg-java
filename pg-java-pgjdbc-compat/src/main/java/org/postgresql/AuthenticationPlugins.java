@@ -69,8 +69,9 @@ final class AuthenticationPlugins {
             case SCRAM -> AuthenticationRequestType.SASL;
             case GSS -> AuthenticationRequestType.GSS;
             case SSPI -> AuthenticationRequestType.SSPI;
-            case NONE, OTHER -> throw new PgAuthenticationException(
-                    "authentication plugin cannot supply a credential for method " + method.token());
+            case NONE, OTHER ->
+                throw new PgAuthenticationException(
+                        "authentication plugin cannot supply a credential for method " + method.token());
         };
     }
 }

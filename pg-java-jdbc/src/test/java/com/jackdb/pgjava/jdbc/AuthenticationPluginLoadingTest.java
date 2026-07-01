@@ -63,9 +63,11 @@ class AuthenticationPluginLoadingTest {
 
     @Test
     void classNameIsReadFromTheUrlQuery() {
-        SQLException e = assertThrows(SQLException.class, () -> driver.connect(
-                "jdbc:postgresql://localhost/db?user=app&" + PROPERTY + "=com.example.NoSuchProvider",
-                new Properties()));
+        SQLException e = assertThrows(
+                SQLException.class,
+                () -> driver.connect(
+                        "jdbc:postgresql://localhost/db?user=app&" + PROPERTY + "=com.example.NoSuchProvider",
+                        new Properties()));
         assertTrue(e.getMessage().contains("not found"), e.getMessage());
     }
 
@@ -81,7 +83,8 @@ class AuthenticationPluginLoadingTest {
     void classWithoutNoArgConstructorIsRejected() {
         SQLException e = assertThrows(
                 SQLException.class,
-                () -> driver.connect("jdbc:postgresql://localhost/db", pluginProperty(NoNoArgProvider.class.getName())));
+                () -> driver.connect(
+                        "jdbc:postgresql://localhost/db", pluginProperty(NoNoArgProvider.class.getName())));
         assertTrue(e.getMessage().contains("no-arg constructor"), e.getMessage());
     }
 
@@ -89,8 +92,11 @@ class AuthenticationPluginLoadingTest {
     void validProviderPassesTheLoaderThenIsUsedToConnect() {
         // Port 1 on loopback refuses immediately, so the attempt fails AFTER the loader accepts the
         // class. The failure must therefore be a connection error, not a plugin-loading error.
-        SQLException e = assertThrows(SQLException.class, () -> driver.connect(
-                "jdbc:postgresql://127.0.0.1:1/db?connect_timeout=1", pluginProperty(GoodProvider.class.getName())));
+        SQLException e = assertThrows(
+                SQLException.class,
+                () -> driver.connect(
+                        "jdbc:postgresql://127.0.0.1:1/db?connect_timeout=1",
+                        pluginProperty(GoodProvider.class.getName())));
         assertFalse(e.getMessage().contains("authentication plugin class"), e.getMessage());
     }
 
