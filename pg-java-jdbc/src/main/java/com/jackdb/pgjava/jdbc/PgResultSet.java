@@ -236,14 +236,26 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public byte getByte(int columnIndex) throws SQLException {
-        Integer value = read(columnIndex, Row::getInt);
-        return value == null ? 0 : value.byteValue();
+        Long value = read(columnIndex, Row::getLong);
+        if (value == null) {
+            return 0;
+        }
+        if (value < Byte.MIN_VALUE || value > Byte.MAX_VALUE) {
+            throw new SQLException("value out of range for byte in column " + columnIndex + ": " + value);
+        }
+        return value.byteValue();
     }
 
     @Override
     public short getShort(int columnIndex) throws SQLException {
-        Integer value = read(columnIndex, Row::getInt);
-        return value == null ? 0 : value.shortValue();
+        Long value = read(columnIndex, Row::getLong);
+        if (value == null) {
+            return 0;
+        }
+        if (value < Short.MIN_VALUE || value > Short.MAX_VALUE) {
+            throw new SQLException("value out of range for short in column " + columnIndex + ": " + value);
+        }
+        return value.shortValue();
     }
 
     @Override
