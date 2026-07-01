@@ -787,9 +787,9 @@ already resolved: the literal NUL byte in `CoreConnection.java` is escaped, the
 C0.6-C0.8 build hardening is in place, and multi-host connect is implemented.) The
 third-round review `docs/analysis-003.md` (deep on security and performance) is folded
 in below: its correctness finding C1 (range/array parameter codec collision) was
-already resolved by the N3.1 work, so what remains open from it is a High security
-regression (N2.8, the next priority), reflective-loader hardening (N2.9), and a batch
-of hot-path performance wins (N5.7).
+already resolved by the N3.1 work, and its High security regression (N2.8, the SCRAM
+secret-zeroing leak) is now fixed. What remains open from it is reflective-loader
+hardening (N2.9, the next security item) and a batch of hot-path performance wins (N5.7).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -846,9 +846,9 @@ High/Medium correctness findings; coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
 
-Implementation security is largely sound, but round 3 surfaced one **High** regression
-(N2.8) introduced by the N4.5 credential-provider feature -- fix it first. Then close
-the posture-and-docs gap so "secure by default" is true.
+Implementation security is largely sound. Round 3 surfaced one **High** regression
+(N2.8) introduced by the N4.5 credential-provider feature -- now fixed. The remaining
+work closes the posture-and-docs gap so "secure by default" is true.
 
 - [ ] **N2.1** Resolve M7: reconcile the default TLS posture with ADR-0009. Either ship
   a stronger default `sslmode`/`channel_binding`, or correct the ADR's "validating
@@ -875,16 +875,14 @@ the posture-and-docs gap so "secure by default" is true.
 - [ ] **N2.7** Malicious-server test matrix (analysis-002): oversized/malformed frames
   against the default message cap (N2.2), SCRAM/channel-binding downgrade attempts, and
   cancellation-race cases, wired into CI alongside N2.5.
-- [ ] **N2.8** **(NEXT PRIORITY -- High, analysis-003 S1/S2/S5)** Fix the credential-
-  provider secret-zeroing regression: `StandardAuthenticator.resolveSecret` now always
-  mints a driver-owned `Secret`, but on the SCRAM path it is zeroed only in `finish()`,
-  which does not run on a failed login (a wrong-password `ErrorResponse`) or a bad
-  server-first message -- so a password or a provider-minted bearer token (e.g. an RDS
-  IAM token) is left un-zeroed on the heap on every failed SCRAM login. Add an
-  `Authenticator` cleanup hook and call it from `StartupOrchestrator.run()` in a
-  `finally` around the whole handshake; release ownership on `ScramAuthentication.begin`'s
-  own throw paths (S2); and zero the MD5 `concat(password, username)` buffer (S5). This is
-  a regression from N4.5 and the highest-priority open security item. (unit)
+- [x] **N2.8** Fixed the credential-provider secret-zeroing regression (analysis-003
+  S1/S2/S5): added an `Authenticator.cleanup()` hook that `StartupOrchestrator.run()`
+  calls in a `finally` around the whole handshake, so the driver-owned SCRAM secret (a
+  password or a provider-minted bearer token) is zeroed on every exit -- including a
+  failed login, which never reaches `finish()`. `ScramAuthentication.begin()` also releases
+  the secret on its own throw paths (S2), and the MD5 `concat(password, username)` buffer
+  is now zeroed (S5). Unit-tested (`ScramAuthenticationSecretTest`,
+  `StartupOrchestratorCleanupTest`). (unit)
 - [ ] **N2.9** Harden the reflective `authenticationPluginClassName` loader (analysis-003
   S3/S4): stop accepting the class name from the URL query string (programmatic
   `Properties` only); type-check via `Class.forName(name, false, loader)` and confirm

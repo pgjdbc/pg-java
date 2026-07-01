@@ -61,11 +61,11 @@ Security (S), Correctness (C), Performance (P). "NEW" = surfaced this round.
 
 | ID | Sev | Area | One-line |
 | --- | --- | --- | --- |
-| S1 | High | NEW | SCRAM-resolved secret (password / IAM token) not zeroed on failed-auth paths |
-| S2 | Med | NEW | `ScramAuthentication.begin` leaks the secret if it throws before returning |
+| S1 | ~~High~~ RESOLVED | NEW | SCRAM-resolved secret (password / IAM token) not zeroed on failed-auth paths -- fixed by the N2.8 `Authenticator.cleanup()` hook |
+| S2 | ~~Med~~ RESOLVED | NEW | `ScramAuthentication.begin` leaks the secret if it throws before returning -- fixed with N2.8 (begin releases the secret on its throw paths) |
 | S3 | Med | NEW | `authenticationPluginClassName` reflective load runs class init/ctor before type check, honored from URL |
 | S4 | Med | NEW | Provider bearer tokens exposed by the unchanged weak default TLS posture |
-| S5 | Low | NEW | MD5 concat buffer (password\|\|username) left un-zeroed |
+| S5 | ~~Low~~ RESOLVED | NEW | MD5 concat buffer (password\|\|username) left un-zeroed -- fixed with N2.8 |
 | S6 | Low | NEW | pgjdbc adapter only normalizes `PSQLException`, not other throwables |
 | C1 | ~~High~~ RESOLVED | NEW | Codec-registry collision: range params mis-encoded as int4range; array params unresolved -- fixed by the N3.1 element-type-keyed codec resolution |
 | C2 | High | [carried] | JDBC `setQueryTimeout`/`setNetworkTimeout`/`maxFieldSize` stored but never enforced |
@@ -88,7 +88,13 @@ S-prior (re-verified still present): weak defaults `sslmode/channel_binding=pref
 
 ## 3. Security findings
 
-### S1 -- [HIGH, NEW] SCRAM-resolved secret is not zeroed on the auth-failure paths
+### S1 -- [RESOLVED after this snapshot] SCRAM-resolved secret is not zeroed on the auth-failure paths
+
+**Status update:** fixed (roadmap N2.8). An `Authenticator.cleanup()` hook is now called
+from `StartupOrchestrator.run()` in a `finally` around the whole handshake, zeroing the
+driver-owned SCRAM secret on every exit (success and failure); `ScramAuthentication.begin`
+releases the secret on its throw paths (S2), and the MD5 concat buffer is zeroed (S5). The
+description below is retained for the record.
 
 Files: `pg-java-core/.../auth/StandardAuthenticator.java:139` (and `:45-46`),
 `pg-java-core/.../auth/ScramAuthentication.java:33-36, 63, 78-86`,
