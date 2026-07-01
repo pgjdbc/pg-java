@@ -11,6 +11,8 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RangeCodecsTest {
@@ -22,6 +24,12 @@ class RangeCodecsTest {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         return registry.forOid(oid)
                 .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+    }
+
+    @SuppressWarnings("unchecked")
+    private String encode(int oid, Object value) {
+        Codec<Object> codec = (Codec<Object>) registry.forOid(oid);
+        return new String(codec.encodeText(value, context), StandardCharsets.UTF_8);
     }
 
     @Test
@@ -64,5 +72,47 @@ class RangeCodecsTest {
     @Test
     void decodesEmptyMultirange() {
         assertEquals(0, ((PgMultirange<?>) decode(Oids.NUMMULTIRANGE, "{}")).size());
+    }
+
+    @Test
+    void encodesIntRange() {
+        assertEquals("[1,10)", encode(Oids.INT4RANGE, new PgRange<>(1, true, 10, false)));
+    }
+
+    @Test
+    void encodesEmptyAndUnboundedRanges() {
+        assertEquals("empty", encode(Oids.INT4RANGE, PgRange.empty()));
+        assertEquals("(,100]", encode(Oids.INT8RANGE, new PgRange<>(null, false, 100L, true)));
+        assertEquals("[1,)", encode(Oids.INT4RANGE, new PgRange<>(1, true, null, false)));
+    }
+
+    @Test
+    void encodesDateRange() {
+        assertEquals(
+                "[2024-01-01,2024-12-31)",
+                encode(
+                        Oids.DATERANGE,
+                        new PgRange<>(LocalDate.of(2024, 1, 1), true, LocalDate.of(2024, 12, 31), false)));
+    }
+
+    @Test
+    void encodesMultirange() {
+        PgMultirange<Integer> multirange =
+                new PgMultirange<>(List.of(new PgRange<>(1, true, 5, false), new PgRange<>(10, true, 20, false)));
+        assertEquals("{[1,5),[10,20)}", encode(Oids.INT4MULTIRANGE, multirange));
+    }
+
+    @Test
+    void encodesTimestampRangeThroughElementCodec() {
+        PgRange<LocalDateTime> range = new PgRange<>(
+                LocalDateTime.of(2024, 1, 1, 12, 0, 0), true, LocalDateTime.of(2024, 1, 2, 12, 0, 0), false);
+        // Bounds are rendered by the timestamp element codec (ISO-8601 form).
+        assertEquals("[2024-01-01T12:00,2024-01-02T12:00)", encode(Oids.TSRANGE, range));
+    }
+
+    @Test
+    void rangeEncodeRoundTrips() {
+        PgRange<Integer> range = new PgRange<>(3, true, 9, true);
+        assertEquals(range, decode(Oids.INT4RANGE, encode(Oids.INT4RANGE, range)));
     }
 }

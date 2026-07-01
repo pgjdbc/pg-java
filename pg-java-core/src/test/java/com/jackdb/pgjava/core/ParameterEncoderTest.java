@@ -1,0 +1,69 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.jackdb.pgjava.core.codec.CodecContext;
+import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.Codecs;
+import com.jackdb.pgjava.protocol.Oids;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Verifies that {@link ParameterEncoder} resolves the declared type OID for erased range and
+ * multirange parameters from the runtime class of a bound value (N3.1).
+ */
+class ParameterEncoderTest {
+
+    private final CodecRegistry registry = Codecs.defaultRegistry();
+    private final CodecContext context = CodecContext.defaults();
+
+    private ParameterEncoder.Encoded encode(Object... parameters) {
+        return ParameterEncoder.encode(Arrays.asList(parameters), registry, context, StringType.VARCHAR);
+    }
+
+    private static String text(byte[] value) {
+        return new String(value, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void bindsIntRangeAsInt4range() {
+        ParameterEncoder.Encoded encoded = encode(new PgRange<>(1, true, 10, false));
+        assertEquals(Oids.INT4RANGE, encoded.typeOids()[0]);
+        assertEquals("[1,10)", text(encoded.values()[0]));
+    }
+
+    @Test
+    void bindsDateRangeAsDaterange() {
+        ParameterEncoder.Encoded encoded =
+                encode(new PgRange<>(LocalDate.of(2024, 1, 1), true, LocalDate.of(2024, 2, 1), false));
+        assertEquals(Oids.DATERANGE, encoded.typeOids()[0]);
+        assertEquals("[2024-01-01,2024-02-01)", text(encoded.values()[0]));
+    }
+
+    @Test
+    void bindsLongMultirangeAsInt8multirange() {
+        PgMultirange<Long> multirange = new PgMultirange<>(List.of(new PgRange<>(1L, true, 5L, false)));
+        ParameterEncoder.Encoded encoded = encode(multirange);
+        assertEquals(Oids.INT8MULTIRANGE, encoded.typeOids()[0]);
+        assertEquals("{[1,5)}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void resolvesElementTypeFromUpperWhenLowerIsUnbounded() {
+        ParameterEncoder.Encoded encoded = encode(new PgRange<>(null, false, 100L, true));
+        assertEquals(Oids.INT8RANGE, encoded.typeOids()[0]);
+        assertEquals("(,100]", text(encoded.values()[0]));
+    }
+
+    @Test
+    void undeterminableRangeFallsBackToUnspecifiedOid() {
+        // An empty range carries no bound to resolve the element type from.
+        ParameterEncoder.Encoded encoded = encode(PgRange.empty());
+        assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
+        assertEquals("empty", text(encoded.values()[0]));
+    }
+}
