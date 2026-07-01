@@ -216,6 +216,7 @@ public final class PgConnections {
             StartupResult startup = new StartupOrchestrator(channel, config, host, authenticator, listener).run();
             CoreConnection connection = new CoreConnection(channel, config, startup, listener);
             connection.bootstrapSession();
+            warnIfUnauthenticatedTransport(host, config.sslMode(), channel.isTls());
             listener.onConnectionOpened();
             return connection;
         } catch (RuntimeException e) {
@@ -239,6 +240,37 @@ public final class PgConnections {
 
     private static boolean isUnixSocket(String host) {
         return host.isEmpty() || host.startsWith("/");
+    }
+
+    /** Emits a one-time connect warning (once per assembled connection) if the transport is unauthenticated. */
+    private static void warnIfUnauthenticatedTransport(HostAndPort host, SslMode mode, boolean tls) {
+        String message = unauthenticatedTransportWarning(host, mode, tls, isUnixSocket(host.host()));
+        if (message != null) {
+            LOG.warn(message);
+        }
+    }
+
+    /**
+     * The warning for an unauthenticated session, or {@code null} when the transport is authenticated
+     * or the user explicitly opted out. Unix sockets (local) and {@code sslmode=disable} are explicit
+     * choices, and {@code verify-ca}/{@code verify-full} validate the server; every other mode leaves
+     * the session either plaintext or encrypted-but-unvalidated (so {@code require} encrypts but does
+     * NOT authenticate). Package-private for direct unit testing (ADR-0009, N2.3).
+     */
+    static String unauthenticatedTransportWarning(HostAndPort host, SslMode mode, boolean tls, boolean unixSocket) {
+        if (unixSocket || mode == SslMode.DISABLE || mode.verifiesCertificate()) {
+            return null;
+        }
+        String modeName = mode.name().toLowerCase(java.util.Locale.ROOT);
+        if (tls) {
+            return "TLS is active but the server certificate was NOT validated (sslmode=" + modeName
+                    + "): the connection to " + host + " is encrypted but the server is unauthenticated and"
+                    + " exposed to man-in-the-middle interception. For authenticated TLS set"
+                    + " sslmode=verify-full and channel_binding=require.";
+        }
+        return "The connection to " + host + " is NOT encrypted (sslmode=" + modeName
+                + "): traffic and credentials are sent in cleartext. For an authenticated, encrypted"
+                + " connection set sslmode=verify-full and channel_binding=require.";
     }
 
     /** Signals that the server declined TLS under a non-required mode, so the dance retries. */
