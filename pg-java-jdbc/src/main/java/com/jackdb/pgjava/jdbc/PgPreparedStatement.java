@@ -79,6 +79,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         updateCount = -1;
         keysCaptureActive = keysRequested;
         List<Object> values = boundParameters();
+        applyQueryTimeout();
         try {
             return consume(
                     getFetchSize() > 0

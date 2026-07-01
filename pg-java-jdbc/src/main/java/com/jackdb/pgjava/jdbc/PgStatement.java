@@ -116,11 +116,17 @@ public class PgStatement implements Statement {
                     !withReturning.equals(native_) || RETURNING.matcher(native_).find();
             native_ = withReturning;
         }
+        applyQueryTimeout();
         try {
             return consume(core.execute(native_));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
+    }
+
+    /** Applies this statement's query timeout to core before an execute (0 = no per-statement limit). */
+    protected void applyQueryTimeout() {
+        core.setQueryTimeout(queryTimeoutSeconds > 0 ? java.time.Duration.ofSeconds(queryTimeoutSeconds) : null);
     }
 
     /** Inspects a freshly opened stream: a row result becomes the current ResultSet, else an update. */

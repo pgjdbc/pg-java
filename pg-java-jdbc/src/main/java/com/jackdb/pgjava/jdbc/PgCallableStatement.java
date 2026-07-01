@@ -77,6 +77,7 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         }
         List<Object> args = inArguments();
         String sql = "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
+        applyQueryTimeout();
         try {
             return consume(getFetchSize() > 0 ? core.execute(sql, args, getFetchSize()) : core.execute(sql, args));
         } catch (RuntimeException e) {
