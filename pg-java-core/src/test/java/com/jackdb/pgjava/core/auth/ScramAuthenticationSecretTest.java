@@ -20,7 +20,11 @@ import org.junit.jupiter.api.Test;
 class ScramAuthenticationSecretTest {
 
     private static PgConnectionConfig config() {
-        return PgConnectionConfig.builder().host("h").user("app").database("appdb").build();
+        return PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .build();
     }
 
     @Test

@@ -18,7 +18,11 @@ import org.junit.jupiter.api.Test;
 class StartupOrchestratorCleanupTest {
 
     private static PgConnectionConfig config() {
-        return PgConnectionConfig.builder().host("h").user("app").database("appdb").build();
+        return PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .build();
     }
 
     /** Counts cleanup() calls; handle() is a no-op (unreached for a trust or immediate-error startup). */
