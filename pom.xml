@@ -189,6 +189,27 @@
                 </executions>
             </plugin>
 
+            <!-- Make the jdk.jfr module visible to TEST compilation only: the virtual-thread
+                 non-pinning IT (N1.7) reads jdk.VirtualThreadPinned events, but jdk.jfr is not in
+                 the default root module set for classpath compilation. Scoped to default-testCompile
+                 so main modules (which have module-info) are unaffected; the matching runtime flag
+                 is on the failsafe argLine in the integration-tests profile. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <compilerArgs>
+                                <arg>--add-modules</arg>
+                                <arg>jdk.jfr</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
             <!-- Enforce consistent Java formatting (palantir = 4-space, matching the
                  project convention); bound to verify so a plain compile is unaffected.
                  Run `mvn spotless:apply` to fix. ASCII-only is gated separately in CI. -->
@@ -260,6 +281,12 @@
                             <systemPropertyVariables>
                                 <api.version>${docker.api.version}</api.version>
                             </systemPropertyVariables>
+                            <!-- Resolve jdk.jfr and let the patched test module read it for the
+                                 non-pinning IT (N1.7); failsafe patches test classes into
+                                 com.jackdb.pgjava.core, which does not `requires jdk.jfr`.
+                                 @{argLine} preserves the JaCoCo integration agent's argLine. -->
+                            <argLine>@{argLine} --add-modules jdk.jfr
+                                --add-reads com.jackdb.pgjava.core=jdk.jfr</argLine>
                         </configuration>
                         <executions>
                             <execution>
