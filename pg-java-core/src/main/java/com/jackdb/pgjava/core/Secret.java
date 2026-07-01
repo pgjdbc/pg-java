@@ -55,6 +55,10 @@ public final class Secret implements AutoCloseable {
         ByteBuffer encoded = StandardCharsets.UTF_8.encode(CharBuffer.wrap(value));
         byte[] out = new byte[encoded.remaining()];
         encoded.get(out);
+        if (encoded.hasArray()) {
+            // Zero the driver-owned intermediate that also held the plaintext (ADR-0010).
+            Arrays.fill(encoded.array(), (byte) 0);
+        }
         return out;
     }
 

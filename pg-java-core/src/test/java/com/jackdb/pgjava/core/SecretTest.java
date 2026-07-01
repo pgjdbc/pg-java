@@ -47,6 +47,17 @@ class SecretTest {
     }
 
     @Test
+    void toUtf8BytesLeavesTheSecretIntactAndIsRepeatable() {
+        // Zeroing the intermediate encode buffer (N2.4) must not disturb the Secret's own char[].
+        char[] chars = {'h', 'u', 'n', 't', (char) 0x00E9};
+        Secret secret = Secret.of(chars);
+        byte[] expected = new String(chars).getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(expected, secret.toUtf8Bytes());
+        assertArrayEquals(chars, secret.chars());
+        assertArrayEquals(expected, secret.toUtf8Bytes()); // still correct on a second call
+    }
+
+    @Test
     void toStringNeverRevealsSecret() {
         Secret secret = Secret.copyOf("topsecret");
         assertFalse(secret.toString().contains("topsecret"));

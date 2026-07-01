@@ -79,6 +79,7 @@ final class SslMaterials {
         if (ssl.certFile() == null || ssl.keyFile() == null) {
             throw new PgConfigurationException("mutual TLS requires both sslcert and sslkey");
         }
+        // caller-owned alias of the config Secret (KeyStore/KeyManagerFactory clone it); do NOT zero.
         char[] password = ssl.keyPassword() != null ? ssl.keyPassword().chars() : new char[0];
         try {
             Certificate[] chain = loadCertificateChain(ssl.certFile());
@@ -180,10 +181,16 @@ final class SslMaterials {
 
     private static PKCS8EncodedKeySpec decryptPkcs8(byte[] der, Secret password)
             throws GeneralSecurityException, IOException {
-        char[] pw = password != null ? password.chars() : new char[0];
+        char[] pw = password != null ? password.chars() : new char[0]; // caller-owned alias; do NOT zero
         EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(der);
         SecretKeyFactory skf = SecretKeyFactory.getInstance(info.getAlgName());
-        SecretKey secret = skf.generateSecret(new PBEKeySpec(pw));
+        PBEKeySpec keySpec = new PBEKeySpec(pw);
+        SecretKey secret;
+        try {
+            secret = skf.generateSecret(keySpec);
+        } finally {
+            keySpec.clearPassword(); // zero the PBEKeySpec's own copy of the passphrase (ADR-0010)
+        }
         Cipher cipher = Cipher.getInstance(info.getAlgName());
         cipher.init(Cipher.DECRYPT_MODE, secret, info.getAlgParameters());
         return info.getKeySpec(cipher);
