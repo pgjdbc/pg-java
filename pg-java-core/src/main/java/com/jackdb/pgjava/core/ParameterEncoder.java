@@ -39,6 +39,8 @@ final class ParameterEncoder {
                 encodeRange(registry, context, range, i, typeOids, values);
             } else if (parameter instanceof PgMultirange<?> multirange) {
                 encodeMultirange(registry, context, multirange, i, typeOids, values);
+            } else if (parameter instanceof List<?> list) {
+                encodeArray(registry, context, list, i, typeOids, values);
             } else {
                 encodeWithCodec(registry, context, parameter, i, typeOids, values);
             }
@@ -106,6 +108,68 @@ final class ParameterEncoder {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
             values[i] = multirangeText(multirange).getBytes(context.encoding());
         }
+    }
+
+    /**
+     * Encodes a {@code List} as a PostgreSQL array. The element type is erased, so the array codec
+     * (and thus the array OID) is resolved from the runtime class of the first non-null scalar
+     * element, recursing into nested lists for multi-dimensional arrays. An empty or all-null list
+     * carries no element type, so it is sent with the unspecified OID and a literal of nulls for the
+     * server to infer from context. A list whose element type has no registered array codec is
+     * rejected with a clear error rather than sent with a guessed type.
+     */
+    @SuppressWarnings("unchecked")
+    private static void encodeArray(
+            CodecRegistry registry, CodecContext context, List<?> list, int i, int[] typeOids, byte[][] values) {
+        Class<?> elementType = arrayElementType(list);
+        if (elementType == null) {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+            values[i] = nullArrayText(list).getBytes(context.encoding());
+            return;
+        }
+        Codec<Object> codec = (Codec<Object>) registry.arrayForElementType(elementType);
+        if (codec == null) {
+            throw new PgException("cannot bind a List parameter: no array type is registered for element type "
+                    + elementType.getName());
+        }
+        typeOids[i] = codec.oids()[0];
+        values[i] = codec.encodeText(list, context);
+    }
+
+    /** The runtime class of the first non-null scalar (leaf) element of a possibly nested list. */
+    private static Class<?> arrayElementType(List<?> list) {
+        for (Object element : list) {
+            if (element == null) {
+                continue;
+            }
+            if (element instanceof List<?> nested) {
+                Class<?> nestedType = arrayElementType(nested);
+                if (nestedType != null) {
+                    return nestedType;
+                }
+            } else {
+                return element.getClass();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Renders an array literal for a list that contains only nulls (and nested lists of nulls), the
+     * one case the array codec cannot render without an element type.
+     */
+    private static String nullArrayText(Object value) {
+        if (value instanceof List<?> list) {
+            StringBuilder out = new StringBuilder("{");
+            for (int j = 0; j < list.size(); j++) {
+                if (j > 0) {
+                    out.append(',');
+                }
+                out.append(nullArrayText(list.get(j)));
+            }
+            return out.append('}').toString();
+        }
+        return "NULL";
     }
 
     /** The runtime class of a range's lower or upper bound, or {@code null} if neither is present. */

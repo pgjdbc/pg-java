@@ -17,6 +17,7 @@ public final class CodecRegistry {
     private final Map<Class<?>, Codec<?>> byType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> rangeByElementType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> multirangeByElementType = new HashMap<>();
+    private final Map<Class<?>, Codec<?>> arrayByElementType = new HashMap<>();
     private Codec<?> fallback;
 
     /** Registers a codec for all of its OIDs and (as the first wins) its Java type. */
@@ -76,6 +77,21 @@ public final class CodecRegistry {
     /** The multirange codec whose element (subtype) Java type is {@code elementType}, or {@code null}. */
     public Codec<?> multirangeForElementType(Class<?> elementType) {
         return multirangeByElementType.get(elementType);
+    }
+
+    /**
+     * Registers {@code arrayCodec} as the canonical array codec for a bound {@code List} whose
+     * elements have Java type {@code elementType}. Several PostgreSQL array types can share one Java
+     * element type (for example text/varchar/bpchar/name/json all decode to {@code String}); only
+     * the canonical one is registered here, so a bound {@code List<String>} resolves to {@code text[]}.
+     */
+    public void registerArrayForElement(Class<?> elementType, Codec<?> arrayCodec) {
+        arrayByElementType.putIfAbsent(elementType, arrayCodec);
+    }
+
+    /** The canonical array codec whose element Java type is {@code elementType}, or {@code null}. */
+    public Codec<?> arrayForElementType(Class<?> elementType) {
+        return arrayByElementType.get(elementType);
     }
 
     /** The text/raw fallback codec. */

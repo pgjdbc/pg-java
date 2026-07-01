@@ -23,33 +23,43 @@ final class ArrayCodecs {
     private ArrayCodecs() {}
 
     static void register(CodecRegistry registry) {
-        register(registry, Oids.BOOL_ARRAY, Oids.BOOL);
-        register(registry, Oids.BYTEA_ARRAY, Oids.BYTEA);
-        register(registry, Oids.CHAR_ARRAY, Oids.CHAR);
-        register(registry, Oids.NAME_ARRAY, Oids.NAME);
-        register(registry, Oids.INT2_ARRAY, Oids.INT2);
-        register(registry, Oids.INT4_ARRAY, Oids.INT4);
-        register(registry, Oids.INT8_ARRAY, Oids.INT8);
-        register(registry, Oids.OID_ARRAY, Oids.OID);
-        register(registry, Oids.TEXT_ARRAY, Oids.TEXT);
-        register(registry, Oids.BPCHAR_ARRAY, Oids.BPCHAR);
-        register(registry, Oids.VARCHAR_ARRAY, Oids.VARCHAR);
-        register(registry, Oids.FLOAT4_ARRAY, Oids.FLOAT4);
-        register(registry, Oids.FLOAT8_ARRAY, Oids.FLOAT8);
-        register(registry, Oids.NUMERIC_ARRAY, Oids.NUMERIC);
-        register(registry, Oids.UUID_ARRAY, Oids.UUID);
-        register(registry, Oids.JSON_ARRAY, Oids.JSON);
-        register(registry, Oids.JSONB_ARRAY, Oids.JSONB);
-        register(registry, Oids.DATE_ARRAY, Oids.DATE);
-        register(registry, Oids.TIME_ARRAY, Oids.TIME);
-        register(registry, Oids.TIMETZ_ARRAY, Oids.TIMETZ);
-        register(registry, Oids.TIMESTAMP_ARRAY, Oids.TIMESTAMP);
-        register(registry, Oids.TIMESTAMPTZ_ARRAY, Oids.TIMESTAMPTZ);
-        register(registry, Oids.INTERVAL_ARRAY, Oids.INTERVAL);
+        // The "canonical" flag marks the array type used when binding a List whose elements have a
+        // given Java type. Several PG element types map to one Java class (text/varchar/bpchar/name/
+        // char/json -> String, int8/oid -> Long); only the canonical array for each Java type is
+        // registered for by-element-type lookup, so List<String> binds as text[] and List<Long> as
+        // int8[]. The non-canonical arrays still decode and are usable via an explicit OID.
+        register(registry, Oids.BOOL_ARRAY, Oids.BOOL, true);
+        register(registry, Oids.BYTEA_ARRAY, Oids.BYTEA, true);
+        register(registry, Oids.CHAR_ARRAY, Oids.CHAR, false);
+        register(registry, Oids.NAME_ARRAY, Oids.NAME, false);
+        register(registry, Oids.INT2_ARRAY, Oids.INT2, true);
+        register(registry, Oids.INT4_ARRAY, Oids.INT4, true);
+        register(registry, Oids.INT8_ARRAY, Oids.INT8, true);
+        register(registry, Oids.OID_ARRAY, Oids.OID, false);
+        register(registry, Oids.TEXT_ARRAY, Oids.TEXT, true);
+        register(registry, Oids.BPCHAR_ARRAY, Oids.BPCHAR, false);
+        register(registry, Oids.VARCHAR_ARRAY, Oids.VARCHAR, false);
+        register(registry, Oids.FLOAT4_ARRAY, Oids.FLOAT4, true);
+        register(registry, Oids.FLOAT8_ARRAY, Oids.FLOAT8, true);
+        register(registry, Oids.NUMERIC_ARRAY, Oids.NUMERIC, true);
+        register(registry, Oids.UUID_ARRAY, Oids.UUID, true);
+        register(registry, Oids.JSON_ARRAY, Oids.JSON, false);
+        register(registry, Oids.JSONB_ARRAY, Oids.JSONB, false);
+        register(registry, Oids.DATE_ARRAY, Oids.DATE, true);
+        register(registry, Oids.TIME_ARRAY, Oids.TIME, true);
+        register(registry, Oids.TIMETZ_ARRAY, Oids.TIMETZ, true);
+        register(registry, Oids.TIMESTAMP_ARRAY, Oids.TIMESTAMP, true);
+        register(registry, Oids.TIMESTAMPTZ_ARRAY, Oids.TIMESTAMPTZ, true);
+        register(registry, Oids.INTERVAL_ARRAY, Oids.INTERVAL, true);
     }
 
-    private static void register(CodecRegistry registry, int arrayOid, int elementOid) {
-        registry.register(new ArrayCodec(arrayOid, registry.forOid(elementOid)));
+    private static void register(CodecRegistry registry, int arrayOid, int elementOid, boolean canonical) {
+        Codec<?> element = registry.forOid(elementOid);
+        ArrayCodec arrayCodec = new ArrayCodec(arrayOid, element);
+        registry.register(arrayCodec);
+        if (canonical) {
+            registry.registerArrayForElement(element.javaType(), arrayCodec);
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
