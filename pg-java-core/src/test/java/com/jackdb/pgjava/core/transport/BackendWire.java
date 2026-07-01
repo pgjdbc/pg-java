@@ -137,6 +137,57 @@ public final class BackendWire {
         return framed(MessageType.Backend.NEGOTIATE_PROTOCOL_VERSION, buf.toByteArray());
     }
 
+    public static byte[] parseComplete() {
+        return framed(MessageType.Backend.PARSE_COMPLETE, new byte[0]);
+    }
+
+    public static byte[] bindComplete() {
+        return framed(MessageType.Backend.BIND_COMPLETE, new byte[0]);
+    }
+
+    public static byte[] noData() {
+        return framed(MessageType.Backend.NO_DATA, new byte[0]);
+    }
+
+    /** A ParameterDescription with the given parameter type OIDs (empty for none). */
+    public static byte[] parameterDescription(int... typeOids) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(typeOids.length);
+        for (int oid : typeOids) {
+            buf.writeInt(oid);
+        }
+        return framed(MessageType.Backend.PARAMETER_DESCRIPTION, buf.toByteArray());
+    }
+
+    /** A single-column RowDescription with the given type OID and wire format code (text or binary). */
+    public static byte[] rowDescription1(String name, int typeOid, int formatCode) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(1);
+        buf.writeCString(name);
+        buf.writeInt(0); // table OID
+        buf.writeShort(0); // attribute number
+        buf.writeInt(typeOid);
+        buf.writeShort(-1); // typlen
+        buf.writeInt(-1); // atttypmod
+        buf.writeShort(formatCode);
+        return framed(MessageType.Backend.ROW_DESCRIPTION, buf.toByteArray());
+    }
+
+    /** A DataRow with raw binary column values; a {@code null} element is SQL NULL. */
+    public static byte[] dataRowBinary(byte[]... columns) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(columns.length);
+        for (byte[] value : columns) {
+            if (value == null) {
+                buf.writeInt(-1);
+            } else {
+                buf.writeInt(value.length);
+                buf.writeBytes(value);
+            }
+        }
+        return framed(MessageType.Backend.DATA_ROW, buf.toByteArray());
+    }
+
     /** Concatenates several message byte arrays into one buffer. */
     public static byte[] concat(byte[]... parts) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();

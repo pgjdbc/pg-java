@@ -1,0 +1,93 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.core.auth.TrustAuthenticator;
+import com.jackdb.pgjava.core.transport.BackendWire;
+import com.jackdb.pgjava.core.transport.MockServer;
+import com.jackdb.pgjava.protocol.MessageType;
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+/**
+ * End-to-end (via the mock server) proof that the prepared path requests binary for stable scalars
+ * and decodes a binary column correctly through getObject, getInt, and getString (N3.2). No Docker.
+ */
+class SimpleRowBinaryDecodeTest {
+
+    private static PgConnectionConfig config() {
+        return PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .build();
+    }
+
+    private static CoreConnection connect(MockServer server) {
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
+        StartupResult startup = new StartupOrchestrator(
+                        channel, config(), HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
+        return new CoreConnection(channel, config(), startup, PgConnectionListener.NO_OP);
+    }
+
+    /** Replies to prepare()'s Sync (int4, text describe), then to executePrepared()'s Sync with binary rows. */
+    private static MockServer binaryInt4Server(byte[] binaryValue) {
+        AtomicInteger syncs = new AtomicInteger();
+        return new MockServer().onMessage((s, f) -> {
+            if (f.type() != MessageType.Frontend.SYNC) {
+                return;
+            }
+            if (syncs.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.parseComplete(),
+                        BackendWire.parameterDescription(),
+                        BackendWire.rowDescription1("n", Oids.INT4, ProtocolConstants.FORMAT_TEXT),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.bindComplete(),
+                        BackendWire.rowDescription1("n", Oids.INT4, ProtocolConstants.FORMAT_BINARY),
+                        BackendWire.dataRowBinary(binaryValue),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+    }
+
+    @Test
+    void binaryInt4DecodesThroughEveryGetter() {
+        try (CoreConnection conn = connect(binaryInt4Server(new byte[] {0, 0, 0, 42}))) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                assertEquals(
+                        ProtocolConstants.FORMAT_BINARY, rs.metadata().column(1).format());
+                Row row = rs.currentRow();
+                assertEquals(42, row.getObject(1)); // getObject binary path
+                assertEquals(42, row.getInt(1)); // getInt routes through the binary getString branch
+                assertEquals("42", row.getString(1)); // getString binary branch stringifies the value
+            }
+        }
+    }
+
+    @Test
+    void binaryNullColumnStaysNull() {
+        try (CoreConnection conn = connect(binaryInt4Server(null))) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                Row row = rs.currentRow();
+                assertNull(row.getObject(1));
+                assertNull(row.getInt(1));
+                assertNull(row.getString(1));
+            }
+        }
+    }
+}

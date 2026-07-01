@@ -1,0 +1,52 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.Codecs;
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+import org.junit.jupiter.api.Test;
+
+/** The conservative binary policy (N3.2): stable scalars prefer binary; everything else stays text. */
+class ResultFormatPolicyTest {
+
+    private final CodecRegistry registry = Codecs.defaultRegistry();
+
+    @Test
+    void stableScalarsPreferBinary() {
+        int[] binaryOids = {Oids.BOOL, Oids.INT2, Oids.INT4, Oids.INT8, Oids.OID, Oids.FLOAT4, Oids.FLOAT8, Oids.BYTEA};
+        for (int oid : binaryOids) {
+            assertEquals(
+                    ProtocolConstants.FORMAT_BINARY,
+                    registry.forOid(oid).preferredFormat(),
+                    "expected binary preference for oid " + oid);
+        }
+    }
+
+    @Test
+    void numericAndTextStayText() {
+        // numeric has no binary decoder; text's binary form is identical bytes, so no benefit.
+        assertEquals(
+                ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.NUMERIC).preferredFormat());
+        assertEquals(ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.TEXT).preferredFormat());
+    }
+
+    @Test
+    void forColumnsRequestsPerColumnBinaryWhenAnyColumnIsBinary() {
+        assertArrayEquals(
+                new int[] {ProtocolConstants.FORMAT_BINARY, ProtocolConstants.FORMAT_TEXT},
+                ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.INT4, Oids.NUMERIC}, registry));
+    }
+
+    @Test
+    void forColumnsStaysCompactAllTextWhenNoColumnIsBinary() {
+        assertEquals(0, ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.NUMERIC, Oids.TEXT}, registry).length);
+    }
+
+    @Test
+    void forColumnsTreatsUnknownOidAsText() {
+        assertEquals(0, ResultFormatPolicy.TEXT.forColumns(new int[] {999_999}, registry).length);
+    }
+}
