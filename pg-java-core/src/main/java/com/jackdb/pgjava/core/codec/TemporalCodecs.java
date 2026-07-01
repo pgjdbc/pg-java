@@ -106,6 +106,41 @@ final class TemporalCodecs {
         protected PgInterval decodeText(String text, CodecContext context) {
             return parseIso8601(text);
         }
+
+        @Override
+        protected String encodeAsText(PgInterval value, CodecContext context) {
+            return toIso8601(value);
+        }
+    }
+
+    /**
+     * Renders a {@link PgInterval} as an ISO-8601 duration ({@code P..Y..M..DT..H..M..S}).
+     * PostgreSQL accepts this form on input under any {@code IntervalStyle}, and it round-trips
+     * through {@link #parseIso8601}. Components may be individually negative, matching PostgreSQL's
+     * mixed-sign intervals; the seconds field carries the fractional microseconds.
+     */
+    private static String toIso8601(PgInterval value) {
+        StringBuilder sb = new StringBuilder("P");
+        sb.append(value.years()).append('Y');
+        sb.append(value.months()).append('M');
+        sb.append(value.days()).append('D');
+        sb.append('T');
+        sb.append(value.hours()).append('H');
+        sb.append(value.minutes()).append('M');
+        sb.append(secondsField(value.seconds(), value.microseconds())).append('S');
+        return sb.toString();
+    }
+
+    /** Formats the combined whole-second and microsecond fields, trimming trailing fraction zeros. */
+    private static String secondsField(int seconds, int microseconds) {
+        if (microseconds == 0) {
+            return Integer.toString(seconds);
+        }
+        long totalMicros = seconds * 1_000_000L + microseconds;
+        boolean negative = totalMicros < 0;
+        long abs = Math.abs(totalMicros);
+        String fraction = String.format("%06d", abs % 1_000_000).replaceAll("0+$", "");
+        return (negative ? "-" : "") + (abs / 1_000_000) + "." + fraction;
     }
 
     /** Finds the index where the timezone offset begins (a '+'/'-'/'Z' after {@code from}). */
