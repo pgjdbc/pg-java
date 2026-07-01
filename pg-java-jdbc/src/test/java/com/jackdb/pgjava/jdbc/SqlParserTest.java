@@ -93,6 +93,56 @@ class SqlParserTest {
     }
 
     @Test
+    void translatesDayofmonthToBalancedExtract() {
+        assertEquals(
+                "select extract(day from d)", parse("select {fn dayofmonth(d)}").nativeSql());
+        // Placeholders inside the argument still become $n.
+        ParsedSql p = parse("select {fn dayofmonth(?)}");
+        assertEquals("select extract(day from $1)", p.nativeSql());
+        assertEquals(1, p.parameterCount());
+    }
+
+    @Test
+    void translatesLocateWithInKeyword() {
+        assertEquals(
+                "select position('a' in 'abc')",
+                parse("select {fn locate('a', 'abc')}").nativeSql());
+    }
+
+    @Test
+    void translatesThreeArgLocateWithOffset() {
+        assertEquals(
+                "select (position('a' in substring('abc' from 2))*sign(position('a' in substring('abc' from 2)))+2-1)",
+                parse("select {fn locate('a', 'abc', 2)}").nativeSql());
+    }
+
+    @Test
+    void translatesUserWithoutParentheses() {
+        assertEquals("select current_user", parse("select {fn user()}").nativeSql());
+    }
+
+    @Test
+    void translatesDatabaseAsFunctionCall() {
+        assertEquals(
+                "select current_database()", parse("select {fn database()}").nativeSql());
+    }
+
+    @Test
+    void locateArgumentsKeepEmbeddedCommas() {
+        // A comma inside a nested call or string must not split the argument list.
+        assertEquals(
+                "select position(foo(a, b) in s)",
+                parse("select {fn locate(foo(a, b), s)}").nativeSql());
+        assertEquals(
+                "select position(',' in s)", parse("select {fn locate(',', s)}").nativeSql());
+    }
+
+    @Test
+    void unknownFnPassesThrough() {
+        assertEquals("select my_func(a, b)", parse("select {fn my_func(a, b)}").nativeSql());
+    }
+
+    @Test
     void expandsCallEscape() {
         ParsedSql p = parse("{call my_proc(?)}");
         assertEquals("SELECT * FROM my_proc($1)", p.nativeSql());
