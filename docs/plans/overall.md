@@ -816,7 +816,11 @@ milestone in the plan.
   `close()`. Make code and docs agree. (sharpest gap)
 - [ ] **N1.2** Resolve H2: enforce JDBC `setQueryTimeout`/`setNetworkTimeout`/
   `maxFieldSize` via core's out-of-band timeout, or document as unsupported. Never
-  silently ignore.
+  silently ignore. **Done:** `maxFieldSize` now truncates String/byte[] result values
+  (`PgResultSet`, unit-tested). **Remaining:** thread the per-statement `setQueryTimeout`
+  into core's out-of-band cancel (a `CoreConnection` override read by `withQueryTimeout`),
+  and apply `setNetworkTimeout` to the socket via a new `Transport.setReadTimeout` -- both
+  small and locally unit-testable.
 - [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
