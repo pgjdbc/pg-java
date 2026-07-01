@@ -32,6 +32,9 @@ final class ParameterEncoder {
             if (parameter == null) {
                 typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
                 values[i] = null;
+            } else if (parameter instanceof TypedNull typedNull) {
+                typeOids[i] = typedNull.typeOid();
+                values[i] = null;
             } else if (parameter instanceof String string) {
                 typeOids[i] = ParameterTyping.stringParameterOid(stringType);
                 values[i] = string.getBytes(context.encoding());

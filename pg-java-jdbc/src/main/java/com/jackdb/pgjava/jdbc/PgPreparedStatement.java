@@ -2,6 +2,8 @@ package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.CorePreparedStatement;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.core.TypedNull;
+import com.jackdb.pgjava.protocol.Oids;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -216,12 +218,22 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setNull(int parameterIndex, int sqlType) throws SQLException {
-        bind(parameterIndex, null);
+        bind(parameterIndex, typedNull(PgTypes.oidForSqlType(sqlType)));
     }
 
     @Override
     public void setNull(int parameterIndex, int sqlType, String typeName) throws SQLException {
-        bind(parameterIndex, null);
+        // A specific type name (e.g. a domain or enum) takes precedence over the generic sqlType.
+        int oid = typeName != null ? PgTypes.oidForName(typeName) : Oids.UNSPECIFIED;
+        if (oid == Oids.UNSPECIFIED) {
+            oid = PgTypes.oidForSqlType(sqlType);
+        }
+        bind(parameterIndex, typedNull(oid));
+    }
+
+    /** A typed NULL for a resolved OID, or a plain untyped null when the OID is unspecified. */
+    private static Object typedNull(int oid) {
+        return oid == Oids.UNSPECIFIED ? null : new TypedNull(oid);
     }
 
     @Override

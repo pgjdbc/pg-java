@@ -164,6 +164,32 @@ final class PgTypes {
         };
     }
 
+    /**
+     * The PostgreSQL type OID to declare for a {@link Types} code (used by {@code setNull} to send a
+     * typed NULL). An unmapped or genuinely untyped code yields {@link Oids#UNSPECIFIED}, leaving
+     * the type to server inference.
+     */
+    static int oidForSqlType(int sqlType) {
+        return switch (sqlType) {
+            case Types.BIT, Types.BOOLEAN -> Oids.BOOL;
+            case Types.TINYINT, Types.SMALLINT -> Oids.INT2;
+            case Types.INTEGER -> Oids.INT4;
+            case Types.BIGINT -> Oids.INT8;
+            case Types.REAL -> Oids.FLOAT4;
+            case Types.FLOAT, Types.DOUBLE -> Oids.FLOAT8;
+            case Types.NUMERIC, Types.DECIMAL -> Oids.NUMERIC;
+            case Types.CHAR -> Oids.BPCHAR;
+            case Types.VARCHAR, Types.LONGVARCHAR -> Oids.VARCHAR;
+            case Types.DATE -> Oids.DATE;
+            case Types.TIME -> Oids.TIME;
+            case Types.TIME_WITH_TIMEZONE -> Oids.TIMETZ;
+            case Types.TIMESTAMP -> Oids.TIMESTAMP;
+            case Types.TIMESTAMP_WITH_TIMEZONE -> Oids.TIMESTAMPTZ;
+            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> Oids.BYTEA;
+            default -> Oids.UNSPECIFIED;
+        };
+    }
+
     /** The Java class name reported for a type OID (for {@code getColumnClassName}). */
     static String className(int oid) {
         return switch (sqlType(oid)) {
