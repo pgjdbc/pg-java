@@ -2,13 +2,26 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.FieldDescription;
 import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Tests that {@link SimpleRowMetadata} threads the source table OID and attnum through. */
+/** Tests that {@link SimpleRowMetadata} threads the source table OID, attnum, and wire format. */
 class SimpleRowMetadataTest {
+
+    @Test
+    void carriesPerColumnFormatFromRowDescription() {
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("a", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("b", 0, 0, 20, 8, -1, ProtocolConstants.FORMAT_BINARY)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        assertEquals(ProtocolConstants.FORMAT_TEXT, metadata.column(1).format());
+        assertEquals(ProtocolConstants.FORMAT_BINARY, metadata.column(2).format());
+    }
 
     @Test
     void carriesTableOidAndAttributeNumberFromRowDescription() {
@@ -50,5 +63,6 @@ class SimpleRowMetadataTest {
 
         assertEquals(0, synthetic.tableOid());
         assertEquals(0, synthetic.columnAttributeNumber());
+        assertEquals(ProtocolConstants.FORMAT_TEXT, synthetic.format());
     }
 }
