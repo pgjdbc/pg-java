@@ -131,6 +131,15 @@ public final class TlsTransport implements Transport {
     }
 
     @Override
+    public void setReadTimeout(java.time.Duration timeout) {
+        try {
+            socket.setSoTimeout(timeout == null ? 0 : (int) Math.min(timeout.toMillis(), Integer.MAX_VALUE));
+        } catch (IOException e) {
+            throw new PgConnectionException("failed to set socket read timeout", e);
+        }
+    }
+
+    @Override
     public boolean isOpen() {
         return !closed && !socket.isClosed();
     }

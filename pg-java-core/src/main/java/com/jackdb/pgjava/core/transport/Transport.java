@@ -35,6 +35,13 @@ public interface Transport extends AutoCloseable {
     /** Flushes any buffered output to the peer. */
     void flush();
 
+    /**
+     * Sets the read (SO_TIMEOUT) timeout for subsequent reads; {@code null} or zero means no
+     * timeout. Applied at runtime (for JDBC {@code Connection.setNetworkTimeout}); the default is a
+     * no-op for in-memory transports that have no socket.
+     */
+    default void setReadTimeout(java.time.Duration timeout) {}
+
     boolean isOpen();
 
     @Override

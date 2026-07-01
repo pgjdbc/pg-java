@@ -704,6 +704,14 @@ public final class CoreConnection implements AutoCloseable {
         }
     }
 
+    /**
+     * Applies a socket read (SO_TIMEOUT) timeout at runtime for JDBC
+     * {@code Connection.setNetworkTimeout}; {@code null}/zero means no timeout.
+     */
+    public void setNetworkTimeout(java.time.Duration timeout) {
+        channel.transport().setReadTimeout(timeout);
+    }
+
     // -- Callbacks used by the result-stream executor (same package). --
 
     WireChannel channelForExecutor() {

@@ -131,6 +131,15 @@ public final class SocketTransport implements Transport {
         closeQuietly(socket);
     }
 
+    @Override
+    public void setReadTimeout(Duration timeout) {
+        try {
+            socket.setSoTimeout(timeout == null ? 0 : toMillis(timeout));
+        } catch (IOException e) {
+            throw new PgConnectionException("failed to set socket read timeout", e);
+        }
+    }
+
     private static int toMillis(Duration duration) {
         return (int) Math.min(duration.toMillis(), Integer.MAX_VALUE);
     }
