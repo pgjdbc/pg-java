@@ -15,6 +15,8 @@ public final class CodecRegistry {
 
     private final Map<Integer, Codec<?>> byOid = new HashMap<>();
     private final Map<Class<?>, Codec<?>> byType = new HashMap<>();
+    private final Map<Class<?>, Codec<?>> rangeByElementType = new HashMap<>();
+    private final Map<Class<?>, Codec<?>> multirangeByElementType = new HashMap<>();
     private Codec<?> fallback;
 
     /** Registers a codec for all of its OIDs and (as the first wins) its Java type. */
@@ -53,6 +55,27 @@ public final class CodecRegistry {
     @SuppressWarnings("unchecked")
     public <T> Codec<T> forType(Class<T> type) {
         return (Codec<T>) byType.get(type);
+    }
+
+    /**
+     * Associates a range and multirange codec with the Java type of their element (subtype). A
+     * bound {@code PgRange}/{@code PgMultirange} erases its element type, so the parameter encoder
+     * resolves the right range OID from a bound value's runtime class through these maps (first
+     * registration wins, matching {@link #register}).
+     */
+    public void registerRangeForElement(Class<?> elementType, Codec<?> rangeCodec, Codec<?> multirangeCodec) {
+        rangeByElementType.putIfAbsent(elementType, rangeCodec);
+        multirangeByElementType.putIfAbsent(elementType, multirangeCodec);
+    }
+
+    /** The range codec whose element (subtype) Java type is {@code elementType}, or {@code null}. */
+    public Codec<?> rangeForElementType(Class<?> elementType) {
+        return rangeByElementType.get(elementType);
+    }
+
+    /** The multirange codec whose element (subtype) Java type is {@code elementType}, or {@code null}. */
+    public Codec<?> multirangeForElementType(Class<?> elementType) {
+        return multirangeByElementType.get(elementType);
     }
 
     /** The text/raw fallback codec. */

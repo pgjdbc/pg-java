@@ -31,8 +31,11 @@ final class RangeCodecs {
 
     private static void registerRange(CodecRegistry registry, int rangeOid, int elementOid, int multirangeOid) {
         Codec<?> element = registry.forOid(elementOid);
-        registry.register(new RangeCodec(rangeOid, element));
-        registry.register(new MultirangeCodec(multirangeOid, element));
+        RangeCodec rangeCodec = new RangeCodec(rangeOid, element);
+        MultirangeCodec multirangeCodec = new MultirangeCodec(multirangeOid, element);
+        registry.register(rangeCodec);
+        registry.register(multirangeCodec);
+        registry.registerRangeForElement(element.javaType(), rangeCodec, multirangeCodec);
     }
 
     /** Decodes a wire bound (already unquoted) into an element value via the element codec. */
@@ -53,6 +56,60 @@ final class RangeCodecs {
         @SuppressWarnings({"unchecked", "rawtypes"})
         protected PgRange decodeText(String text, CodecContext context) {
             return parse(element, text.trim(), context);
+        }
+
+        @Override
+        protected String encodeAsText(PgRange value, CodecContext context) {
+            return render(element, value, context);
+        }
+
+        /** Renders a range as {@code empty} or {@code [lower,upper)}, bounds via the element codec. */
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        static String render(Codec<?> element, PgRange value, CodecContext context) {
+            if (value.isEmpty()) {
+                return "empty";
+            }
+            return (value.isLowerInclusive() ? "[" : "(")
+                    + renderBound((Codec) element, value.lower(), context)
+                    + ","
+                    + renderBound((Codec) element, value.upper(), context)
+                    + (value.isUpperInclusive() ? "]" : ")");
+        }
+
+        private static String renderBound(Codec<Object> element, Object bound, CodecContext context) {
+            if (bound == null) {
+                return ""; // an unbounded (infinite) side
+            }
+            String text = new String(element.encodeText(bound, context), context.encoding());
+            return quoteBoundIfNeeded(text);
+        }
+
+        /** Quotes a bound token when it is empty or contains range punctuation or whitespace. */
+        private static String quoteBoundIfNeeded(String text) {
+            boolean needsQuote = text.isEmpty();
+            for (int i = 0; i < text.length() && !needsQuote; i++) {
+                char c = text.charAt(i);
+                needsQuote = c == '"'
+                        || c == '\\'
+                        || c == '('
+                        || c == ')'
+                        || c == '['
+                        || c == ']'
+                        || c == ','
+                        || Character.isWhitespace(c);
+            }
+            if (!needsQuote) {
+                return text;
+            }
+            StringBuilder sb = new StringBuilder(text.length() + 2).append('"');
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '"' || c == '\\') {
+                    sb.append('\\');
+                }
+                sb.append(c);
+            }
+            return sb.append('"').toString();
         }
 
         @SuppressWarnings({"unchecked", "rawtypes"})
@@ -113,6 +170,21 @@ final class RangeCodecs {
         MultirangeCodec(int oid, Codec<?> element) {
             super(PgMultirange.class, oid);
             this.element = element;
+        }
+
+        @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        protected String encodeAsText(PgMultirange value, CodecContext context) {
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            for (Object range : value.ranges()) {
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                sb.append(RangeCodec.render(element, (PgRange) range, context));
+            }
+            return sb.append('}').toString();
         }
 
         @Override

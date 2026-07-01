@@ -35,6 +35,10 @@ final class ParameterEncoder {
             } else if (parameter instanceof String string) {
                 typeOids[i] = ParameterTyping.stringParameterOid(stringType);
                 values[i] = string.getBytes(context.encoding());
+            } else if (parameter instanceof PgRange<?> range) {
+                encodeRange(registry, context, range, i, typeOids, values);
+            } else if (parameter instanceof PgMultirange<?> multirange) {
+                encodeMultirange(registry, context, multirange, i, typeOids, values);
             } else {
                 encodeWithCodec(registry, context, parameter, i, typeOids, values);
             }
@@ -56,5 +60,73 @@ final class ParameterEncoder {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
             values[i] = parameter.toString().getBytes(context.encoding());
         }
+    }
+
+    /**
+     * Encodes a range. The element type is erased, so the range codec (and thus the range OID) is
+     * resolved from the runtime class of a bound value. When no bound is available (an empty or
+     * fully unbounded range) or no range codec matches the element type, the range is sent with the
+     * unspecified OID and its text form for the server to infer from context.
+     */
+    @SuppressWarnings("unchecked")
+    private static void encodeRange(
+            CodecRegistry registry, CodecContext context, PgRange<?> range, int i, int[] typeOids, byte[][] values) {
+        Class<?> elementType = boundType(range);
+        Codec<Object> codec = elementType == null ? null : (Codec<Object>) registry.rangeForElementType(elementType);
+        if (codec != null) {
+            typeOids[i] = codec.oids()[0];
+            values[i] = codec.encodeText(range, context);
+        } else {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+            values[i] = range.toString().getBytes(context.encoding());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void encodeMultirange(
+            CodecRegistry registry,
+            CodecContext context,
+            PgMultirange<?> multirange,
+            int i,
+            int[] typeOids,
+            byte[][] values) {
+        Class<?> elementType = null;
+        for (PgRange<?> range : multirange.ranges()) {
+            elementType = boundType(range);
+            if (elementType != null) {
+                break;
+            }
+        }
+        Codec<Object> codec =
+                elementType == null ? null : (Codec<Object>) registry.multirangeForElementType(elementType);
+        if (codec != null) {
+            typeOids[i] = codec.oids()[0];
+            values[i] = codec.encodeText(multirange, context);
+        } else {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+            values[i] = multirangeText(multirange).getBytes(context.encoding());
+        }
+    }
+
+    /** The runtime class of a range's lower or upper bound, or {@code null} if neither is present. */
+    private static Class<?> boundType(PgRange<?> range) {
+        if (range.lower() != null) {
+            return range.lower().getClass();
+        }
+        return range.upper() == null ? null : range.upper().getClass();
+    }
+
+    /** A best-effort multirange literal ({@code {r1,r2}}) for the server-inference fallback. */
+    private static String multirangeText(PgMultirange<?> multirange) {
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (PgRange<?> range : multirange.ranges()) {
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            sb.append(range);
+        }
+        return sb.append('}').toString();
     }
 }
