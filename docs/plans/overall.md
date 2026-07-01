@@ -858,10 +858,14 @@ posture-and-docs gap so "secure by default" is true.
   derived key-password copies); document the `byte[]`-record identity semantics (M1).
 - [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
   cases wired into CI.
-- [ ] **N2.6** Protocol encoder/decoder hardening (analysis-002): validate 16-bit count
-  fields before encoding (`Bind` parameter/format counts, `FunctionCall` args) so
-  > 65535 fails fast instead of silently truncating the frame; decide and test a
-  strict-vs-lenient policy for trailing payload bytes on fixed-shape backend messages.
+- [x] **N2.6** Protocol encoder/decoder hardening (analysis-002): validate 16-bit count
+  fields before encoding (`Bind` parameter/format counts, `FunctionCall` args, and
+  `Parse` parameter-type OIDs) via `FrontendMessage.requireShortCount` so
+  > 65535 fails fast instead of silently truncating the frame; trailing-byte policy
+  decided and enforced -- **strict** for fixed-shape backend messages (the empty-bodied
+  control messages and the single-byte `ReadyForQuery` reject leftover payload in
+  `ProtocolDecoder`), **lenient** for variable-shape messages so a future protocol minor
+  version may append fields.
 - [ ] **N2.7** Malicious-server test matrix (analysis-002): oversized/malformed frames
   against the default message cap (N2.2), SCRAM/channel-binding downgrade attempts, and
   cancellation-race cases, wired into CI alongside N2.5.
