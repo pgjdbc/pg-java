@@ -27,6 +27,19 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- Testcontainers for the JDBC-layer integration tests (*IT, run only under the
+             integration-tests profile via Failsafe; a plain `mvn test` never touches Docker). -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- An SLF4J binding so test/integration diagnostics are visible instead of
              silently dropped (and to avoid the "no providers" warning). -->
         <dependency>
