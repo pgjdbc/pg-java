@@ -986,13 +986,14 @@ work closes the posture-and-docs gap so "secure by default" is true.
   static-init/constructor proven not to run on rejection (`AuthenticationPluginLoadingTest`,
   `AuthenticationPluginAdapterTest`). Compat keeps URL sourcing for pgjdbc parity, relying on
   the pre-instantiation type check. (unit)
-- [ ] **N2.10** Fix the `FrameReader.next()` integer overflow (analysis-004, F2): a
-  typed frame with length `0x7FFFFFFF` overflows `frameLength = 1 + length` to a
-  negative int, bypassing the short-read guard and allocating a ~2GB array from a 5-byte
-  header. Compute the length as `long` (or reject `length > Integer.MAX_VALUE - 1` up
-  front). This compounds with the unlimited default cap (N2.2) into a 5-byte remote DoS,
-  so land the two together; add a fuzz case at the `0x7FFFFFFF` boundary (the current
-  fuzz test only reaches `0x3FFFFFFF`). (unit)
+- [x] **N2.10** Fixed the `FrameReader.next()` integer overflow (analysis-004, F2).
+  `frameLength` is now computed in `long`, and a typed frame whose total length exceeds
+  `Integer.MAX_VALUE` fails fast with a `ProtocolException` instead of wrapping negative,
+  bypassing the short-read guard, and allocating a ~2 GiB payload from a 5-byte header. Only
+  reachable under `UNLIMITED` (the default 1 GiB cap from N2.2 trips first), so the two
+  hardenings ship together. Tests (`FrameReaderTest`, `FuzzDecodeTest`) cover the `0x7FFFFFFF`
+  typed boundary (rejected), the `0x7FFFFFFE` representable boundary (waits), and the typeless
+  max-length case (not over-rejected), all under an unlimited cap. (unit)
 
 Exit: defaults match the documented promise (or the promise is corrected); the
 credential-provider secret-hygiene regression is closed; the security/TLS matrix and
