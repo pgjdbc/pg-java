@@ -21,12 +21,13 @@ public record FunctionCall(int functionOid, int[] argumentFormatCodes, byte[][] 
         PgWriteBuffer buf = writer.buffer();
         buf.writeInt(functionOid);
 
-        buf.writeShort(argumentFormatCodes.length);
+        buf.writeShort(
+                FrontendMessage.requireShortCount(argumentFormatCodes.length, "FunctionCall argument format code"));
         for (int format : argumentFormatCodes) {
             buf.writeShort(format);
         }
 
-        buf.writeShort(arguments.length);
+        buf.writeShort(FrontendMessage.requireShortCount(arguments.length, "FunctionCall argument"));
         for (byte[] argument : arguments) {
             if (argument == null) {
                 buf.writeInt(-1);

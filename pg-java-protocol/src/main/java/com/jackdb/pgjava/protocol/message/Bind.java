@@ -28,12 +28,12 @@ public record Bind(
         buf.writeCString(portalName);
         buf.writeCString(statementName);
 
-        buf.writeShort(parameterFormatCodes.length);
+        buf.writeShort(FrontendMessage.requireShortCount(parameterFormatCodes.length, "Bind parameter format code"));
         for (int format : parameterFormatCodes) {
             buf.writeShort(format);
         }
 
-        buf.writeShort(parameterValues.length);
+        buf.writeShort(FrontendMessage.requireShortCount(parameterValues.length, "Bind parameter"));
         for (byte[] value : parameterValues) {
             if (value == null) {
                 buf.writeInt(-1);
@@ -43,7 +43,7 @@ public record Bind(
             }
         }
 
-        buf.writeShort(resultFormatCodes.length);
+        buf.writeShort(FrontendMessage.requireShortCount(resultFormatCodes.length, "Bind result format code"));
         for (int format : resultFormatCodes) {
             buf.writeShort(format);
         }

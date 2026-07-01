@@ -17,7 +17,7 @@ public record Parse(String statementName, String sql, int[] parameterTypeOids) i
         PgWriteBuffer buf = writer.buffer();
         buf.writeCString(statementName);
         buf.writeCString(sql);
-        buf.writeShort(parameterTypeOids.length);
+        buf.writeShort(FrontendMessage.requireShortCount(parameterTypeOids.length, "Parse parameter type OID"));
         for (int oid : parameterTypeOids) {
             buf.writeInt(oid);
         }
