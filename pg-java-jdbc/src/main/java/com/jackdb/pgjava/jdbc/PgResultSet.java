@@ -68,6 +68,7 @@ final class PgResultSet implements ResultSet {
     private boolean lastWasNull;
     private int fetchSize;
     private int maxRows;
+    private int maxFieldSize;
 
     // Updatable result set state (C23.16); all null/false until the first update operation.
     private Updatability updatability;
@@ -238,7 +239,11 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public String getString(int columnIndex) throws SQLException {
-        return read(columnIndex, Row::getString);
+        String value = read(columnIndex, Row::getString);
+        if (maxFieldSize > 0 && value != null && value.length() > maxFieldSize) {
+            return value.substring(0, maxFieldSize);
+        }
+        return value;
     }
 
     @Override
@@ -312,7 +317,11 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public byte[] getBytes(int columnIndex) throws SQLException {
-        return read(columnIndex, Row::getBytes);
+        byte[] value = read(columnIndex, Row::getBytes);
+        if (maxFieldSize > 0 && value != null && value.length > maxFieldSize) {
+            return java.util.Arrays.copyOf(value, maxFieldSize);
+        }
+        return value;
     }
 
     @Override
@@ -715,6 +724,11 @@ final class PgResultSet implements ResultSet {
     /** Caps the number of rows {@link #next()} will surface (from {@code Statement.setMaxRows}). */
     void setMaxRows(int rows) {
         this.maxRows = rows;
+    }
+
+    /** Caps the length of String/byte[] column values (from {@code Statement.setMaxFieldSize}); 0 = no limit. */
+    void setMaxFieldSize(int max) {
+        this.maxFieldSize = max;
     }
 
     @Override

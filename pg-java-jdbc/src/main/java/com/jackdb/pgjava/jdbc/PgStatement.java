@@ -142,6 +142,7 @@ public class PgStatement implements Statement {
                     currentResultSet.setFetchSize(fetchSize);
                 }
             }
+            currentResultSet.setMaxFieldSize(maxFieldSize);
             updateCount = -1;
             return true;
         }
