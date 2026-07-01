@@ -26,6 +26,12 @@ class ScalarCodecsTest {
                 .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
+    @SuppressWarnings("unchecked")
+    private String encode(Object value) {
+        Codec<Object> codec = (Codec<Object>) registry.forType(value.getClass());
+        return new String(codec.encodeText(value, context), StandardCharsets.UTF_8);
+    }
+
     @Test
     void decodesIntegerFamily() {
         assertEquals((short) 7, decode(Oids.INT2, "7"));
@@ -75,6 +81,21 @@ class ScalarCodecsTest {
     void decodesInterval() {
         PgInterval interval = (PgInterval) decode(Oids.INTERVAL, "P1Y2M3DT4H5M6S");
         assertEquals(new PgInterval(1, 2, 3, 4, 5, 6, 0), interval);
+    }
+
+    @Test
+    void encodesIntervalAsIso8601() {
+        assertEquals("P1Y2M3DT4H5M6S", encode(new PgInterval(1, 2, 3, 4, 5, 6, 0)));
+        assertEquals("P0Y0M0DT0H0M0S", encode(PgInterval.ZERO));
+        assertEquals("P0Y0M0DT0H0M1.5S", encode(new PgInterval(0, 0, 0, 0, 0, 1, 500_000)));
+        assertEquals("P0Y0M0DT0H0M0.5S", encode(new PgInterval(0, 0, 0, 0, 0, 0, 500_000)));
+        assertEquals("P0Y0M0DT0H0M-1.5S", encode(new PgInterval(0, 0, 0, 0, 0, -1, -500_000)));
+    }
+
+    @Test
+    void intervalEncodeRoundTripsThroughDecode() {
+        PgInterval original = new PgInterval(2, 11, 15, 4, 5, 6, 123_456);
+        assertEquals(original, decode(Oids.INTERVAL, encode(original)));
     }
 
     @Test
