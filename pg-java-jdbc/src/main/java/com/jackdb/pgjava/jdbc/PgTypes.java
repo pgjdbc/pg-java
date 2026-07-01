@@ -126,6 +126,44 @@ final class PgTypes {
         };
     }
 
+    /**
+     * The element type OID for a {@code Connection.createArrayOf} type name (best-effort), accepting
+     * PostgreSQL spellings and common SQL aliases; {@link Oids#UNSPECIFIED} for an unrecognized name.
+     * A leading underscore (the PostgreSQL array-type spelling) is ignored.
+     */
+    static int oidForName(String typeName) {
+        String name = typeName.toLowerCase(java.util.Locale.ROOT).trim();
+        if (name.startsWith("_")) {
+            name = name.substring(1);
+        }
+        return switch (name) {
+            case "bool", "boolean" -> Oids.BOOL;
+            case "bytea" -> Oids.BYTEA;
+            case "char" -> Oids.CHAR;
+            case "name" -> Oids.NAME;
+            case "int2", "smallint" -> Oids.INT2;
+            case "int4", "int", "integer" -> Oids.INT4;
+            case "int8", "bigint" -> Oids.INT8;
+            case "oid" -> Oids.OID;
+            case "text" -> Oids.TEXT;
+            case "bpchar" -> Oids.BPCHAR;
+            case "varchar" -> Oids.VARCHAR;
+            case "float4", "real" -> Oids.FLOAT4;
+            case "float8", "double", "double precision" -> Oids.FLOAT8;
+            case "numeric", "decimal" -> Oids.NUMERIC;
+            case "uuid" -> Oids.UUID;
+            case "json" -> Oids.JSON;
+            case "jsonb" -> Oids.JSONB;
+            case "date" -> Oids.DATE;
+            case "time" -> Oids.TIME;
+            case "timetz" -> Oids.TIMETZ;
+            case "timestamp" -> Oids.TIMESTAMP;
+            case "timestamptz" -> Oids.TIMESTAMPTZ;
+            case "interval" -> Oids.INTERVAL;
+            default -> Oids.UNSPECIFIED;
+        };
+    }
+
     /** The Java class name reported for a type OID (for {@code getColumnClassName}). */
     static String className(int oid) {
         return switch (sqlType(oid)) {

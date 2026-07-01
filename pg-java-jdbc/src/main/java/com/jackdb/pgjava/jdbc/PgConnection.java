@@ -449,7 +449,10 @@ public final class PgConnection implements Connection {
 
     @Override
     public Array createArrayOf(String typeName, Object[] elements) throws SQLException {
-        throw new SQLFeatureNotSupportedException("createArrayOf is not supported");
+        if (elements == null) {
+            throw new SQLException("createArrayOf elements must not be null");
+        }
+        return new PgArray(PgArray.toList(elements), PgTypes.oidForName(typeName));
     }
 
     @Override

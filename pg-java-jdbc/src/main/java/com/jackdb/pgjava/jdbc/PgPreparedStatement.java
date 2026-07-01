@@ -202,6 +202,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case java.sql.SQLXML x -> x.getString();
             case Reader r -> readAll(r);
             case InputStream in -> readAll(in);
+            case Array a -> convertList(arrayToList(a));
+            case List<?> l -> convertList(l);
             default -> value;
         };
     }
@@ -463,7 +465,33 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setArray(int parameterIndex, Array x) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setArray is not supported");
+        if (x == null) {
+            bind(parameterIndex, null);
+            return;
+        }
+        bind(parameterIndex, convertList(arrayToList(x)));
+    }
+
+    /** Extracts the (possibly nested) element list from a JDBC array for binding. */
+    private static List<?> arrayToList(Array array) throws SQLException {
+        if (array instanceof PgArray pgArray) {
+            return pgArray.elements();
+        }
+        Object javaArray = array.getArray();
+        if (javaArray instanceof Object[] elements) {
+            return PgArray.toList(elements);
+        }
+        throw new SQLFeatureNotSupportedException(
+                "setArray does not support arrays with a primitive base type: " + javaArray.getClass());
+    }
+
+    /** Recursively converts JDBC element types (Date/Time/...) to the Java objects the codecs expect. */
+    private static List<Object> convertList(List<?> list) throws SQLException {
+        List<Object> out = new ArrayList<>(list.size());
+        for (Object element : list) {
+            out.add(element instanceof List<?> nested ? convertList(nested) : convert(element));
+        }
+        return out;
     }
 
     @Override

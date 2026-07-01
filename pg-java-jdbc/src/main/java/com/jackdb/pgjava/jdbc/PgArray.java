@@ -4,6 +4,7 @@ import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +22,20 @@ final class PgArray implements Array {
     PgArray(List<?> elements, int elementOid) {
         this.elements = elements;
         this.elementOid = elementOid;
+    }
+
+    /** The backing (possibly nested) element list, for binding this array as a parameter. */
+    List<?> elements() {
+        return elements;
+    }
+
+    /** Converts a (possibly nested) Java {@code Object[]} into the nested-list form arrays bind as. */
+    static List<Object> toList(Object[] array) {
+        List<Object> out = new ArrayList<>(array.length);
+        for (Object element : array) {
+            out.add(element instanceof Object[] nested ? toList(nested) : element);
+        }
+        return out;
     }
 
     @Override
