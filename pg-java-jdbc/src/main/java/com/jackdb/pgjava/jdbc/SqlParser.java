@@ -290,8 +290,15 @@ public final class SqlParser {
                 bodyStart = skipCallKeyword(sql, bodyStart, end);
             }
             default -> {
-                // Unknown clause: emit the body unchanged.
-                prefix = "";
+                if (keyword.startsWith("?")) {
+                    // A stored-procedure call with a return value written with spaces, e.g.
+                    // "{? = call f(...)}": the keyword reader stopped at the space after '?'.
+                    prefix = "SELECT * FROM ";
+                    bodyStart = skipReturnAndCall(sql, bodyStart, end);
+                } else {
+                    // An unrecognized escape is a client error, not something to rewrite silently.
+                    throw new IllegalArgumentException("unsupported JDBC escape clause: {" + keyword + " ...}");
+                }
             }
         }
 
@@ -301,6 +308,18 @@ public final class SqlParser {
                 .append(fn ? translateFn(body.toString()) : body.toString())
                 .append(suffix);
         return after < end ? after + 1 : end; // consume the closing '}'
+    }
+
+    /** Skips a leading {@code =} return marker (the {@code ?} was already consumed) and the {@code call}. */
+    private static int skipReturnAndCall(String sql, int i, int end) {
+        int j = i;
+        if (j < end && sql.charAt(j) == '=') {
+            j++;
+            while (j < end && Character.isWhitespace(sql.charAt(j))) {
+                j++;
+            }
+        }
+        return skipCallKeyword(sql, j, end);
     }
 
     /** Skips a leading {@code call} keyword (and any {@code ? =} return marker handled by the caller). */
