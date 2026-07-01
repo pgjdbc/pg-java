@@ -2,6 +2,7 @@ package com.jackdb.pgjava.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -147,6 +148,19 @@ class SqlParserTest {
         ParsedSql p = parse("{call my_proc(?)}");
         assertEquals("SELECT * FROM my_proc($1)", p.nativeSql());
         assertEquals(1, p.parameterCount());
+    }
+
+    @Test
+    void expandsReturnValueCallEscapeWithSpaces() {
+        assertEquals("SELECT * FROM f($1)", parse("{? = call f(?)}").nativeSql());
+        assertEquals("SELECT * FROM f($1)", parse("{?= call f(?)}").nativeSql());
+        assertEquals("SELECT * FROM f($1)", parse("{?=call f(?)}").nativeSql());
+    }
+
+    @Test
+    void rejectsUnknownEscapeClause() {
+        assertThrows(IllegalArgumentException.class, () -> parse("select {bogus 5}"));
+        assertThrows(IllegalArgumentException.class, () -> parse("select {limit 5}"));
     }
 
     @Test
