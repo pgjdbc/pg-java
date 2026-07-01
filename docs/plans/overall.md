@@ -814,13 +814,14 @@ milestone in the plan.
 - [x] **N1.1** Resolve H1 (pull stream auto-close on full drain): release the
   connection on the terminal row, or correct ADR-0005 + the Javadoc to require explicit
   `close()`. Make code and docs agree. (sharpest gap)
-- [ ] **N1.2** Resolve H2: enforce JDBC `setQueryTimeout`/`setNetworkTimeout`/
-  `maxFieldSize` via core's out-of-band timeout, or document as unsupported. Never
-  silently ignore. **Done:** `maxFieldSize` truncates String/byte[] result values
+- [x] **N1.2** Resolve H2: JDBC `setQueryTimeout`/`setNetworkTimeout`/`maxFieldSize` are now
+  enforced, not silently ignored. `maxFieldSize` truncates String/byte[] result values
   (`PgResultSet`, unit-tested); `setNetworkTimeout` applies to the socket via the new
-  `Transport.setReadTimeout` (IT-verified by `NetworkTimeoutIT`). **Remaining:** thread the
-  per-statement `setQueryTimeout` into core's out-of-band cancel (a `CoreConnection` override
-  read by `withQueryTimeout`, applied at the JDBC execute sites).
+  `Transport.setReadTimeout` (`NetworkTimeoutIT`); and `setQueryTimeout` threads a per-execute
+  override into core's out-of-band cancel (`CoreConnection`/`withQueryTimeout`, applied at the
+  JDBC execute sites), verified by `QueryTimeoutIT` (a streamed query is cancelled with SQLSTATE
+  57014). The client query timer's arm-after-prime limitation is unchanged (documented on the
+  core `CancellationTimeoutIT`).
 - [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
