@@ -412,7 +412,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     }
 
     /** Reads exactly (up to) {@code length} bytes from {@code in}, rejecting an out-of-range length. */
-    private static byte[] readN(InputStream in, long length) throws SQLException {
+    static byte[] readN(InputStream in, long length) throws SQLException {
         int n = checkedLength(length);
         try {
             return in.readNBytes(n);
@@ -422,7 +422,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     }
 
     /** Reads exactly (up to) {@code length} characters from {@code reader}, rejecting a bad length. */
-    private static String readN(Reader reader, long length) throws SQLException {
+    static String readN(Reader reader, long length) throws SQLException {
         int n = checkedLength(length);
         char[] buffer = new char[Math.min(n, 8192)];
         StringBuilder out = new StringBuilder(Math.min(n, 8192));
@@ -446,7 +446,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
      * Narrows a stream/LOB length to an {@code int}, rejecting a negative length or one larger than
      * {@link Integer#MAX_VALUE}, since the value is materialized into a single Java array/string.
      */
-    private static int checkedLength(long length) throws SQLException {
+    static int checkedLength(long length) throws SQLException {
         if (length < 0 || length > Integer.MAX_VALUE) {
             throw new SQLException(
                     "parameter length " + length + " is out of the supported range (0.." + Integer.MAX_VALUE + ")");
