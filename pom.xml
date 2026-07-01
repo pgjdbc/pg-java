@@ -256,6 +256,36 @@
                             <goal>report</goal>
                         </goals>
                     </execution>
+                    <!-- Coverage gate (C24.4/N1.9): fail the build if a module's unit coverage
+                         regresses below a modest floor. Set as a per-BUNDLE tripwire well under
+                         the current weakest module, not an aspirational bar; raise as coverage
+                         grows. Runs at verify against the test-phase jacoco.exec (no Docker). -->
+                    <execution>
+                        <id>jacoco-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.20</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.20</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
         </plugins>

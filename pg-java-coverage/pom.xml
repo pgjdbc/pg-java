@@ -54,6 +54,12 @@
                         <id>jacoco-report</id>
                         <phase>none</phase>
                     </execution>
+                    <!-- No classes or jacoco.exec here, so the inherited coverage gate has
+                         nothing to check; disable it explicitly (N1.9). -->
+                    <execution>
+                        <id>jacoco-check</id>
+                        <phase>none</phase>
+                    </execution>
 
                     <!-- The combined report: target/site/jacoco-aggregate/index.html. Bound to
                          the test phase so a plain `mvn test` produces it after every module has
