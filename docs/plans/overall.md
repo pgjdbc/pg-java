@@ -268,6 +268,11 @@ rs.close();   // or auto-closed when fully drained
 - **`require_auth`-style policy:** require or reject specific authentication
   methods (e.g. forbid cleartext/MD5). MD5 is supported but documented as
   deprecated by the server; the knob lets deployments refuse it.
+- **Status note (analysis-004):** the individual knobs above are implemented
+  correctly, but the shipped **default is `sslmode=prefer` with a non-validating trust
+  manager and silent plaintext fallback**, and cleartext auth is not gated on TLS -- so
+  "secure by default" is not yet true. Reconciling the default (or this ADR's language)
+  is tracked under N2.1; the TLS gate for cleartext/bearer-token auth under N2.9.
 
 ### ADR-0010: Secret-handling boundary
 
@@ -464,13 +469,19 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   `Close`, `Sync`, `Flush`. (unit)
 - [x] **C2.12** Frontend `CopyData`, `CopyDone`, `CopyFail`, `FunctionCall`,
   `Terminate`. (unit)
-- [x] **C2.13** Golden round-trip tests against ground-truth fixtures (ADR-0003).
-  (unit)
+- [x] **C2.13** Golden round-trip tests against golden fixtures (ADR-0003). The
+  fixtures are currently **spec-derived** (hand-built from the protocol message-format
+  spec, encoder-independent), not yet captured from libpq/Wireshark; the capture-based
+  ground-truth corpus remains aspirational (analysis-004). (unit)
 - [x] **C2.14** Establish the **wire-compatibility corpus** as a named, structured
   test resource (not scattered one-offs): startup/auth, TLS negotiation, simple
   query, extended query, COPY, error, malformed-length, and both protocol 3.0 and
   3.2 fixtures (plus PgBouncer/proxy captures where feasible). Subsequent phases
   add to this corpus rather than inventing local fixtures. (unit)
+  Status (analysis-004): the structured corpus exists (14 fixtures, manifest-driven)
+  and covers startup/auth (3.0+3.2), SSL negotiation, simple query, error, and
+  malformed-length, but **extended-query, COPY, and SASL fixture categories are not
+  yet present** and there are no proxy captures.
 
 ## Phase 3 -- Sans-I/O codec facade (pg-java-protocol)
 
@@ -540,6 +551,10 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
   negative cases as tests (hostname mismatch, expired/untrusted cert). (it)
 - [x] **C7.3** Trust material: system store vs CA file, mutual TLS, CRL, SNI, TLS
   min/max version, custom `SSLContext`/`SSLSocketFactory`. (unit + it)
+  Coverage gap (analysis-004): the code is complete, but mutual TLS, CRL, SNI
+  toggling, TLS min/max pinning, and the custom-context hook currently have **no
+  automated tests of either kind** -- only CA-file trust and hostname verification are
+  exercised. Tests pending.
 - [x] **C7.4** Direct TLS (`sslnegotiation=direct`, PG17+), gated to require+.
   (it)
 - [x] **C7.5** Capture `tls-server-end-point` channel-binding data. (unit + it)
@@ -623,6 +638,13 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C12.2** prepareThreshold + cache (search_path-sensitive key, memory
   budget, disable mode, unnamed path); transparent re-prepare on 0A000. (epic)
   (unit + it)
+  Correction (analysis-004): two sub-claims do not hold as written. (1) The
+  search_path key component is **inert** -- it reads `runtimeParameters["search_path"]`,
+  but the server does not report `search_path` via `ParameterStatus` and `setSearchPath`
+  never updates the map, so the same SQL under a changed `search_path` reuses the cached
+  plan and can resolve the wrong schema (F6). (2) The "memory budget" is an
+  **entry-count LRU cap, not a byte budget**. The 0A000 re-prepare and search_path keying
+  are also untested. Fix or re-scope both before relying on the ADR-0012 guarantee.
 
 ## Phase 13 -- Transactions and session state (pg-java-core)
 
@@ -678,15 +700,26 @@ driver exists after the first few items; later slices are post-MVP.
   background delivery only on a connection the app dedicates to listening, via a
   virtual-thread reader, with the single-threaded-per-use conflict spelled out;
   deliver via the event SPI. (epic) (unit + it)
+  Coverage gap (analysis-004): polling delivery is tested, but the **background
+  virtual-thread listener has no automated tests**. It also does not currently mark the
+  connection busy, so a query issued on the owner thread while the listener runs can
+  read the socket concurrently (F10); tests + a busy/stop guard pending.
 
 ## Phase 19 -- Large objects (pg-java-core, deferrable)
 
 - [x] **C19.1** `lo_*` fastpath API. (unit + it)
+  Coverage gap (analysis-004): the API is implemented but has **no automated tests of
+  either kind**. Tests pending.
 
 ## Phase 20 -- Multi-host and failover (pg-java-core)
 
 - [x] **C20.1** Multi-host connect, `targetServerType` (primary/secondary/any),
   load balancing, failover on connect. (it)
+  Coverage gap (analysis-004): connect-failover is covered by a unit test over a
+  loopback server, but `targetServerType` selection and load balancing have **no
+  integration test** despite the `(it)` tag. Note also that out-of-band cancel /
+  query-timeout currently target `config.firstHost()`, not the host actually connected,
+  so they no-op under multi-host (F7); fix + IT pending.
 
 ## Phase 21 -- Replication (pg-java-core, advanced/optional)
 
@@ -696,8 +729,11 @@ driver exists after the first few items; later slices are post-MVP.
 
 ## Phase 22 -- Observability, resilience, core modularization (pg-java-core)
 
-- [x] **C22.1** SLF4J-API logging across connect/auth/query/error; secrets never
-  logged; URLs redacted. (unit)
+- [x] **C22.1** SLF4J-API logging; secrets never logged; URLs redacted. (unit)
+  Accuracy note (analysis-004): logging is currently only ~3 debug lines (connect
+  success/failure and mark-broken), **not "across connect/auth/query/error"** as the
+  item originally read. The secret-redaction half is real and unit-tested; broader
+  log-site coverage is still to do.
 - [ ] **C22.2** Tracing/metrics adapters over the event SPI (optional side
   modules). (unit)
 - [ ] **C22.3** Failure-injection/resilience tests; protocol-violation and
@@ -723,8 +759,15 @@ production features; advanced items are explicitly later.
 - [x] **C23.5** Simple `DataSource` (returns plain connections; no pool): JDBC
   users expect a `DataSource` early, often before advanced metadata.
   `ConnectionPoolDataSource`/`XADataSource` stay later (C23.16). [MVP] (unit + it)
-- [x] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, multiple results,
-  update counts, fetch size, max rows, escape processing. (unit + it)
+  Coverage gap (analysis-004): `PgSimpleDataSource` exists but **no test ever obtains a
+  connection from it** (only the connection-free conformance matrix references it). A
+  functional test is pending.
+- [x] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, update counts, fetch
+  size, max rows, escape processing. (unit + it)
+  Correction (analysis-004): **multiple result sets are NOT implemented** --
+  `getMoreResults` hardcodes `return false` and only the first result of a
+  multi-statement execution is exposed. Multiple result sets are deferred to N3.4 (see
+  `docs/follow-up.md`); the earlier "multiple results" wording here was inaccurate.
 - [x] **C23.7** Forward-only `ResultSet` + `ResultSetMetaData`: getXxx, wasNull,
   conversions, single-value streams (`getBinaryStream`/`getCharacterStream`).
   (unit + it)
@@ -740,6 +783,9 @@ production features; advanced items are explicitly later.
   info). (unit + it)
 - [x] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
   once C11.4 lands). (unit + it)
+  Coverage gap (analysis-004): `addBatch`/`executeBatch` are implemented (one
+  round-trip per entry) but have **no automated tests of either kind**. Tests pending;
+  pipelined rewrite tracked under N5.2.
 - [x] **C23.14** `module-info.java` (requires `java.sql`). (unit)
 - [ ] **C23.15** JDBC compliance / conformance suite **with a triage matrix**
   classifying every feature as: fully supported / supported-with-limitation /
@@ -822,6 +868,13 @@ milestone in the plan.
   JDBC execute sites), verified by `QueryTimeoutIT` (a streamed query is cancelled with SQLSTATE
   57014). The client query timer's arm-after-prime limitation is unchanged (documented on the
   core `CancellationTimeoutIT`).
+  Caveat sharpened (analysis-004, F8): the arm-after-prime limitation is worse than a
+  corner case. The timer is scheduled only after `prime()` returns the first server
+  flush, so an extended-protocol slow query (e.g. `SELECT pg_sleep(3600)`) blocks in
+  `prime()` with no timer armed, and non-row commands (UPDATE/DELETE/DDL) that finish
+  during prime are never covered at all -- i.e. `setQueryTimeout` typically does NOT
+  fire for the case it exists for. Arm the timer before sending the request. (Also note
+  F7: the cancel this rides on targets `firstHost()`, so it no-ops under multi-host.)
 - [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
@@ -833,6 +886,10 @@ milestone in the plan.
   under N5.7 (P11).
 - [ ] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix across
   `pg.it.image` = postgres 14/15/16/17/18 + the PgBouncer transaction-pooling job.
+  Current state (analysis-004): the full suite, including the Testcontainers
+  integration tests under `-Pintegration-tests`, is run **locally** and is green; there
+  is no hosted CI yet (intentional for now). This item covers automating that run so
+  regressions are caught without a manual local pass.
 - [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
   `-Djdk.tracePinnedThreads`). Verifies the central architectural differentiator.
 - [ ] **N1.8** Make the ASCII-only policy a real gate (Spotless step or CI grep), not
@@ -896,6 +953,13 @@ work closes the posture-and-docs gap so "secure by default" is true.
   constructor; document the property as trusted-equivalent-to-code. Also document/enforce
   that a bearer-token provider must reject a non-TLS connection (`context.isTls()`), which
   compounds the weak default posture (N2.1). (unit)
+- [ ] **N2.10** Fix the `FrameReader.next()` integer overflow (analysis-004, F2): a
+  typed frame with length `0x7FFFFFFF` overflows `frameLength = 1 + length` to a
+  negative int, bypassing the short-read guard and allocating a ~2GB array from a 5-byte
+  header. Compute the length as `long` (or reject `length > Integer.MAX_VALUE - 1` up
+  front). This compounds with the unlimited default cap (N2.2) into a 5-byte remote DoS,
+  so land the two together; add a fuzz case at the `0x7FFFFFFF` boundary (the current
+  fuzz test only reaches `0x3FFFFFFF`). (unit)
 
 Exit: defaults match the documented promise (or the promise is corrected); the
 credential-provider secret-hygiene regression is closed; the security/TLS matrix and
@@ -1080,6 +1144,14 @@ Deferred breadth; none on the critical path to "best for mainstream use."
 - [ ] **N8.2** Advanced JDBC (C23.16): scrollable/updatable result sets, deeper
   `XADataSource`/`ConnectionPoolDataSource`, `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`,
   full `CallableStatement`.
+  Correctness item pulled forward (analysis-004, F11): `PgXAResource` currently ignores
+  the xid -- `start`/`end` do not associate it, `prepare`/`commit`/`rollback` act on
+  whatever local transaction is open, and a mismatched or unknown xid is not rejected, so
+  a transaction manager can commit/prepare the wrong work with no error. `recover()` also
+  omits a `current_database()` filter and every failure maps to `XAER_RMERR` (breaking
+  TM recovery of completed xids). Track the xid, reject mismatches with
+  `XAER_NOTA`/`XAER_PROTO`, and map "unknown gid" to `XAER_NOTA`. This is a shipped-code
+  bug, not just deferred breadth -- prioritize ahead of the rest of N8.2.
 - [ ] **N8.3** LOB-style single-large-value streaming (ADR-0005/0008 open question).
 - [ ] **N8.4** GSSAPI/Kerberos/SSPI/OAUTHBEARER auth (currently out of scope; revisit
   on demand).
