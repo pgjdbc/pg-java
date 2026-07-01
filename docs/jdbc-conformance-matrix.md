@@ -1,0 +1,112 @@
+# pg-java JDBC conformance / triage matrix (C23.15 / N3.5)
+
+A feature-by-feature classification of the `pg-java-jdbc` layer against the JDBC 4.x
+contract, grounded in the code. It is the C23.15 deliverable: it tells a migrating user
+exactly what is supported, limited, deliberately unsupported, deferred, or not applicable
+to PostgreSQL.
+
+The SQL-executing half of a conformance suite (assertions that run statements against a
+live server and inspect results/metadata) is covered by the JDBC integration tests under
+**N3.6**; this document plus `JdbcConformanceMatrixTest` pin the classification itself so it
+cannot silently drift. Deliberately-unsupported methods throw
+`SQLFeatureNotSupportedException` (never a silent no-op), so the unsupported set is
+greppable in the source.
+
+## Legend
+
+- **FULL** -- supported and unit- and/or integration-tested.
+- **LIMITED** -- supported with a documented limitation.
+- **UNSUPPORTED** -- deliberately unsupported; throws `SQLFeatureNotSupportedException`.
+- **DEFERRED** -- planned; not yet implemented (milestone noted).
+- **N/A** -- not applicable to PostgreSQL / this driver's design.
+
+## Driver, DataSource
+
+| Feature | Status | Notes (file:line) |
+| --- | --- | --- |
+| `Driver` connect / `acceptsURL` / `getPropertyInfo` | FULL | `PgDriver` (C23.3); `authenticationPluginClassName` supported (N4.5) |
+| `DataSource` (plain) | FULL | `PgSimpleDataSource` (C23.5) |
+| `ConnectionPoolDataSource` | FULL | `PgConnectionPoolDataSource` / `PgPooledConnection` |
+| `XADataSource` / 2PC | FULL | `PgXADataSource` / `PgXAResource` over `PREPARE TRANSACTION` |
+| `getParentLogger()` | UNSUPPORTED | logging is SLF4J, not JUL (`PgDriver.java:243`, `PgSimpleDataSource.java:169`) |
+
+## Connection
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| autocommit, isolation, read-only, `isValid`, warnings, `unwrap` | FULL | C23.4 |
+| holdability (both `HOLD_CURSORS_OVER_COMMIT` / `CLOSE_CURSORS_AT_COMMIT`) | FULL | validated in `PgConnection` |
+| savepoints | FULL | C23.11 |
+| `nativeSQL` / escape processing | FULL | `SqlParser` (`{fn ...}`, `{call ...}`, date/time literals, outer joins) |
+| `createArrayOf` | DEFERRED (N3.6) | array *input* binding; read-side works. See `docs/follow-up.md` |
+| custom type maps (`get/setTypeMap`) | UNSUPPORTED | `PgConnection.java:427` |
+| `setNetworkTimeout` enforcement | DEFERRED (N1.2) | stored; not yet enforced |
+
+## Statement / PreparedStatement
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| execute / update / large-update, fetch size, max rows, escape processing | FULL | C23.6 |
+| `PreparedStatement` + `ParameterMetaData` | FULL | C23.8 |
+| generated keys (`RETURNING` rewrite; by column name) | FULL | C23.11 + N3.7 |
+| generated keys by column *index* | LIMITED / DEFERRED (N3.6) | falls back to `RETURNING *` (all columns); narrowing deferred |
+| `setNull` / `setObject(targetSqlType)` typing | FULL | type propagated via core `TypedNull` (N3.4) |
+| binary parameter binding | LIMITED | parameters sent as text; result columns can be binary (N3.2) |
+| `setArray` | DEFERRED (N3.6) | see `docs/follow-up.md` |
+| `setRef` | UNSUPPORTED | `PgPreparedStatement.java:477` |
+| `setRowId` | N/A | PostgreSQL has no ROWID (`PgPreparedStatement.java:558`) |
+| `setSQLXML` / stream setters | LIMITED | supported; large values bounded (> 2GB rejected, N3.7) |
+| `setQueryTimeout` / `setMaxFieldSize` enforcement | DEFERRED (N1.2) | stored; not yet enforced |
+| multiple result sets (`getMoreResults`) | DEFERRED (N3.6) | only the first result is surfaced; see `docs/follow-up.md` |
+| named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.java:480` |
+| batch execution | FULL (non-pipelined) | C23.13; pipelining is N5.2 |
+
+## CallableStatement
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| `{call fn(...)}` as `SELECT * FROM fn(...)`, positional OUT via result columns | FULL | C23.16 |
+| `CALL` procedures (`escapeSyntaxCallMode=call`) + INOUT | DEFERRED (N3.6) | needs config + live server; see `docs/follow-up.md` |
+| name-bound parameters | UNSUPPORTED | positional only (`PgCallableStatement`) |
+
+## ResultSet
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| forward-only, `getXxx`, `wasNull`, conversions | FULL | C23.7 |
+| numeric getter overflow detection | FULL | `getByte`/`getShort` reject out-of-range (N3.7) |
+| binary column decoding | FULL | stable scalars decode binary (N3.2) |
+| single-value streams (`getBinaryStream`/`getCharacterStream`) | FULL | C23.7 |
+| `TYPE_SCROLL_INSENSITIVE` (scrollable) | FULL | `MaterializedResultStream` |
+| `CONCUR_UPDATABLE` | LIMITED | requires a primary key; else `SQLFeatureNotSupportedException` (`PgResultSet.java:970`) |
+| forward-only scroll ops (`isLast`, `absolute`, non-`FETCH_FORWARD`) | UNSUPPORTED | `PgResultSet.java:684,731,786` |
+| `refreshRow` / named cursor | UNSUPPORTED | `PgResultSet.java:639` |
+| `TYPE_SCROLL_SENSITIVE` | N/A | PostgreSQL has no sensitive cursors; downgraded to insensitive |
+
+## Types (read side)
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| scalars, temporal, uuid, json/jsonb, network types | FULL | Phase 10 |
+| `Array` (read) | FULL | `PgArray`; `Array.getResultSet` UNSUPPORTED (`PgArray.java:90-105`) |
+| `Blob` / `Clob` / `SQLXML` / `Struct` (read) | FULL | C23.16 |
+| arrays / ranges / interval as *parameters* | FULL | element-OID-keyed codec resolution (N3.1) |
+
+## DatabaseMetaData
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| identifiers, capabilities, type info | FULL | C23.12 |
+| catalog queries (tables/columns/keys/indexes/procedures/functions/UDTs) | FULL | real `pg_catalog` queries (N3.3) |
+| secondary catalog methods (procedure columns, privileges, attributes, ...) | DEFERRED | return shaped-empty results (N3.3) |
+| `getDriverName()` pgjdbc-shaped | DEFERRED (N4.2) | dialect autodetection |
+
+## Notes on verification
+
+- **Locally pinned** (`JdbcConformanceMatrixTest`, no server): the connection-free
+  UNSUPPORTED methods -- `PgArray.getResultSet`, `PgDriver.getParentLogger`,
+  `PgSimpleDataSource.getParentLogger`.
+- **Under N3.6** (live server): SQL-executing conformance assertions -- CallableStatement
+  round-trips, scrollable/updatable result sets over real rows, `Blob`/`Clob`/`SQLXML`
+  read-back, generated keys end-to-end, and the binary result-format wire-compat edge
+  values (N3.2).

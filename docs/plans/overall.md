@@ -935,7 +935,13 @@ unmodified on the JDBC layer.
   auto-release contract change), `CALL`-procedure form + INOUT (needs `escapeSyntaxCallMode`
   and a live server), and generated-keys-by-column-index (needs result projection). None is a
   small, safe, locally-verifiable change, so they ride with the JDBC integration suite (N3.6).
-- [ ] **N3.5** JDBC conformance / triage suite (C23.15).
+- [x] **N3.5** JDBC conformance / triage suite (C23.15). The triage matrix
+  (`docs/jdbc-conformance-matrix.md`) classifies every JDBC feature area (full / limited /
+  deliberately-unsupported / deferred / N/A) grounded in code (the ~17
+  `SQLFeatureNotSupportedException` throw-sites and the declared-supported areas), and
+  `JdbcConformanceMatrixTest` pins the connection-free unsupported methods so the
+  classification cannot silently drift. The SQL-executing conformance assertions ride with
+  the JDBC integration suite (N3.6).
 - [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
   suite is almost entirely core-level).
 - [x] **N3.7** JDBC contract correctness (analysis-002): the result set now drains/closes
