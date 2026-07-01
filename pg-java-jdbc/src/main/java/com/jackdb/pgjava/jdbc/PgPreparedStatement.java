@@ -323,12 +323,16 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setObject(int parameterIndex, Object x, int targetSqlType) throws SQLException {
+        if (x == null) {
+            setNull(parameterIndex, targetSqlType); // carry the declared type onto the NULL
+            return;
+        }
         bind(parameterIndex, convert(x));
     }
 
     @Override
     public void setObject(int parameterIndex, Object x, int targetSqlType, int scaleOrLength) throws SQLException {
-        bind(parameterIndex, convert(x));
+        setObject(parameterIndex, x, targetSqlType);
     }
 
     @Override
