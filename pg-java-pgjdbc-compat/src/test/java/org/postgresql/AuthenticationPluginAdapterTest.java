@@ -2,6 +2,7 @@ package org.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import com.jackdb.pgjava.core.auth.AuthenticationContext;
 import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PgPropertyMappings.Support;
 import org.postgresql.plugin.AuthenticationPlugin;
@@ -64,6 +66,23 @@ class AuthenticationPluginAdapterTest {
         public NotAPlugin() {}
     }
 
+    /** Flipped only if {@link Gadget}'s static initializer or constructor ever runs. */
+    static final AtomicBoolean GADGET_RAN = new AtomicBoolean(false);
+
+    /**
+     * A class implementing neither seam whose static initializer and constructor both flip
+     * {@link #GADGET_RAN}. The loader must reject it on the type check before either runs.
+     */
+    public static final class Gadget {
+        static {
+            GADGET_RAN.set(true);
+        }
+
+        public Gadget() {
+            GADGET_RAN.set(true);
+        }
+    }
+
     @Test
     void adaptsPgjdbcPluginAndReturnsItsSecret() throws SQLException {
         AuthenticationProvider provider = AuthenticationPlugins.load(RecordingPlugin.class.getName());
@@ -110,6 +129,14 @@ class AuthenticationPluginAdapterTest {
     void classImplementingNeitherInterfaceIsRejected() {
         SQLException e = assertThrows(SQLException.class, () -> AuthenticationPlugins.load(NotAPlugin.class.getName()));
         assertTrue(e.getMessage().contains("implements neither"), e.getMessage());
+    }
+
+    @Test
+    void nonPluginClassIsNotInstantiated() {
+        GADGET_RAN.set(false);
+        SQLException e = assertThrows(SQLException.class, () -> AuthenticationPlugins.load(Gadget.class.getName()));
+        assertTrue(e.getMessage().contains("implements neither"), e.getMessage());
+        assertFalse(GADGET_RAN.get(), "the gadget's static initializer/constructor must not run");
     }
 
     @Test
