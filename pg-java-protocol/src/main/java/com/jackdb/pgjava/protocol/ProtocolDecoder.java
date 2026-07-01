@@ -74,6 +74,41 @@ public final class ProtocolDecoder {
     /** Dispatches a single framed backend message to its decoder by type byte. */
     public static BackendMessage decode(Frame frame) {
         PgReadBuffer payload = frame.payloadReader();
+        BackendMessage message = decodeBody(frame, payload);
+        // Strict trailing-byte policy for fixed-shape messages (ADR-0004, principle
+        // #7): the empty-bodied messages and ReadyForQuery have a length the protocol
+        // fixes exactly, with no room for a variable tail. Bytes left over after they
+        // decode mean a corrupt/hostile server or a frame desync, so fail fast rather
+        // than silently discard them. Variable-shape messages stay lenient so a future
+        // protocol minor version may append fields without breaking this decoder.
+        if (isFixedShape(frame.type()) && payload.hasRemaining()) {
+            throw new ProtocolException("unexpected " + payload.remaining()
+                    + " trailing byte(s) after fixed-shape backend message 0x"
+                    + Integer.toHexString(frame.type() & 0xFF));
+        }
+        return message;
+    }
+
+    /**
+     * Whether the given backend message type has a protocol-fixed length with no
+     * variable tail (the empty-bodied control messages and the single-byte
+     * {@code ReadyForQuery}), for which trailing payload bytes are rejected.
+     */
+    private static boolean isFixedShape(byte type) {
+        return switch (type) {
+            case MessageType.Backend.NO_DATA,
+                    MessageType.Backend.PARSE_COMPLETE,
+                    MessageType.Backend.BIND_COMPLETE,
+                    MessageType.Backend.CLOSE_COMPLETE,
+                    MessageType.Backend.COPY_DONE,
+                    MessageType.Backend.EMPTY_QUERY_RESPONSE,
+                    MessageType.Backend.PORTAL_SUSPENDED,
+                    MessageType.Backend.READY_FOR_QUERY -> true;
+            default -> false;
+        };
+    }
+
+    private static BackendMessage decodeBody(Frame frame, PgReadBuffer payload) {
         return switch (frame.type()) {
             case MessageType.Backend.AUTHENTICATION -> AuthenticationRequest.decode(payload);
             case MessageType.Backend.ERROR_RESPONSE -> ErrorResponse.decode(payload);
