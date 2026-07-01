@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core.codec;
 
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 
@@ -61,5 +62,38 @@ public abstract class AbstractCodec<T> implements Codec<T> {
     /** Converts a wire slice to a String in the session encoding. */
     protected static String asText(ByteSlice value, CodecContext context) {
         return new String(value.array(), value.offset(), value.length(), context.encoding());
+    }
+
+    /** Reads a big-endian 16-bit binary value, requiring exactly two bytes. */
+    protected static short binaryInt16(ByteSlice value) {
+        requireBinaryLength(value, 2);
+        return (short) (((value.at(0) & 0xFF) << 8) | (value.at(1) & 0xFF));
+    }
+
+    /** Reads a big-endian 32-bit binary value, requiring exactly four bytes. */
+    protected static int binaryInt32(ByteSlice value) {
+        requireBinaryLength(value, 4);
+        return ((value.at(0) & 0xFF) << 24)
+                | ((value.at(1) & 0xFF) << 16)
+                | ((value.at(2) & 0xFF) << 8)
+                | (value.at(3) & 0xFF);
+    }
+
+    /** Reads a big-endian 64-bit binary value, requiring exactly eight bytes. */
+    protected static long binaryInt64(ByteSlice value) {
+        requireBinaryLength(value, 8);
+        long result = 0;
+        for (int i = 0; i < 8; i++) {
+            result = (result << 8) | (value.at(i) & 0xFF);
+        }
+        return result;
+    }
+
+    /** Rejects a binary value whose length does not match the fixed-width type's size. */
+    protected static void requireBinaryLength(ByteSlice value, int expected) {
+        if (value.length() != expected) {
+            throw new PgException(
+                    "expected " + expected + " bytes for a fixed-width binary value, got " + value.length());
+        }
     }
 }

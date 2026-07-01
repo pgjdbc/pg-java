@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.util.function.Function;
 
@@ -51,6 +52,12 @@ final class ScalarCodecs {
         }
 
         @Override
+        protected Boolean decodeBinary(ByteSlice value, CodecContext context) {
+            requireBinaryLength(value, 1);
+            return value.at(0) != 0;
+        }
+
+        @Override
         protected String encodeAsText(Boolean value, CodecContext context) {
             return value ? "t" : "f";
         }
@@ -65,6 +72,11 @@ final class ScalarCodecs {
         protected Short decodeText(String text, CodecContext context) {
             return parse("int2", text, Short::valueOf);
         }
+
+        @Override
+        protected Short decodeBinary(ByteSlice value, CodecContext context) {
+            return binaryInt16(value);
+        }
     }
 
     static final class Int4Codec extends AbstractCodec<Integer> {
@@ -76,6 +88,11 @@ final class ScalarCodecs {
         protected Integer decodeText(String text, CodecContext context) {
             return parse("int4", text, Integer::valueOf);
         }
+
+        @Override
+        protected Integer decodeBinary(ByteSlice value, CodecContext context) {
+            return binaryInt32(value);
+        }
     }
 
     static final class Int8Codec extends AbstractCodec<Long> {
@@ -86,6 +103,11 @@ final class ScalarCodecs {
         @Override
         protected Long decodeText(String text, CodecContext context) {
             return parse("int8", text, Long::valueOf);
+        }
+
+        @Override
+        protected Long decodeBinary(ByteSlice value, CodecContext context) {
+            return binaryInt64(value);
         }
     }
 
@@ -99,6 +121,11 @@ final class ScalarCodecs {
             // Float.valueOf accepts "NaN", "Infinity", and "-Infinity" as PostgreSQL emits them.
             return parse("float4", text, Float::valueOf);
         }
+
+        @Override
+        protected Float decodeBinary(ByteSlice value, CodecContext context) {
+            return Float.intBitsToFloat(binaryInt32(value));
+        }
     }
 
     static final class Float8Codec extends AbstractCodec<Double> {
@@ -109,6 +136,11 @@ final class ScalarCodecs {
         @Override
         protected Double decodeText(String text, CodecContext context) {
             return parse("float8", text, Double::valueOf);
+        }
+
+        @Override
+        protected Double decodeBinary(ByteSlice value, CodecContext context) {
+            return Double.longBitsToDouble(binaryInt64(value));
         }
     }
 
@@ -144,6 +176,12 @@ final class ScalarCodecs {
         protected String decodeText(String text, CodecContext context) {
             return text;
         }
+
+        @Override
+        protected String decodeBinary(ByteSlice value, CodecContext context) {
+            // The binary wire form of the text types is the same bytes as the text form.
+            return asText(value, context);
+        }
     }
 
     static final class ByteaCodec extends AbstractCodec<byte[]> {
@@ -157,6 +195,11 @@ final class ScalarCodecs {
                 return decodeHex(text, 2);
             }
             return decodeEscape(text);
+        }
+
+        @Override
+        protected byte[] decodeBinary(ByteSlice value, CodecContext context) {
+            return value.toByteArray(); // the binary wire form is the raw bytes
         }
 
         @Override
