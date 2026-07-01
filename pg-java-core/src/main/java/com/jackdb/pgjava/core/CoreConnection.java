@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Single-threaded per use; not shared across threads (ADR-0005).
  */
-public final class CoreConnection implements AutoCloseable {
+public final class CoreConnection implements PgConnection {
 
     private static final Logger LOG = LoggerFactory.getLogger(CoreConnection.class);
 
@@ -144,7 +144,7 @@ public final class CoreConnection implements AutoCloseable {
      * portal fast path, ADR-0012) and returns a pull-based result stream. Parameters are encoded
      * by the registered codecs; the connection is busy until the stream is drained or closed.
      */
-    public PgResultStream execute(String sql, List<Object> parameters) {
+    public PgResultStream execute(String sql, List<?> parameters) {
         return execute(sql, parameters, config.defaultFetchSize());
     }
 
@@ -154,7 +154,7 @@ public final class CoreConnection implements AutoCloseable {
      * fetch size keeps result-set memory bounded; it generally requires an open transaction so the
      * portal survives between batches.
      */
-    public PgResultStream execute(String sql, List<Object> parameters, int fetchSize) {
+    public PgResultStream execute(String sql, List<?> parameters, int fetchSize) {
         if (config.queryMode() == QueryMode.SIMPLE) {
             // SIMPLE mode does not use the extended protocol, so it can neither bind server-side
             // parameters nor open a portal for a bounded fetch; the caller inlines values into the
@@ -177,7 +177,7 @@ public final class CoreConnection implements AutoCloseable {
     }
 
     /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
-    private PgResultStream executeUnnamed(String sql, List<Object> parameters, int fetchSize) {
+    private PgResultStream executeUnnamed(String sql, List<?> parameters, int fetchSize) {
         ParameterEncoder.Encoded encoded =
                 ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
         Parse parse = new Parse("", sql, encoded.typeOids());
@@ -205,7 +205,7 @@ public final class CoreConnection implements AutoCloseable {
      * unnamed fast path is used. Transparently re-prepares on a "cached plan must not change result
      * type" error (SQLSTATE 0A000) after DDL (ADR-0012).
      */
-    private PgResultStream executeCached(String sql, List<Object> parameters, int fetchSize) {
+    private PgResultStream executeCached(String sql, List<?> parameters, int fetchSize) {
         String key = sql + '\0' + runtimeParameters.getOrDefault("search_path", "");
         CorePreparedStatement statement = statementCache.get(key);
         if (statement == null) {
@@ -270,7 +270,7 @@ public final class CoreConnection implements AutoCloseable {
     }
 
     /** Binds and runs a prepared statement (entry point for an explicit handle), with query timeout. */
-    PgResultStream executePrepared(CorePreparedStatement statement, List<Object> parameters, int fetchSize) {
+    PgResultStream executePrepared(CorePreparedStatement statement, List<?> parameters, int fetchSize) {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
@@ -279,8 +279,7 @@ public final class CoreConnection implements AutoCloseable {
     }
 
     /** Binds and runs a prepared statement without re-parsing it (ADR-0012). No timeout wrapping. */
-    private PgResultStream executePreparedInternal(
-            CorePreparedStatement statement, List<Object> parameters, int fetchSize) {
+    private PgResultStream executePreparedInternal(CorePreparedStatement statement, List<?> parameters, int fetchSize) {
         ParameterEncoder.Encoded encoded =
                 ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
         Bind bind = new Bind(
@@ -625,6 +624,24 @@ public final class CoreConnection implements AutoCloseable {
             return true;
         } catch (PgException e) {
             return false;
+        }
+    }
+
+    /**
+     * Liveness check bounded by {@code timeout}: the {@code SELECT 1} read is capped with a socket
+     * read timeout (restored afterward), so a hung check returns false instead of blocking
+     * (the {@link PgConnection} contract). A {@code null}/zero timeout means no bound.
+     */
+    @Override
+    public boolean isValid(java.time.Duration timeout) {
+        if (!isOpen() || busy) {
+            return false;
+        }
+        channel.transport().setReadTimeout(timeout);
+        try {
+            return isValid();
+        } finally {
+            channel.transport().setReadTimeout(config.socketTimeout());
         }
     }
 

@@ -22,8 +22,7 @@ final class ParameterEncoder {
     /** The encoded parameters: declared type OIDs and text-format value bytes (null = SQL NULL). */
     record Encoded(int[] typeOids, int[] parameterFormatCodes, byte[][] values) {}
 
-    static Encoded encode(
-            List<Object> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+    static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
         int count = parameters.size();
         int[] typeOids = new int[count];
         byte[][] values = new byte[count][];
