@@ -892,8 +892,16 @@ milestone in the plan.
   integration tests under `-Pintegration-tests`, is run **locally** and is green; there
   is no hosted CI yet (intentional for now). This item covers automating that run so
   regressions are caught without a manual local pass.
-- [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
-  `-Djdk.tracePinnedThreads`). Verifies the central architectural differentiator.
+- [x] **N1.7** Added the virtual-thread non-pinning load test (C24.2):
+  `VirtualThreadPinningIT` runs 50 virtual threads (each its own connection, under the
+  server's default `max_connections`), each fully draining `generate_series(1, 5000)` three
+  times over the plaintext `SocketTransport`, while a JFR recording captures
+  `jdk.VirtualThreadPinned` events at a zero threshold. It asserts zero pins whose stack trace
+  enters `com.jackdb.pgjava.core.transport`, proving the driver's `ReentrantLock`-guarded I/O
+  never pins a carrier (ADR-0001). Preferred JFR events over the deprecated-for-removal
+  `-Djdk.tracePinnedThreads`. Build wires `jdk.jfr` into test-compile and the failsafe fork
+  (`--add-modules`/`--add-reads`). TLS is deliberately excluded (JDK `SSLSocket` internals can
+  pin on Java 21, outside the driver). (it)
 - [ ] **N1.8** Make the ASCII-only policy a real gate (Spotless step or CI grep), not
   the pom's currently-fictional "gated in CI" comment. Extend it to reject control
   characters in source (the analysis-002 NUL-byte incident, since fixed).
