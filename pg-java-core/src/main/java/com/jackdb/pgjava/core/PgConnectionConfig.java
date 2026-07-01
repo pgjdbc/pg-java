@@ -262,7 +262,7 @@ public final class PgConnectionConfig {
         private Duration socketTimeout;
         private Duration queryTimeout;
         private Duration cancelTimeout;
-        private SizeLimits sizeLimits = SizeLimits.unlimited();
+        private SizeLimits sizeLimits = SizeLimits.defaults();
         private boolean forceSessionDefaults = true;
         private final List<Codec<?>> codecs = new ArrayList<>();
 

@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.protocol.ProtocolDecoder;
+import com.jackdb.pgjava.protocol.framing.FrameReader;
 
 /**
  * Optional, configurable memory caps enforced before a body is read (ADR-0008).
@@ -30,9 +31,18 @@ public record SizeLimits(long maxMessageLength, long maxSingleValueLength) {
         }
     }
 
-    /** The default: no message or value limits. */
+    /** No message or value limits; an explicit opt-out of the bounded {@link #defaults()}. */
     public static SizeLimits unlimited() {
         return UNLIMITED_LIMITS;
+    }
+
+    /**
+     * The safe default: whole messages capped at {@link FrameReader#DEFAULT_MAX_MESSAGE_LENGTH}
+     * (1 GiB, closing the accumulation-buffer DoS, M2), single values unlimited. Applications that
+     * must read even larger messages opt back to {@link #unlimited()} or set a custom cap.
+     */
+    public static SizeLimits defaults() {
+        return new SizeLimits(FrameReader.DEFAULT_MAX_MESSAGE_LENGTH, UNLIMITED);
     }
 
     public boolean limitsMessages() {

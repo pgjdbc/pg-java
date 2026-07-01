@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,14 @@ class SizeLimitsTest {
         assertFalse(limits.limitsMessages());
         assertFalse(limits.limitsValues());
         assertDoesNotThrow(() -> limits.checkValueLength(5_000_000_000L));
+    }
+
+    @Test
+    void defaultsBoundMessagesButNotValues() {
+        SizeLimits limits = SizeLimits.defaults();
+        assertTrue(limits.limitsMessages(), "the default must cap whole messages (M2)");
+        assertFalse(limits.limitsValues());
+        assertEquals(1L << 30, limits.maxMessageLength());
     }
 
     @Test
