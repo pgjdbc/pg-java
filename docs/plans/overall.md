@@ -973,13 +973,19 @@ work closes the posture-and-docs gap so "secure by default" is true.
   the secret on its own throw paths (S2), and the MD5 `concat(password, username)` buffer
   is now zeroed (S5). Unit-tested (`ScramAuthenticationSecretTest`,
   `StartupOrchestratorCleanupTest`). (unit)
-- [ ] **N2.9** Harden the reflective `authenticationPluginClassName` loader (analysis-003
-  S3/S4): stop accepting the class name from the URL query string (programmatic
-  `Properties` only); type-check via `Class.forName(name, false, loader)` and confirm
-  assignability to `AuthenticationProvider` **before** running the class initializer and
-  constructor; document the property as trusted-equivalent-to-code. Also document/enforce
-  that a bearer-token provider must reject a non-TLS connection (`context.isTls()`), which
-  compounds the weak default posture (N2.1). (unit)
+- [x] **N2.9** Hardened the reflective `authenticationPluginClassName` loader (analysis-003
+  S3/S4). Native `PgDriver` now reads the class name only from the programmatic `Properties`
+  (never the URL query; a URL-supplied name is ignored and stripped before core sees it), and
+  both loaders (`PgDriver.loadAuthenticationProvider`, compat `AuthenticationPlugins.load`)
+  resolve via `Class.forName(name, false, loader)` and check assignability to the seam
+  **before** the class initializer or constructor runs. Documented the property as
+  trusted-equivalent-to-code and documented that a bearer-token provider must reject a non-TLS
+  connection (`context.isTls()`); hard TLS enforcement is deferred (the driver cannot tell a
+  bearer token from a password, and real TLS state is known only inside the handshake -> tied
+  to N2.1's default posture). Unit-tested: URL-query name ignored, and a gadget class's
+  static-init/constructor proven not to run on rejection (`AuthenticationPluginLoadingTest`,
+  `AuthenticationPluginAdapterTest`). Compat keeps URL sourcing for pgjdbc parity, relying on
+  the pre-instantiation type check. (unit)
 - [ ] **N2.10** Fix the `FrameReader.next()` integer overflow (analysis-004, F2): a
   typed frame with length `0x7FFFFFFF` overflows `frameLength = 1 + length` to a
   negative int, bypassing the short-read guard and allocating a ~2GB array from a 5-byte
