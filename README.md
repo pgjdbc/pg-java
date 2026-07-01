@@ -25,15 +25,21 @@
 
 ## Status
 
-Early development. The project is being scaffolded; there is no usable driver
-code yet. The implementation roadmap (phased, commit-by-commit) lives in
+Under active development; pre-release and not yet published to Maven Central.
+The core driver is functional: it connects over plain TCP and TLS, authenticates
+(including SCRAM-SHA-256 with channel binding), and runs the simple and extended
+query protocols. A JDBC layer (`java.sql.*`, registered via `java.sql.Driver`) is
+implemented on top of it. The test suite includes integration tests that run
+against real PostgreSQL (and PgBouncer) via Testcontainers. APIs are still
+evolving and there are no compatibility guarantees yet. The implementation
+roadmap (phased, commit-by-commit) lives in
 [docs/plans/overall.md](docs/plans/overall.md), which also defines the
 "first useful JDBC release" minimum.
 
 ## Project layout
 
 `pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
-modules together. The planned modules are:
+modules together. The modules are:
 
 - **`pg-java-protocol`** - Low-level PostgreSQL wire protocol: serializing and
   deserializing frontend/backend messages and data types. No connection or I/O
@@ -43,9 +49,15 @@ modules together. The planned modules are:
   TLS, the simple and extended query protocols, and the idiomatic
   PostgreSQL-first public API. Depends on `pg-java-protocol`.
 - **`pg-java-jdbc`** - The JDBC layer (`java.sql.*`) implemented on top of the
-  core driver. Depends on `pg-java-core`. This is a longer-term goal.
+  core driver. Depends on `pg-java-core`. Registers a `java.sql.Driver` and
+  provides `Connection`, `PreparedStatement`, `ResultSet`, `DatabaseMetaData`,
+  `DataSource`, and XA support.
+- **`pg-java-pgjdbc-compat`** - A pgjdbc drop-in compatibility shim exposing
+  `org.postgresql.Driver` on top of `pg-java-jdbc`.
+- **`pg-java-coverage`** - Aggregates per-module JaCoCo coverage into one
+  combined report. Build-only; not published.
 
-Module names are tentative and may change before the first release.
+Module names may still change before the first release.
 
 ## Requirements
 

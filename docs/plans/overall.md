@@ -425,8 +425,8 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C0.7** Dependency license gate: verify ongres SCRAM and slf4j-api are
   PostgreSQL-License-compatible (recorded in `docs/dependencies.md`). (no tests)
 - [x] **C0.8** Code style: Spotless (palantir-java-format) + `.editorconfig`. (no
-  tests) Note: the ASCII-only policy and heavier static analysis (SpotBugs/Error
-  Prone) are not yet gated; tracked by N1.8/N1.9.
+  tests) Note: the ASCII-only policy is now gated by `AsciiSourcePolicyTest` (N1.8,
+  done); heavier static analysis (SpotBugs/Error Prone) remains tracked by N1.9.
 - [ ] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
   18/17/16/15/14 + a PgBouncer job). (no tests)
 - [x] **C0.10** Test-support: Testcontainers base class + reachability smoke
@@ -917,8 +917,13 @@ milestone in the plan.
   after N7.3, and cleaning `-Xlint:all` warnings) would fail the build on an unknown backlog and
   pull in several plugins, so it is deferred to docs/follow-up.md (N1.9 section) to land
   report-first, then gated.
-- [ ] **N1.10** Reconcile the README status and the stale C0.6-C0.8 checkboxes with the
-  implemented build.
+- [x] **N1.10** Reconciled the README status and the C0.6-C0.8 note with the implemented
+  build: rewrote the README "Status" (was "no usable driver code yet"; now describes the
+  working core + JDBC layer, TLS, SCRAM with channel binding, and Testcontainers integration
+  tests), listed all five real modules (adding `pg-java-pgjdbc-compat` and `pg-java-coverage`),
+  fleshed out the JDBC module description, and corrected the stale C0.8 note (the ASCII gate
+  landed with N1.8). The C0.6-C0.8 checkboxes were already `[x]` and verified accurate against
+  the pom, `docs/dependencies.md`, and `.editorconfig`.
 
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
 High/Medium correctness findings; coverage and ASCII gates enforced.
