@@ -902,9 +902,13 @@ milestone in the plan.
   `-Djdk.tracePinnedThreads`. Build wires `jdk.jfr` into test-compile and the failsafe fork
   (`--add-modules`/`--add-reads`). TLS is deliberately excluded (JDK `SSLSocket` internals can
   pin on Java 21, outside the driver). (it)
-- [ ] **N1.8** Make the ASCII-only policy a real gate (Spotless step or CI grep), not
-  the pom's currently-fictional "gated in CI" comment. Extend it to reject control
-  characters in source (the analysis-002 NUL-byte incident, since fixed).
+- [x] **N1.8** Made the ASCII-only policy a real gate: `AsciiSourcePolicyTest` walks the
+  reactor and byte-scans every file under each module's `src/` tree, failing the build (in the
+  normal `test` phase) on any byte `>= 0x80` or any control character other than tab/LF/CR --
+  covering both non-ASCII (smart quotes, em-dashes) and the analysis-002 NUL/control-byte
+  incident, reported as `file:line:col`. Fixed the five pre-existing em-dashes in Javadoc that
+  it flagged, and replaced the pom's fictional "gated in CI" comment with a pointer to the test.
+  A scanned-count guard prevents a silent no-op if root resolution ever breaks. (unit)
 - [ ] **N1.9** Coverage and static-analysis gates: JaCoCo thresholds (C24.4);
   ErrorProne + NullAway for the nullability/immutability invariants the ADRs assume;
   SpotBugs (with security rules), forbidden-apis, and dependency-vulnerability +
