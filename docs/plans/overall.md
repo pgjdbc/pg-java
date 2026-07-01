@@ -826,10 +826,11 @@ milestone in the plan.
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
   .getString` uses session `client_encoding`), M6 (prune `useCounts` on eviction).
-- [ ] **N1.5** Low cluster: `CoreConnection implements PgConnection` + widen to
-  `List<?>`; memoize `CommandComplete`; fix the misleading `SocketTransport.close()`
-  doc. (done: `SocketTransport.close()` doc; remaining: `PgConnection` interface,
-  `List<?>` widening, `CommandComplete` memoization)
+- [x] **N1.5** Low cluster: `CoreConnection` now implements `PgConnection` and `execute`
+  is widened to `List<?>` (so `List<String>` is accepted), with `isValid(Duration)` bounding
+  the liveness check via the socket read timeout; the `SocketTransport.close()` doc was
+  already fixed. The `CommandComplete` tag memoization (minor per-query perf) is tracked
+  under N5.7 (P11).
 - [ ] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix across
   `pg.it.image` = postgres 14/15/16/17/18 + the PgBouncer transaction-pooling job.
 - [ ] **N1.7** Commit the virtual-thread non-pinning load test (C24.2,
