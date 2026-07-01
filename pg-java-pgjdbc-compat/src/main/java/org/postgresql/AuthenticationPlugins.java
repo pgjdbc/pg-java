@@ -30,9 +30,19 @@ final class AuthenticationPlugins {
             return null;
         }
         String name = className.trim();
-        Object instance;
         try {
-            instance = Class.forName(name).getDeclaredConstructor().newInstance();
+            // Resolve without initializing and confirm the type BEFORE the class initializer or
+            // constructor runs (N2.9), so a class name that implements neither seam cannot execute
+            // code merely by being named here.
+            Class<?> clazz = Class.forName(name, false, AuthenticationPlugins.class.getClassLoader());
+            boolean isProvider = AuthenticationProvider.class.isAssignableFrom(clazz);
+            boolean isPlugin = AuthenticationPlugin.class.isAssignableFrom(clazz);
+            if (!isProvider && !isPlugin) {
+                throw new SQLException("authentication plugin class " + name + " implements neither "
+                        + AuthenticationProvider.class.getName() + " nor " + AuthenticationPlugin.class.getName());
+            }
+            Object instance = clazz.getDeclaredConstructor().newInstance();
+            return isProvider ? (AuthenticationProvider) instance : adapt((AuthenticationPlugin) instance);
         } catch (ClassNotFoundException e) {
             throw new SQLException("authentication plugin class not found: " + name, e);
         } catch (NoSuchMethodException e) {
@@ -40,14 +50,6 @@ final class AuthenticationPlugins {
         } catch (ReflectiveOperationException e) {
             throw new SQLException("failed to instantiate authentication plugin class " + name, e);
         }
-        if (instance instanceof AuthenticationProvider provider) {
-            return provider;
-        }
-        if (instance instanceof AuthenticationPlugin plugin) {
-            return adapt(plugin);
-        }
-        throw new SQLException("authentication plugin class " + name + " implements neither "
-                + AuthenticationProvider.class.getName() + " nor " + AuthenticationPlugin.class.getName());
     }
 
     /** Wraps a pgjdbc {@link AuthenticationPlugin} as a core {@link AuthenticationProvider}. */

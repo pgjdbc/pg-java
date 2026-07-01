@@ -23,6 +23,14 @@ package com.jackdb.pgjava.core.auth;
  *
  * <p>A single provider instance may serve many connections concurrently, so implementations must be
  * thread-safe.
+ *
+ * <p><b>Transport security.</b> A provider that mints a <em>bearer</em> credential — a token that a
+ * server (or an eavesdropper) could replay, such as an AWS RDS IAM token — should inspect
+ * {@link AuthenticationContext#isTls()} and throw when it is {@code false}, rather than hand the
+ * token to a plaintext connection. A reusable password sent under a challenge-response mechanism
+ * (MD5/SCRAM) is not exposed this way and may proceed. Because the driver loads and runs a provider
+ * class with its own privileges, the class name is trusted-equivalent-to-code and must never derive
+ * from untrusted input (see the JDBC {@code authenticationPluginClassName} property).
  */
 @FunctionalInterface
 public interface AuthenticationProvider {

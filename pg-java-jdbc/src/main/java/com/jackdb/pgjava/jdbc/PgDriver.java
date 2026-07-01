@@ -43,6 +43,14 @@ public final class PgDriver implements Driver {
      * Names a class supplying credentials at connect time (an {@link AuthenticationProvider}). It is
      * consumed by the JDBC layer — instantiated and passed to core programmatically — and never
      * forwarded to the core parser as a connection-string key.
+     *
+     * <p><b>Trust boundary (N2.9).</b> The named class is loaded and its constructor runs with the
+     * driver's privileges, so this property is <em>trusted-equivalent-to-code</em>: it must never be
+     * derived from untrusted input. For that reason the driver accepts it only from the programmatic
+     * {@link Properties}, never from the URL query string (a name arriving in the URL is ignored and
+     * stripped before the string reaches the core parser). A provider that mints a bearer token
+     * (as opposed to a reusable password) should inspect {@link AuthenticationProvider} /
+     * {@code context.isTls()} and refuse a non-TLS connection.
      */
     private static final String AUTH_PLUGIN_PROPERTY = "authenticationPluginClassName";
 
@@ -78,7 +86,7 @@ public final class PgDriver implements Driver {
         Properties props = info == null ? new Properties() : info;
         PgConnectionConfig config = buildConfig(url, props);
         AuthenticationProvider effective =
-                provider != null ? provider : loadAuthenticationProvider(authenticationPluginClassName(url, props));
+                provider != null ? provider : loadAuthenticationProvider(props.getProperty(AUTH_PLUGIN_PROPERTY));
         try {
             CoreConnection core = effective == null
                     ? PgConnections.connect(config)
@@ -89,16 +97,15 @@ public final class PgDriver implements Driver {
         }
     }
 
-    /** The configured authentication-plugin class name: from the URL query (wins) or the properties. */
-    private static String authenticationPluginClassName(String url, Properties info) {
-        String fromUrl = queryParam(url, AUTH_PLUGIN_PROPERTY);
-        return fromUrl != null ? fromUrl : info.getProperty(AUTH_PLUGIN_PROPERTY);
-    }
-
     /**
      * Instantiates the named {@link AuthenticationProvider} via its public no-arg constructor, or
      * returns {@code null} when no class is configured. The provider supplies the connection's
      * secret at connect time (for example an AWS RDS IAM token).
+     *
+     * <p>The class is first resolved with {@code initialize=false} and its assignability to
+     * {@link AuthenticationProvider} is checked <em>before</em> the class initializer or constructor
+     * runs (N2.9), so a class name that does not implement the seam cannot execute code merely by
+     * being named here.
      */
     private static AuthenticationProvider loadAuthenticationProvider(String className) throws SQLException {
         if (className == null || className.isBlank()) {
@@ -106,12 +113,12 @@ public final class PgDriver implements Driver {
         }
         String name = className.trim();
         try {
-            Object instance = Class.forName(name).getDeclaredConstructor().newInstance();
-            if (instance instanceof AuthenticationProvider provider) {
-                return provider;
+            Class<?> clazz = Class.forName(name, false, PgDriver.class.getClassLoader());
+            if (!AuthenticationProvider.class.isAssignableFrom(clazz)) {
+                throw new SQLException(AUTH_PLUGIN_PROPERTY + " class " + name + " does not implement "
+                        + AuthenticationProvider.class.getName());
             }
-            throw new SQLException(AUTH_PLUGIN_PROPERTY + " class " + name + " does not implement "
-                    + AuthenticationProvider.class.getName());
+            return (AuthenticationProvider) clazz.getDeclaredConstructor().newInstance();
         } catch (ClassNotFoundException e) {
             throw new SQLException("authentication plugin class not found: " + name, e);
         } catch (NoSuchMethodException e) {
@@ -143,21 +150,6 @@ public final class PgDriver implements Driver {
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
-    }
-
-    /** The raw value of query parameter {@code key} in a URL, or {@code null} when absent. */
-    private static String queryParam(String url, String key) {
-        int q = url.indexOf('?');
-        if (q < 0) {
-            return null;
-        }
-        for (String pair : url.substring(q + 1).split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq >= 0 && pair.substring(0, eq).equals(key)) {
-                return pair.substring(eq + 1);
-            }
-        }
-        return null;
     }
 
     /** Returns {@code uri} with every {@code key=...} query parameter removed. */
