@@ -212,7 +212,8 @@
 
             <!-- Enforce consistent Java formatting (palantir = 4-space, matching the
                  project convention); bound to verify so a plain compile is unaffected.
-                 Run `mvn spotless:apply` to fix. ASCII-only is gated separately in CI. -->
+                 Run `mvn spotless:apply` to fix. The ASCII-only source policy (C0.8) is gated
+                 by AsciiSourcePolicyTest, which runs in the normal test phase. -->
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
