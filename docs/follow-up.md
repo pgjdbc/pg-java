@@ -50,3 +50,21 @@ The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConne
   real catalogs (validates N3.3, which is unit-tested only).
 - The server-executing conformance assertions from N3.5, and the N3.4 items (CALL/INOUT,
   multiple result sets) once their code lands.
+
+## N2.5 -- mutual-TLS (client cert/key) end-to-end IT
+
+The negative-TLS and `require_auth` refusal parts of N2.5 are covered end-to-end
+(`TlsIT` trust/hostname/downgrade failures, `DirectTlsIT` config refusals, `Md5AuthIT`
+`require_auth` allow/forbid, and `RequireTlsOverPlaintextIT` for `require` over a server that
+declines TLS). Client-cert **support** is implemented (`SslConfig` clientCert/clientKey,
+`SslMaterials.keyManagers` :75, `ConnectionStringParser` sslcert/sslkey :329-365) but is not
+exercised end-to-end -- no IT sends a client certificate and the TLS container is not
+configured for cert auth. A faithful test needs elaborate container setup: generate a client
+CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
+`hostssl ... cert clientcert=verify-full`. Deferred as its own item rather than blocking N2.5.
+
+- **Cheap interim (no server):** a `SslMaterials` unit test that loads a client cert + PKCS#8
+  private key (plaintext and encrypted) through `keyManagers`/`loadPrivateKey`, proving the
+  key-loading and `decryptPkcs8` paths without a live cert-auth server.
+- **Full IT:** reconfigure `AbstractTlsPostgresIT` (or a sibling) for `clientcert=verify-full`
+  and assert a client-cert connection succeeds while a missing/wrong client cert fails closed.

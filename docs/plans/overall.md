@@ -938,8 +938,13 @@ work closes the posture-and-docs gap so "secure by default" is true.
   (KeyStore/KeyManagerFactory clone them), annotated do-NOT-zero. The `byte[]`-record
   identity semantics (M1) are documented in the message `package-info`. Unit-tested
   (`SecretTest`); TlsIT/DirectTlsIT confirm the encrypted-key path.
-- [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
-  cases wired into CI.
+- [x] **N2.5** Negative-TLS + `require_auth` refusal matrix covered end-to-end against real
+  servers: `TlsIT` untrusted-CA/hostname-mismatch/channel-binding-downgrade fail-closed
+  (:86/:95/:116), `DirectTlsIT` prefer/disable refusals (:86/:97), `Md5AuthIT`
+  `require_auth=md5` accept / `!md5` fail-closed (:98/:107), and new `RequireTlsOverPlaintextIT`
+  asserting `sslmode=require` fails closed when the server declines TLS. Mutual-TLS (client
+  cert) end-to-end needs elaborate cert-auth container setup and CI wiring -> deferred to
+  docs/follow-up.md (N2.5 section); client-cert support itself is implemented in `SslMaterials`.
 - [x] **N2.6** Protocol encoder/decoder hardening (analysis-002): validate 16-bit count
   fields before encoding (`Bind` parameter/format counts, `FunctionCall` args, and
   `Parse` parameter-type OIDs) via `FrontendMessage.requireShortCount` so
