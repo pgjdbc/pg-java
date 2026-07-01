@@ -24,7 +24,8 @@ final class SimpleRowMetadata implements RowMetadata {
                     field.typeOid(),
                     field.typeModifier(),
                     field.tableOid(),
-                    field.columnAttributeNumber()));
+                    field.columnAttributeNumber(),
+                    field.formatCode()));
         }
         return new SimpleRowMetadata(List.copyOf(columns));
     }

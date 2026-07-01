@@ -1,15 +1,16 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.codec.Codec;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.DataRow;
 
 /**
- * A transient {@link Row} over a simple-query {@link DataRow} (ADR-0005). Column indices are
- * 1-based; a SQL NULL yields {@code null} from the typed getters. {@link #getObject} and
- * {@link #get} resolve the column's codec from the connection registry by type OID and decode
- * the text value into its natural Java type (ADR-0011); the simple-query path is always text.
+ * A transient {@link Row} over a {@link DataRow} (ADR-0005). Column indices are 1-based; a SQL
+ * NULL yields {@code null} from the typed getters. {@link #getObject} and {@link #get} resolve the
+ * column's codec from the connection registry by type OID and decode into its natural Java type
+ * (ADR-0011), honoring the per-column wire format reported by the {@code RowDescription} (text or
+ * binary). The simple-query path is always text; binary columns arrive only when a bind requested
+ * them (extended protocol).
  */
 final class SimpleRow implements Row {
 
@@ -105,8 +106,9 @@ final class SimpleRow implements Row {
         if (slice == null) {
             return null;
         }
-        Codec<?> codec = connection.codecs().forOid(metadata.column(columnIndex).typeOid());
-        return codec.decode(slice, ProtocolConstants.FORMAT_TEXT, connection.codecContext());
+        ColumnMetadata column = metadata.column(columnIndex);
+        Codec<?> codec = connection.codecs().forOid(column.typeOid());
+        return codec.decode(slice, column.format(), connection.codecContext());
     }
 
     @Override
@@ -115,10 +117,10 @@ final class SimpleRow implements Row {
         if (slice == null) {
             return null;
         }
-        // Prefer a codec registered for the requested Java type, decoding the column's text bytes.
+        // Prefer a codec registered for the requested Java type, decoding with the column's format.
         Codec<T> codec = connection.codecs().forType(type);
         if (codec != null) {
-            return type.cast(codec.decode(slice, ProtocolConstants.FORMAT_TEXT, connection.codecContext()));
+            return type.cast(codec.decode(slice, metadata.column(columnIndex).format(), connection.codecContext()));
         }
         // Fall back to the built-in scalar conversions for types without a registered codec.
         Object value;

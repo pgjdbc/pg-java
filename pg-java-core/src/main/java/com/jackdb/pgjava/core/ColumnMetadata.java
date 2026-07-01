@@ -1,5 +1,7 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+
 /**
  * Metadata for one result column (interface-only skeleton, ADR-0006).
  */
@@ -29,5 +31,15 @@ public interface ColumnMetadata {
      */
     default int columnAttributeNumber() {
         return 0;
+    }
+
+    /**
+     * The wire format the server used for this column's values: {@link ProtocolConstants#FORMAT_TEXT}
+     * (0) or {@link ProtocolConstants#FORMAT_BINARY} (1). Reported by {@code RowDescription}; the
+     * row decoder honors it so a binary column is decoded through the codec's binary path. Defaults
+     * to text for synthetic metadata.
+     */
+    default int format() {
+        return ProtocolConstants.FORMAT_TEXT;
     }
 }
