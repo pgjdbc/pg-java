@@ -13,5 +13,8 @@ target/
 # OS
 .DS_Store
 
+# Claude Code
+.claude/
+
 # Misc
 /scratch
