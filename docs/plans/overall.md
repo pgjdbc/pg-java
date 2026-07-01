@@ -953,9 +953,18 @@ work closes the posture-and-docs gap so "secure by default" is true.
   control messages and the single-byte `ReadyForQuery` reject leftover payload in
   `ProtocolDecoder`), **lenient** for variable-shape messages so a future protocol minor
   version may append fields.
-- [ ] **N2.7** Malicious-server test matrix (analysis-002): oversized/malformed frames
-  against the default message cap (N2.2), SCRAM/channel-binding downgrade attempts, and
-  cancellation-race cases, wired into CI alongside N2.5.
+- [x] **N2.7** Malicious-server test matrix (analysis-002): the oversized/malformed-frame
+  and SCRAM/channel-binding downgrade clauses are covered by pure-unit adversarial tests.
+  Framing/size-limit: `FrameReaderTest` (length `< 4`, cap tripped before body read, boundary
+  accept, over-cap rejected before allocating), `ProtocolDecoderTest` (unknown type byte,
+  strict/lenient trailing-byte policy), and `FuzzDecodeTest` (40k seeded random streams surface
+  only `ProtocolException`; a ~1 GiB declared length with a 5-byte header must not allocate).
+  Channel-binding downgrade: new `ScramAuthenticationDowngradeTest` pins the
+  `decideChannelBinding`/`nonPlus` decisions (mechanism-strip, require-without-TLS,
+  require-without-binding-data, prefer-degrades, only-PLUS-offered). Deferred: the
+  cancellation-race clause needs concurrency/transport wiring (a scripted server driving a
+  `CancelRequest` against an in-flight query) -> docs/follow-up.md (N2.7 section). The
+  `FrameReader.next()` `0x7FFFFFFF` overflow case is owned by N2.10.
 - [x] **N2.8** Fixed the credential-provider secret-zeroing regression (analysis-003
   S1/S2/S5): added an `Authenticator.cleanup()` hook that `StartupOrchestrator.run()`
   calls in a `finally` around the whole handshake, so the driver-owned SCRAM secret (a

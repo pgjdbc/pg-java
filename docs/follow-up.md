@@ -68,3 +68,15 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
   key-loading and `decryptPkcs8` paths without a live cert-auth server.
 - **Full IT:** reconfigure `AbstractTlsPostgresIT` (or a sibling) for `clientcert=verify-full`
   and assert a client-cert connection succeeds while a missing/wrong client cert fails closed.
+
+## N2.7 -- cancellation-race malicious/adversarial case
+
+The oversized-frame and SCRAM channel-binding downgrade clauses of N2.7 are covered by pure-unit
+tests (`FrameReaderTest`, `ProtocolDecoderTest`, `FuzzDecodeTest`, `ScramAuthenticationDowngradeTest`).
+The remaining clause -- cancellation-race cases -- cannot be exercised as a pure-unit test: it needs
+a scripted/mock server (or a live one under concurrency) that drives an out-of-band `CancelRequest`
+against an in-flight query and interleaves the `ErrorResponse (57014)` with in-flight `DataRow`
+frames, asserting the driver neither hangs nor mis-attributes the cancel to a later query. This
+requires transport/concurrency wiring beyond the current unit harness. Existing related coverage:
+`CancellationTimeoutIT` and the JDBC `QueryTimeoutIT` prove the happy-path cancel end-to-end against
+a real server; the adversarial interleaving is the gap. Defer to a mock-server harness item.
