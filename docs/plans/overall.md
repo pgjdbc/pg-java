@@ -878,7 +878,14 @@ security/TLS matrix and the malicious-server matrix run in CI.
 The breadth that blocks adoption. After N3 a typical Spring/Hibernate/Flyway app runs
 unmodified on the JDBC layer.
 
-- [ ] **N3.1** Array / range / interval PARAMETER binding (the biggest functional gap).
+- [x] **N3.1** Array / range / interval PARAMETER binding (the biggest functional gap).
+  Interval encodes as ISO-8601 (`IntervalCodec.encodeAsText`); ranges/multiranges and
+  arrays resolve their type OID from the runtime class of a bound value (element-type-keyed
+  lookups on `CodecRegistry`, since the generic type is erased), render bounds/elements
+  through the element codec, and fall back to the unspecified OID for undeterminable
+  (empty/all-null) values. JDBC `Connection.createArrayOf` and `PreparedStatement.setArray`
+  are implemented on top (`setObject` also routes `Array`/`List`). Unit-tested end to end;
+  server round-trip ITs are tracked under N3.6.
 - [ ] **N3.2** Binary result format broadly (also a perf win): thread the negotiated
   per-column format through `SimpleRow.getObject/get`, then enable binary for stable
   built-in types per ADR-0011's conservative policy.
