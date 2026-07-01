@@ -67,7 +67,7 @@ Security (S), Correctness (C), Performance (P). "NEW" = surfaced this round.
 | S4 | Med | NEW | Provider bearer tokens exposed by the unchanged weak default TLS posture |
 | S5 | Low | NEW | MD5 concat buffer (password\|\|username) left un-zeroed |
 | S6 | Low | NEW | pgjdbc adapter only normalizes `PSQLException`, not other throwables |
-| C1 | High | NEW | Codec-registry collision: range params mis-encoded as int4range; array params unresolved |
+| C1 | ~~High~~ RESOLVED | NEW | Codec-registry collision: range params mis-encoded as int4range; array params unresolved -- fixed by the N3.1 element-type-keyed codec resolution |
 | C2 | High | [carried] | JDBC `setQueryTimeout`/`setNetworkTimeout`/`maxFieldSize` stored but never enforced |
 | C3 | High | [carried] | Compat `PSQLException.from` is dead code; server errors never surface as `PSQLException` |
 | C4 | Med | [carried] | `getMoreResults` always false; `setNull`/`setObject(targetSqlType)` drop the type |
@@ -220,7 +220,13 @@ throws for those before consulting the provider, so those arms are dead -- harml
 
 ## 4. Correctness findings
 
-### C1 -- [HIGH, NEW] Codec-registry type collision mis-binds range parameters (and blocks arrays)
+### C1 -- [RESOLVED after this snapshot] Codec-registry type collision mis-binds range parameters (and blocks arrays)
+
+**Status update:** fixed by the N3.1 work (`registerRangeForElement` /
+`registerArrayForElement` key range and array codecs by their **element** type, and
+`ParameterEncoder` resolves ranges/arrays by element rather than by the erased
+`PgRange`/`List` class). The analysis below describes the bug as it stood at the
+snapshot commit; it is retained for the record. No action needed.
 
 Files: `pg-java-core/.../codec/CodecRegistry.java:21-25` (`register` -> `byType.putIfAbsent`),
 `:54-55` (`forType`); `pg-java-core/.../codec/RangeCodecs.java:23-35, 44-48`

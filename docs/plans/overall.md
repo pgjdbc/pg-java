@@ -784,7 +784,12 @@ distills `docs/analysis.md` (severity-tagged findings H1-H4, M1-M9) and the
 second-round review `docs/analysis-002.md`, the still-open C-items above, and the
 gap-to-pgjdbc analysis into eight ordered milestones. (Second-round Tier-0 items
 already resolved: the literal NUL byte in `CoreConnection.java` is escaped, the
-C0.6-C0.8 build hardening is in place, and multi-host connect is implemented.)
+C0.6-C0.8 build hardening is in place, and multi-host connect is implemented.) The
+third-round review `docs/analysis-003.md` (deep on security and performance) is folded
+in below: its correctness finding C1 (range/array parameter codec collision) was
+already resolved by the N3.1 work, so what remains open from it is a High security
+regression (N2.8, the next priority), reflective-loader hardening (N2.9), and a batch
+of hot-path performance wins (N5.7).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -841,8 +846,9 @@ High/Medium correctness findings; coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
 
-Implementation security is already sound (no Critical/High bug); close the
-posture-and-docs gap so "secure by default" is true.
+Implementation security is largely sound, but round 3 surfaced one **High** regression
+(N2.8) introduced by the N4.5 credential-provider feature -- fix it first. Then close
+the posture-and-docs gap so "secure by default" is true.
 
 - [ ] **N2.1** Resolve M7: reconcile the default TLS posture with ADR-0009. Either ship
   a stronger default `sslmode`/`channel_binding`, or correct the ADR's "validating
@@ -869,9 +875,27 @@ posture-and-docs gap so "secure by default" is true.
 - [ ] **N2.7** Malicious-server test matrix (analysis-002): oversized/malformed frames
   against the default message cap (N2.2), SCRAM/channel-binding downgrade attempts, and
   cancellation-race cases, wired into CI alongside N2.5.
+- [ ] **N2.8** **(NEXT PRIORITY -- High, analysis-003 S1/S2/S5)** Fix the credential-
+  provider secret-zeroing regression: `StandardAuthenticator.resolveSecret` now always
+  mints a driver-owned `Secret`, but on the SCRAM path it is zeroed only in `finish()`,
+  which does not run on a failed login (a wrong-password `ErrorResponse`) or a bad
+  server-first message -- so a password or a provider-minted bearer token (e.g. an RDS
+  IAM token) is left un-zeroed on the heap on every failed SCRAM login. Add an
+  `Authenticator` cleanup hook and call it from `StartupOrchestrator.run()` in a
+  `finally` around the whole handshake; release ownership on `ScramAuthentication.begin`'s
+  own throw paths (S2); and zero the MD5 `concat(password, username)` buffer (S5). This is
+  a regression from N4.5 and the highest-priority open security item. (unit)
+- [ ] **N2.9** Harden the reflective `authenticationPluginClassName` loader (analysis-003
+  S3/S4): stop accepting the class name from the URL query string (programmatic
+  `Properties` only); type-check via `Class.forName(name, false, loader)` and confirm
+  assignability to `AuthenticationProvider` **before** running the class initializer and
+  constructor; document the property as trusted-equivalent-to-code. Also document/enforce
+  that a bearer-token provider must reject a non-TLS connection (`context.isTls()`), which
+  compounds the weak default posture (N2.1). (unit)
 
 Exit: defaults match the documented promise (or the promise is corrected); the
-security/TLS matrix and the malicious-server matrix run in CI.
+credential-provider secret-hygiene regression is closed; the security/TLS matrix and
+the malicious-server matrix run in CI.
 
 ### N3 -- Feature-complete for mainstream apps
 
@@ -967,13 +991,28 @@ Measure first, then optimize, then publish. No vanity numbers.
 - [ ] **N5.1** JMH harness with explicit pgjdbc comparisons (C24.1) across all key
   paths, plus a high-concurrency virtual-thread scenario.
 - [ ] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
-  semantics (C11.4), as both a native API and JDBC batch.
+  semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
+  `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
+  vs pgjdbc; preserve `BatchUpdateException` semantics and bound the in-flight window.)
 - [ ] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
 - [ ] **N5.4** Protocol hot path: remove the per-frame `byte[]` copy in
   `FrameReader.next()` (ring-buffer `ByteSlice`); avoid the full `toByteArray()`
-  materialization in `WireChannel.send` for large payloads.
-- [ ] **N5.5** Binary fast-path throughput (depends on N3.2).
+  materialization in `WireChannel.send` for large payloads. (analysis-003 P3/P5;
+  correctness-sensitive -- slices then alias the accumulation buffer, so benchmark + fuzz
+  gate.)
+- [ ] **N5.5** Binary fast-path throughput (depends on N3.2). (analysis-003 P4: numeric/
+  temporal values still decode via text String+parse; flip stable codecs to binary.)
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
+- [ ] **N5.7** Hot-path allocation/copy cleanup (analysis-003 P2/P6-P11; measure with
+  N5.1). Low-risk pure wins: cache one `CodecContext` on the connection instead of
+  allocating per column access (**P2**, `CoreConnection.java:906` -- trivial, do first);
+  reuse a per-`WireChannel` encoder and `transport.write(array, 0, len)` instead of a new
+  encoder + `toByteArray()` per send (P5, shared with N5.4); coalesce COPY-IN `CopyData`
+  and flush on a size threshold instead of a syscall per chunk (P6); decode JDBC temporal
+  getters once instead of codec + string (P7); index columns by name via a lazily-built
+  map instead of an O(cols) scan (P8); cache the prepared-statement cache key instead of
+  rebuilding it per execute (P9); add a non-cloning first-OID accessor for the bind path
+  (P10); memoize `CommandComplete`'s parsed tag (P11).
 
 Exit: a committed, reproducible benchmark report shows parity-or-better on every
 measured path and a decisive win under high virtual-thread concurrency.
