@@ -167,4 +167,29 @@ class FrameReaderTest {
     void rejectsNegativeMaxMessageLength() {
         assertThrows(IllegalArgumentException.class, () -> new FrameReader(-1));
     }
+
+    @Test
+    void rejectsTypedFrameWithOverflowingLengthUnderUnlimitedCap() {
+        FrameReader reader = new FrameReader(FrameReader.UNLIMITED);
+        // length = 0x7FFFFFFF; a typed frame's total 1 + 0x7FFFFFFF would wrap to Integer.MIN_VALUE.
+        // Only the 5-byte header is fed: the reader must fail fast, never allocate a ~2 GiB payload.
+        reader.feed(new byte[] {'Q', (byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
+        assertThrows(ProtocolException.class, reader::nextTypedFrame);
+    }
+
+    @Test
+    void acceptsTypedFrameJustBelowOverflowBoundaryAndWaits() {
+        FrameReader reader = new FrameReader(FrameReader.UNLIMITED);
+        // length = 0x7FFFFFFE -> total 0x7FFFFFFF, still representable; header only -> wait, no throw.
+        reader.feed(new byte[] {'Q', (byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFE});
+        assertNull(reader.nextTypedFrame());
+    }
+
+    @Test
+    void typelessFrameWithMaxLengthDoesNotOverflow() {
+        FrameReader reader = new FrameReader(FrameReader.UNLIMITED);
+        // Typeless adds 0, so 0x7FFFFFFF is representable and must not be wrongly rejected; wait.
+        reader.feed(new byte[] {(byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
+        assertNull(reader.nextTypelessFrame());
+    }
 }

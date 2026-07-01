@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import com.jackdb.pgjava.protocol.framing.Frame;
@@ -70,6 +71,18 @@ class FuzzDecodeTest {
         // 'D' with a claimed length near 1 GiB, but only the 5-byte header is fed.
         unlimited.feed(new byte[] {'D', 0x3F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
         assertNull(unlimited.next());
+    }
+
+    /**
+     * A typed frame declaring length 0x7FFFFFFF under a genuinely UNLIMITED cap must fail fast: the
+     * total frame length (1 + 0x7FFFFFFF) would overflow a signed int, so the reader must reject it
+     * rather than allocate a ~2 GiB payload from a 5-byte header (N2.10).
+     */
+    @Test
+    void overflowingDeclaredLengthUnderUnlimitedCapDoesNotAllocate() {
+        ProtocolDecoder unlimited = new ProtocolDecoder(FrameReader.UNLIMITED);
+        unlimited.feed(new byte[] {'D', (byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
+        assertThrows(ProtocolException.class, unlimited::next);
     }
 
     private static void drain(ProtocolDecoder decoder) {
