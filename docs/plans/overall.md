@@ -942,8 +942,14 @@ unmodified on the JDBC layer.
   `JdbcConformanceMatrixTest` pins the connection-free unsupported methods so the
   classification cannot silently drift. The SQL-executing conformance assertions ride with
   the JDBC integration suite (N3.6).
-- [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
-  suite is almost entirely core-level).
+- [x] **N3.6** Integration tests over the JDBC layer and through PgBouncer. The JDBC IT
+  harness is established -- `AbstractJdbcPostgresIT` hands out a real `java.sql.Connection`
+  via Testcontainers (the jdbc module gained the Testcontainers test deps) -- with an initial
+  suite green under `-Pintegration-tests`: `DriverConnectIT`, `ResultSetQueryIT`
+  (getters/metadata/NULL + a prepared-statement binary wire-compat check that closes N3.2's
+  deferred real-server verification), and `GeneratedKeysIT`. Remaining expansion (a
+  PgBouncer-JDBC pass, scrollable/updatable and DatabaseMetaData ITs) is tracked in
+  `docs/follow-up.md`.
 - [x] **N3.7** JDBC contract correctness (analysis-002): the result set now drains/closes
   its stream when `maxRows` is hit so the connection frees without an explicit close;
   `getByte`/`getShort` reject out-of-range values instead of silently narrowing;

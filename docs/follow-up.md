@@ -35,3 +35,18 @@ and `RETURNING` for a data-modifying `WITH` (N3.7). The rest is deferred:
   is a documented approximation, as in pgjdbc). Needs a projected `RowMetadata` + row
   slice; marginal value, deferred. Files: `pg-java-jdbc/.../PgStatement.java`
   (`bufferKeys` :156, `getGeneratedKeys` :227, the `int[]` overloads :181-218).
+
+## N3.6 -- JDBC integration suite (expansion)
+
+The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConnectIT`,
+`ResultSetQueryIT`, `GeneratedKeysIT`). Remaining ITs to broaden coverage:
+
+- **PgBouncer-JDBC pass** -- mirror the core `AbstractPgBouncerIT` (private Docker network +
+  `edoburu/pgbouncer` in transaction-pooling mode) for a `java.sql.Connection`, and assert a
+  simple CRUD + transaction works through the pooler.
+- **Scrollable/updatable ResultSet IT** -- `TYPE_SCROLL_INSENSITIVE`/`CONCUR_UPDATABLE`
+  navigation and `updateRow`/`insertRow`/`deleteRow` over live rows.
+- **DatabaseMetaData IT** -- `getTables`/`getColumns`/`getPrimaryKeys`/`getTypeInfo` against
+  real catalogs (validates N3.3, which is unit-tested only).
+- The server-executing conformance assertions from N3.5, and the N3.4 items (CALL/INOUT,
+  multiple result sets) once their code lands.
