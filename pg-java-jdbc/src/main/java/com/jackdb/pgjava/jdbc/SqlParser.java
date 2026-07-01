@@ -1,7 +1,8 @@
 package com.jackdb.pgjava.jdbc;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * Rewrites JDBC SQL into PostgreSQL-native SQL (C23.2).
@@ -23,14 +24,6 @@ import java.util.Map;
 public final class SqlParser {
 
     private SqlParser() {}
-
-    /** A small map of JDBC {@code {fn name(...)}} functions that need a PostgreSQL spelling. */
-    private static final Map<String, String> FN_RENAMES = Map.ofEntries(
-            Map.entry("ifnull", "coalesce"),
-            Map.entry("dayofmonth", "extract(day from"),
-            Map.entry("user", "current_user"),
-            Map.entry("database", "current_database"),
-            Map.entry("locate", "position"));
 
     public static ParsedSql parse(String jdbcSql, boolean escapeProcessing) {
         return parse(jdbcSql, escapeProcessing, true);
@@ -322,18 +315,108 @@ public final class SqlParser {
         return j;
     }
 
-    /** Applies a small set of {@code {fn ...}} name translations; passes other bodies through. */
+    /**
+     * Translates a {@code {fn name(args)}} body to its PostgreSQL spelling, restructuring the
+     * arguments where PostgreSQL's syntax differs from the JDBC scalar function. Functions with
+     * no special handling (including unknown ones, which may name a real PostgreSQL function) are
+     * passed through unchanged.
+     */
     private static String translateFn(String body) {
         int paren = body.indexOf('(');
         if (paren < 0) {
             return body;
         }
         String name = body.substring(0, paren).trim().toLowerCase(Locale.ROOT);
-        String replacement = FN_RENAMES.get(name);
-        if (replacement == null) {
-            return body;
+        int close = matchingParen(body, paren);
+        if (close < 0) {
+            return body; // unbalanced parentheses; leave the body as-is
         }
-        return replacement + body.substring(paren);
+        List<String> args = splitArgs(body.substring(paren + 1, close));
+        String trailing = body.substring(close + 1);
+        String translated =
+                switch (name) {
+                    case "ifnull" -> "coalesce(" + String.join(", ", args) + ")";
+                    case "user" -> "current_user"; // no-arg special form; must not carry ()
+                    case "database" -> "current_database()";
+                    case "dayofmonth" -> args.size() == 1 ? "extract(day from " + args.get(0) + ")" : null;
+                    case "locate" -> translateLocate(args);
+                    default -> null;
+                };
+        return translated == null ? body : translated + trailing;
+    }
+
+    /**
+     * Translates JDBC {@code LOCATE(substr, str[, start])} to PostgreSQL. The two-argument form
+     * maps to {@code position(substr in str)} (note the {@code in} keyword, not a comma); the
+     * three-argument form searches from {@code start} and adjusts the returned index. Returns
+     * {@code null} for an unsupported argument count, leaving the body untranslated.
+     */
+    private static String translateLocate(List<String> args) {
+        if (args.size() == 2) {
+            return "position(" + args.get(0) + " in " + args.get(1) + ")";
+        }
+        if (args.size() == 3) {
+            String pos = "position(" + args.get(0) + " in substring(" + args.get(1) + " from " + args.get(2) + "))";
+            return "(" + pos + "*sign(" + pos + ")+" + args.get(2) + "-1)";
+        }
+        return null;
+    }
+
+    /** Finds the index of the {@code ')'} matching the {@code '('} at {@code open}, or -1. */
+    private static int matchingParen(String s, int open) {
+        int depth = 0;
+        for (int i = open; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\'' || c == '"') {
+                i = skipQuoted(s, i, c);
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Splits a function argument list on top-level commas, respecting nested parens and quotes. */
+    private static List<String> splitArgs(String s) {
+        List<String> args = new ArrayList<>();
+        if (s.isBlank()) {
+            return args;
+        }
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\'' || c == '"') {
+                i = skipQuoted(s, i, c);
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                args.add(s.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        args.add(s.substring(start).trim());
+        return args;
+    }
+
+    /** Returns the index of the quote closing the one at {@code i}, treating {@code qq} as escaped. */
+    private static int skipQuoted(String s, int i, char quote) {
+        int j = i + 1;
+        while (j < s.length()) {
+            if (s.charAt(j) == quote) {
+                if (j + 1 < s.length() && s.charAt(j + 1) == quote) {
+                    j += 2; // doubled quote: an escaped quote, stay inside
+                    continue;
+                }
+                return j;
+            }
+            j++;
+        }
+        return s.length() - 1; // unterminated; stop at the end (best effort)
     }
 
     /** Whether the SQL has more than one top-level statement (a {@code ;} with content after it). */
