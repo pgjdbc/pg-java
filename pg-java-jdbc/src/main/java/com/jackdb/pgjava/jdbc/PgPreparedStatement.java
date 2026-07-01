@@ -197,8 +197,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case Timestamp ts -> ts.toLocalDateTime();
             case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
             case URL u -> u.toString();
-            case java.sql.Blob b -> b.getBytes(1, (int) b.length());
-            case java.sql.Clob c -> c.getSubString(1, (int) c.length());
+            case java.sql.Blob b -> b.getBytes(1, checkedLength(b.length()));
+            case java.sql.Clob c -> c.getSubString(1, checkedLength(c.length()));
             case java.sql.SQLXML x -> x.getString();
             case Reader r -> readAll(r);
             case InputStream in -> readAll(in);
@@ -326,12 +326,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setAsciiStream(int parameterIndex, InputStream x, int length) throws SQLException {
-        setAsciiStream(parameterIndex, x);
+        setAsciiStream(parameterIndex, x, (long) length);
     }
 
     @Override
     public void setAsciiStream(int parameterIndex, InputStream x, long length) throws SQLException {
-        setAsciiStream(parameterIndex, x);
+        bind(parameterIndex, x == null ? null : new String(readN(x, length), StandardCharsets.US_ASCII));
     }
 
     @Override
@@ -346,12 +346,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setBinaryStream(int parameterIndex, InputStream x, int length) throws SQLException {
-        setBinaryStream(parameterIndex, x);
+        setBinaryStream(parameterIndex, x, (long) length);
     }
 
     @Override
     public void setBinaryStream(int parameterIndex, InputStream x, long length) throws SQLException {
-        setBinaryStream(parameterIndex, x);
+        bind(parameterIndex, x == null ? null : readN(x, length));
     }
 
     @Override
@@ -361,12 +361,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setCharacterStream(int parameterIndex, Reader reader, int length) throws SQLException {
-        setCharacterStream(parameterIndex, reader);
+        setCharacterStream(parameterIndex, reader, (long) length);
     }
 
     @Override
     public void setCharacterStream(int parameterIndex, Reader reader, long length) throws SQLException {
-        setCharacterStream(parameterIndex, reader);
+        bind(parameterIndex, reader == null ? null : readN(reader, length));
     }
 
     @Override
@@ -411,6 +411,49 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         return out.toString();
     }
 
+    /** Reads exactly (up to) {@code length} bytes from {@code in}, rejecting an out-of-range length. */
+    private static byte[] readN(InputStream in, long length) throws SQLException {
+        int n = checkedLength(length);
+        try {
+            return in.readNBytes(n);
+        } catch (IOException e) {
+            throw new SQLException("failed to read parameter stream", e);
+        }
+    }
+
+    /** Reads exactly (up to) {@code length} characters from {@code reader}, rejecting a bad length. */
+    private static String readN(Reader reader, long length) throws SQLException {
+        int n = checkedLength(length);
+        char[] buffer = new char[Math.min(n, 8192)];
+        StringBuilder out = new StringBuilder(Math.min(n, 8192));
+        int remaining = n;
+        try {
+            while (remaining > 0) {
+                int read = reader.read(buffer, 0, Math.min(remaining, buffer.length));
+                if (read < 0) {
+                    break;
+                }
+                out.append(buffer, 0, read);
+                remaining -= read;
+            }
+        } catch (IOException e) {
+            throw new SQLException("failed to read parameter reader", e);
+        }
+        return out.toString();
+    }
+
+    /**
+     * Narrows a stream/LOB length to an {@code int}, rejecting a negative length or one larger than
+     * {@link Integer#MAX_VALUE}, since the value is materialized into a single Java array/string.
+     */
+    private static int checkedLength(long length) throws SQLException {
+        if (length < 0 || length > Integer.MAX_VALUE) {
+            throw new SQLException(
+                    "parameter length " + length + " is out of the supported range (0.." + Integer.MAX_VALUE + ")");
+        }
+        return (int) length;
+    }
+
     // -- Advanced value types: unsupported in the first cut. --
 
     @Override
@@ -420,12 +463,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setBlob(int parameterIndex, Blob x) throws SQLException {
-        bind(parameterIndex, x == null ? null : x.getBytes(1, (int) x.length()));
+        bind(parameterIndex, x == null ? null : x.getBytes(1, checkedLength(x.length())));
     }
 
     @Override
     public void setBlob(int parameterIndex, InputStream inputStream, long length) throws SQLException {
-        setBinaryStream(parameterIndex, inputStream);
+        bind(parameterIndex, inputStream == null ? null : readN(inputStream, length));
     }
 
     @Override
@@ -435,12 +478,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setClob(int parameterIndex, Clob x) throws SQLException {
-        bind(parameterIndex, x == null ? null : x.getSubString(1, (int) x.length()));
+        bind(parameterIndex, x == null ? null : x.getSubString(1, checkedLength(x.length())));
     }
 
     @Override
     public void setClob(int parameterIndex, Reader reader, long length) throws SQLException {
-        setCharacterStream(parameterIndex, reader);
+        bind(parameterIndex, reader == null ? null : readN(reader, length));
     }
 
     @Override
