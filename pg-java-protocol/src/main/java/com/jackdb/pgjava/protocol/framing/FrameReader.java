@@ -99,7 +99,13 @@ public final class FrameReader {
         if (maxMessageLength != UNLIMITED && length > maxMessageLength) {
             throw new ProtocolException("frame length " + length + " exceeds max message length " + maxMessageLength);
         }
-        int frameLength = (typed ? 1 : 0) + length;
+        // Compute in long: a typed frame with length 0x7FFFFFFF would overflow (1 + MAX_VALUE) to a
+        // negative int, bypassing the short-read guard below and allocating a ~2 GiB payload from a
+        // 5-byte header (reachable only under UNLIMITED, where the cap check above does not fire).
+        long frameLength = (long) (typed ? 1 : 0) + length;
+        if (frameLength > Integer.MAX_VALUE) {
+            throw new ProtocolException("frame length " + length + " is too large to buffer");
+        }
         if (available() < frameLength) {
             return null;
         }
@@ -108,7 +114,7 @@ public final class FrameReader {
         byte[] payload = new byte[payloadLength];
         System.arraycopy(buf, payloadStart, payload, 0, payloadLength);
         byte type = typed ? buf[start] : 0;
-        start += frameLength;
+        start += (int) frameLength; // <= available() <= Integer.MAX_VALUE, so the cast is safe
         return new Frame(typed, type, payload);
     }
 
