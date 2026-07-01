@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -89,5 +90,59 @@ class ProtocolDecoderTest {
         ProtocolDecoder decoder = new ProtocolDecoder(8);
         decoder.feed(new byte[] {'D', 0, 0, 0, 20}); // claims length 20, over the limit
         assertThrows(ProtocolException.class, decoder::next);
+    }
+
+    private static BackendMessage decodeSingle(byte type, byte[] payload) {
+        ProtocolDecoder decoder = new ProtocolDecoder();
+        decoder.feed(FrameWriter.framed(type, payload));
+        return decoder.next();
+    }
+
+    @Test
+    void emptyBodiedMessagesDecodeWithNoPayload() {
+        byte[] fixed = {
+            MessageType.Backend.NO_DATA,
+            MessageType.Backend.PARSE_COMPLETE,
+            MessageType.Backend.BIND_COMPLETE,
+            MessageType.Backend.CLOSE_COMPLETE,
+            MessageType.Backend.COPY_DONE,
+            MessageType.Backend.EMPTY_QUERY_RESPONSE,
+            MessageType.Backend.PORTAL_SUSPENDED
+        };
+        for (byte type : fixed) {
+            assertNotNull(decodeSingle(type, new byte[0]), "type 0x" + Integer.toHexString(type & 0xFF));
+        }
+    }
+
+    @Test
+    void emptyBodiedMessageWithTrailingBytesThrows() {
+        // Any payload on a message the protocol defines as empty signals a desync.
+        ProtocolException ex = assertThrows(
+                ProtocolException.class, () -> decodeSingle(MessageType.Backend.BIND_COMPLETE, new byte[] {0x00}));
+        assertTrue(ex.getMessage().contains("trailing"), ex.getMessage());
+    }
+
+    @Test
+    void readyForQueryWithExactlyOneByteDecodes() {
+        assertInstanceOf(ReadyForQuery.class, decodeSingle(MessageType.Backend.READY_FOR_QUERY, new byte[] {'I'}));
+    }
+
+    @Test
+    void readyForQueryWithTrailingBytesThrows() {
+        assertThrows(
+                ProtocolException.class,
+                () -> decodeSingle(MessageType.Backend.READY_FOR_QUERY, new byte[] {'I', 0x00}));
+    }
+
+    @Test
+    void variableShapeMessageToleratesTrailingBytes() {
+        // ParameterStatus is two C-strings; the strict policy does not apply, so extra
+        // bytes after the second string are ignored (forward-compat leniency).
+        byte[] body = concat(
+                "application_name".getBytes(), new byte[] {0}, "psql".getBytes(), new byte[] {0}, new byte[] {0x7F, 0x7F
+                });
+        ParameterStatus status =
+                assertInstanceOf(ParameterStatus.class, decodeSingle(MessageType.Backend.PARAMETER_STATUS, body));
+        assertTrue(status.name().equals("application_name"), status.name());
     }
 }
