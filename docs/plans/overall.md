@@ -907,7 +907,11 @@ unmodified on the JDBC layer.
 - [ ] **N3.4** JDBC type cluster (M8): propagate type on `setNull`/
   `setObject(targetSqlType)`; multiple result sets; `CALL` procedures
   (`escapeSyntaxCallMode=call`); fix INOUT; generated-keys by column index;
-  `RETURNING` for `WITH ... SELECT`.
+  `RETURNING` for `WITH ... SELECT`. **Done:** type propagation -- a core `TypedNull`
+  value declares an explicit OID for a NULL, and `setNull`/`setNull(...,typeName)`/a null
+  `setObject(...,targetSqlType)` map the JDBC type (or type name) to it (an unmapped type
+  stays untyped); `RETURNING` for a data-modifying `WITH` landed with N3.7. **Remaining:**
+  multiple result sets, `CALL`-procedure form + INOUT, and generated-keys-by-column-index.
 - [ ] **N3.5** JDBC conformance / triage suite (C23.15).
 - [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
   suite is almost entirely core-level).
