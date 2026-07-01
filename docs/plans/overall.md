@@ -930,8 +930,11 @@ unmodified on the JDBC layer.
   `RETURNING` for `WITH ... SELECT`. **Done:** type propagation -- a core `TypedNull`
   value declares an explicit OID for a NULL, and `setNull`/`setNull(...,typeName)`/a null
   `setObject(...,targetSqlType)` map the JDBC type (or type name) to it (an unmapped type
-  stays untyped); `RETURNING` for a data-modifying `WITH` landed with N3.7. **Remaining:**
-  multiple result sets, `CALL`-procedure form + INOUT, and generated-keys-by-column-index.
+  stays untyped); `RETURNING` for a data-modifying `WITH` landed with N3.7. **Remaining
+  (deferred to N3.6 -- see `docs/follow-up.md`):** multiple result sets (a core ADR-0005
+  auto-release contract change), `CALL`-procedure form + INOUT (needs `escapeSyntaxCallMode`
+  and a live server), and generated-keys-by-column-index (needs result projection). None is a
+  small, safe, locally-verifiable change, so they ride with the JDBC integration suite (N3.6).
 - [ ] **N3.5** JDBC conformance / triage suite (C23.15).
 - [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
   suite is almost entirely core-level).
