@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
@@ -65,5 +66,57 @@ class ParameterEncoderTest {
         ParameterEncoder.Encoded encoded = encode(PgRange.empty());
         assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
         assertEquals("empty", text(encoded.values()[0]));
+    }
+
+    @Test
+    void bindsIntegerListAsInt4Array() {
+        ParameterEncoder.Encoded encoded = encode(List.of(1, 2, 3));
+        assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
+        assertEquals("{1,2,3}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void bindsStringListAsTextArrayNotCharArray() {
+        ParameterEncoder.Encoded encoded = encode(List.of("a", "b"));
+        assertEquals(Oids.TEXT_ARRAY, encoded.typeOids()[0]);
+        assertEquals("{a,b}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void bindsLongListAsInt8Array() {
+        assertEquals(Oids.INT8_ARRAY, encode(List.of(1L, 2L)).typeOids()[0]);
+    }
+
+    @Test
+    void bindsNestedListAsMultiDimensionalArray() {
+        ParameterEncoder.Encoded encoded = encode(List.of(List.of(1, 2), List.of(3, 4)));
+        assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
+        assertEquals("{{1,2},{3,4}}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void resolvesElementTypePastLeadingNulls() {
+        ParameterEncoder.Encoded encoded = encode(Arrays.asList(null, 5, null));
+        assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
+        assertEquals("{NULL,5,NULL}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void emptyListFallsBackToUnspecifiedOid() {
+        ParameterEncoder.Encoded encoded = encode(List.of());
+        assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
+        assertEquals("{}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void allNullListFallsBackToUnspecifiedOid() {
+        ParameterEncoder.Encoded encoded = encode(Arrays.asList((Object) null, null));
+        assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
+        assertEquals("{NULL,NULL}", text(encoded.values()[0]));
+    }
+
+    @Test
+    void listOfUnmappedElementTypeIsRejected() {
+        assertThrows(PgException.class, () -> encode(List.of(new Object())));
     }
 }
