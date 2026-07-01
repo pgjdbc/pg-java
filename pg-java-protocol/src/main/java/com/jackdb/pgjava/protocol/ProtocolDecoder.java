@@ -50,7 +50,7 @@ public final class ProtocolDecoder {
     private final FrameReader frameReader;
 
     public ProtocolDecoder() {
-        this(FrameReader.UNLIMITED);
+        this(FrameReader.DEFAULT_MAX_MESSAGE_LENGTH);
     }
 
     public ProtocolDecoder(long maxMessageLength) {

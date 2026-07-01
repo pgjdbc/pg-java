@@ -134,9 +134,21 @@ class FrameReaderTest {
     }
 
     @Test
-    void unlimitedByDefault() {
+    void defaultCapIsNonZero() {
+        assertTrue(FrameReader.DEFAULT_MAX_MESSAGE_LENGTH > 0, "default reader must be bounded, not unlimited");
+    }
+
+    @Test
+    void defaultRejectsOverCapDeclaredLengthBeforeAllocating() {
+        FrameReader reader = new FrameReader(); // default cap
+        long over = FrameReader.DEFAULT_MAX_MESSAGE_LENGTH + 1; // 0x40000001, still a valid int32 prefix
+        reader.feed(new byte[] {'Q', (byte) (over >>> 24), (byte) (over >>> 16), (byte) (over >>> 8), (byte) over});
+        assertThrows(ProtocolException.class, reader::nextTypedFrame);
+    }
+
+    @Test
+    void defaultAcceptsANormalFrame() {
         FrameReader reader = new FrameReader();
-        assertEquals(FrameReader.UNLIMITED, 0L);
         reader.feed(typedFrame('Q', new byte[1000]));
         assertEquals(1000, reader.nextTypedFrame().payloadLength());
     }

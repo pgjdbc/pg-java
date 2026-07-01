@@ -15,7 +15,8 @@ import com.jackdb.pgjava.protocol.ProtocolException;
  * <p>The 4-byte length prefix is validated and checked against the optional
  * {@code maxMessageLength} <em>before</em> the body is awaited or buffered, so an
  * oversized or malformed length fails fast instead of accumulating gigabytes
- * (ADR-0008). The default is {@link #UNLIMITED}.
+ * (ADR-0008). The default cap is {@link #DEFAULT_MAX_MESSAGE_LENGTH}; {@link #UNLIMITED}
+ * is an explicit opt-out.
  *
  * <p>Not thread-safe; a reader belongs to a single connection used by one thread at
  * a time (ADR-0005).
@@ -25,6 +26,13 @@ public final class FrameReader {
     /** Sentinel for no message-length limit. */
     public static final long UNLIMITED = 0L;
 
+    /**
+     * Default cap when none is specified: 1 GiB. Generous enough for a maximum-size PostgreSQL
+     * value (a single field maxes at {@code 0x3FFFFFFF}, just under 1 GiB) while bounding the
+     * accumulation-buffer memory-exhaustion vector so an unconfigured connection is not unlimited.
+     */
+    public static final long DEFAULT_MAX_MESSAGE_LENGTH = 1L << 30;
+
     private static final int DEFAULT_CAPACITY = 8192;
 
     private final long maxMessageLength;
@@ -33,7 +41,7 @@ public final class FrameReader {
     private int end;
 
     public FrameReader() {
-        this(UNLIMITED);
+        this(DEFAULT_MAX_MESSAGE_LENGTH);
     }
 
     /**
