@@ -334,7 +334,7 @@ public final class CoreConnection implements AutoCloseable {
      * mechanism a caller may set via {@code SET}.
      */
     private PgResultStream withQueryTimeout(PgResultStream stream) {
-        java.time.Duration timeout = config.queryTimeout();
+        java.time.Duration timeout = queryTimeoutOverride != null ? queryTimeoutOverride : config.queryTimeout();
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return stream;
         }
@@ -702,6 +702,18 @@ public final class CoreConnection implements AutoCloseable {
         if (!isOpen()) {
             throw new PgConnectionException("connection is closed");
         }
+    }
+
+    /** Per-execute query timeout override (JDBC {@code Statement.setQueryTimeout}); null uses the config. */
+    private java.time.Duration queryTimeoutOverride;
+
+    /**
+     * Sets the per-execute query timeout for the next {@code execute}, taking precedence over the
+     * connection's configured {@code queryTimeout}; {@code null} clears it. The out-of-band cancel
+     * path is otherwise unchanged (JDBC {@code Statement.setQueryTimeout}, N1.2).
+     */
+    public void setQueryTimeout(java.time.Duration timeout) {
+        this.queryTimeoutOverride = timeout;
     }
 
     /**
