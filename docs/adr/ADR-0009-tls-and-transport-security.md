@@ -44,8 +44,10 @@ default, which would break connections to the many servers without a trusted cer
   matches libpq (opportunistic TLS, no server authentication, plaintext fallback). Where a
   knob is genuinely ambiguous (`ssl=true`) the safer interpretation (verify-full) is chosen
   and the divergence is documented (ADR-0004). Authenticated TLS is opt-in via `verify-full`
-  + `channel_binding=require` (a connect-time warning on an unvalidated TLS session is
-  planned under N2.3).
+  + `channel_binding=require`. A connect-time `WARN` is emitted (N2.3) whenever a session
+  ends up unauthenticated -- plaintext (except an explicit `sslmode=disable` or a local Unix
+  socket) or encrypted-but-unvalidated TLS (`require`/`prefer`/`allow`) -- so `require`
+  **encrypts but does not authenticate** the server.
 - Negative cases (hostname mismatch, expired/untrusted cert, downgrade attempts)
   are first-class tests (ADR-0003).
 - Channel binding and `require_auth` give deployments real downgrade protection.

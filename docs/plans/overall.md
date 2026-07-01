@@ -927,11 +927,11 @@ work closes the posture-and-docs gap so "secure by default" is true.
   connection fails fast on an over-cap length prefix before buffering. 1 GiB accepts any
   legitimate single PostgreSQL value; `SizeLimits.unlimited()` remains the explicit opt-out.
   Unit-tested (`FrameReaderTest`, `SizeLimitsTest`); full integration suite still green.
-- [ ] **N2.3** Document that `sslmode=require` encrypts but does NOT authenticate; emit
-  a connect-time warning on unvalidated/plaintext-fallback; steer to a documented
-  secure profile (`verify-full` + `channel_binding=require` +
-  `require_auth=scram-sha-256-plus,scram-sha-256`), with insecure modes as explicit
-  opt-ins.
+- [x] **N2.3** `PgConnections.assemble` now emits a connect-time `WARN` when a session ends
+  up unauthenticated -- plaintext (except `sslmode=disable`/local Unix socket) or
+  encrypted-but-unvalidated TLS (`require`/`prefer`/`allow`) -- documenting that `require`
+  encrypts but does NOT authenticate and steering to `verify-full` + `channel_binding=require`.
+  The decision is a pure, unit-tested helper (`PgConnectionsWarningTest`); ADR-0009 updated.
 - [ ] **N2.4** Finish secret zeroing (`Secret.toUtf8Bytes`, `PBEKeySpec.clearPassword`,
   derived key-password copies); document the `byte[]`-record identity semantics (M1).
 - [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
