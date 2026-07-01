@@ -2,6 +2,7 @@ package org.postgresql;
 
 import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.jdbc.PgDriver;
+import com.jackdb.pgjava.jdbc.PgExceptionFactories;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -20,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
+import org.postgresql.util.PSQLException;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -60,6 +62,9 @@ public final class Driver implements java.sql.Driver {
 
     static {
         try {
+            // Route pg-java server errors through PSQLException so ported pgjdbc code's
+            // `catch (PSQLException)` / getServerErrorMessage() works (H3, N4.1).
+            PgExceptionFactories.install(PSQLException::from);
             register();
         } catch (SQLException e) {
             throw new ExceptionInInitializerError(e);
