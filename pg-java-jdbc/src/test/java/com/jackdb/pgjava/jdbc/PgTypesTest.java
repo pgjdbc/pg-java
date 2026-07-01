@@ -30,4 +30,15 @@ class PgTypesTest {
         assertEquals("int4range", PgTypes.typeName(Oids.INT4RANGE));
         assertEquals("tstzmultirange", PgTypes.typeName(Oids.TSTZMULTIRANGE));
     }
+
+    @Test
+    void resolvesElementOidsForCreateArrayOf() {
+        assertEquals(Oids.INT4, PgTypes.oidForName("int4"));
+        assertEquals(Oids.INT4, PgTypes.oidForName("integer")); // SQL alias
+        assertEquals(Oids.INT8, PgTypes.oidForName("BIGINT")); // case-insensitive
+        assertEquals(Oids.TEXT, PgTypes.oidForName("text"));
+        assertEquals(Oids.TIMESTAMPTZ, PgTypes.oidForName("timestamptz"));
+        assertEquals(Oids.INT4, PgTypes.oidForName("_int4")); // leading underscore ignored
+        assertEquals(Oids.UNSPECIFIED, PgTypes.oidForName("no_such_type"));
+    }
 }
