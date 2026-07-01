@@ -8,5 +8,18 @@
  * untrusted: malformed input surfaces as
  * {@link com.jackdb.pgjava.protocol.ProtocolException} rather than crashing or
  * over-allocating (ADR-0008).
+ *
+ * <p><b>Identity semantics for array-bearing records (M1).</b> Records that carry
+ * {@code byte[]} or {@code byte[][]} components -- for example
+ * {@link com.jackdb.pgjava.protocol.message.PasswordMessage},
+ * {@link com.jackdb.pgjava.protocol.message.DataRow},
+ * {@link com.jackdb.pgjava.protocol.message.CopyData},
+ * {@link com.jackdb.pgjava.protocol.message.BackendKeyData}, and the SASL messages --
+ * use the compiler-generated record {@code equals}/{@code hashCode}, which compares those
+ * array components by <em>reference identity</em>, not by content. Two such records decoded
+ * from identical bytes are therefore not {@code equals}. Do not rely on record equality for
+ * these types: compare the components directly (e.g. {@code assertArrayEquals} on the
+ * {@code byte[]}), and do not use them as {@code HashSet}/{@code HashMap} keys expecting
+ * value semantics.
  */
 package com.jackdb.pgjava.protocol.message;
