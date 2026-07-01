@@ -921,8 +921,12 @@ work closes the posture-and-docs gap so "secure by default" is true.
   libpq-compatible), steering security-sensitive users to `verify-full` +
   `channel_binding=require`. Shipping a stronger *default* would break connections to servers
   without a trusted cert, so it is left as a deliberate product choice, not made here.
-- [ ] **N2.2** Resolve M2: safe non-zero default message cap in the protocol facade (or
-  assert core always supplies one) to close the accumulation-buffer DoS vector.
+- [x] **N2.2** Resolved M2: the message cap now defaults to 1 GiB, not unlimited.
+  `FrameReader`/`ProtocolDecoder` no-arg ctors default to `DEFAULT_MAX_MESSAGE_LENGTH`
+  (1 GiB) and `PgConnectionConfig` defaults to `SizeLimits.defaults()`, so an unconfigured
+  connection fails fast on an over-cap length prefix before buffering. 1 GiB accepts any
+  legitimate single PostgreSQL value; `SizeLimits.unlimited()` remains the explicit opt-out.
+  Unit-tested (`FrameReaderTest`, `SizeLimitsTest`); full integration suite still green.
 - [ ] **N2.3** Document that `sslmode=require` encrypts but does NOT authenticate; emit
   a connect-time warning on unvalidated/plaintext-fallback; steer to a documented
   secure profile (`verify-full` + `channel_binding=require` +
