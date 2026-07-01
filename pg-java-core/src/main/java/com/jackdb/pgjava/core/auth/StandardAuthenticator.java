@@ -16,8 +16,10 @@ import java.util.Arrays;
  * (incl. channel binding). The secret is normally the configured password, but when an
  * {@link AuthenticationProvider} is supplied it is resolved per connection instead (for example an
  * AWS RDS IAM token); the provider also sees the chosen mechanism and may reject it. The resolved
- * secret is held in a driver-owned {@link Secret} that is zeroed once the exchange that used it
- * completes (ADR-0010); the caller-owned {@link Secret} in the configuration is left intact.
+ * secret is a driver-owned {@link Secret}: the cleartext and MD5 paths zero it inline, and the
+ * SCRAM secret (which lives across the multi-round-trip exchange) is zeroed by {@link #cleanup()},
+ * which the orchestration calls on every handshake exit, success or failure (ADR-0010). The
+ * caller-owned {@link Secret} in the configuration is left intact.
  */
 public final class StandardAuthenticator implements Authenticator {
 
@@ -65,6 +67,14 @@ public final class StandardAuthenticator implements Authenticator {
      */
     private static PgAuthenticationException unsupportedMechanism(String name) {
         return new PgAuthenticationException("unsupported authentication mechanism: " + name);
+    }
+
+    /** Zeroes the driver-owned SCRAM secret if one is in flight; a no-op otherwise. */
+    @Override
+    public void cleanup() {
+        if (scram != null) {
+            scram.close();
+        }
     }
 
     private ScramAuthentication requireScram() {

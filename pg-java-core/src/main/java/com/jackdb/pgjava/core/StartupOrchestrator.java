@@ -59,32 +59,38 @@ public final class StartupOrchestrator implements AuthExchange {
         int negotiatedVersion = config.protocolVersionPolicy().requestedVersionCode();
         boolean credentialRequested = false;
 
-        while (true) {
-            BackendMessage message = readNext();
-            switch (message) {
-                case AuthenticationRequest.Ok ignored -> {
-                    // authentication succeeded; enforce require_auth for the trust (no-credential) case
-                    if (!credentialRequested) {
-                        enforceRequireAuth(AuthMethod.NONE);
+        // cleanup() zeroes any driver-owned secret the authenticator holds across calls (the SCRAM
+        // exchange); the finally guarantees it runs on a failed login too, not only on success.
+        try {
+            while (true) {
+                BackendMessage message = readNext();
+                switch (message) {
+                    case AuthenticationRequest.Ok ignored -> {
+                        // authentication succeeded; enforce require_auth for the trust (no-credential) case
+                        if (!credentialRequested) {
+                            enforceRequireAuth(AuthMethod.NONE);
+                        }
                     }
+                    case AuthenticationRequest request -> {
+                        enforceRequireAuth(AuthMethod.of(request));
+                        credentialRequested = true;
+                        authenticator.handle(request, this);
+                    }
+                    case ParameterStatus status -> parameters.put(status.name(), status.value());
+                    case BackendKeyData keyData -> backendKeyData = keyData;
+                    case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
+                    case NoticeResponse notice -> listener.onNotice(ServerErrors.toNotice(notice.fields()));
+                    case ErrorResponse error -> throw mapStartupError(error);
+                    case ReadyForQuery ready -> {
+                        return new StartupResult(parameters, backendKeyData, negotiatedVersion, ready.status());
+                    }
+                    default ->
+                        throw new PgConnectionException("unexpected message during startup: "
+                                + message.getClass().getSimpleName());
                 }
-                case AuthenticationRequest request -> {
-                    enforceRequireAuth(AuthMethod.of(request));
-                    credentialRequested = true;
-                    authenticator.handle(request, this);
-                }
-                case ParameterStatus status -> parameters.put(status.name(), status.value());
-                case BackendKeyData keyData -> backendKeyData = keyData;
-                case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
-                case NoticeResponse notice -> listener.onNotice(ServerErrors.toNotice(notice.fields()));
-                case ErrorResponse error -> throw mapStartupError(error);
-                case ReadyForQuery ready -> {
-                    return new StartupResult(parameters, backendKeyData, negotiatedVersion, ready.status());
-                }
-                default ->
-                    throw new PgConnectionException("unexpected message during startup: "
-                            + message.getClass().getSimpleName());
             }
+        } finally {
+            authenticator.cleanup();
         }
     }
 

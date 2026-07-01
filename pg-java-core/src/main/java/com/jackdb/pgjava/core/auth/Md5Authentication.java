@@ -21,7 +21,9 @@ final class Md5Authentication {
 
     /** The {@code "md5..."} response bytes for a password, username, and 4-byte salt. */
     static byte[] encode(byte[] password, byte[] username, byte[] salt) {
-        byte[] inner = md5Hex(concat(password, username));
+        byte[] passwordAndUser = concat(password, username);
+        byte[] inner = md5Hex(passwordAndUser);
+        Arrays.fill(passwordAndUser, (byte) 0); // holds the cleartext password; zero it promptly
         byte[] innerWithSalt = concat(inner, salt);
         byte[] outer = md5Hex(innerWithSalt);
         Arrays.fill(inner, (byte) 0);

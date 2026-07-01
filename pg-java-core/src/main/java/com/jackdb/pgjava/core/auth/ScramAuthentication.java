@@ -37,30 +37,36 @@ final class ScramAuthentication {
 
     /**
      * Builds the client, selects a mechanism, and sends the client-first message. Takes ownership of
-     * {@code password} (a driver-owned secret resolved by the caller) and zeroes it in {@link
-     * #finish}.
+     * {@code password} (a driver-owned secret resolved by the caller); the returned instance holds it
+     * until {@link #close} zeroes it. If this method throws before returning, it zeroes
+     * {@code password} itself, since no instance escapes to own it.
      */
     static ScramAuthentication begin(AuthenticationRequest.Sasl request, AuthExchange exchange, Secret password) {
-        List<String> advertised = request.mechanisms();
-        boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
-        byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
-        boolean useChannelBinding = decideChannelBinding(
-                exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
+        try {
+            List<String> advertised = request.mechanisms();
+            boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
+            byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
+            boolean useChannelBinding = decideChannelBinding(
+                    exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
 
-        ScramClient.FinalBuildStage builder = ScramClient.builder()
-                .advertisedMechanisms(useChannelBinding ? advertised : nonPlus(advertised))
-                .username("*")
-                .password(password.chars())
-                .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION);
-        if (useChannelBinding) {
-            builder = builder.channelBinding(TLS_SERVER_END_POINT, channelBinding);
+            ScramClient.FinalBuildStage builder = ScramClient.builder()
+                    .advertisedMechanisms(useChannelBinding ? advertised : nonPlus(advertised))
+                    .username("*")
+                    .password(password.chars())
+                    .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION);
+            if (useChannelBinding) {
+                builder = builder.channelBinding(TLS_SERVER_END_POINT, channelBinding);
+            }
+            ScramClient client = builder.build();
+
+            String clientFirst = client.clientFirstMessage().toString();
+            exchange.send(new SASLInitialResponse(
+                    client.getScramMechanism().getName(), clientFirst.getBytes(StandardCharsets.UTF_8)));
+            return new ScramAuthentication(client, password);
+        } catch (RuntimeException e) {
+            password.close();
+            throw e;
         }
-        ScramClient client = builder.build();
-
-        String clientFirst = client.clientFirstMessage().toString();
-        exchange.send(new SASLInitialResponse(
-                client.getScramMechanism().getName(), clientFirst.getBytes(StandardCharsets.UTF_8)));
-        return new ScramAuthentication(client, password);
     }
 
     /** Processes the server-first message and sends the client-final message. */
@@ -80,9 +86,16 @@ final class ScramAuthentication {
             client.serverFinalMessage(new String(request.data(), StandardCharsets.UTF_8));
         } catch (ScramException e) {
             throw new PgAuthenticationException("SCRAM server signature verification failed", e);
-        } finally {
-            password.close();
         }
+    }
+
+    /**
+     * Zeroes the driver-owned password. Called by the authenticator's {@code cleanup()} on every
+     * handshake exit -- including a failed login, which never reaches the SASL final message -- so
+     * the secret does not linger on the heap (ADR-0010). Idempotent.
+     */
+    void close() {
+        password.close();
     }
 
     /**

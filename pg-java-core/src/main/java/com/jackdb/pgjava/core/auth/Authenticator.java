@@ -14,4 +14,13 @@ import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
 public interface Authenticator {
 
     void handle(AuthenticationRequest request, AuthExchange exchange);
+
+    /**
+     * Releases any driver-owned secret the authenticator holds across calls (the multi-round-trip
+     * SCRAM exchange keeps one). The startup orchestration calls this in a {@code finally} around
+     * the whole handshake, so the secret is zeroed on <em>every</em> exit -- including a failed
+     * authentication, which is the common case and never reaches the SCRAM final message
+     * (ADR-0010). Idempotent and safe to call when nothing is held; the default does nothing.
+     */
+    default void cleanup() {}
 }
