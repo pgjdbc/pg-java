@@ -908,17 +908,15 @@ unmodified on the JDBC layer.
   (empty/all-null) values. JDBC `Connection.createArrayOf` and `PreparedStatement.setArray`
   are implemented on top (`setObject` also routes `Array`/`List`). Unit-tested end to end;
   server round-trip ITs are tracked under N3.6.
-- [ ] **N3.2** Binary result format broadly (also a perf win): thread the negotiated
-  per-column format through `SimpleRow.getObject/get`, then enable binary for stable
-  built-in types per ADR-0011's conservative policy. **Done so far:** binary decoders for
-  the stable scalars (bool, int2/int4/int8+oid, float4/float8, bytea, text family) with
-  big-endian read helpers; `ColumnMetadata.format()` populated from `RowDescription`; and
-  `SimpleRow.getObject/get` decode with the per-column format (behavior-preserving while the
-  driver still requests text). **Remaining (gated on IT coverage, N3.6):** flip
-  `Codec.preferredFormat()` to binary for the stable codecs and wire the executor to request
-  per-column binary (`ResultFormatPolicy.forColumns`), and make `SimpleRow`'s primitive
-  getters (`getInt`/`getString`/...) binary-aware so a binary column read through them is
-  coerced correctly rather than parsed as raw text.
+- [x] **N3.2** Binary result format broadly (also a perf win). Done: the stable scalar
+  codecs (bool, int2/int4/int8+oid, float4/float8, bytea) prefer binary via
+  `Codec.preferredFormat()`; the prepared (describe-first) execute path requests per-column
+  binary through `ResultFormatPolicy.forColumns` from the described result metadata; and
+  `SimpleRow.getObject/get` plus `getString` (which the numeric getters route through) decode
+  the per-column format. numeric/text stay text (no binary decoder / identical bytes), and the
+  simple-query and unnamed fast paths remain text. Verified via `ResultFormatPolicyTest` and an
+  end-to-end mock-server `SimpleRowBinaryDecodeTest`; a real-server wire-compat check (float/
+  int/bytea edge values) is left to N3.6 integration. This unblocks N5.5.
 - [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
   (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
   IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.
