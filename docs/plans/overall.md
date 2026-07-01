@@ -932,8 +932,12 @@ work closes the posture-and-docs gap so "secure by default" is true.
   encrypted-but-unvalidated TLS (`require`/`prefer`/`allow`) -- documenting that `require`
   encrypts but does NOT authenticate and steering to `verify-full` + `channel_binding=require`.
   The decision is a pure, unit-tested helper (`PgConnectionsWarningTest`); ADR-0009 updated.
-- [ ] **N2.4** Finish secret zeroing (`Secret.toUtf8Bytes`, `PBEKeySpec.clearPassword`,
-  derived key-password copies); document the `byte[]`-record identity semantics (M1).
+- [x] **N2.4** Secret zeroing finished: `Secret.toUtf8Bytes` now zeroes its driver-owned
+  intermediate encode buffer, and `SslMaterials.decryptPkcs8` clears the `PBEKeySpec`
+  passphrase copy in a `finally`. The other `.chars()` sites are caller-owned aliases
+  (KeyStore/KeyManagerFactory clone them), annotated do-NOT-zero. The `byte[]`-record
+  identity semantics (M1) are documented in the message `package-info`. Unit-tested
+  (`SecretTest`); TlsIT/DirectTlsIT confirm the encrypted-key path.
 - [ ] **N2.5** Negative-TLS + mutual-TLS (client cert) matrix and `require_auth` refusal
   cases wired into CI.
 - [x] **N2.6** Protocol encoder/decoder hardening (analysis-002): validate 16-bit count
