@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.core.codec.CodecContext;
@@ -66,6 +67,20 @@ class ParameterEncoderTest {
         ParameterEncoder.Encoded encoded = encode(PgRange.empty());
         assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
         assertEquals("empty", text(encoded.values()[0]));
+    }
+
+    @Test
+    void typedNullDeclaresItsOidWithNoValue() {
+        ParameterEncoder.Encoded encoded = encode(new TypedNull(Oids.INT4));
+        assertEquals(Oids.INT4, encoded.typeOids()[0]);
+        assertNull(encoded.values()[0]);
+    }
+
+    @Test
+    void plainNullIsUntyped() {
+        ParameterEncoder.Encoded encoded = encode(new Object[] {null});
+        assertEquals(ParameterTyping.UNTYPED_NULL_OID, encoded.typeOids()[0]);
+        assertNull(encoded.values()[0]);
     }
 
     @Test

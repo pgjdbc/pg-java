@@ -32,6 +32,17 @@ class PgTypesTest {
     }
 
     @Test
+    void mapsSqlTypesToOidsForTypedNull() {
+        assertEquals(Oids.INT4, PgTypes.oidForSqlType(Types.INTEGER));
+        assertEquals(Oids.INT8, PgTypes.oidForSqlType(Types.BIGINT));
+        assertEquals(Oids.BOOL, PgTypes.oidForSqlType(Types.BOOLEAN));
+        assertEquals(Oids.VARCHAR, PgTypes.oidForSqlType(Types.VARCHAR));
+        assertEquals(Oids.TIMESTAMPTZ, PgTypes.oidForSqlType(Types.TIMESTAMP_WITH_TIMEZONE));
+        assertEquals(Oids.BYTEA, PgTypes.oidForSqlType(Types.VARBINARY));
+        assertEquals(Oids.UNSPECIFIED, PgTypes.oidForSqlType(Types.OTHER));
+    }
+
+    @Test
     void resolvesElementOidsForCreateArrayOf() {
         assertEquals(Oids.INT4, PgTypes.oidForName("int4"));
         assertEquals(Oids.INT4, PgTypes.oidForName("integer")); // SQL alias
