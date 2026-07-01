@@ -903,15 +903,17 @@ unmodified on the JDBC layer.
 - [ ] **N3.5** JDBC conformance / triage suite (C23.15).
 - [ ] **N3.6** Integration tests over the JDBC layer and through PgBouncer (today's IT
   suite is almost entirely core-level).
-- [ ] **N3.7** JDBC contract correctness (analysis-002): drain or close the portal when
-  `maxRows` is hit so the connection frees without an explicit close; detect numeric
-  overflow in ResultSet getters (`getByte`/`getShort`/...) instead of silently
-  narrowing; harden generated-keys rewriting (trailing `;`/comments, an existing
-  `RETURNING`, `WITH ... SELECT`, `ON CONFLICT`, the column-index fallback); fix JDBC
-  escape-translation bugs (`dayofmonth`, `locate` argument reordering,
-  `{fn user|database}`) and reject unknown `{...}` escapes instead of silently
-  rewriting them; bound stream setters and the `Blob`/`Clob` `int`-length casts for
-  large values.
+- [x] **N3.7** JDBC contract correctness (analysis-002): the result set now drains/closes
+  its stream when `maxRows` is hit so the connection frees without an explicit close;
+  `getByte`/`getShort` reject out-of-range values instead of silently narrowing;
+  generated-keys rewriting inserts `RETURNING` before a trailing `;` and only rewrites a
+  `WITH` statement when it is data-modifying (leaving `WITH ... SELECT` untouched), with the
+  column-index overload falling back to `RETURNING *`; the `{fn ...}` escape bugs
+  (`dayofmonth`, `locate` reordering, `{fn user}`/`{fn database}`) are fixed and unknown
+  `{...}` clauses are rejected; and the stream setters plus the `Blob`/`Clob` length casts
+  are bounded (reject > 2GB) and read exactly the declared length. Residual, lower-risk edge
+  cases left as-is: a `RETURNING`/DML keyword or terminator hidden inside a string literal
+  (naive-regex detection), and `ON CONFLICT` (already valid with end-append).
 
 Exit: the conformance matrix is published; an ORM-backed app boots and runs its
 migration + CRUD suite unmodified, direct and through PgBouncer.
