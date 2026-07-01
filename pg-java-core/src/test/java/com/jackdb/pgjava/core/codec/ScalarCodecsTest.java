@@ -2,7 +2,9 @@ package com.jackdb.pgjava.core.codec;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
@@ -30,6 +32,11 @@ class ScalarCodecsTest {
     private String encode(Object value) {
         Codec<Object> codec = (Codec<Object>) registry.forType(value.getClass());
         return new String(codec.encodeText(value, context), StandardCharsets.UTF_8);
+    }
+
+    private Object decodeBinary(int oid, byte[] bytes) {
+        return registry.forOid(oid)
+                .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_BINARY, context);
     }
 
     @Test
@@ -96,6 +103,48 @@ class ScalarCodecsTest {
     void intervalEncodeRoundTripsThroughDecode() {
         PgInterval original = new PgInterval(2, 11, 15, 4, 5, 6, 123_456);
         assertEquals(original, decode(Oids.INTERVAL, encode(original)));
+    }
+
+    @Test
+    void decodesBinaryIntegerFamily() {
+        assertEquals((short) 42, decodeBinary(Oids.INT2, new byte[] {0x00, 0x2A}));
+        assertEquals((short) -1, decodeBinary(Oids.INT2, new byte[] {(byte) 0xFF, (byte) 0xFF}));
+        assertEquals(42, decodeBinary(Oids.INT4, new byte[] {0, 0, 0, 0x2A}));
+        assertEquals(-1, decodeBinary(Oids.INT4, new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF}));
+        assertEquals(9001L, decodeBinary(Oids.INT8, new byte[] {0, 0, 0, 0, 0, 0, 0x23, 0x29}));
+    }
+
+    @Test
+    void decodesBinaryFloatingPoint() {
+        assertEquals(1.5f, decodeBinary(Oids.FLOAT4, intBytes(Float.floatToIntBits(1.5f))));
+        assertEquals(1.5d, decodeBinary(Oids.FLOAT8, longBytes(Double.doubleToLongBits(1.5d))));
+        assertEquals(Float.NaN, decodeBinary(Oids.FLOAT4, intBytes(Float.floatToIntBits(Float.NaN))));
+    }
+
+    @Test
+    void decodesBinaryBoolAndBytea() {
+        assertEquals(Boolean.TRUE, decodeBinary(Oids.BOOL, new byte[] {1}));
+        assertEquals(Boolean.FALSE, decodeBinary(Oids.BOOL, new byte[] {0}));
+        assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD}, (byte[])
+                decodeBinary(Oids.BYTEA, new byte[] {(byte) 0xDE, (byte) 0xAD}));
+    }
+
+    @Test
+    void rejectsWrongLengthBinaryFixedWidthValue() {
+        assertThrows(PgException.class, () -> decodeBinary(Oids.INT4, new byte[] {0, 1}));
+    }
+
+    private static byte[] intBytes(int v) {
+        return new byte[] {(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    private static byte[] longBytes(long v) {
+        byte[] out = new byte[8];
+        for (int i = 7; i >= 0; i--) {
+            out[i] = (byte) v;
+            v >>>= 8;
+        }
+        return out;
     }
 
     @Test
