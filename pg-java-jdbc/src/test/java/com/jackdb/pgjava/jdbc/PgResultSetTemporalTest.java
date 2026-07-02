@@ -1,0 +1,147 @@
+package com.jackdb.pgjava.jdbc;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.core.ColumnMetadata;
+import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.protocol.Oids;
+import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Calendar;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The JDBC temporal getters convert the core's natural java.time value (decoded once via getObject)
+ * into java.sql.Date/Time/Timestamp. This locks in the observable results across the decode-once
+ * refactor (misc-improvements Finding 4): the text form is now a lazy fallback, so these must be
+ * unchanged for real temporal columns and NULLs.
+ */
+class PgResultSetTemporalTest {
+
+    private static PgResultSet resultSet(int typeOid, Object value) {
+        RowMetadata metadata = singleColumn(typeOid);
+        MaterializedResultStream stream =
+                new MaterializedResultStream(metadata, List.<Object[]>of(new Object[] {value}));
+        return new PgResultSet(null, stream, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+    }
+
+    @Test
+    void getDateFromLocalDate() throws SQLException {
+        LocalDate date = LocalDate.of(2026, 7, 2);
+        PgResultSet rs = resultSet(Oids.DATE, date);
+        assertTrue(rs.next());
+        assertEquals(Date.valueOf(date), rs.getDate(1));
+    }
+
+    @Test
+    void getTimeFromLocalTime() throws SQLException {
+        LocalTime time = LocalTime.of(13, 45, 30);
+        PgResultSet rs = resultSet(Oids.TIME, time);
+        assertTrue(rs.next());
+        assertEquals(Time.valueOf(time), rs.getTime(1));
+    }
+
+    @Test
+    void getTimestampFromLocalDateTime() throws SQLException {
+        LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, ts);
+        assertTrue(rs.next());
+        assertEquals(Timestamp.valueOf(ts), rs.getTimestamp(1));
+    }
+
+    @Test
+    void getTimestampFromOffsetDateTimeUsesInstant() throws SQLException {
+        OffsetDateTime odt = OffsetDateTime.of(2026, 7, 2, 13, 45, 30, 0, ZoneOffset.ofHours(2));
+        PgResultSet rs = resultSet(Oids.TIMESTAMPTZ, odt);
+        assertTrue(rs.next());
+        assertEquals(Timestamp.from(odt.toInstant()), rs.getTimestamp(1));
+    }
+
+    @Test
+    void getDateFromLocalDateTimeTakesDatePart() throws SQLException {
+        LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, ts);
+        assertTrue(rs.next());
+        assertEquals(Date.valueOf(ts.toLocalDate()), rs.getDate(1));
+    }
+
+    @Test
+    void nullTemporalReturnsNullAndSetsWasNull() throws SQLException {
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, null);
+        assertTrue(rs.next());
+        assertNull(rs.getTimestamp(1));
+        assertTrue(rs.wasNull());
+        assertNull(rs.getDate(1));
+        assertNull(rs.getTime(1));
+    }
+
+    @Test
+    void calendarVariantMatchesPlainGetter() throws SQLException {
+        LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, ts);
+        assertTrue(rs.next());
+        // The calendar argument is advisory and currently ignored; both forms must agree.
+        assertEquals(rs.getTimestamp(1), rs.getTimestamp(1, Calendar.getInstance()));
+    }
+
+    private static RowMetadata singleColumn(int typeOid) {
+        ColumnMetadata column = new ColumnMetadata() {
+            @Override
+            public String name() {
+                return "c";
+            }
+
+            @Override
+            public int typeOid() {
+                return typeOid;
+            }
+
+            @Override
+            public int typeModifier() {
+                return -1;
+            }
+
+            @Override
+            public int tableOid() {
+                return 0;
+            }
+
+            @Override
+            public int columnAttributeNumber() {
+                return 0;
+            }
+        };
+        return new RowMetadata() {
+            @Override
+            public int columnCount() {
+                return 1;
+            }
+
+            @Override
+            public ColumnMetadata column(int columnIndex) {
+                return column;
+            }
+
+            @Override
+            public List<ColumnMetadata> columns() {
+                return List.of(column);
+            }
+
+            @Override
+            public int indexOf(String columnName) {
+                return "c".equalsIgnoreCase(columnName) ? 1 : -1;
+            }
+        };
+    }
+}
