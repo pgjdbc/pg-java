@@ -24,12 +24,17 @@ class CoreConnectionExecuteTest {
 
     /** Connects over a mock server whose startup is trust auth. */
     private static CoreConnection connect(MockServer server) {
+        return connect(server, config());
+    }
+
+    /** Connects over a mock server with a specific configuration (e.g. custom size limits). */
+    private static CoreConnection connect(MockServer server, PgConnectionConfig config) {
         server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
         WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
         StartupResult startup = new StartupOrchestrator(
-                        channel, config(), HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
                 .run();
-        return new CoreConnection(channel, config(), startup, PgConnectionListener.NO_OP);
+        return new CoreConnection(channel, config, startup, PgConnectionListener.NO_OP);
     }
 
     @Test
@@ -238,6 +243,68 @@ class CoreConnectionExecuteTest {
 
         try (PgResultStream again = connection.execute("SELECT 1")) {
             assertTrue(again.next());
+        }
+    }
+
+    @Test
+    void oversizedValueFailsFastAndStaysUsable() {
+        // ADR-0008 / analysis-004 F4: the opt-in per-value cap is enforced on the DataRow path.
+        AtomicInteger calls = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if (calls.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.rowDescription("c"),
+                        BackendWire.dataRow("hello"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.rowDescription("ok"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .sizeLimits(new SizeLimits(SizeLimits.UNLIMITED, 4))
+                .build();
+        CoreConnection connection = connect(server, config);
+
+        PgResultStream rs = connection.execute("SELECT c FROM t");
+        PgException error = assertThrows(PgException.class, rs::next);
+        assertTrue(error.getMessage().contains("maxSingleValueLength"));
+
+        // The violating result was drained; the connection is released and reusable.
+        try (PgResultStream again = connection.execute("SELECT 1")) {
+            assertTrue(again.next());
+            assertEquals(1, again.currentRow().getInt(1));
+        }
+    }
+
+    @Test
+    void valueAtCapAndNullColumnsPassUnderValueLimit() {
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.rowDescription("a", "b"),
+                        BackendWire.dataRow("hello", null),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I')));
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .sizeLimits(new SizeLimits(SizeLimits.UNLIMITED, 5))
+                .build();
+        CoreConnection connection = connect(server, config);
+
+        try (PgResultStream rs = connection.execute("SELECT a, b FROM t")) {
+            assertTrue(rs.next());
+            assertEquals("hello", rs.currentRow().getString(1));
+            assertTrue(rs.currentRow().isNull(2));
+            assertFalse(rs.next());
         }
     }
 

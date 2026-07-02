@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.BackendMessage;
 import com.jackdb.pgjava.protocol.message.CommandComplete;
 import com.jackdb.pgjava.protocol.message.DataRow;
@@ -64,6 +65,7 @@ abstract class PullResultStream implements PgResultStream {
             BackendMessage message = pull();
             switch (message) {
                 case DataRow dataRow -> {
+                    checkValueLengths(dataRow);
                     row.update(dataRow);
                     rowAvailable = true;
                     return true;
@@ -177,6 +179,33 @@ abstract class PullResultStream implements PgResultStream {
             PgException error = drainError;
             drainError = null;
             throw error;
+        }
+    }
+
+    /**
+     * Enforces the opt-in per-value cap (ADR-0008) before a row is exposed. Values are zero-copy
+     * slices of an already-buffered frame (allocation is bounded by maxMessageLength), so this is
+     * a fail-fast policy check rather than an allocation guard: on violation the result is drained
+     * to ReadyForQuery first, so the connection is released clean and stays usable.
+     */
+    private void checkValueLengths(DataRow dataRow) {
+        SizeLimits limits = connection.config().sizeLimits();
+        if (!limits.limitsValues()) {
+            return;
+        }
+        for (int i = 0; i < dataRow.columnCount(); i++) {
+            ByteSlice column = dataRow.column(i);
+            if (column == null) {
+                continue;
+            }
+            try {
+                limits.checkValueLength(column.length());
+            } catch (PgException tooLarge) {
+                resultEnded = true;
+                rowAvailable = false;
+                completeAndRelease();
+                throw tooLarge;
+            }
         }
     }
 
