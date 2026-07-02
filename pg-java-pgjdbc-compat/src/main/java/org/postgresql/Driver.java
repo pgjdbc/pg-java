@@ -57,8 +57,12 @@ public final class Driver implements java.sql.Driver {
     /** The native driver, used for delegation. Initialized before the static block runs. */
     private static final PgDriver NATIVE = new PgDriver();
 
-    /** The currently registered compat driver instance, or {@code null} if deregistered. */
-    private static Driver registeredDriver;
+    /**
+     * The currently registered compat driver instance, or {@code null} if deregistered. {@code volatile}
+     * so a concurrent {@link #isRegistered()} observes the latest register/deregister write; registration
+     * itself is idempotent and normally runs once from the static initializer.
+     */
+    private static volatile Driver registeredDriver;
 
     static {
         try {
