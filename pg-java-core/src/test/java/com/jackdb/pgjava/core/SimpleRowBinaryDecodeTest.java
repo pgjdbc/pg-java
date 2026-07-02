@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
@@ -126,6 +127,61 @@ class SimpleRowBinaryDecodeTest {
                 assertEquals(42, row.getObject(1)); // getObject binary path
                 assertEquals(42, row.getInt(1)); // getInt routes through the binary getString branch
                 assertEquals("42", row.getString(1)); // getString binary branch stringifies the value
+            }
+        }
+    }
+
+    @Test
+    void textIntDecodesDirectlyFromByteSliceAcrossEdgeCases() { // misc-improvements Finding 3
+        record Case(String wire, int expected) {}
+        for (Case c : new Case[] {
+            new Case("42", 42),
+            new Case("-42", -42),
+            new Case("+42", 42), // leading '+', matches Integer.valueOf
+            new Case("  17  ", 17), // leading/trailing whitespace, matches value.trim()
+            new Case("2147483647", Integer.MAX_VALUE),
+            new Case("-2147483648", Integer.MIN_VALUE),
+            new Case("0", 0)
+        }) {
+            MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow(c.wire()));
+            try (CoreConnection conn = connect(server)) {
+                CorePreparedStatement ps = conn.prepare("select 1");
+                try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                    assertTrue(rs.next());
+                    Row row = rs.currentRow();
+                    assertEquals(c.expected(), row.getInt(1), c.wire());
+                    assertEquals((long) c.expected(), row.getLong(1), c.wire());
+                }
+            }
+        }
+    }
+
+    @Test
+    void textIntOverflowThrowsPgExceptionWithColumnMessage() { // misc-improvements Finding 3
+        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("99999999999"));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                Row row = rs.currentRow();
+                PgException e = assertThrows(PgException.class, () -> row.getInt(1));
+                assertEquals("cannot convert column 1 to int: 99999999999", e.getMessage());
+                // The same value fits in a long, so getLong must not overflow.
+                assertEquals(99999999999L, row.getLong(1));
+            }
+        }
+    }
+
+    @Test
+    void textNullIntColumnReturnsNull() { // misc-improvements Finding 3
+        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow((String) null));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                Row row = rs.currentRow();
+                assertNull(row.getInt(1));
+                assertNull(row.getLong(1));
             }
         }
     }
