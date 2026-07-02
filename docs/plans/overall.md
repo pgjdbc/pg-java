@@ -1092,9 +1092,14 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 
 Make migration a non-event.
 
-- [ ] **N4.1** Resolve H3: wire a pluggable `SQLException` factory so server errors
-  surface as `org.postgresql.util.PSQLException` with `ServerErrorMessage`
-  (`PSQLException.from()` is currently dead code).
+- [x] **N4.1** Resolved H3: a pluggable `SqlExceptionFactory` seam
+  (`PgExceptionFactories` process-wide registry) lets a layer atop the JDBC driver map core
+  server errors to its own `SQLException` subtype; `PgSqlExceptions.fromPgException` consults
+  the installed factory before the default `java.sql` SQLSTATE mapping. The compat
+  `org.postgresql.Driver` installs `PSQLException::from` at class-load, so server errors now
+  surface as `org.postgresql.util.PSQLException` carrying a `ServerErrorMessage` (previously
+  `PSQLException.from()` was dead code). Unit-tested (`PgSqlExceptionsTest`,
+  `SqlExceptionFactoryInstallTest`); full unit suite green.
 - [ ] **N4.2** `getDriverName()` returns a pgjdbc-shaped name so Hibernate/Flyway
   dialect autodetection works.
 - [ ] **N4.3** The missing vendor-extension ring: `PGConnection`, `PGobject`
