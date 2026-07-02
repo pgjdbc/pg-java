@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.ColumnMetadata;
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
@@ -231,7 +232,9 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
             Object value = values[columnIndex - 1];
             return switch (value) {
                 case null -> null;
-                case Number n -> n.intValue();
+                // Match the forward-only SimpleRow: reject an out-of-range value rather than
+                // silently truncating (analysis-004 Medium/Low: scrollable getInt lost its range check).
+                case Number n -> intExact(columnIndex, n);
                 default -> Integer.valueOf(value.toString().trim());
             };
         }
@@ -241,9 +244,31 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
             Object value = values[columnIndex - 1];
             return switch (value) {
                 case null -> null;
-                case Number n -> n.longValue();
+                case Number n -> longExact(columnIndex, n);
                 default -> Long.valueOf(value.toString().trim());
             };
+        }
+
+        /** Narrows a number to a long exactly, rejecting a fractional or out-of-range value. */
+        private static long longExact(int columnIndex, Number n) {
+            if (n instanceof java.math.BigInteger || n instanceof java.math.BigDecimal) {
+                try {
+                    return new java.math.BigDecimal(n.toString()).longValueExact();
+                } catch (ArithmeticException e) {
+                    throw new PgException(
+                            "cannot convert column " + columnIndex + " to long: " + n + " is out of range");
+                }
+            }
+            return n.longValue();
+        }
+
+        /** Narrows a number to an int exactly, rejecting an out-of-range value. */
+        private static int intExact(int columnIndex, Number n) {
+            long l = longExact(columnIndex, n);
+            if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
+                throw new PgException("cannot convert column " + columnIndex + " to int: " + n + " is out of range");
+            }
+            return (int) l;
         }
 
         @Override
