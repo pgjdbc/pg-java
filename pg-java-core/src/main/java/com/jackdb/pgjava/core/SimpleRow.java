@@ -47,8 +47,8 @@ final class SimpleRow implements Row {
 
     @Override
     public String getString(int columnIndex) {
-        ByteSlice slice = dataRow.column(columnIndex - 1);
-        if (slice == null) {
+        int idx = columnIndex - 1;
+        if (dataRow.isNull(idx)) {
             return null;
         }
         ColumnMetadata column = metadata.column(columnIndex);
@@ -58,7 +58,7 @@ final class SimpleRow implements Row {
             Object value = connection
                     .codecs()
                     .forOid(column.typeOid())
-                    .decode(slice, column.format(), connection.codecContext());
+                    .decode(dataRow.column(idx), column.format(), connection.codecContext());
             if (value instanceof byte[] bytes) {
                 // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
                 // text-format wire form, not the raw bytes reinterpreted as characters.
@@ -68,12 +68,12 @@ final class SimpleRow implements Row {
             }
             return String.valueOf(value);
         }
-        // Text format: decode with the live session client_encoding (ADR-0011), not a hardcoded
-        // charset, so a non-UTF8 session does not return mojibake; the codec path uses the same context.
+        // Text format: decode straight from the shared row payload with the live session
+        // client_encoding (ADR-0011), no ByteSlice allocation; the codec path uses the same context.
         return new String(
-                slice.array(),
-                slice.offset(),
-                slice.length(),
+                dataRow.payload(),
+                dataRow.columnOffset(idx),
+                dataRow.columnLength(idx),
                 connection.codecContext().encoding());
     }
 
@@ -97,17 +97,17 @@ final class SimpleRow implements Row {
 
     @Override
     public Integer getInt(int columnIndex) {
-        ByteSlice slice = dataRow.column(columnIndex - 1);
-        if (slice == null) {
+        int idx = columnIndex - 1;
+        if (dataRow.isNull(idx)) {
             return null;
         }
         if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
             // Binary column: decode through the codec (getString stringifies), then parse as before.
             return parse(columnIndex, getString(columnIndex), "int", Integer::valueOf);
         }
-        // Text column: parse the ASCII digits straight from the row bytes, no String allocation.
+        // Text column: parse the ASCII digits straight from the shared row payload, no allocation.
         try {
-            return AsciiNumbers.parseInt(slice.array(), slice.offset(), slice.length());
+            return AsciiNumbers.parseInt(dataRow.payload(), dataRow.columnOffset(idx), dataRow.columnLength(idx));
         } catch (NumberFormatException e) {
             // Reproduce the former message exactly: the untrimmed text value of the column.
             throw new PgException("cannot convert column " + columnIndex + " to int: " + getString(columnIndex), e);
@@ -116,15 +116,15 @@ final class SimpleRow implements Row {
 
     @Override
     public Long getLong(int columnIndex) {
-        ByteSlice slice = dataRow.column(columnIndex - 1);
-        if (slice == null) {
+        int idx = columnIndex - 1;
+        if (dataRow.isNull(idx)) {
             return null;
         }
         if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
             return parse(columnIndex, getString(columnIndex), "long", Long::valueOf);
         }
         try {
-            return AsciiNumbers.parseLong(slice.array(), slice.offset(), slice.length());
+            return AsciiNumbers.parseLong(dataRow.payload(), dataRow.columnOffset(idx), dataRow.columnLength(idx));
         } catch (NumberFormatException e) {
             throw new PgException("cannot convert column " + columnIndex + " to long: " + getString(columnIndex), e);
         }

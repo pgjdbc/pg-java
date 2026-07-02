@@ -43,6 +43,14 @@ public final class PgReadBuffer {
         return position;
     }
 
+    /**
+     * The backing array this cursor reads from. Shared, not copied; the same transient-lifetime
+     * contract as {@link #readSlice} applies (the array is only valid while unchanged, ADR-0005).
+     */
+    public byte[] array() {
+        return array;
+    }
+
     /** Number of unread bytes remaining before the limit. */
     public int remaining() {
         return limit - position;
