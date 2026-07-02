@@ -40,6 +40,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A forward-only, read-only JDBC {@link ResultSet} over a core pull {@link PgResultStream} (C23.7).
@@ -338,22 +339,24 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Date getDate(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toDate(row.getObject(col), row.getString(col)));
+        return read(columnIndex, (row, col) -> toDate(row.getObject(col), () -> row.getString(col)));
     }
 
     @Override
     public Time getTime(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toTime(row.getObject(col), row.getString(col)));
+        return read(columnIndex, (row, col) -> toTime(row.getObject(col), () -> row.getString(col)));
     }
 
     @Override
     public Timestamp getTimestamp(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toTimestamp(row.getObject(col), row.getString(col)));
+        return read(columnIndex, (row, col) -> toTimestamp(row.getObject(col), () -> row.getString(col)));
     }
 
-    // -- Temporal conversions from the core's natural java.time objects. --
+    // -- Temporal conversions from the core's natural java.time objects. The text form is a lazy
+    // fallback (only decoded if the codec ever yields a non-java.time value), so the common path
+    // decodes the column exactly once via getObject instead of also allocating a String. --
 
-    private static Date toDate(Object value, String text) {
+    private static Date toDate(Object value, Supplier<String> text) {
         if (value == null) {
             return null;
         }
@@ -362,14 +365,15 @@ final class PgResultSet implements ResultSet {
                     case LocalDate d -> d;
                     case LocalDateTime dt -> dt.toLocalDate();
                     case OffsetDateTime dt -> dt.toLocalDate();
-                    default ->
-                        LocalDate.parse(text.trim()
-                                .substring(0, Math.min(10, text.trim().length())));
+                    default -> {
+                        String t = text.get().trim();
+                        yield LocalDate.parse(t.substring(0, Math.min(10, t.length())));
+                    }
                 };
         return Date.valueOf(date);
     }
 
-    private static Time toTime(Object value, String text) {
+    private static Time toTime(Object value, Supplier<String> text) {
         if (value == null) {
             return null;
         }
@@ -379,12 +383,12 @@ final class PgResultSet implements ResultSet {
                     case OffsetTime t -> t.toLocalTime();
                     case LocalDateTime dt -> dt.toLocalTime();
                     case OffsetDateTime dt -> dt.toLocalTime();
-                    default -> LocalTime.parse(text.trim());
+                    default -> LocalTime.parse(text.get().trim());
                 };
         return Time.valueOf(time);
     }
 
-    private static Timestamp toTimestamp(Object value, String text) {
+    private static Timestamp toTimestamp(Object value, Supplier<String> text) {
         if (value == null) {
             return null;
         }
@@ -393,7 +397,7 @@ final class PgResultSet implements ResultSet {
             case OffsetDateTime dt -> Timestamp.from(dt.toInstant());
             case LocalDate d -> Timestamp.valueOf(d.atStartOfDay());
             case java.time.Instant i -> Timestamp.from(i);
-            default -> Timestamp.valueOf(text.trim());
+            default -> Timestamp.valueOf(text.get().trim());
         };
     }
 
