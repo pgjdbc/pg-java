@@ -92,6 +92,37 @@ class FrameReaderTest {
     }
 
     @Test
+    void reusesSharedBufferAcrossFramesForcingCompaction() {
+        // Frame payloads are now views into the reader's shared accumulation buffer (no per-frame
+        // copy). Consuming a frame and then feeding the next one must reuse/compact that buffer
+        // without corrupting the newly assembled frame -- including when the second frame is fed in
+        // fragments so the compaction happens mid-assembly.
+        FrameReader reader = new FrameReader();
+
+        // A large first frame pushes 'end' near the 8 KiB default capacity, so the next feed compacts.
+        byte[] big = new byte[8000];
+        for (int i = 0; i < big.length; i++) {
+            big[i] = (byte) i;
+        }
+        reader.feed(typedFrame('A', big));
+        Frame first = reader.nextTypedFrame();
+        assertEquals(8000, first.payloadLength());
+        // Valid within the synchronous-decode window, before any further feed.
+        assertEquals((byte) 0, first.payload()[0]);
+
+        // Feed the second frame in two fragments; the first fragment forces ensureWritable to
+        // compact (start > 0, end near capacity), so the frame is assembled in the reused buffer.
+        byte[] f2 = typedFrame('B', new byte[] {9, 8, 7, 6});
+        reader.feed(f2, 0, 3);
+        assertNull(reader.nextTypedFrame());
+        reader.feed(f2, 3, f2.length - 3);
+
+        Frame second = reader.nextTypedFrame();
+        assertEquals((byte) 'B', second.type());
+        assertArrayEquals(new byte[] {9, 8, 7, 6}, second.payload());
+    }
+
+    @Test
     void readsTypelessStartupFrame() {
         FrameReader reader = new FrameReader();
         reader.feed(typelessFrame(new byte[] {0, 3, 0, 0})); // e.g. a startup body
