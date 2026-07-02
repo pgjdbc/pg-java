@@ -769,6 +769,11 @@ production features; advanced items are explicitly later.
   block comments, dollar-quoted strings, `?` -> `$n` (skipping `?` in literals/
   comments/operators), casts like `?::uuid`, and JDBC escape syntax
   (`{fn ...}`, `{call ...}`, date/time literals, outer joins). (epic) (unit)
+  F18 (half 1) resolved (analysis-004): the lexer assumes standard string literals, so
+  `SessionBootstrap` now refuses `standard_conforming_strings=off` at connect time (under the
+  default `forceSessionDefaults`) rather than silently mis-lexing a backslash-escaped quote and
+  desyncing placeholder numbering; `forceSessionDefaults(false)` opts out per ADR-0011. (unit:
+  `PgConnectionsTest.refusesStandardConformingStringsOff`)
 - [x] **C23.3** `java.sql.Driver` + auto-registration, `acceptsURL`,
   `getPropertyInfo`, URL/property -> core config (secret boundary, ADR-0010).
   (unit + it)
@@ -1129,7 +1134,11 @@ unmodified on the JDBC layer.
   `RETURNING` for `WITH ... SELECT`. **Done:** type propagation -- a core `TypedNull`
   value declares an explicit OID for a NULL, and `setNull`/`setNull(...,typeName)`/a null
   `setObject(...,targetSqlType)` map the JDBC type (or type name) to it (an unmapped type
-  stays untyped); `RETURNING` for a data-modifying `WITH` landed with N3.7. **Remaining
+  stays untyped); a NON-null `setObject(...,targetSqlType)` now coerces the value to the Java
+  type the JDBC `Types` code implies before binding (analysis-004 F18 half 2 -- so
+  `setObject(1,"42",Types.INTEGER)` reaches the server as int4, not varchar; larger
+  `TypedValue`-carrier server-cast route left as a follow-up); `RETURNING` for a data-modifying
+  `WITH` landed with N3.7. **Remaining
   (deferred to N3.6 -- see `docs/follow-up.md`):** multiple result sets (a core ADR-0005
   auto-release contract change), `CALL`-procedure form + INOUT (needs `escapeSyntaxCallMode`
   and a live server), and generated-keys-by-column-index (needs result projection). None is a

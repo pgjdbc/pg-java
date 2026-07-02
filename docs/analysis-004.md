@@ -381,7 +381,18 @@ a hung server, `isValid(2)` blocks indefinitely -- bad for every pool built on t
 driver. One-line fix.
 
 **F18 -- Medium, CONFIRMED -- SQL lexer ignores `standard_conforming_strings`;
-`setObject(targetSqlType)` ignored for non-null.**
+`setObject(targetSqlType)` ignored for non-null.** *(RESOLVED (both halves): (1)
+`SessionBootstrap` now refuses `standard_conforming_strings=off` at connect time (under the
+default `forceSessionDefaults`), with a clear `PgConnectionException`, rather than letting the
+JDBC lexer silently mis-lex a backslash-escaped quote and desync placeholder numbering;
+callers who must keep it off can set `forceSessionDefaults(false)` and accept the relaxed
+lexing guarantee (ADR-0011). (2) `PgPreparedStatement.setObject(idx, x, targetSqlType)` now
+coerces a non-null value to the Java type implied by the JDBC `Types` code (int2/4/8, float4/8,
+numeric, bool, char/varchar) before binding, so `setObject(1, "42", Types.INTEGER)` reaches the
+server as an int4 instead of a varchar the server rejects. The larger core `TypedValue`-carrier
+route (server-side cast of the text form for target types with no matching Java codec) is left
+as a follow-up. unit: `PgConnectionsTest.refusesStandardConformingStringsOff`; it:
+`ResultSetQueryIT.setObjectHonorsTargetSqlTypeForNonNull`.)*
 `SqlParser.java:139` honors backslash escapes only in `E''` strings and never
 consults the session `standard_conforming_strings` (which core tracks but nothing
 reads); under `scs=off` a `'It\'s'` literal is mis-lexed and placeholder numbering
