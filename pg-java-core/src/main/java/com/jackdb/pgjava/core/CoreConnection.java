@@ -66,6 +66,9 @@ public final class CoreConnection implements PgConnection {
     private final int prepareThreshold;
     private final PreparedStatementCache statementCache;
     private SessionState sessionState;
+    // Cached decode context, rebuilt only when sessionState (an immutable record) is replaced.
+    private SessionState codecContextSource;
+    private CodecContext cachedCodecContext;
     private TransactionStatus transactionStatus;
     private boolean open = true;
     private boolean busy;
@@ -1076,10 +1079,22 @@ public final class CoreConnection implements PgConnection {
         return codecs;
     }
 
-    /** A decode context reflecting the live session encoding and integer-datetimes setting. */
+    /**
+     * A decode context reflecting the live session encoding and integer-datetimes setting. Cached
+     * and rebuilt only when the session state changes: {@link SessionState} is an immutable record
+     * replaced wholesale on any relevant {@code ParameterStatus}, so an identity check suffices and
+     * row/value decoding reuses one instance instead of allocating a context per value access.
+     */
     public CodecContext codecContext() {
         SessionState s = sessionState;
-        return s == null ? CodecContext.defaults() : new CodecContext(s.clientEncoding(), s.integerDatetimes());
+        if (s == null) {
+            return CodecContext.defaults();
+        }
+        if (s != codecContextSource) {
+            cachedCodecContext = new CodecContext(s.clientEncoding(), s.integerDatetimes());
+            codecContextSource = s;
+        }
+        return cachedCodecContext;
     }
 
     /** The protocol version negotiated for this connection. */

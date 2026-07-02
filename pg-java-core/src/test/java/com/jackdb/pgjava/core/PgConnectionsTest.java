@@ -2,6 +2,8 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +94,34 @@ class PgConnectionsTest {
 
             PgConnectionException e = assertThrows(PgConnectionException.class, () -> PgConnections.connect(config));
             assertTrue(e.getMessage().contains("standard_conforming_strings"), e.getMessage());
+        }
+    }
+
+    @Test
+    void codecContextIsCachedUntilSessionStateChanges() throws IOException {
+        // codecContext() is on the per-value decode hot path; it must reuse one immutable context
+        // and only rebuild when the session state actually changes (misc-improvements Finding 1).
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.backendKeyData(7, 8),
+                    BackendWire.readyForQuery('I')));
+
+            try (CoreConnection connection = PgConnections.connect(config(server))) {
+                com.jackdb.pgjava.core.codec.CodecContext first = connection.codecContext();
+                // Repeated access with no state change returns the very same instance (no allocation).
+                assertSame(first, connection.codecContext());
+                assertEquals(java.nio.charset.StandardCharsets.UTF_8, first.encoding());
+
+                // A live client_encoding change replaces the session state, so the context rebuilds.
+                connection.applyParameterStatus("client_encoding", "LATIN1");
+                com.jackdb.pgjava.core.codec.CodecContext second = connection.codecContext();
+                assertNotSame(first, second);
+                assertEquals(java.nio.charset.StandardCharsets.ISO_8859_1, second.encoding());
+                assertSame(second, connection.codecContext());
+            }
         }
     }
 
