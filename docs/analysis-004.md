@@ -254,6 +254,10 @@ throws "expected 8 bytes"; every getter (including `getString`) fails.
 codec, or `preferredFormat=TEXT` for `oid`.
 
 **F10 -- High, CONFIRMED -- NOTIFY listener does not mark the connection busy.**
+*(RESOLVED: a listening state rejects queries while the listener owns the socket,
+non-async messages mark the connection broken instead of being discarded, and
+stopListening() cleanly returns the connection to query duty; see the C18.1 note in
+overall.md.)*
 `CoreConnection.java:829-850`: the virtual-thread reader loops on blocking socket
 reads but never sets `busy`, so a subsequent `execute()` on the owner thread passes
 `requireIdle()` and both threads read the same `WireChannel` concurrently --

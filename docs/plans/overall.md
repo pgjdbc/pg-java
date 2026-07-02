@@ -710,10 +710,15 @@ driver exists after the first few items; later slices are post-MVP.
   background delivery only on a connection the app dedicates to listening, via a
   virtual-thread reader, with the single-threaded-per-use conflict spelled out;
   deliver via the event SPI. (epic) (unit + it)
-  Coverage gap (analysis-004): polling delivery is tested, but the **background
-  virtual-thread listener has no automated tests**. It also does not currently mark the
-  connection busy, so a query issued on the owner thread while the listener runs can
-  read the socket concurrently (F10); tests + a busy/stop guard pending.
+  F10 resolved (analysis-004): a volatile `listening` state now rejects queries at
+  `requireIdle()` (and the deallocate/isValid/pollNotifications direct checks) with a
+  clear error while the listener owns the socket; non-async messages during listening
+  mark the connection broken (protocol desync) instead of being silently discarded; and
+  `stopListening()` joins the reader via a resumable poll-tick read timeout and returns
+  the connection to query duty -- which also stops a configured socketTimeout from
+  killing an idle listener. (unit: `NotificationListenerTest` over the loopback server
+  -- reject-while-listening + async delivery, stop-and-reuse, desync-marks-broken; it:
+  `NotificationsIT.backgroundListenerDeliversNotification` push-delivery end-to-end)
 
 ## Phase 19 -- Large objects (pg-java-core, deferrable)
 
