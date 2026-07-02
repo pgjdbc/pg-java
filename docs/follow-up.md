@@ -156,3 +156,20 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
 - **Automatic getObject -> PGobject read path** -- currently unknown/custom types read back as text;
   wiring `getObject` to return a `PGobject` needs a compat `ResultSet` wrapper (or core support) and
   is best verified against a live server.
+
+## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy (server-side leak)
+
+Deferred from the analysis-004 "Also confirmed, Medium/Low" cluster (the other genuinely small
+items -- scrollable `getInt`/`getLong` range checks and the compat `Driver` volatile field -- landed).
+`CoreConnection.deallocate(...)` early-returns when the connection is `busy` (mid-stream), so a
+prepared statement evicted from the cache, or explicitly closed, while a result stream over a
+*different* statement is still open never sends its `Close`/`Sync` -- the server-side prepared
+statement leaks for the life of the connection. This is not a small, safe, purely-local fix: it
+needs a deferred-deallocation queue drained at the next idle point (after the busy stream releases),
+plus care not to reorder against an in-flight extended-protocol exchange, and a mock/live-server test
+to prove the deferred `Close` actually reaches the wire. Track here rather than fix under the loop.
+
+The adjacent, already-documented cache items (byte-budget vs entry-count LRU; the eviction
+`Close`+`Sync` on the cache-miss path, which runs while the connection is idle, not busy) are noted
+in the C12.2 correction in `docs/plans/overall.md` and are intentional/tracked, not part of this
+follow-up.

@@ -413,6 +413,19 @@ scrollable-RS `getInt` skips the range check that forward-only enforces;
 `warnings`/`notifications` queues grow unbounded; the compat `org.postgresql.Driver`
 has one unsynchronized static mutable field.
 
+*Triage/disposition of this cluster:* **Fixed** -- scrollable-RS `getInt`/`getLong` now
+reject an out-of-range (or fractional) value instead of silently truncating, matching the
+forward-only `SimpleRow` (`MaterializedResultStreamTest`); and the compat `Driver`'s
+`registeredDriver` field is now `volatile`. **Deferred (tracked in docs/follow-up.md):** the
+prepared-statement `deallocate`-while-busy server-side leak (needs a deferred-deallocation queue
+and a server test). **Design choices / already-tracked, left as-is (not bugs):** `numeric`
+NaN/Infinity throwing on `getBigDecimal` (correct -- `BigDecimal` cannot represent non-finite;
+`getDouble` still reads it), the entry-count LRU (byte budget tracked under C12.2), the
+idle-path eviction `Close`+`Sync`, early-`close()` full drain (ADR-0005 auto-release contract),
+`money` under non-C `lc_monetary` (documented codec limitation), the small `{fn}` escape table
+(incomplete feature), the `toString()` fallback for unknown parameter types (deliberate
+server-inference), and the per-query-bounded `warnings`/`notifications` queues.
+
 ---
 
 ## 5. ADR assumption validation
