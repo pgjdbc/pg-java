@@ -61,6 +61,7 @@ class CopyIT extends AbstractPostgresIT {
             // ORDER BY makes the TO STDOUT output deterministic regardless of heap order.
             try (PgCopyOutStream out = connection.copyOut("COPY (SELECT * FROM t ORDER BY id) TO STDOUT")) {
                 assertEquals("1\talice\n2\tbob\n", drainText(out));
+                assertEquals(2, out.handledRowCount(), "COPY TO STDOUT should report two rows");
             }
         }
     }

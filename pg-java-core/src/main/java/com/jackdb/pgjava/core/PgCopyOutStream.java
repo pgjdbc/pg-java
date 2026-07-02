@@ -19,6 +19,7 @@ public final class PgCopyOutStream implements AutoCloseable {
     private final CoreConnection connection;
     private boolean ended;
     private boolean closed;
+    private long handledRowCount;
 
     PgCopyOutStream(CoreConnection connection) {
         this.connection = connection;
@@ -52,8 +53,9 @@ public final class PgCopyOutStream implements AutoCloseable {
                 case CopyDone ignored -> {
                     /* data finished; read CommandComplete then RFQ */
                 }
-                case CommandComplete ignored -> {
-                    /* read on to ReadyForQuery */
+                case CommandComplete complete -> {
+                    // The COPY tag (e.g. "COPY 3") carries the row count; keep it for callers.
+                    handledRowCount = complete.hasAffectedRows() ? complete.affectedRows() : 0;
                 }
                 case ReadyForQuery ready -> {
                     ended = true;
@@ -64,6 +66,14 @@ public final class PgCopyOutStream implements AutoCloseable {
                 default -> throw unexpected(message);
             }
         }
+    }
+
+    /**
+     * The number of rows the server reported for the copy (from the {@code COPY n} tag), available
+     * once the stream has been fully drained; {@code 0} before completion.
+     */
+    public long handledRowCount() {
+        return handledRowCount;
     }
 
     @Override
