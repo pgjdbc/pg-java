@@ -1272,6 +1272,14 @@ Deferred breadth; none on the critical path to "best for mainstream use."
   TM recovery of completed xids). Track the xid, reject mismatches with
   `XAER_NOTA`/`XAER_PROTO`, and map "unknown gid" to `XAER_NOTA`. This is a shipped-code
   bug, not just deferred breadth -- prioritize ahead of the rest of N8.2.
+  F11 resolved (analysis-004): `PgXAResource` now tracks the started branch by its gid,
+  rejects a foreign xid on `start`/`end`/`prepare`/one-phase `commit` with `XAER_NOTA` (a
+  second concurrent branch with `XAER_PROTO`) and resets the association on every terminal
+  op; `recover()` filters `pg_prepared_xacts` by `current_database()`; and SQLSTATE 42704
+  from `COMMIT`/`ROLLBACK PREPARED` maps to `XAER_NOTA` (was always `XAER_RMERR`, which
+  looped the TM). The rest of N8.2 (scrollable/updatable RS depth, `CallableStatement`,
+  etc.) stays open, so the checkbox remains unchecked. (unit: `PgXAResourceTest` -- xid
+  mismatch rejection, second-branch rejection, unknown-gid->NOTA, current_database filter)
 - [ ] **N8.3** LOB-style single-large-value streaming (ADR-0005/0008 open question).
 - [ ] **N8.4** GSSAPI/Kerberos/SSPI/OAUTHBEARER auth (currently out of scope; revisit
   on demand).

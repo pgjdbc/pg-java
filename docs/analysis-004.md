@@ -265,7 +265,12 @@ interleaved frame corruption, not a clean error. Non-async messages the listener
 reads are also silently discarded, and the only shutdown is closing the connection.
 Fix: set a listening state that rejects queries; provide a stop mechanism.
 
-**F11 -- High, CONFIRMED -- XADataSource ignores the xid.**
+**F11 -- High, CONFIRMED -- XADataSource ignores the xid.** *(RESOLVED: `PgXAResource`
+now tracks the started branch by its gid, `start`/`end`/`prepare`/one-phase `commit`
+reject a foreign xid with `XAER_NOTA` (a second concurrent branch with `XAER_PROTO`),
+`recover()` filters `pg_prepared_xacts` by `current_database()`, and SQLSTATE 42704 from
+`COMMIT`/`ROLLBACK PREPARED` maps to `XAER_NOTA` instead of `XAER_RMERR`. Recorded under
+N8.2; unit-tested in `PgXAResourceTest`.)*
 `PgXAResource.java:34-66`: `start`/`end` ignore the xid and flags; `prepare(xid)`
 prepares whatever transaction is open; `commit(xid, onePhase)` commits the current
 local transaction regardless of xid. A TM that interleaves branches commits the
@@ -276,7 +281,12 @@ forever). Fix: track the started xid, reject mismatches with `XAER_NOTA`/`XAER_P
 map "unknown gid" to `XAER_NOTA`.
 
 **F12 -- High, CONFIRMED -- reflective auth-plugin loader runs class init +
-constructor before the type check.**
+constructor before the type check.** *(RESOLVED by the landed N2.9: both loaders resolve
+via `Class.forName(name, false, loader)` and check assignability to the seam before the
+class initializer/constructor runs; the native `PgDriver` reads the plugin class name only
+from `Properties`, never the URL query. Unit-tested (`AuthenticationPluginLoadingTest`,
+`AuthenticationPluginAdapterTest`) via a gadget whose static-init/constructor is proven not
+to run on rejection.)*
 `PgDriver.java:109` / `AuthenticationPlugins.java:35`:
 `Class.forName(name).getDeclaredConstructor().newInstance()` executes the named
 class's static initializer and constructor *before* the `instanceof
@@ -287,7 +297,12 @@ false, loader)`, assignability check on the `Class`, then instantiate; stop hono
 the URL query form. (This is the plan's open N2.9.)
 
 **F13 -- High (for the drop-in claim), CONFIRMED -- compat `PSQLException` bridge is
-dead code.**
+dead code.** *(RESOLVED by the landed N4.1: a `SqlExceptionFactory` seam
+(`PgExceptionFactories` registry) is consulted by `PgSqlExceptions.fromPgException` before
+the default mapping, and the compat `org.postgresql.Driver` installs `PSQLException::from`
+at class-load, so real server errors now surface as `org.postgresql.util.PSQLException`
+carrying a `ServerErrorMessage`. Tested by `SqlExceptionFactoryInstallTest` and
+`PgSqlExceptionsTest`.)*
 `pg-java-pgjdbc-compat/.../PSQLException.java:57` (`from`) is called only from its
 own test; no factory is installed despite the class Javadoc claiming one is. Real
 errors surface as plain `java.sql` types, so `catch (PSQLException)` /
