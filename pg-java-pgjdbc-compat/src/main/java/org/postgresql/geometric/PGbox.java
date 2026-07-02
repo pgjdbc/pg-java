@@ -1,0 +1,54 @@
+package org.postgresql.geometric;
+
+import java.io.Serializable;
+import java.sql.SQLException;
+import java.util.Arrays;
+import org.postgresql.util.PGobject;
+
+/** pgjdbc-compatible PostgreSQL {@code box} ({@code (x1,y1),(x2,y2)}) rectangle (N4.3). */
+public class PGbox extends PGobject implements Serializable, Cloneable {
+
+    public PGpoint[] point;
+
+    public PGbox() {
+        setType("box");
+    }
+
+    public PGbox(double x1, double y1, double x2, double y2) {
+        this(new PGpoint(x1, y1), new PGpoint(x2, y2));
+    }
+
+    public PGbox(PGpoint p1, PGpoint p2) {
+        this();
+        point = new PGpoint[] {p1, p2};
+    }
+
+    public PGbox(String value) throws SQLException {
+        this();
+        setValue(value);
+    }
+
+    @Override
+    public void setValue(String value) throws SQLException {
+        PGpoint[] points = PGpoint.parsePoints(value);
+        if (points.length != 2) {
+            throw new SQLException("a box requires exactly two points: " + value);
+        }
+        point = points;
+    }
+
+    @Override
+    public String getValue() {
+        return point[0] + "," + point[1];
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        return obj instanceof PGbox other && Arrays.equals(point, other.point);
+    }
+
+    @Override
+    public int hashCode() {
+        return Arrays.hashCode(point);
+    }
+}
