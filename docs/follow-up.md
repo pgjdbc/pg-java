@@ -98,3 +98,25 @@ frames, asserting the driver neither hangs nor mis-attributes the cancel to a la
 requires transport/concurrency wiring beyond the current unit harness. Existing related coverage:
 `CancellationTimeoutIT` and the JDBC `QueryTimeoutIT` prove the happy-path cancel end-to-end against
 a real server; the adversarial interleaving is the gap. Defer to a mock-server harness item.
+
+## N4.3 -- vendor-extension ring functional ITs
+
+The vendor-extension ring is implemented (value classes `PGobject`/geometric/`PGInterval`, plus the
+`CopyManager`, `LargeObjectManager`, `PGSimpleDataSource`, and `PGConnection` wrapper shims). The
+value classes are unit-tested; the connection-bound shims are compile- and constant-tested only,
+because their real behaviour needs a live server. Deferred ITs (JDBC integration suite):
+
+- **CopyManager round-trip** -- `copyIn(sql, InputStream)` and `copyOut(sql, OutputStream)` against a
+  temp table via the compat `PGConnection.getCopyAPI()`, asserting the row counts (the core
+  `PgCopyOutStream.handledRowCount()` accessor added here is exercised by the core `CopyIT` but the
+  compat wrapper is not). Files: `org/postgresql/copy/*`.
+- **LargeObjectManager round-trip** -- `createLO`/`open`/`write`/`seek`/`read`/`unlink` inside a
+  transaction via `PGConnection.getLargeObjectAPI()`, mirroring the core `lo_*` fastpath.
+  Files: `org/postgresql/largeobject/*`.
+- **PGConnection.getBackendPID / getNotifications** -- assert the PID matches `pg_backend_pid()` and
+  that a `LISTEN`/`NOTIFY` round-trip surfaces through `getNotifications()`.
+- **PGSimpleDataSource.getConnection** -- obtain and use a real connection from the compat data
+  source (only its bean/wrapper surface is unit-tested).
+- **Automatic getObject -> PGobject read path** -- currently unknown/custom types read back as text;
+  wiring `getObject` to return a `PGobject` needs a compat `ResultSet` wrapper (or core support) and
+  is best verified against a live server.
