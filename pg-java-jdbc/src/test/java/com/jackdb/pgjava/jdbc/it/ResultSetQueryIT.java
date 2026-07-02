@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +58,31 @@ class ResultSetQueryIT extends AbstractJdbcPostgresIT {
             // Execute twice: the second runs through the server-prepared (binary) path.
             for (int i = 0; i < 2; i++) {
                 assertRow(ps);
+            }
+        }
+    }
+
+    /**
+     * setObject(idx, value, targetSqlType) must honor the target type for non-null values, so a String
+     * bound as INTEGER/BOOLEAN reaches the server with the right type rather than as a varchar that
+     * would break type-checked expressions (analysis-004 F18).
+     */
+    @Test
+    void setObjectHonorsTargetSqlTypeForNonNull() throws Exception {
+        try (Connection conn = connect()) {
+            try (PreparedStatement ps = conn.prepareStatement("select ? + 1")) {
+                ps.setObject(1, "42", Types.INTEGER); // a String coerced to int4 by the target type
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(43, rs.getInt(1));
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("select not ?")) {
+                ps.setObject(1, "true", Types.BOOLEAN); // a String coerced to bool
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(false, rs.getBoolean(1));
+                }
             }
         }
     }

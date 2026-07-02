@@ -26,6 +26,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -328,12 +329,52 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             setNull(parameterIndex, targetSqlType); // carry the declared type onto the NULL
             return;
         }
-        bind(parameterIndex, convert(x));
+        // Honor the requested target type for non-null values too: coerce to the Java type it implies
+        // so the bound parameter declares the right OID (analysis-004 F18). Previously targetSqlType
+        // was dropped, so setObject(i, "42", Types.INTEGER) bound a varchar and the server rejected it.
+        bind(parameterIndex, convert(coerce(x, targetSqlType)));
     }
 
     @Override
     public void setObject(int parameterIndex, Object x, int targetSqlType, int scaleOrLength) throws SQLException {
         setObject(parameterIndex, x, targetSqlType);
+    }
+
+    /** Coerces a non-null value to the Java type implied by a JDBC {@link Types} code (F18). */
+    private static Object coerce(Object x, int targetSqlType) throws SQLException {
+        try {
+            return switch (targetSqlType) {
+                case Types.BIT, Types.BOOLEAN -> toBoolean(x);
+                case Types.TINYINT, Types.SMALLINT, Types.INTEGER ->
+                    Integer.valueOf(x.toString().trim());
+                case Types.BIGINT -> Long.valueOf(x.toString().trim());
+                case Types.REAL -> Float.valueOf(x.toString().trim());
+                case Types.FLOAT, Types.DOUBLE -> Double.valueOf(x.toString().trim());
+                case Types.NUMERIC, Types.DECIMAL -> new BigDecimal(x.toString().trim());
+                case Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR -> x.toString();
+                // DATE/TIME/BINARY/etc. are already handled by convert(); unknown -> pass through.
+                default -> x;
+            };
+        } catch (NumberFormatException e) {
+            throw new SQLException(
+                    "cannot convert " + x.getClass().getName() + " value to SQL type " + targetSqlType, e);
+        }
+    }
+
+    /** Interprets a value as a SQL boolean: Boolean as-is, a Number's != 0, or textual t/true/1/y/yes. */
+    private static boolean toBoolean(Object x) {
+        if (x instanceof Boolean b) {
+            return b;
+        }
+        if (x instanceof Number n) {
+            return n.doubleValue() != 0;
+        }
+        String s = x.toString().trim();
+        return s.equalsIgnoreCase("t")
+                || s.equalsIgnoreCase("true")
+                || s.equals("1")
+                || s.equalsIgnoreCase("y")
+                || s.equalsIgnoreCase("yes");
     }
 
     @Override
