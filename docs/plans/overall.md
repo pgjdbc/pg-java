@@ -727,9 +727,12 @@ driver exists after the first few items; later slices are post-MVP.
   load balancing, failover on connect. (it)
   Coverage gap (analysis-004): connect-failover is covered by a unit test over a
   loopback server, but `targetServerType` selection and load balancing have **no
-  integration test** despite the `(it)` tag. Note also that out-of-band cancel /
-  query-timeout currently target `config.firstHost()`, not the host actually connected,
-  so they no-op under multi-host (F7); fix + IT pending.
+  integration test** despite the `(it)` tag. F7 (out-of-band cancel / query-timeout
+  targeted `config.firstHost()`, not the host actually connected) is fixed:
+  `CoreConnection` records `connectedHost` and `Cancellation` uses it
+  (`CancellationTest` proves the request reaches the connected host with an unroutable
+  first host; the failover unit test pins `connectedHost()`). A true multi-host cancel
+  IT needs two live servers and stays infeasible locally.
 
 ## Phase 21 -- Replication (pg-java-core, advanced/optional)
 
@@ -883,8 +886,8 @@ milestone in the plan.
   flush, so an extended-protocol slow query (e.g. `SELECT pg_sleep(3600)`) blocks in
   `prime()` with no timer armed, and non-row commands (UPDATE/DELETE/DDL) that finish
   during prime are never covered at all -- i.e. `setQueryTimeout` typically does NOT
-  fire for the case it exists for. Arm the timer before sending the request. (Also note
-  F7: the cancel this rides on targets `firstHost()`, so it no-ops under multi-host.)
+  fire for the case it exists for. Arm the timer before sending the request. (The F7
+  half is fixed: the cancel this rides on now targets the connected host.)
 - [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow

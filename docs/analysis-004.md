@@ -221,6 +221,9 @@ empty string. Scenario: cache `SELECT * FROM t` under `search_path=a` (resolves
 search_path-affecting commands.
 
 **F7 -- High, CONFIRMED -- cancel and query-timeout target the wrong host.**
+*(RESOLVED: PgConnections threads the winning host into CoreConnection.connectedHost
+and Cancellation targets it; see the C20.1 note in overall.md. The plaintext-only
+cancel side connection remains a separate pre-existing gap.)*
 `Cancellation.java:38` opens the side connection to `config.firstHost()`, ignoring
 which host the connection actually landed on after multi-host failover /
 `loadBalanceHosts` shuffle. The `CancelRequest` carries the right key to the wrong
