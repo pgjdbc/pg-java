@@ -45,6 +45,33 @@ class DataRowTest {
     }
 
     @Test
+    void exposesPrimitiveColumnMetadata() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(3);
+        writeColumn(buf, new byte[] {'4', '2'});
+        writeColumn(buf, null); // SQL NULL
+        writeColumn(buf, new byte[0]); // empty string, not null
+
+        DataRow row = DataRow.decode(new PgReadBuffer(buf.toByteArray()));
+        byte[] p = row.payload();
+
+        // Non-null column 0: offset/length point at the right bytes in the shared payload.
+        assertFalse(row.isNull(0));
+        assertEquals(2, row.columnLength(0));
+        assertEquals('4', p[row.columnOffset(0)]);
+        assertEquals('2', p[row.columnOffset(0) + 1]);
+
+        // NULL column 1: length sentinel is -1.
+        assertTrue(row.isNull(1));
+        assertEquals(-1, row.columnLength(1));
+
+        // Empty non-null column 2: length 0, isNull false; column() still yields a zero-length slice.
+        assertFalse(row.isNull(2));
+        assertEquals(0, row.columnLength(2));
+        assertEquals(0, row.column(2).length());
+    }
+
+    @Test
     void decodesZeroColumns() {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeShort(0);
