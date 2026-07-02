@@ -30,6 +30,7 @@ abstract class PullResultStream implements PgResultStream {
     protected boolean resultEnded;
     private boolean readyForQuerySeen;
     private TransactionStatus finalStatus;
+    private PgException drainError;
     private boolean closed;
     private boolean released;
     private Runnable onCloseHook;
@@ -169,13 +170,24 @@ abstract class PullResultStream implements PgResultStream {
                 onCloseHook = null;
             }
         }
+        // Thrown only after the cycle finished and the connection was released: a server error seen
+        // while draining (trailing statement of a multi-statement query) must surface to the caller
+        // instead of being silently discarded (analysis-004 F1).
+        if (drainError != null) {
+            PgException error = drainError;
+            drainError = null;
+            throw error;
+        }
     }
 
     /** Drains to ReadyForQuery, releases the connection, and throws the server error (stays reusable). */
     protected final void failAndDrain(ErrorResponse error) {
         PgException exception = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
+        if (drainError == null) {
+            drainError = exception; // first error wins; completeAndRelease throws it
+        }
         completeAndRelease();
-        throw exception;
+        throw exception; // safeguard: completeAndRelease already threw in the normal path
     }
 
     /**
@@ -185,7 +197,13 @@ abstract class PullResultStream implements PgResultStream {
      */
     protected void ensureSyncSent() {}
 
-    /** Reads (and discards) any remaining messages through ReadyForQuery. */
+    /**
+     * Reads (and discards) any remaining messages through ReadyForQuery. A trailing
+     * {@code ErrorResponse} -- a later statement of a multi-statement simple query failing after an
+     * earlier {@code CommandComplete} -- is captured (first error wins) rather than thrown here, so
+     * the connection is not falsely marked broken; {@link #completeAndRelease()} throws it once the
+     * cycle has finished cleanly.
+     */
     protected final void drainToReadyForQuery() {
         ensureSyncSent();
         while (!readyForQuerySeen) {
@@ -193,6 +211,8 @@ abstract class PullResultStream implements PgResultStream {
             if (message instanceof ReadyForQuery ready) {
                 readyForQuerySeen = true;
                 finalStatus = ready.status();
+            } else if (message instanceof ErrorResponse error && drainError == null) {
+                drainError = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
             }
         }
     }

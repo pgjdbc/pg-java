@@ -139,6 +139,109 @@ class CoreConnectionExecuteTest {
     }
 
     @Test
+    void multiStatementTrailingErrorThrowsAtExecute() {
+        // analysis-004 F1: "INSERT a; INSERT b" where b fails -- the first CommandComplete ends the
+        // result during priming, and the trailing ErrorResponse must surface, not be drained away.
+        AtomicInteger calls = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if (calls.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.commandComplete("INSERT 0 1"),
+                        BackendWire.errorResponse("ERROR", "23505", "duplicate key value violates unique constraint"),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.rowDescription("ok"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+        CoreConnection connection = connect(server);
+
+        PgIntegrityConstraintException error = assertThrows(
+                PgIntegrityConstraintException.class,
+                () -> connection.execute("INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
+        assertEquals("23505", error.sqlState());
+
+        // The connection is reusable after the error (drained to ReadyForQuery, not broken).
+        try (PgResultStream rs = connection.execute("SELECT 1")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.currentRow().getInt(1));
+        }
+    }
+
+    @Test
+    void rowResultTrailingErrorThrowsFromFinalNext() {
+        // analysis-004 F1: "SELECT ...; bad" -- rows arrive, then CommandComplete, then the trailing
+        // statement's ErrorResponse. The final next() must throw instead of reporting success.
+        AtomicInteger calls = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if (calls.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.rowDescription("c"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.errorResponse("ERROR", "42601", "syntax error at or near \"selct\""),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.rowDescription("ok"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+        CoreConnection connection = connect(server);
+
+        PgResultStream rs = connection.execute("SELECT 1; selct 2");
+        assertTrue(rs.next());
+        assertEquals("1", rs.currentRow().getString(1));
+        PgSyntaxException error = assertThrows(PgSyntaxException.class, rs::next);
+        assertEquals("42601", error.sqlState());
+        rs.close(); // second close is a no-op and must not rethrow
+
+        try (PgResultStream again = connection.execute("SELECT 1")) {
+            assertTrue(again.next());
+        }
+    }
+
+    @Test
+    void earlyCloseSurfacesTrailingError() {
+        // analysis-004 F1: closing before consuming the result must still surface a trailing error
+        // seen while draining, instead of discarding it silently.
+        AtomicInteger calls = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if (calls.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.rowDescription("c"),
+                        BackendWire.dataRow("a"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.errorResponse("ERROR", "23505", "duplicate key value violates unique constraint"),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.rowDescription("ok"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+        CoreConnection connection = connect(server);
+
+        PgResultStream rs = connection.execute("SELECT c FROM t; INSERT INTO t VALUES (1)");
+        assertTrue(rs.next());
+        assertEquals("a", rs.currentRow().getString(1));
+        PgIntegrityConstraintException error = assertThrows(PgIntegrityConstraintException.class, rs::close);
+        assertEquals("23505", error.sqlState());
+        rs.close(); // idempotent: no second throw
+
+        try (PgResultStream again = connection.execute("SELECT 1")) {
+            assertTrue(again.next());
+        }
+    }
+
+    @Test
     void closeBeforeDrainingDiscardsRemainingRows() {
         MockServer server = new MockServer()
                 .onMessage((s, f) -> s.send(

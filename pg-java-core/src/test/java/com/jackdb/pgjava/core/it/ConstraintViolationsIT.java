@@ -48,9 +48,10 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
 
     /**
      * Runs {@code sql} and fully consumes the result. A failing INSERT/DELETE reports its error
-     * before any row, so closing the stream is enough; but a failing {@code SELECT value::domain}
+     * before any row, so closing the stream is enough; a failing {@code SELECT value::domain}
      * sends RowDescription first and only raises the domain error while producing the row, which
-     * surfaces from {@code next()} -- {@code close()} alone would drain it silently.
+     * surfaces from {@code next()} ({@code close()} would also surface it now that draining
+     * captures trailing errors, but consuming keeps the throw site explicit).
      */
     private static void consume(String sql) {
         try (PgResultStream rs = connection.execute(sql)) {
