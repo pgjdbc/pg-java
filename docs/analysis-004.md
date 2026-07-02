@@ -245,6 +245,7 @@ use case of a query timeout. Fix: arm the timer before sending the request; disa
 in `completeAndRelease`.
 
 **F9 -- High, CONFIRMED -- `oid` columns throw on the prepared (binary) path.**
+*(RESOLVED: dedicated 4-byte unsigned OidCodec; see the N3.2 correction in overall.md.)*
 `ScalarCodecs.java:116,130`: `Int8Codec` claims both `INT8` and `OID` and returns
 `FORMAT_BINARY` as preferred, but PostgreSQL's binary `oid` is 4 bytes and
 `binaryInt64` requires 8. Any query selecting an `oid` column past `prepareThreshold`

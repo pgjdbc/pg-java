@@ -1068,7 +1068,7 @@ unmodified on the JDBC layer.
   are implemented on top (`setObject` also routes `Array`/`List`). Unit-tested end to end;
   server round-trip ITs are tracked under N3.6.
 - [x] **N3.2** Binary result format broadly (also a perf win). Done: the stable scalar
-  codecs (bool, int2/int4/int8+oid, float4/float8, bytea) prefer binary via
+  codecs (bool, int2/int4/int8, oid, float4/float8, bytea) prefer binary via
   `Codec.preferredFormat()`; the prepared (describe-first) execute path requests per-column
   binary through `ResultFormatPolicy.forColumns` from the described result metadata; and
   `SimpleRow.getObject/get` plus `getString` (which the numeric getters route through) decode
@@ -1076,6 +1076,12 @@ unmodified on the JDBC layer.
   simple-query and unnamed fast paths remain text. Verified via `ResultFormatPolicyTest` and an
   end-to-end mock-server `SimpleRowBinaryDecodeTest`; a real-server wire-compat check (float/
   int/bytea edge values) is left to N3.6 integration. This unblocks N5.5.
+  Correction (analysis-004, F9 resolved): `Int8Codec` originally claimed oid too, so binary
+  oid (4 bytes) hit the 8-byte int64 decoder and every getter threw past prepareThreshold.
+  oid now has a dedicated 4-byte unsigned codec (`OidCodec`, decodes to Long via
+  `Integer.toUnsignedLong`; Long params still declare int8 by registration order). Audited:
+  no other codec claims a wrong-width binary OID. (unit: `ScalarCodecsTest` incl. the
+  unsigned >2^31 range; it: `OidBinaryDecodeIT` on the server-prepared binary path)
 - [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
   (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
   IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.
