@@ -83,6 +83,57 @@ class StatementCachingIT extends AbstractPostgresIT {
     }
 
     @Test
+    void searchPathChangeReturnsRowsFromNewSchema() {
+        // analysis-004 F6: the same SQL under a different search_path must resolve the new schema's
+        // objects, via re-keying (setSearchPath) and via invalidation (raw SET search_path).
+        try (CoreConnection c =
+                PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
+            c.execute("CREATE SCHEMA sp_a").close();
+            c.execute("CREATE SCHEMA sp_b").close();
+            try {
+                c.execute("CREATE TABLE sp_a.t (v text)").close();
+                c.execute("INSERT INTO sp_a.t VALUES ('a')").close();
+                c.execute("CREATE TABLE sp_b.t (v text)").close();
+                c.execute("INSERT INTO sp_b.t VALUES ('b')").close();
+
+                c.setSearchPath("sp_a");
+                assertEquals("a", scalarText(c, "SELECT v FROM t"));
+                assertEquals("a", scalarText(c, "SELECT v FROM t")); // cache hit under sp_a
+
+                c.setSearchPath("sp_b");
+                assertEquals("b", scalarText(c, "SELECT v FROM t"));
+
+                c.execute("SET search_path TO sp_a").close();
+                assertEquals("a", scalarText(c, "SELECT v FROM t"));
+            } finally {
+                c.execute("DROP SCHEMA sp_a CASCADE").close();
+                c.execute("DROP SCHEMA sp_b CASCADE").close();
+            }
+        }
+    }
+
+    @Test
+    void userIssuedDiscardAllDoesNotBreakCachedStatements() {
+        // analysis-004 F6 (adjacent): DISCARD ALL deallocates server statements; the client cache
+        // must be invalidated too, or the next cached execute fails with 26000.
+        try (CoreConnection c =
+                PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
+            assertEquals(7, scalarInt(c, "SELECT $1::int4", 7));
+            assertEquals(8, scalarInt(c, "SELECT $1::int4", 8)); // promoted and cached
+            c.execute("DISCARD ALL").close();
+            assertEquals(9, scalarInt(c, "SELECT $1::int4", 9));
+        }
+    }
+
+    /** Reads the single text scalar produced by {@code sql} on the extended path. */
+    private static String scalarText(CoreConnection c, String sql) {
+        try (PgResultStream rs = c.execute(sql, List.of())) {
+            assertTrue(rs.next(), "expected one row");
+            return rs.currentRow().getString(1);
+        }
+    }
+
+    @Test
     void differentParameterValuesReuseOnePreparedStatement() {
         try (CoreConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {

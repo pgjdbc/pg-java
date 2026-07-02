@@ -1,0 +1,82 @@
+package com.jackdb.pgjava.core;
+
+import java.util.Locale;
+
+/**
+ * Conservative detection of top-level commands that invalidate the prepared-statement cache
+ * (ADR-0012): SET/RESET touching {@code search_path} (the same SQL resolves different objects
+ * under a different search_path), RESET ALL (which resets search_path along with everything
+ * else), and DISCARD (ALL/PLANS deallocate the server statements the cache points at).
+ *
+ * <p>Deliberately conservative: a false positive costs one re-prepare; the server's own plan
+ * revalidation on search_path change (PostgreSQL 9.3+) remains the correctness backstop for what
+ * a client cannot see (function SET clauses, set_config() inside queries, SET LOCAL reverted by
+ * rollback, trailing statements of a multi-statement simple query).
+ */
+final class SessionCommands {
+
+    private SessionCommands() {}
+
+    /** Whether {@code sql}'s leading top-level command can invalidate cached named statements. */
+    static boolean invalidatesStatementCache(String sql) {
+        int i = skipTrivia(sql, 0);
+        String keyword = word(sql, i);
+        switch (keyword) {
+            case "discard":
+                return true;
+            case "set":
+            case "reset":
+                break;
+            default:
+                return false;
+        }
+        if (sql.toLowerCase(Locale.ROOT).contains("search_path")) {
+            return true;
+        }
+        // RESET ALL resets search_path along with everything else.
+        return "reset".equals(keyword) && "all".equals(word(sql, skipTrivia(sql, i + keyword.length())));
+    }
+
+    /** Skips whitespace, line comments, and (nested) block comments starting at {@code i}. */
+    private static int skipTrivia(String sql, int i) {
+        int n = sql.length();
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (Character.isWhitespace(c)) {
+                i++;
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                while (i < n && sql.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int depth = 0;
+                while (i < n) {
+                    if (sql.charAt(i) == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                        depth++;
+                        i += 2;
+                    } else if (sql.charAt(i) == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
+                        depth--;
+                        i += 2;
+                        if (depth == 0) {
+                            break;
+                        }
+                    } else {
+                        i++;
+                    }
+                }
+            } else {
+                return i;
+            }
+        }
+        return i;
+    }
+
+    /** The lower-cased identifier-ish word at {@code i}, or "" if none. */
+    private static String word(String sql, int i) {
+        int j = i;
+        while (j < sql.length() && (Character.isLetter(sql.charAt(j)) || sql.charAt(j) == '_')) {
+            j++;
+        }
+        return sql.substring(i, j).toLowerCase(Locale.ROOT);
+    }
+}

@@ -127,6 +127,7 @@ public final class CoreConnection implements PgConnection {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
+        invalidateStatementCacheIfSessionCommand(sql);
         ensureTransactionOpen();
         channel.send(new Query(sql));
         busy = true;
@@ -169,6 +170,7 @@ public final class CoreConnection implements PgConnection {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
+        invalidateStatementCacheIfSessionCommand(sql);
         ensureTransactionOpen();
         return withQueryTimeout(
                 statementCache != null
@@ -226,6 +228,25 @@ public final class CoreConnection implements PgConnection {
             deallocate(statement);
             return executePreparedInternal(cacheNewStatement(key, sql), parameters, fetchSize);
         }
+    }
+
+    /**
+     * Invalidates the statement cache before a command that can change {@code search_path} or drop
+     * server statements (SET/RESET touching search_path, RESET ALL, DISCARD): deallocates every
+     * cached statement and clears the cache so subsequent executes re-prepare under the new state.
+     * Runs at submission time while the connection is idle, so the deallocation round trips are
+     * legal; over-invalidating (e.g. a SET that later fails) only costs a re-prepare, never
+     * correctness. Server-side changes the client cannot see (function SET clauses, set_config in
+     * queries) are backstopped by the server's own plan revalidation (PostgreSQL 9.3+).
+     */
+    private void invalidateStatementCacheIfSessionCommand(String sql) {
+        if (statementCache == null || !SessionCommands.invalidatesStatementCache(sql)) {
+            return;
+        }
+        for (CorePreparedStatement statement : statementCache.all()) {
+            deallocate(statement);
+        }
+        statementCache.clear();
     }
 
     /** Prepares {@code sql}, caches it under {@code key}, and deallocates any evicted statement. */
@@ -487,12 +508,18 @@ public final class CoreConnection implements PgConnection {
         runCommand("RELEASE SAVEPOINT " + quoteIdentifier(name));
     }
 
-    /** Sets the session {@code search_path} (injection-safe via set_config). */
+    /**
+     * Sets the session {@code search_path} (injection-safe via set_config) and records the value
+     * so the prepared-statement cache key (ADR-0012) reflects it: the server does not report
+     * {@code search_path} via {@code ParameterStatus}, so the driver tracks it at the points it
+     * can observe (this API, and top-level SET/RESET/DISCARD via {@code SessionCommands}).
+     */
     public void setSearchPath(String searchPath) {
         try (PgResultStream ignored =
                 execute("SELECT set_config('search_path', $1, false)", java.util.List.of(searchPath))) {
             // value applied for the session
         }
+        runtimeParameters.put("search_path", searchPath);
     }
 
     /** Sets the session {@code application_name} (injection-safe via set_config). */
