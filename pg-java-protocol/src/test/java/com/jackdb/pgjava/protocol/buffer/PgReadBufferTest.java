@@ -101,6 +101,14 @@ class PgReadBufferTest {
     }
 
     @Test
+    void rejectsWindowWhenOffsetAndLengthOverflow() {
+        IndexOutOfBoundsException ex = assertThrows(
+                IndexOutOfBoundsException.class, () -> new PgReadBuffer(new byte[1], Integer.MAX_VALUE, 1));
+
+        assertTrue(ex.getMessage().contains("offset=" + Integer.MAX_VALUE));
+    }
+
+    @Test
     void skipAdvancesPosition() {
         PgReadBuffer buf = new PgReadBuffer(new byte[] {1, 2, 3, 4});
         buf.skip(3);

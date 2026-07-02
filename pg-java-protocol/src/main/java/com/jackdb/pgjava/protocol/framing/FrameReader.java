@@ -62,7 +62,7 @@ public final class FrameReader {
     }
 
     public void feed(byte[] data, int offset, int length) {
-        if (offset < 0 || length < 0 || offset + length > data.length) {
+        if (offset < 0 || length < 0 || offset > data.length - length) {
             throw new IndexOutOfBoundsException(
                     "offset=" + offset + " length=" + length + " dataLength=" + data.length);
         }

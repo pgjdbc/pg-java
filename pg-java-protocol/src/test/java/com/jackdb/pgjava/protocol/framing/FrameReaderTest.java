@@ -154,6 +154,16 @@ class FrameReaderTest {
     }
 
     @Test
+    void rejectsFeedRangeWhenOffsetAndLengthOverflow() {
+        FrameReader reader = new FrameReader();
+        IndexOutOfBoundsException ex =
+                assertThrows(IndexOutOfBoundsException.class, () -> reader.feed(new byte[1], Integer.MAX_VALUE, 1));
+
+        assertFalse(ex instanceof ArrayIndexOutOfBoundsException);
+        assertTrue(ex.getMessage().contains("offset=" + Integer.MAX_VALUE));
+    }
+
+    @Test
     void availableReflectsUnconsumedBytes() {
         FrameReader reader = new FrameReader();
         byte[] frame = typedFrame('A', new byte[] {9});

@@ -29,7 +29,7 @@ public final class PgReadBuffer {
     }
 
     public PgReadBuffer(byte[] array, int offset, int length) {
-        if (offset < 0 || length < 0 || offset + length > array.length) {
+        if (offset < 0 || length < 0 || offset > array.length - length) {
             throw new IndexOutOfBoundsException(
                     "offset=" + offset + " length=" + length + " arrayLength=" + array.length);
         }
