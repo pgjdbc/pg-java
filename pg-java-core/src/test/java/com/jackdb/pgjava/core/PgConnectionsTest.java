@@ -66,6 +66,36 @@ class PgConnectionsTest {
     }
 
     @Test
+    void refusesStandardConformingStringsOff() throws IOException {
+        // With forceSessionDefaults on (the default), the driver refuses a server that reports
+        // standard_conforming_strings=off, since the JDBC lexer would mis-lex backslash-escaped
+        // quotes. The other forced defaults are reported already-matching so no SET round-trip is
+        // issued before the refusal fires. (analysis-004 F18)
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.parameterStatus("DateStyle", "ISO, MDY"),
+                    BackendWire.parameterStatus("IntervalStyle", "iso_8601"),
+                    BackendWire.parameterStatus("standard_conforming_strings", "off"),
+                    BackendWire.readyForQuery('I')));
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.DISABLE)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(5))
+                    .build();
+
+            PgConnectionException e = assertThrows(PgConnectionException.class, () -> PgConnections.connect(config));
+            assertTrue(e.getMessage().contains("standard_conforming_strings"), e.getMessage());
+        }
+    }
+
+    @Test
     void fatalErrorDuringConnectThrowsAndClosesTransport() throws IOException {
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
             server.onStartup((frame, out) ->

@@ -26,6 +26,18 @@ final class SessionBootstrap {
             ensure(connection, parameters, "DateStyle", "ISO", value -> value.toUpperCase(Locale.ROOT)
                     .startsWith("ISO"));
             ensure(connection, parameters, "IntervalStyle", "iso_8601", value -> value.equalsIgnoreCase("iso_8601"));
+            // The JDBC placeholder-rewrite lexer assumes standard string literals; under
+            // standard_conforming_strings=off a backslash-escaped quote (e.g. 'It\'s') is a full
+            // backslash-escape string server-side, which the lexer would mis-close and desync every
+            // following '?' placeholder. Refuse it up front rather than corrupt queries silently.
+            // Callers who must keep it off can set forceSessionDefaults(false) and take responsibility
+            // for the relaxed lexing guarantee (ADR-0011).
+            if ("off".equalsIgnoreCase(parameters.getOrDefault("standard_conforming_strings", "on"))) {
+                throw new PgConnectionException(
+                        "standard_conforming_strings is off; this driver requires it on (the SQL lexer assumes"
+                                + " standard string literals). Enable it on the server or role, or set"
+                                + " forceSessionDefaults(false) to relax this.");
+            }
         }
 
         String encoding = currentValue(connection, parameters, "client_encoding");
