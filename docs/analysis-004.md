@@ -232,7 +232,9 @@ silently do nothing too. Fix: carry the connected `HostAndPort` into
 `CoreConnection` and use it in `cancel()`.
 
 **F8 -- High, CONFIRMED -- client query timeout is armed only after prime(), so it
-rarely fires.**
+rarely fires.** *(RESOLVED: the timer is armed before the request is sent and disarmed
+via the stream's constructor-registered close hook on every exit path; a bare pg_sleep
+is now cancelled on both protocol paths. See the N1.2 entry in overall.md.)*
 `CoreConnection.java:126-140,335-357`: the stream is constructed and `prime()`
 blocks on the first `channel.next()` *before* `withQueryTimeout` schedules the timer,
 and `withQueryTimeout` skips already-released streams. An extended-protocol

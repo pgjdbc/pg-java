@@ -877,17 +877,17 @@ milestone in the plan.
   enforced, not silently ignored. `maxFieldSize` truncates String/byte[] result values
   (`PgResultSet`, unit-tested); `setNetworkTimeout` applies to the socket via the new
   `Transport.setReadTimeout` (`NetworkTimeoutIT`); and `setQueryTimeout` threads a per-execute
-  override into core's out-of-band cancel (`CoreConnection`/`withQueryTimeout`, applied at the
-  JDBC execute sites), verified by `QueryTimeoutIT` (a streamed query is cancelled with SQLSTATE
-  57014). The client query timer's arm-after-prime limitation is unchanged (documented on the
-  core `CancellationTimeoutIT`).
-  Caveat sharpened (analysis-004, F8): the arm-after-prime limitation is worse than a
-  corner case. The timer is scheduled only after `prime()` returns the first server
-  flush, so an extended-protocol slow query (e.g. `SELECT pg_sleep(3600)`) blocks in
-  `prime()` with no timer armed, and non-row commands (UPDATE/DELETE/DDL) that finish
-  during prime are never covered at all -- i.e. `setQueryTimeout` typically does NOT
-  fire for the case it exists for. Arm the timer before sending the request. (The F7
-  half is fixed: the cancel this rides on now targets the connected host.)
+  override into core's out-of-band cancel (applied at the JDBC execute sites), verified by
+  `QueryTimeoutIT` (a streamed query is cancelled with SQLSTATE 57014).
+  F8 resolved (analysis-004): the arm-after-prime limitation is gone. The timer is now
+  armed BEFORE the request is sent (`armQueryTimeout`, per attempt) and the disarm action
+  is the stream constructor's close hook, so every exit path disarms -- including results
+  that complete or fail during priming, the F1 trailing-error rethrow, and send/prime
+  failures (execute-site catch; double-disarm is a no-op). A bare `SELECT pg_sleep(30)`
+  is now cancelled by the client timeout on both protocol paths
+  (`CancellationTimeoutIT`, `QueryTimeoutIT`); arming order and every disarm path are
+  unit-tested via the `activeQueryTimeout` seam (`CoreConnectionExecuteTest`). The F7
+  half is also fixed: the cancel this rides on targets the connected host.
 - [x] **N1.3** Resolve M3: mark the connection broken (and close the socket) on
   write/flush failure so `isBroken()` is trustworthy for external pools.
 - [x] **N1.4** Resolve M4 (`QueryMode.SIMPLE` honored for params), M5 (`SimpleRow
