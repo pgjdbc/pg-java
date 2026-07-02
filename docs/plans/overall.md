@@ -924,6 +924,15 @@ milestone in the plan.
   fleshed out the JDBC module description, and corrected the stale C0.8 note (the ASCII gate
   landed with N1.8). The C0.6-C0.8 checkboxes were already `[x]` and verified accurate against
   the pom, `docs/dependencies.md`, and `.editorconfig`.
+- [x] **N1.11** Fixed analysis-004 F1 (Critical): a multi-statement simple query whose
+  trailing statement failed after an earlier `CommandComplete` had its `ErrorResponse`
+  silently discarded by `PullResultStream.drainToReadyForQuery`, reporting success while the
+  server rolled back the implicit transaction. The drain now captures the first
+  `ErrorResponse` and `completeAndRelease` throws it after the cycle finishes (connection
+  released, not marked broken), covering the execute-time, final-`next()`, and early-`close()`
+  paths. (unit: 3 mock-server sequences in `CoreConnectionExecuteTest`; it:
+  `MultiStatementErrorIT` verifies the 23505 throw + full rollback and the
+  `SELECT 1; SELECT 1/0` next()-throw against a real server)
 
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
 High/Medium correctness findings; coverage and ASCII gates enforced.

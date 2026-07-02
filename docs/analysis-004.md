@@ -152,7 +152,8 @@ the MVP allows, but zero tests).
 ## 4. Findings (ranked, most severe first)
 
 **F1 -- Critical, CONFIRMED -- multi-statement simple query silently swallows
-trailing errors and lost writes.**
+trailing errors and lost writes.** *(RESOLVED as N1.11: drain captures the trailing
+ErrorResponse and throws after ReadyForQuery; see docs/plans/overall.md.)*
 `pg-java-core/.../PullResultStream.java:189` (`drainToReadyForQuery`). After the
 first `CommandComplete`, the stream completes and drains every remaining message
 *including `ErrorResponse`* to `ReadyForQuery`, discarding it. Scenario:
