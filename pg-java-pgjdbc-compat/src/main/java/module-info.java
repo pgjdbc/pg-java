@@ -13,7 +13,10 @@ module com.jackdb.pgjava.pgjdbc {
     requires org.slf4j;
 
     exports org.postgresql;
+    exports org.postgresql.copy;
+    exports org.postgresql.ds;
     exports org.postgresql.geometric;
+    exports org.postgresql.largeobject;
     exports org.postgresql.plugin;
     exports org.postgresql.util;
 
