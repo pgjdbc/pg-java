@@ -1022,6 +1022,14 @@ work closes the posture-and-docs gap so "secure by default" is true.
   hardenings ship together. Tests (`FrameReaderTest`, `FuzzDecodeTest`) cover the `0x7FFFFFFF`
   typed boundary (rejected), the `0x7FFFFFFE` representable boundary (waits), and the typeless
   max-length case (not over-rejected), all under an unlimited cap. (unit)
+- [x] **N2.11** Wired the opt-in per-value cap into the DataRow path (analysis-004, F4
+  second half; the message-cap half was N2.2). `maxSingleValueLength` was accepted by
+  `PgConnectionConfig` but `SizeLimits.checkValueLength` had no callers, so opting in silently
+  did nothing. `PullResultStream.next()` now checks each non-null column before exposing the
+  row; on violation the result drains to `ReadyForQuery` and the connection stays usable.
+  Values are zero-copy slices of the message-cap-bounded frame, so this is a fail-fast policy
+  check, not an allocation guard. (unit: oversized-value throw + reusable connection,
+  at-cap + NULL columns pass, in `CoreConnectionExecuteTest`)
 
 Exit: defaults match the documented promise (or the promise is corrected); the
 credential-provider secret-hygiene regression is closed; the security/TLS matrix and

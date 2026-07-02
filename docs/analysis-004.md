@@ -164,7 +164,8 @@ summary and no exception or warning. Silent data loss. Fix: capture any
 explicitly reject multi-statement bodies.
 
 **F2 -- High, CONFIRMED -- integer overflow in FrameReader defeats the size guard
-(5-byte DoS).**
+(5-byte DoS).** *(RESOLVED as N2.10: long arithmetic + fail-fast ProtocolException;
+boundary tests in FrameReaderTest/FuzzDecodeTest.)*
 `pg-java-protocol/.../framing/FrameReader.java:94`. `int frameLength = (typed ? 1 :
 0) + length;` overflows to `Integer.MIN_VALUE` when `length == 0x7FFFFFFF`, so the
 `available() < frameLength` short-read guard at line 95 is bypassed and line 100
@@ -174,7 +175,9 @@ compound. The existing fuzz test uses `0x3FFFFFFF` and never hits the boundary. 
 compute `frameLength` as `long`, or reject `length > Integer.MAX_VALUE - 1` up front.
 
 **F3 -- High, CONFIRMED -- insecure TLS defaults contradict ADR-0009's "validating
-defaults."**
+defaults."** *(RESOLVED as N2.1/N2.3 via the documentation route: ADR-0009 no longer
+claims validating defaults, and a connect-time WARN fires for unauthenticated
+transports; a stronger default remains a deliberate product choice.)*
 `pg-java-core/.../PgConnectionConfig.java:247` (`sslMode = SslMode.PREFER`).
 `prefer`/`require` use `INSECURE_TRUST_MANAGER` (no cert validation,
 `TlsContexts.java:57-59`) and silently fall back to plaintext if the server answers
@@ -184,6 +187,8 @@ Fix: default to `require` or stronger, or correct ADR-0009 to describe the
 libpq-matching `prefer` default and stop claiming "secure by default."
 
 **F4 -- High, CONFIRMED -- default message-accumulation buffer is unbounded (DoS).**
+*(RESOLVED as N2.2 (1 GiB default message cap) + N2.11 (checkValueLength wired into
+the DataRow path).)*
 `PgConnectionConfig.java:265` (`sizeLimits = SizeLimits.unlimited()`) passes
 `maxMessageLength=0` to the decoder. A hostile server's large length prefix drives
 unbounded heap allocation. Also note `SizeLimits.checkValueLength` is dead code (no
