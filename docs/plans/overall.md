@@ -795,6 +795,14 @@ production features; advanced items are explicitly later.
   `java.sql.Types`, java.time + legacy date/time, calendars). (unit + it)
 - [x] **C23.10** `SQLException` mapping from `PgException` SQLSTATE classes;
   warnings. (unit + it)
+  F15 resolved (analysis-004): server DETAIL/HINT are now folded into the `SQLException`
+  message (pgjdbc-style) instead of being attached as synthetic `setNextException` entries
+  that corrupted the standard `getNextException` batch idiom; the full structured fields
+  (detail/hint plus position/schema/table/column/constraint) stay retrievable via
+  `getCause().serverMessage()`. `PgConnection.setTransactionIsolation`/`setReadOnly` now
+  wrap core calls in the shared `RuntimeException -> PgSqlExceptions.wrap` pattern so no
+  unchecked `PgException` leaks from a `java.sql.Connection` method. (unit:
+  `PgSqlExceptionsTest`)
 - [x] **C23.11** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
   + it)
 - [x] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type

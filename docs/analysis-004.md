@@ -331,7 +331,16 @@ column returns bytes-as-chars instead of the hex literal. Fix each at the cited 
 decode via the column-OID codec first, then convert.
 
 **F15 -- Medium, CONFIRMED -- JDBC error fidelity lost at the SQLException surface
-(ADR-0007).**
+(ADR-0007).** *(RESOLVED: `PgSqlExceptions` now folds server DETAIL/HINT into the
+`SQLException` message (pgjdbc-style `\n  Detail:`/`\n  Hint:`) instead of attaching
+synthetic `setNextException` entries that corrupted the standard `getNextException`
+batch idiom; the full structured fields (detail/hint plus position/schema/table/column/
+constraint) remain retrievable via `getCause().serverMessage()`. `PgConnection
+.setTransactionIsolation`/`setReadOnly` now wrap core calls in the same
+`RuntimeException -> PgSqlExceptions.wrap` pattern as the other mutators, so no unchecked
+`PgException` can leak from a `java.sql.Connection` method. A server-field-bearing
+`SQLException` subclass for callers that do not load the compat driver stays a follow-up.
+Unit-tested in `PgSqlExceptionsTest`.)*
 `PgSqlExceptions.java:76`: server DETAIL/HINT are attached as chained `SQLException`s
 via `setNextException`, so code iterating `getNextException` (the standard batch
 pattern) sees synthetic errors; position/schema/table/column/constraint are dropped
