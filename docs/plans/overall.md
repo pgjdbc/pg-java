@@ -1108,6 +1108,16 @@ Make migration a non-event.
 - [ ] **N4.3** The missing vendor-extension ring: `PGConnection`, `PGobject`
   round-trip, geometric types + `PGInterval`, `org.postgresql.ds.PGSimpleDataSource`,
   `CopyManager`, `LargeObjectManager` shims over the native equivalents.
+  In progress (connection-free value classes landed): `org.postgresql.util.PGobject`
+  (base value carrier), `org.postgresql.geometric.*` (`PGpoint`/`PGlseg`/`PGbox`/`PGpath`/
+  `PGpolygon`/`PGcircle`/`PGline`, canonical-text round-trip), and `org.postgresql.util.PGInterval`
+  (ISO-8601 + traditional parse, with a core `PgInterval` bridge) are implemented and unit-tested.
+  Remaining: `org.postgresql.ds.PGSimpleDataSource` (delegate over the native DataSource),
+  `org.postgresql.PGConnection` + a connection wrapper installed in the compat `Driver`
+  (`getBackendPID`/`getCopyAPI`/`getLargeObjectAPI`/`getNotifications`/`createArrayOf`; other
+  methods throw), `org.postgresql.copy.CopyManager`, and `org.postgresql.largeobject.LargeObjectManager`
+  over the core copy/LO APIs. The automatic `getObject`->`PGobject` read path and the COPY/LO/PID
+  functional round-trips need a live server -> defer their ITs to docs/follow-up.md.
 - [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
   module, restoring the strict `jdbc -> core -> protocol` chain.
