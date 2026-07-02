@@ -1087,6 +1087,15 @@ unmodified on the JDBC layer.
   `Integer.toUnsignedLong`; Long params still declare int8 by registration order). Audited:
   no other codec claims a wrong-width binary OID. (unit: `ScalarCodecsTest` incl. the
   unsigned >2^31 range; it: `OidBinaryDecodeIT` on the server-prepared binary path)
+  Correction (analysis-004, F14 resolved): the temporal codecs (C10.5) and the format-aware
+  `SimpleRow` getters had five decode/encode gaps -- `timestamptz` infinity threw, BC/wide-year
+  values threw or corrupted ` BC` into `TBC`, infinity did not round-trip on encode,
+  `SimpleRow.get(i,Class)` resolved a codec by the requested Java type (so `get(i,List.class)`
+  on `text[]` picked `bool[]` and threw), and `getString` on a binary `bytea` returned
+  bytes-as-chars. All fixed: infinity sentinels for `timestamptz`, custom `DateTimeFormatter`
+  parsing for BC/wide years, infinity encode round-trip, column-OID-first decode in
+  `get(i,Class)`, and the `\x` hex literal for binary `bytea`. Text-format only (binary temporal
+  is still N5.5). (unit: `ScalarCodecsTest`, `SimpleRowBinaryDecodeTest`)
 - [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
   (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
   IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.

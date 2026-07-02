@@ -311,6 +311,15 @@ matches. `ServerErrorMessage` is likewise unreachable. Matches open N4.1; the
 module-info's "existing pgjdbc clients run unchanged" is overstated.
 
 **F14 -- Medium, CONFIRMED -- several temporal/codec decode gaps throw or corrupt.**
+*(RESOLVED: `timestamptz` infinity now decodes to `OffsetDateTime.MAX/MIN`; BC dates and
+years >= 10000 parse via custom `DateTimeFormatter`s (unsigned 4-10 digit proleptic year +
+trailing ` BC` era), dropping the `replace(' ','T')` that produced `TBC`; date/timestamp/
+timestamptz infinity sentinels round-trip on encode; `SimpleRow.get(i,Class)` decodes via
+the column-OID/format codec then converts (so `get(i,List.class)` on `text[]` no longer
+picks `bool[]`); and `getString` on a binary `bytea` returns the `\x` hex literal. Text-only
+paths (no binary temporal decode yet; that is N5.5); BC/wide-year *encode* still emits ISO
+proleptic form, a separate enhancement. Unit-tested in `ScalarCodecsTest`,
+`SimpleRowBinaryDecodeTest`.)*
 `TemporalCodecs.java`: `timestamptz 'infinity'` throws (`:92`, the sentinel switch
 exists for `timestamp` but not `timestamptz`); BC dates and years >= 10000 throw a
 raw `DateTimeParseException` (`:42,81,95`; the timestamp path even corrupts ` BC` to
