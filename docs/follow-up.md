@@ -99,6 +99,27 @@ requires transport/concurrency wiring beyond the current unit harness. Existing 
 `CancellationTimeoutIT` and the JDBC `QueryTimeoutIT` prove the happy-path cancel end-to-end against
 a real server; the adversarial interleaving is the gap. Defer to a mock-server harness item.
 
+## N2.9 -- default TLS gate for cleartext/MD5 (and bearer-token) credentials
+
+Deferred (analysis-004 F5): by default the driver still *sends* a cleartext password or MD5
+digest when the server requests it over a non-TLS TCP channel. N2.9 deliberately deferred a
+hard refusal because (a) N2.1 kept the libpq-parity `sslmode=prefer` default as a product
+choice, (b) libpq and pgjdbc both send cleartext over plaintext unless configured otherwise,
+and (c) PgBouncer/local-proxy deployments commonly rely on plaintext + password auth.
+
+What exists today:
+
+- **N2.12 disclosure WARN** -- `StandardAuthenticator` warns at the moment a password or MD5
+  digest is about to cross a plaintext channel (before disclosure, regardless of sslmode;
+  Unix sockets exempt).
+- **N2.3 transport WARN** -- post-connect warning for unauthenticated transports.
+- **Opt-in refusal** -- `require_auth=!password,!md5`, or any TLS-guaranteeing `sslmode`;
+  a custom `AuthenticationProvider` can reject via `context.isTls()`.
+
+Revisit when/if the default `sslmode` posture changes: either refuse-by-default with an
+explicit opt-out, or a TLS-conditioned `require_auth` extension (e.g. allow a method only
+over TLS).
+
 ## N4.3 -- vendor-extension ring functional ITs
 
 The vendor-extension ring is implemented (value classes `PGobject`/geometric/`PGInterval`, plus the

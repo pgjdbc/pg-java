@@ -273,8 +273,10 @@ rs.close();   // or auto-closed when fully drained
   manager and silent plaintext fallback**, and cleartext auth is not gated on TLS -- so
   "secure by default" is not yet literally true. The ADR's language is now reconciled to
   describe the `prefer` default accurately (N2.1 done); shipping a stronger *default* remains
-  a deliberate product choice, not yet made. The TLS gate for cleartext/bearer-token auth is
-  tracked under N2.9.
+  a deliberate product choice, not yet made. The hard TLS gate for cleartext/bearer-token auth
+  was deferred by N2.9 and is tracked in docs/follow-up.md (N2.9 section); a WARN now fires at
+  the moment a password or MD5 digest is about to cross a plaintext channel (N2.12,
+  analysis-004 F5).
 
 ### ADR-0010: Secret-handling boundary
 
@@ -1030,6 +1032,14 @@ work closes the posture-and-docs gap so "secure by default" is true.
   Values are zero-copy slices of the message-cap-bounded frame, so this is a fail-fast policy
   check, not an allocation guard. (unit: oversized-value throw + reusable connection,
   at-cap + NULL columns pass, in `CoreConnectionExecuteTest`)
+- [x] **N2.12** Closed the analysis-004 F5 loop: `StandardAuthenticator` now emits a WARN at
+  the moment a cleartext password or MD5 digest is about to be sent over a non-TLS channel --
+  before disclosure (unlike the post-connect N2.3 transport warning, which never fires if the
+  connection dies after the harvest) and regardless of sslmode; Unix sockets exempt. Hard
+  refusal remains opt-in (`require_auth=!password,!md5` or a TLS-guaranteeing sslmode) per the
+  N2.1/N2.9 posture; the default gate stays deferred -> docs/follow-up.md (N2.9 section).
+  (unit: warning matrix in `StandardAuthenticatorTest`; existing plaintext auth tests pin the
+  no-refusal behavior)
 
 Exit: defaults match the documented promise (or the promise is corrected); the
 credential-provider secret-hygiene regression is closed; the security/TLS matrix and

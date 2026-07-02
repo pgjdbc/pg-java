@@ -196,7 +196,9 @@ callers), so ADR-0008's per-value cap is unenforced. Fix: ship a sane non-zero
 default cap; wire `checkValueLength` into the DataRow path.
 
 **F5 -- High, CONFIRMED -- cleartext password sent over plaintext with no default
-refusal or TLS gate.**
+refusal or TLS gate.** *(ADDRESSED as N2.12: a WARN now fires at the moment of
+disclosure, before the password is sent; hard refusal stays opt-in per the N2.1/N2.9
+posture and is tracked in docs/follow-up.md (N2.9 section).)*
 `StandardAuthenticator.java:88` sends `PasswordMessage` without checking
 `exchange.isTls()`; `require_auth` defaults to null and is method-based only, never
 tying cleartext/MD5 to TLS. Fix: refuse cleartext (and ideally MD5) over a non-TLS
