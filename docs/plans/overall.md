@@ -1100,8 +1100,11 @@ Make migration a non-event.
   surface as `org.postgresql.util.PSQLException` carrying a `ServerErrorMessage` (previously
   `PSQLException.from()` was dead code). Unit-tested (`PgSqlExceptionsTest`,
   `SqlExceptionFactoryInstallTest`); full unit suite green.
-- [ ] **N4.2** `getDriverName()` returns a pgjdbc-shaped name so Hibernate/Flyway
-  dialect autodetection works.
+- [x] **N4.2** `PgDatabaseMetaData.getDriverName()` now returns the pgjdbc-identical
+  `"PostgreSQL JDBC Driver"` (was `"pg-java JDBC driver"`), so driver-name-based dialect
+  autodetection (Flyway/tooling) and pgjdbc drop-in parity match; `getDatabaseProductName()`
+  was already `"PostgreSQL"` (Hibernate's autodetection axis). Unit-tested
+  (`PgDatabaseMetaDataTest`, connection-free).
 - [ ] **N4.3** The missing vendor-extension ring: `PGConnection`, `PGobject`
   round-trip, geometric types + `PGInterval`, `org.postgresql.ds.PGSimpleDataSource`,
   `CopyManager`, `LargeObjectManager` shims over the native equivalents.
