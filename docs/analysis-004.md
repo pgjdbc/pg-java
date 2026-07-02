@@ -205,7 +205,11 @@ tying cleartext/MD5 to TLS. Fix: refuse cleartext (and ideally MD5) over a non-T
 channel unless explicitly permitted.
 
 **F6 -- High, CONFIRMED -- prepared-statement cache is not search_path-sensitive
-(wrong-schema results).**
+(wrong-schema results).** *(RESOLVED: setSearchPath now records the value and
+SessionCommands invalidates the cache on top-level SET/RESET search_path, RESET ALL,
+and DISCARD; see the C12.2 correction in overall.md. Note the wrong-rows scenario was
+overstated for PostgreSQL 9.3+, which re-parses on search_path change -- the concrete
+failures fixed were the inert key, and DISCARD ALL breaking cached statements (26000).)*
 `CoreConnection.java:209`: the cache key appends
 `runtimeParameters.getOrDefault("search_path", "")`, but `search_path` is not a
 `GUC_REPORT` parameter, so the server never sends it via `ParameterStatus`, and

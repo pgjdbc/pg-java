@@ -99,6 +99,21 @@ requires transport/concurrency wiring beyond the current unit harness. Existing 
 `CancellationTimeoutIT` and the JDBC `QueryTimeoutIT` prove the happy-path cancel end-to-end against
 a real server; the adversarial interleaving is the gap. Defer to a mock-server harness item.
 
+## C12.2 -- prepared-statement cache residuals (0A000 in transactions, 26000 retry)
+
+Two adjacent defects observed while fixing analysis-004 F6, both small but needing care:
+
+- **0A000 retry inside an explicit transaction:** `executeCached`'s transparent re-prepare
+  catches 0A000 and re-prepares, but inside an explicit transaction the transaction is already
+  FAILED at that point, so the retry's Parse is rejected with 25P02 ("current transaction is
+  aborted") -- the caller sees a confusing error instead of a transparent retry. Correct
+  search_path keying (F6 fix) avoids the common trigger, but DDL can still cause it. A fix
+  would detect the in-transaction case and rethrow the original 0A000 as-is (or document).
+- **26000 is not retried:** if a cached statement disappears server-side for a reason the
+  SessionCommands detector cannot see (e.g. a function running DISCARD), the next execute
+  fails with 26000 "prepared statement does not exist" and is not retried. Retrying once
+  (drop from cache, re-prepare) mirrors the 0A000 path and pgjdbc behavior.
+
 ## N2.9 -- default TLS gate for cleartext/MD5 (and bearer-token) credentials
 
 Deferred (analysis-004 F5): by default the driver still *sends* a cleartext password or MD5

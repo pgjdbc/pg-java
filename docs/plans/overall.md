@@ -642,13 +642,19 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C12.2** prepareThreshold + cache (search_path-sensitive key, memory
   budget, disable mode, unnamed path); transparent re-prepare on 0A000. (epic)
   (unit + it)
-  Correction (analysis-004): two sub-claims do not hold as written. (1) The
-  search_path key component is **inert** -- it reads `runtimeParameters["search_path"]`,
-  but the server does not report `search_path` via `ParameterStatus` and `setSearchPath`
-  never updates the map, so the same SQL under a changed `search_path` reuses the cached
-  plan and can resolve the wrong schema (F6). (2) The "memory budget" is an
-  **entry-count LRU cap, not a byte budget**. The 0A000 re-prepare and search_path keying
-  are also untested. Fix or re-scope both before relying on the ADR-0012 guarantee.
+  Correction (analysis-004, F6 resolved): the search_path key component was inert (the
+  server does not report `search_path` via `ParameterStatus`, and `setSearchPath` never
+  updated the map). Fixed: `setSearchPath` now records the value (re-keying the cache so
+  alternating schemas keep both plan families), and `SessionCommands` conservatively
+  invalidates + deallocates the cache before a top-level SET/RESET touching search_path,
+  RESET ALL, or any DISCARD (a user-issued `DISCARD ALL` previously broke cached
+  statements with 26000). Server-side changes the client cannot see (function SET
+  clauses, set_config in queries) are backstopped by the server's own plan revalidation
+  (PostgreSQL 9.3+). (unit: `SessionCommandsTest`, `StatementCacheSearchPathTest`
+  observing Parse/Close frames; it: `StatementCachingIT` schema-swap + DISCARD cases)
+  Still true: the "memory budget" is an **entry-count LRU cap, not a byte budget**, and
+  the 0A000 retry inside an explicit (now-FAILED) transaction fails with 25P02 -- see
+  docs/follow-up.md.
 
 ## Phase 13 -- Transactions and session state (pg-java-core)
 
