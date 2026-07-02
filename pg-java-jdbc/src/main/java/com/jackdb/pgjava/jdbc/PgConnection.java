@@ -338,7 +338,10 @@ public final class PgConnection implements Connection {
             return false;
         }
         try {
-            return core.isValid();
+            // isValid(int) is in seconds; 0 means "no timeout" -- Duration.ZERO maps to an unbounded
+            // socket read in core, matching the JDBC contract. Route through the bounded overload so a
+            // hung server cannot make isValid(timeout) block past its deadline.
+            return core.isValid(java.time.Duration.ofSeconds(timeout));
         } catch (RuntimeException e) {
             return false;
         }
