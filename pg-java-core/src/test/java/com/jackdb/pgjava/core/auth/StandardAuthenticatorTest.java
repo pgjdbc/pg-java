@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jackdb.pgjava.core.AuthMethod;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
@@ -53,6 +55,37 @@ class StandardAuthenticatorTest {
         assertEquals(35, response.length()); // "md5" + 32 hex chars
         assertEquals("md5", response.substring(0, 3));
         assertTrue(response.substring(3).matches("[0-9a-f]{32}"), response);
+    }
+
+    @Test
+    void cleartextOverPlaintextWarns() {
+        String warning =
+                StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.CLEARTEXT, false, "db.example.com", 5432);
+        assertTrue(warning != null && warning.contains("the password itself"), String.valueOf(warning));
+        assertTrue(warning.contains("db.example.com:5432"), warning);
+        assertTrue(warning.contains("require_auth=!password,!md5"), warning);
+        assertTrue(warning.contains("verify-full"), warning);
+    }
+
+    @Test
+    void md5OverPlaintextWarns() {
+        String warning =
+                StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.MD5, false, "db.example.com", 5432);
+        assertTrue(warning != null && warning.contains("offline-crackable"), String.valueOf(warning));
+    }
+
+    @Test
+    void noDisclosureWarningOverTls() {
+        assertNull(StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.CLEARTEXT, true, "db", 5432));
+        assertNull(StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.MD5, true, "db", 5432));
+    }
+
+    @Test
+    void noDisclosureWarningOverUnixSocket() {
+        assertNull(StandardAuthenticator.passwordOverPlaintextWarning(
+                AuthMethod.CLEARTEXT, false, "/var/run/postgresql", 5432));
+        assertNull(StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.CLEARTEXT, false, "", 5432));
+        assertNull(StandardAuthenticator.passwordOverPlaintextWarning(AuthMethod.CLEARTEXT, false, null, 5432));
     }
 
     @Test

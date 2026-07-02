@@ -7,6 +7,8 @@ import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
 import com.jackdb.pgjava.protocol.message.PasswordMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The credential-handling authenticator used for non-trust connections. A fresh instance is
@@ -22,6 +24,8 @@ import java.util.Arrays;
  * caller-owned {@link Secret} in the configuration is left intact.
  */
 public final class StandardAuthenticator implements Authenticator {
+
+    private static final Logger LOG = LoggerFactory.getLogger(StandardAuthenticator.class);
 
     private final AuthenticationProvider provider;
     private ScramAuthentication scram;
@@ -86,6 +90,7 @@ public final class StandardAuthenticator implements Authenticator {
 
     /** Sends the password in clear (it should only be used over TLS; see the require_auth policy). */
     private void cleartextPassword(AuthExchange exchange) {
+        warnIfPlaintext(AuthMethod.CLEARTEXT, exchange);
         try (Secret password = requireSecret(AuthMethod.CLEARTEXT, exchange)) {
             byte[] bytes = password.toUtf8Bytes();
             try {
@@ -98,6 +103,7 @@ public final class StandardAuthenticator implements Authenticator {
 
     /** Hashes the password with the username and server salt; MD5 is deprecated but supported. */
     private void md5Password(AuthenticationRequest.Md5Password request, AuthExchange exchange) {
+        warnIfPlaintext(AuthMethod.MD5, exchange);
         try (Secret password = requireSecret(AuthMethod.MD5, exchange)) {
             byte[] passwordBytes = password.toUtf8Bytes();
             byte[] userBytes = exchange.config().user().getBytes(StandardCharsets.UTF_8);
@@ -109,6 +115,36 @@ public final class StandardAuthenticator implements Authenticator {
                 Arrays.fill(encoded, (byte) 0);
             }
         }
+    }
+
+    /**
+     * Emits a WARN at the moment credential material is about to cross an unencrypted channel
+     * (analysis-004 F5). The posture is warn-not-refuse (N2.1/N2.9): refusal stays opt-in via
+     * {@code require_auth=!password,!md5} or an sslmode that guarantees TLS. Unlike the
+     * post-connect transport warning (N2.3), this fires before the password is sent -- so it
+     * covers the harvest-then-drop case where the connection never completes -- and regardless
+     * of sslmode, because the server (or an active interceptor) chooses the method; local Unix
+     * sockets are exempt, matching N2.3.
+     */
+    private static void warnIfPlaintext(AuthMethod method, AuthExchange exchange) {
+        String warning = passwordOverPlaintextWarning(method, exchange.isTls(), exchange.host(), exchange.port());
+        if (warning != null) {
+            LOG.warn(warning);
+        }
+    }
+
+    /** The disclosure warning, or {@code null} over TLS or a local Unix socket. Package-private for tests. */
+    static String passwordOverPlaintextWarning(AuthMethod method, boolean tls, String host, int port) {
+        boolean unixSocket = host == null || host.isEmpty() || host.startsWith("/");
+        if (tls || unixSocket) {
+            return null;
+        }
+        String exposure =
+                method == AuthMethod.CLEARTEXT ? "the password itself" : "an offline-crackable password digest";
+        return "the server requested " + method.token() + " authentication over an unencrypted connection to "
+                + host + ":" + port + ": " + exposure + " is visible to any network observer."
+                + " Use sslmode=verify-full (or at least require) for an encrypted channel, or set"
+                + " require_auth=!password,!md5 to refuse these methods.";
     }
 
     /** Resolves the credential for {@code method}, failing if neither a provider nor a password yields one. */
