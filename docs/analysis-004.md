@@ -351,7 +351,16 @@ detail/hint into the message, expose server fields on an unwrappable type, wrap 
 core calls.
 
 **F16 -- Medium, CONFIRMED -- generated-keys RETURNING rewrite matches inside
-literals/comments.**
+literals/comments.** *(RESOLVED: `PgStatement` now detects the leading command and an
+existing `RETURNING` clause via the SQL lexer (`SqlParser.firstKeyword` /
+`SqlParser.containsKeyword`, which reuse the parser's string/quote/dollar-quote/comment
+`copy*` helpers) instead of raw-string regex + `startsWith`. A `returning` inside a
+string literal no longer suppresses the append, a leading block comment no longer defeats
+DML detection, and a read-only `WITH ... SELECT` with a DML keyword in a comment is left
+alone. The N3.7 residual "keyword hidden inside a string literal (naive-regex detection)"
+is closed. Follow-up noted: a trailing comment AFTER a real DML statement could still get
+`RETURNING` appended inside it -- needs a lexer-based end-of-first-statement locator, a
+separate change. Unit-tested in `PgGeneratedKeysRewriteTest`.)*
 `PgStatement.java:243-286`: `\breturning\b` and the DML-prefix check operate on raw
 SQL. `INSERT INTO t(msg) VALUES ('use returning here')` skips the append and
 `getGeneratedKeys()` returns silently empty; a leading `/* hint */` defeats DML

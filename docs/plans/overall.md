@@ -805,6 +805,14 @@ production features; advanced items are explicitly later.
   `PgSqlExceptionsTest`)
 - [x] **C23.11** Generated keys (`RETURNING`), holdability, JDBC savepoints. (unit
   + it)
+  F16 resolved (analysis-004): the generated-keys `RETURNING` rewrite now detects the
+  leading command and an existing `RETURNING` via the SQL lexer (`SqlParser.firstKeyword`/
+  `containsKeyword`, reusing the parser's literal/quote/dollar-quote/comment skipping)
+  rather than raw-string regex + `startsWith`, so a `returning` inside a literal, a leading
+  block comment, or a DML keyword hidden in a comment no longer mis-triggers the append.
+  Follow-up: a trailing comment after a real DML statement could still receive `RETURNING`
+  inside it (needs a lexer-based end-of-first-statement locator). (unit:
+  `PgGeneratedKeysRewriteTest`)
 - [x] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type
   info). (unit + it)
 - [x] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
