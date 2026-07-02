@@ -65,7 +65,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public String getDriverName() {
-        return "pg-java JDBC driver";
+        // pgjdbc-identical (org.postgresql.util.DriverInfo.DRIVER_NAME) so driver-name-based
+        // dialect autodetection (Flyway and similar tooling) and pgjdbc drop-in parity match.
+        return "PostgreSQL JDBC Driver";
     }
 
     @Override
