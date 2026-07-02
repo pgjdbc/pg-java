@@ -774,6 +774,10 @@ production features; advanced items are explicitly later.
   (unit + it)
 - [x] **C23.4** `Connection`: autocommit, isolation, read-only, close, isValid,
   warnings, unwrap. (unit + it)
+  F17 resolved (analysis-004): `isValid(int)` now honors its timeout by routing through
+  `core.isValid(Duration.ofSeconds(timeout))` (bounded socket read, `timeout == 0` ->
+  unbounded per the JDBC contract, negative -> `SQLException`), so a hung server can no
+  longer make `isValid` block indefinitely. (it: `DriverConnectIT`)
 - [x] **C23.5** Simple `DataSource` (returns plain connections; no pool): JDBC
   users expect a `DataSource` early, often before advanced metadata.
   `ConnectionPoolDataSource`/`XADataSource` stay later (C23.16). [MVP] (unit + it)

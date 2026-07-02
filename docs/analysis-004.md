@@ -367,7 +367,14 @@ SQL. `INSERT INTO t(msg) VALUES ('use returning here')` skips the append and
 detection; `WITH ... SELECT ... -- delete` wrongly gets ` RETURNING *` appended and
 errors. Fix: detect via the lexer, not regex.
 
-**F17 -- Medium, CONFIRMED -- `isValid(timeout)` ignores its timeout.**
+**F17 -- Medium, CONFIRMED -- `isValid(timeout)` ignores its timeout.** *(RESOLVED:
+`PgConnection.isValid(int)` now routes through `core.isValid(Duration.ofSeconds(timeout))`,
+which bounds the `SELECT 1` socket read via `Transport.setReadTimeout` and restores the
+configured socket timeout in a `finally`; `timeout == 0` maps to `Duration.ZERO` -> an
+unbounded read, matching the JDBC "no timeout applied" contract, and a negative timeout
+still throws `SQLException` before any core call. A hung server can no longer make
+`isValid(2)` block past its deadline. it: `DriverConnectIT` asserts the negative-timeout
+throw and that positive/zero timeouts succeed on a live connection.)*
 `PgConnection.java:323`: calls the no-arg `core.isValid()` even though
 `CoreConnection.isValid(Duration)` exists and does the correct bounded read. Against
 a hung server, `isValid(2)` blocks indefinitely -- bad for every pool built on this
