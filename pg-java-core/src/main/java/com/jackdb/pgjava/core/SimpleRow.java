@@ -97,14 +97,37 @@ final class SimpleRow implements Row {
 
     @Override
     public Integer getInt(int columnIndex) {
-        String value = getString(columnIndex);
-        return value == null ? null : parse(columnIndex, value, "int", Integer::valueOf);
+        ByteSlice slice = dataRow.column(columnIndex - 1);
+        if (slice == null) {
+            return null;
+        }
+        if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
+            // Binary column: decode through the codec (getString stringifies), then parse as before.
+            return parse(columnIndex, getString(columnIndex), "int", Integer::valueOf);
+        }
+        // Text column: parse the ASCII digits straight from the row bytes, no String allocation.
+        try {
+            return AsciiNumbers.parseInt(slice.array(), slice.offset(), slice.length());
+        } catch (NumberFormatException e) {
+            // Reproduce the former message exactly: the untrimmed text value of the column.
+            throw new PgException("cannot convert column " + columnIndex + " to int: " + getString(columnIndex), e);
+        }
     }
 
     @Override
     public Long getLong(int columnIndex) {
-        String value = getString(columnIndex);
-        return value == null ? null : parse(columnIndex, value, "long", Long::valueOf);
+        ByteSlice slice = dataRow.column(columnIndex - 1);
+        if (slice == null) {
+            return null;
+        }
+        if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
+            return parse(columnIndex, getString(columnIndex), "long", Long::valueOf);
+        }
+        try {
+            return AsciiNumbers.parseLong(slice.array(), slice.offset(), slice.length());
+        } catch (NumberFormatException e) {
+            throw new PgException("cannot convert column " + columnIndex + " to long: " + getString(columnIndex), e);
+        }
     }
 
     @Override
