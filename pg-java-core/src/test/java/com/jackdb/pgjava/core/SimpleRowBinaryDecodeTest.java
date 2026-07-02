@@ -61,6 +61,59 @@ class SimpleRowBinaryDecodeTest {
         });
     }
 
+    /** Prepares a single column of the given OID (text describe), then serves one scripted row. */
+    private static MockServer columnServer(int typeOid, int rowFormat, byte[] dataRow) {
+        AtomicInteger syncs = new AtomicInteger();
+        return new MockServer().onMessage((s, f) -> {
+            if (f.type() != MessageType.Frontend.SYNC) {
+                return;
+            }
+            if (syncs.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.parseComplete(),
+                        BackendWire.parameterDescription(),
+                        BackendWire.rowDescription1("c", typeOid, ProtocolConstants.FORMAT_TEXT),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.bindComplete(),
+                        BackendWire.rowDescription1("c", typeOid, rowFormat),
+                        dataRow,
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+    }
+
+    @Test
+    void getByTypeUsesColumnOidNotRequestedType() { // analysis-004 F14(d)
+        MockServer server =
+                columnServer(Oids.TEXT_ARRAY, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("{a,b,c}"));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                // get(i, List.class) must decode via the text[] codec, not the first List codec (bool[]).
+                assertEquals(List.of("a", "b", "c"), rs.currentRow().get(1, List.class));
+            }
+        }
+    }
+
+    @Test
+    void getStringOnBinaryByteaReturnsHexLiteral() { // analysis-004 F14(e)
+        MockServer server =
+                columnServer(Oids.BYTEA, ProtocolConstants.FORMAT_BINARY, BackendWire.dataRowBinary(new byte[] {
+                    (byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF
+                }));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                assertEquals("\\xdeadbeef", rs.currentRow().getString(1));
+            }
+        }
+    }
+
     @Test
     void binaryInt4DecodesThroughEveryGetter() {
         try (CoreConnection conn = connect(binaryInt4Server(new byte[] {0, 0, 0, 42}))) {

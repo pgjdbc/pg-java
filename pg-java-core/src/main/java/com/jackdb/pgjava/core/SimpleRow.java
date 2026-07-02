@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.codec.Codec;
+import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.DataRow;
@@ -58,9 +59,14 @@ final class SimpleRow implements Row {
                     .codecs()
                     .forOid(column.typeOid())
                     .decode(slice, column.format(), connection.codecContext());
-            return value instanceof byte[] bytes
-                    ? new String(bytes, connection.codecContext().encoding())
-                    : String.valueOf(value);
+            if (value instanceof byte[] bytes) {
+                // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
+                // text-format wire form, not the raw bytes reinterpreted as characters.
+                return column.typeOid() == Oids.BYTEA
+                        ? toHexLiteral(bytes)
+                        : new String(bytes, connection.codecContext().encoding());
+            }
+            return String.valueOf(value);
         }
         // Text format: decode with the live session client_encoding (ADR-0011), not a hardcoded
         // charset, so a non-UTF8 session does not return mojibake; the codec path uses the same context.
@@ -130,29 +136,44 @@ final class SimpleRow implements Row {
         if (slice == null) {
             return null;
         }
-        // Prefer a codec registered for the requested Java type, decoding with the column's format.
-        Codec<T> codec = connection.codecs().forType(type);
-        if (codec != null) {
-            return type.cast(codec.decode(slice, metadata.column(columnIndex).format(), connection.codecContext()));
+        // Decode through the column's own codec (resolved by type OID + wire format), then convert
+        // to the requested Java type. Resolving by the requested type alone ignores the column's
+        // actual type -- e.g. get(i, List.class) on a text[] column must not pick the bool[] codec.
+        ColumnMetadata column = metadata.column(columnIndex);
+        Object value =
+                connection.codecs().forOid(column.typeOid()).decode(slice, column.format(), connection.codecContext());
+        if (type.isInstance(value)) {
+            return type.cast(value);
         }
-        // Fall back to the built-in scalar conversions for types without a registered codec.
-        Object value;
+        // Fall back to the built-in scalar conversions for a requested type the column does not
+        // natively produce, routing through the format-aware getters.
+        Object converted;
         if (type == String.class) {
-            value = getString(columnIndex);
+            converted = getString(columnIndex);
         } else if (type == byte[].class) {
-            value = getBytes(columnIndex);
+            converted = getBytes(columnIndex);
         } else if (type == Integer.class) {
-            value = getInt(columnIndex);
+            converted = getInt(columnIndex);
         } else if (type == Long.class) {
-            value = getLong(columnIndex);
+            converted = getLong(columnIndex);
         } else if (type == Double.class) {
-            value = getDouble(columnIndex);
+            converted = getDouble(columnIndex);
         } else if (type == Boolean.class) {
-            value = getBoolean(columnIndex);
+            converted = getBoolean(columnIndex);
         } else {
-            throw new PgException("unsupported target type for column " + columnIndex + ": " + type.getName());
+            throw new PgException(
+                    "cannot convert column " + columnIndex + " (oid " + column.typeOid() + ") to " + type.getName());
         }
-        return type.cast(value);
+        return type.cast(converted);
+    }
+
+    /** Renders bytes as PostgreSQL's {@code \xNN...} hex literal (lowercase), matching text bytea. */
+    private static String toHexLiteral(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(2 + bytes.length * 2).append("\\x");
+        for (byte b : bytes) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
     }
 
     private int requireColumn(String columnName) {

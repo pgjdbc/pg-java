@@ -9,6 +9,11 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
+import java.time.chrono.IsoEra;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.SignStyle;
+import java.time.temporal.ChronoField;
 
 /**
  * The built-in temporal codecs (ADR-0011), decoding the server's ISO text format (DateStyle=ISO,
@@ -19,6 +24,35 @@ import java.time.ZoneOffset;
 final class TemporalCodecs {
 
     private TemporalCodecs() {}
+
+    /** PostgreSQL ISO date, unsigned proleptic year 4-10 digits (BC is carried by a trailing " BC"). */
+    private static final DateTimeFormatter LOCAL_DATE = new DateTimeFormatterBuilder()
+            .appendValue(ChronoField.YEAR, 4, 10, SignStyle.NEVER)
+            .appendLiteral('-')
+            .appendValue(ChronoField.MONTH_OF_YEAR, 2)
+            .appendLiteral('-')
+            .appendValue(ChronoField.DAY_OF_MONTH, 2)
+            .toFormatter();
+
+    /** PostgreSQL ISO local timestamp: date, a space, then ISO time with optional fractional seconds. */
+    private static final DateTimeFormatter LOCAL_DATE_TIME = new DateTimeFormatterBuilder()
+            .append(LOCAL_DATE)
+            .appendLiteral(' ')
+            .append(DateTimeFormatter.ISO_LOCAL_TIME)
+            .toFormatter();
+
+    /** Parses a PostgreSQL ISO date, honoring wide years and a trailing " BC" era marker. */
+    private static LocalDate parseDate(String text) {
+        boolean bc = text.endsWith(" BC");
+        LocalDate date = LocalDate.parse(bc ? text.substring(0, text.length() - 3) : text, LOCAL_DATE);
+        return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
+    }
+
+    /** Parses a PostgreSQL ISO local timestamp body (no timezone), applying the BC era when requested. */
+    private static LocalDateTime parseLocalDateTime(String body, boolean bc) {
+        LocalDateTime local = LocalDateTime.parse(body, LOCAL_DATE_TIME);
+        return bc ? local.with(ChronoField.ERA, IsoEra.BCE.getValue()) : local;
+    }
 
     static void register(CodecRegistry registry) {
         registry.register(new DateCodec());
@@ -39,8 +73,19 @@ final class TemporalCodecs {
             return switch (text) {
                 case "infinity" -> LocalDate.MAX;
                 case "-infinity" -> LocalDate.MIN;
-                default -> LocalDate.parse(text);
+                default -> parseDate(text);
             };
+        }
+
+        @Override
+        protected String encodeAsText(LocalDate value, CodecContext context) {
+            if (value.equals(LocalDate.MAX)) {
+                return "infinity";
+            }
+            if (value.equals(LocalDate.MIN)) {
+                return "-infinity";
+            }
+            return value.toString();
         }
     }
 
@@ -78,8 +123,22 @@ final class TemporalCodecs {
             return switch (text) {
                 case "infinity" -> LocalDateTime.MAX;
                 case "-infinity" -> LocalDateTime.MIN;
-                default -> LocalDateTime.parse(text.replace(' ', 'T'));
+                default -> {
+                    boolean bc = text.endsWith(" BC");
+                    yield parseLocalDateTime(bc ? text.substring(0, text.length() - 3) : text, bc);
+                }
             };
+        }
+
+        @Override
+        protected String encodeAsText(LocalDateTime value, CodecContext context) {
+            if (value.equals(LocalDateTime.MAX)) {
+                return "infinity";
+            }
+            if (value.equals(LocalDateTime.MIN)) {
+                return "-infinity";
+            }
+            return value.toString();
         }
     }
 
@@ -90,10 +149,29 @@ final class TemporalCodecs {
 
         @Override
         protected OffsetDateTime decodeText(String text, CodecContext context) {
-            int space = text.indexOf(' ');
-            int split = offsetStart(text, space < 0 ? 0 : space);
-            LocalDateTime local = LocalDateTime.parse(text.substring(0, split).replace(' ', 'T'));
-            return OffsetDateTime.of(local, parseOffset(text.substring(split)));
+            return switch (text) {
+                case "infinity" -> OffsetDateTime.MAX;
+                case "-infinity" -> OffsetDateTime.MIN;
+                default -> {
+                    boolean bc = text.endsWith(" BC");
+                    String body = bc ? text.substring(0, text.length() - 3) : text;
+                    int space = body.indexOf(' ');
+                    int split = offsetStart(body, space < 0 ? 0 : space);
+                    LocalDateTime local = parseLocalDateTime(body.substring(0, split), bc);
+                    yield OffsetDateTime.of(local, parseOffset(body.substring(split)));
+                }
+            };
+        }
+
+        @Override
+        protected String encodeAsText(OffsetDateTime value, CodecContext context) {
+            if (value.equals(OffsetDateTime.MAX)) {
+                return "infinity";
+            }
+            if (value.equals(OffsetDateTime.MIN)) {
+                return "-infinity";
+            }
+            return value.toString();
         }
     }
 

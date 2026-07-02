@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -98,6 +99,35 @@ class ScalarCodecsTest {
         assertEquals(
                 OffsetDateTime.parse("2024-01-15T12:34:56+02:00"), decode(Oids.TIMESTAMPTZ, "2024-01-15 12:34:56+02"));
         assertEquals(LocalDate.MAX, decode(Oids.DATE, "infinity"));
+    }
+
+    @Test
+    void decodesTimestamptzInfinity() { // analysis-004 F14(a)
+        assertEquals(OffsetDateTime.MAX, decode(Oids.TIMESTAMPTZ, "infinity"));
+        assertEquals(OffsetDateTime.MIN, decode(Oids.TIMESTAMPTZ, "-infinity"));
+    }
+
+    @Test
+    void decodesBcAndWideYears() { // analysis-004 F14(b)
+        assertEquals(LocalDate.of(-2019, 1, 1), decode(Oids.DATE, "2020-01-01 BC"));
+        assertEquals(LocalDate.of(10000, 1, 1), decode(Oids.DATE, "10000-01-01"));
+        // The ' BC' must not be corrupted into 'TBC'.
+        assertEquals(LocalDateTime.of(-43, 3, 15, 12, 0, 0), decode(Oids.TIMESTAMP, "0044-03-15 12:00:00 BC"));
+        assertEquals(LocalDateTime.of(10000, 1, 1, 0, 0, 0), decode(Oids.TIMESTAMP, "10000-01-01 00:00:00"));
+        assertEquals(
+                OffsetDateTime.of(LocalDateTime.of(-43, 3, 15, 12, 0, 0), ZoneOffset.ofHours(2)),
+                decode(Oids.TIMESTAMPTZ, "0044-03-15 12:00:00+02 BC"));
+    }
+
+    @Test
+    void temporalInfinityRoundTripsThroughEncode() { // analysis-004 F14(c)
+        assertEquals("infinity", encode(LocalDate.MAX));
+        assertEquals("-infinity", encode(LocalDate.MIN));
+        assertEquals("infinity", encode(LocalDateTime.MAX));
+        assertEquals("infinity", encode(OffsetDateTime.MAX));
+        assertEquals("-infinity", encode(OffsetDateTime.MIN));
+        assertEquals(LocalDate.MAX, decode(Oids.DATE, encode(LocalDate.MAX)));
+        assertEquals(OffsetDateTime.MAX, decode(Oids.TIMESTAMPTZ, encode(OffsetDateTime.MAX)));
     }
 
     @Test
