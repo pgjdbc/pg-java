@@ -86,7 +86,7 @@ class StatementCacheSearchPathTest {
         StartupResult startup = new StartupOrchestrator(
                         channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
                 .run();
-        return new CoreConnection(channel, config, startup, PgConnectionListener.NO_OP);
+        return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
     }
 
     private static long parsesOf(ExtendedProtocolScript script, String sql) {

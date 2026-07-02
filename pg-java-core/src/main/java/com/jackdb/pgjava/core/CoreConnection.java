@@ -56,6 +56,7 @@ public final class CoreConnection implements PgConnection {
     private final WireChannel channel;
     private final PgConnectionConfig config;
     private final StartupResult startup;
+    private final HostAndPort connectedHost;
     private final PgConnectionListener listener;
     private final Capabilities capabilities;
     private final Map<String, String> runtimeParameters;
@@ -79,10 +80,15 @@ public final class CoreConnection implements PgConnection {
     private volatile Consumer<PgNotification> notificationHandler;
 
     CoreConnection(
-            WireChannel channel, PgConnectionConfig config, StartupResult startup, PgConnectionListener listener) {
+            WireChannel channel,
+            PgConnectionConfig config,
+            StartupResult startup,
+            HostAndPort connectedHost,
+            PgConnectionListener listener) {
         this.channel = channel;
         this.config = config;
         this.startup = startup;
+        this.connectedHost = connectedHost;
         this.listener = listener;
         this.capabilities = startup.capabilities();
         this.transactionStatus = startup.transactionStatus();
@@ -954,7 +960,12 @@ public final class CoreConnection implements PgConnection {
      * result stream. A cancel that races a completed query is harmless.
      */
     public void cancel() {
-        Cancellation.cancel(config, startup.backendKeyData());
+        Cancellation.cancel(connectedHost, config, startup.backendKeyData());
+    }
+
+    /** The host this connection actually landed on (multi-host failover / load balancing). */
+    HostAndPort connectedHost() {
+        return connectedHost;
     }
 
     public Capabilities capabilities() {

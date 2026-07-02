@@ -100,6 +100,9 @@ class PgConnectionsTest {
 
             try (CoreConnection connection = PgConnections.connect(config)) {
                 assertTrue(connection.isOpen());
+                // The connection records the host it landed on (not firstHost), so out-of-band
+                // cancellation targets the right server under failover (analysis-004 F7).
+                assertEquals(new HostAndPort(server.host(), server.port()), connection.connectedHost());
             }
         }
     }

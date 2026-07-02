@@ -214,7 +214,7 @@ public final class PgConnections {
         try {
             WireChannel channel = new WireChannel(transport, config.sizeLimits());
             StartupResult startup = new StartupOrchestrator(channel, config, host, authenticator, listener).run();
-            CoreConnection connection = new CoreConnection(channel, config, startup, listener);
+            CoreConnection connection = new CoreConnection(channel, config, startup, host, listener);
             connection.bootstrapSession();
             warnIfUnauthenticatedTransport(host, config.sslMode(), channel.isTls());
             listener.onConnectionOpened();

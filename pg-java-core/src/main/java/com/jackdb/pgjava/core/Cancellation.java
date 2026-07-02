@@ -15,17 +15,19 @@ import com.jackdb.pgjava.protocol.message.CancelRequest;
  *
  * <p>The server sends no reply and closes the connection; the outcome is learned by continuing to
  * read the original connection, which remains authoritative. A failed cancel is non-fatal. The
- * side connection is plaintext for now; cancellation over TLS is a refinement.
+ * side connection targets the host the connection actually landed on (multi-host failover /
+ * load balancing can differ from the configured first host, analysis-004 F7). It is plaintext
+ * for now; cancellation over TLS is a refinement.
  */
 final class Cancellation {
 
     private Cancellation() {}
 
-    static void cancel(PgConnectionConfig config, BackendKeyData key) {
+    static void cancel(HostAndPort host, PgConnectionConfig config, BackendKeyData key) {
         if (key == null) {
             throw new PgException("the server sent no cancellation key; this query cannot be cancelled");
         }
-        Transport transport = openSideConnection(config);
+        Transport transport = openSideConnection(host, config);
         try {
             transport.write(ProtocolEncoder.encode(new CancelRequest(key.processId(), key.secretKey())));
             transport.flush();
@@ -34,8 +36,7 @@ final class Cancellation {
         }
     }
 
-    private static Transport openSideConnection(PgConnectionConfig config) {
-        HostAndPort host = config.firstHost();
+    private static Transport openSideConnection(HostAndPort host, PgConnectionConfig config) {
         if (host.host().isEmpty() || host.host().startsWith("/")) {
             return UnixSocketTransport.connect(UnixSocketTransport.postgresSocketPath(host.host(), host.port()));
         }
