@@ -2,7 +2,9 @@ package com.jackdb.pgjava.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgServerMessage;
@@ -35,6 +37,58 @@ class PgSqlExceptionsTest {
         return new PgException(new PgServerMessage(
                 "ERROR", "ERROR", sqlState, message, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null));
+    }
+
+    private static PgException serverErrorWithDetail(
+            String sqlState, String message, String detail, String hint, Integer position, String constraint) {
+        return new PgException(new PgServerMessage(
+                "ERROR",
+                "ERROR",
+                sqlState,
+                message,
+                detail,
+                hint,
+                position,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                constraint,
+                null,
+                null,
+                null));
+    }
+
+    @Test
+    void detailAndHintAreFoldedIntoMessageNotChained() {
+        SQLException e = PgSqlExceptions.wrap(serverErrorWithDetail(
+                "23505",
+                "duplicate key value violates unique constraint \"t_pkey\"",
+                "Key (id)=(1) already exists.",
+                "Try a different id.",
+                null,
+                "t_pkey"));
+
+        // Detail and Hint are folded into the message with fidelity...
+        assertTrue(e.getMessage().contains("Detail: Key (id)=(1) already exists."));
+        assertTrue(e.getMessage().contains("Hint: Try a different id."));
+        // ...and NOT attached as synthetic chained exceptions (which would corrupt the batch idiom).
+        assertNull(e.getNextException());
+    }
+
+    @Test
+    void structuredServerFieldsRemainAccessibleViaCause() {
+        SQLException e = PgSqlExceptions.wrap(serverErrorWithDetail("42601", "syntax error", null, null, 12, null));
+
+        // The full structured fields survive on the causal PgException even though they are not
+        // rendered into the SQLException message.
+        Throwable cause = e.getCause();
+        assertInstanceOf(PgException.class, cause);
+        PgServerMessage server = ((PgException) cause).serverMessage();
+        assertEquals(Integer.valueOf(12), server.position());
     }
 
     @Test

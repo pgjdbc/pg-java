@@ -195,7 +195,13 @@ public final class PgConnection implements Connection {
     @Override
     public void setTransactionIsolation(int level) throws SQLException {
         checkOpen();
-        core.setTransactionIsolation(toIsolationLevel(level));
+        // toIsolationLevel throws a checked SQLException for an invalid level; that passes straight
+        // through the RuntimeException catch below, preserving the "invalid isolation level" behavior.
+        try {
+            core.setTransactionIsolation(toIsolationLevel(level));
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
     }
 
     @Override
@@ -229,7 +235,11 @@ public final class PgConnection implements Connection {
     @Override
     public void setReadOnly(boolean readOnly) throws SQLException {
         checkOpen();
-        core.setReadOnly(readOnly);
+        try {
+            core.setReadOnly(readOnly);
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
     }
 
     @Override

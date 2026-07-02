@@ -50,16 +50,16 @@ final class PgSqlExceptions {
         }
         PgServerMessage server = pg.serverMessage();
         String sqlState = pg.sqlState();
-        String message = pg.getMessage();
+        String message = withDetailAndHint(pg.getMessage(), server);
         if (sqlState == null) {
             // A client-side failure (connection, config, protocol) with no SQLSTATE.
             return new SQLNonTransientConnectionException(message, pg);
         }
-        SQLException mapped = bySqlStateClass(sqlState, message, pg);
-        if (server != null) {
-            attachDetail(mapped, server);
-        }
-        return mapped;
+        // The structured server fields (detail/hint folded above; position/schema/table/column/
+        // constraint) remain available with full fidelity via getCause().serverMessage(); we do not
+        // attach synthetic setNextException entries, which would corrupt the standard batch idiom of
+        // iterating getNextException() (BatchUpdateException uses that chain for real per-row errors).
+        return bySqlStateClass(sqlState, message, pg);
     }
 
     /** Selects the SQLException subtype from the two-character SQLSTATE class. */
@@ -78,14 +78,23 @@ final class PgSqlExceptions {
         };
     }
 
-    /** Appends the structured server detail/hint/position to the exception message-chain, if present. */
-    private static void attachDetail(SQLException exception, PgServerMessage server) {
+    /**
+     * Folds the server detail and hint into the message (pgjdbc-style) without losing fidelity; the
+     * full structured fields (detail/hint plus position/schema/table/column/constraint) remain on the
+     * causal {@link PgException} via {@code getCause().serverMessage()}.
+     */
+    private static String withDetailAndHint(String message, PgServerMessage server) {
+        if (server == null || (server.detail() == null && server.hint() == null)) {
+            return message;
+        }
+        StringBuilder sb = new StringBuilder(message == null ? "" : message);
         if (server.detail() != null) {
-            exception.setNextException(new SQLException("Detail: " + server.detail(), server.sqlState()));
+            sb.append("\n  Detail: ").append(server.detail());
         }
         if (server.hint() != null) {
-            exception.setNextException(new SQLException("Hint: " + server.hint(), server.sqlState()));
+            sb.append("\n  Hint: ").append(server.hint());
         }
+        return sb.toString();
     }
 
     /** Converts a core notice into a JDBC {@link SQLWarning}. */
