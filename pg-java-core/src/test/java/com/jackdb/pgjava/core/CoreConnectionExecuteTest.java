@@ -9,7 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class CoreConnectionExecuteTest {
@@ -244,6 +248,125 @@ class CoreConnectionExecuteTest {
         try (PgResultStream again = connection.execute("SELECT 1")) {
             assertTrue(again.next());
         }
+    }
+
+    private static PgConnectionConfig configWithQueryTimeout() {
+        // Long enough to never fire during a test run; the tests assert arming order and
+        // disarming, not firing.
+        return PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .queryTimeout(Duration.ofSeconds(30))
+                .build();
+    }
+
+    @Test
+    void queryTimerArmedBeforeSimpleRequestIsSent() {
+        // analysis-004 F8: the timer must exist before the Query message goes out, so a query
+        // that blocks before its first server flush (the primary timeout case) is covered.
+        AtomicReference<CoreConnection> holder = new AtomicReference<>();
+        AtomicBoolean armedAtSendTime = new AtomicBoolean();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if ((char) f.type() == 'Q') {
+                armedAtSendTime.set(holder.get().activeQueryTimeout != null);
+            }
+            s.send(BackendWire.commandComplete("INSERT 0 1"), BackendWire.readyForQuery('I'));
+        });
+        CoreConnection connection = connect(server, configWithQueryTimeout());
+        holder.set(connection);
+
+        connection.execute("INSERT INTO t VALUES (1)").close();
+        assertTrue(armedAtSendTime.get(), "timer must be armed before the Query message is sent");
+        assertTrue(
+                connection.activeQueryTimeout.isCancelled(),
+                "a non-row command completing during prime must disarm the timer");
+    }
+
+    @Test
+    void queryTimerArmedBeforeExtendedRequestIsSentAndDisarmedOnDrain() {
+        AtomicReference<CoreConnection> holder = new AtomicReference<>();
+        AtomicBoolean armedAtSendTime = new AtomicBoolean();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            switch ((char) f.type()) {
+                case 'P' -> armedAtSendTime.set(holder.get().activeQueryTimeout != null);
+                case 'S' ->
+                    s.send(
+                            BackendWire.parseComplete(),
+                            BackendWire.bindComplete(),
+                            BackendWire.rowDescription("c"),
+                            BackendWire.dataRow("1"),
+                            BackendWire.commandComplete("SELECT 1"),
+                            BackendWire.readyForQuery('I'));
+                default -> {
+                    /* Bind/Describe/Execute answered on Sync */
+                }
+            }
+        });
+        CoreConnection connection = connect(server, configWithQueryTimeout());
+        holder.set(connection);
+
+        try (PgResultStream rs = connection.execute("SELECT 1", List.of())) {
+            assertTrue(rs.next());
+        }
+        assertTrue(armedAtSendTime.get(), "timer must be armed before the Parse message is sent");
+        assertTrue(connection.activeQueryTimeout.isCancelled(), "draining the result must disarm the timer");
+    }
+
+    @Test
+    void queryTimerDisarmedOnPrimeError() {
+        AtomicInteger calls = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            if (calls.getAndIncrement() == 0) {
+                s.send(
+                        BackendWire.errorResponse("ERROR", "42601", "syntax error at or near \"selct\""),
+                        BackendWire.readyForQuery('I'));
+            } else {
+                s.send(
+                        BackendWire.rowDescription("ok"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I'));
+            }
+        });
+        CoreConnection connection = connect(server, configWithQueryTimeout());
+
+        assertThrows(PgSyntaxException.class, () -> connection.execute("selct 1"));
+        assertTrue(connection.activeQueryTimeout.isCancelled(), "a prime-time server error must disarm the timer");
+
+        try (PgResultStream rs = connection.execute("SELECT 1")) {
+            assertTrue(rs.next());
+        }
+    }
+
+    @Test
+    void queryTimerDisarmedOnTrailingDrainError() {
+        // The F1 drainError rethrow exits completeAndRelease after its finally block; the timer
+        // hook must still have run.
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.commandComplete("INSERT 0 1"),
+                        BackendWire.errorResponse("ERROR", "23505", "duplicate key value violates unique constraint"),
+                        BackendWire.readyForQuery('I')));
+        CoreConnection connection = connect(server, configWithQueryTimeout());
+
+        assertThrows(
+                PgIntegrityConstraintException.class,
+                () -> connection.execute("INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
+        assertTrue(connection.activeQueryTimeout.isCancelled(), "the trailing-error path must disarm the timer");
+    }
+
+    @Test
+    void queryTimerDisarmedWhenServerClosesDuringPrime() {
+        // The server sends nothing: prime() fails with a connection error that bypasses
+        // completeAndRelease; the execute-site catch must disarm so no stray cancel fires later.
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            /* no response: EOF */
+        });
+        CoreConnection connection = connect(server, configWithQueryTimeout());
+
+        assertThrows(PgConnectionException.class, () -> connection.execute("SELECT 1"));
+        assertTrue(connection.activeQueryTimeout.isCancelled(), "a broken prime must disarm the timer");
     }
 
     @Test

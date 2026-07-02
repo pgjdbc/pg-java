@@ -36,9 +36,15 @@ abstract class PullResultStream implements PgResultStream {
     private boolean released;
     private Runnable onCloseHook;
 
-    protected PullResultStream(CoreConnection connection) {
+    /**
+     * The close hook (e.g. the query-timeout disarm action) is a constructor argument so it is
+     * registered before {@code start()}/{@code prime()} runs: a result that completes -- or fails
+     * -- during priming still disarms the timer (analysis-004 F8). May be {@code null}.
+     */
+    protected PullResultStream(CoreConnection connection, Runnable onCloseHook) {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
+        this.onCloseHook = onCloseHook;
     }
 
     /** Subclasses call this once, after the request has been sent, to read up to the first row. */
@@ -124,11 +130,6 @@ abstract class PullResultStream implements PgResultStream {
         return summary;
     }
 
-    /** Registers an action to run when the stream is closed (used to cancel a query-timeout timer). */
-    final void onClose(Runnable action) {
-        this.onCloseHook = action;
-    }
-
     @Override
     public void close() {
         if (closed) {
@@ -139,11 +140,6 @@ abstract class PullResultStream implements PgResultStream {
         // If the result was fully consumed it already released the connection (completeAndRelease is
         // idempotent); otherwise this drains the remaining rows and releases here (early termination).
         completeAndRelease();
-    }
-
-    /** Whether the connection has already been released (result fully drained or stream closed). */
-    final boolean isReleased() {
-        return released;
     }
 
     /**

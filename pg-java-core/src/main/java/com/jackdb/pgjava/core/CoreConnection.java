@@ -135,13 +135,17 @@ public final class CoreConnection implements PgConnection {
         requireUsableTransaction();
         invalidateStatementCacheIfSessionCommand(sql);
         ensureTransactionOpen();
-        channel.send(new Query(sql));
-        busy = true;
+        Runnable disarm = armQueryTimeout();
         try {
-            return withQueryTimeout(new SimpleQueryResultStream(this, sql));
+            channel.send(new Query(sql));
+            busy = true;
+            return new SimpleQueryResultStream(this, sql, disarm);
         } catch (RuntimeException e) {
             // prime() drained to ReadyForQuery (server error) or broke the connection; either way unbusy it
             busy = false;
+            if (disarm != null) {
+                disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
+            }
             throw e;
         }
     }
@@ -178,10 +182,9 @@ public final class CoreConnection implements PgConnection {
         requireUsableTransaction();
         invalidateStatementCacheIfSessionCommand(sql);
         ensureTransactionOpen();
-        return withQueryTimeout(
-                statementCache != null
-                        ? executeCached(sql, parameters, fetchSize)
-                        : executeUnnamed(sql, parameters, fetchSize));
+        return statementCache != null
+                ? executeCached(sql, parameters, fetchSize)
+                : executeUnnamed(sql, parameters, fetchSize);
     }
 
     /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
@@ -192,17 +195,21 @@ public final class CoreConnection implements PgConnection {
         // Unnamed fast path: result columns are not known until Describe, so use the uniform format.
         int[] resultFormats = resultFormatPolicy.forUnknownColumns();
         Bind bind = new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), resultFormats);
-        if (fetchSize > 0) {
-            // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
-            channel.send(parse, bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
-        } else {
-            channel.send(parse, bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
-        }
-        busy = true;
+        Runnable disarm = armQueryTimeout();
         try {
-            return new ExtendedQueryResultStream(this, fetchSize);
+            if (fetchSize > 0) {
+                // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
+                channel.send(parse, bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+            } else {
+                channel.send(parse, bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+            }
+            busy = true;
+            return new ExtendedQueryResultStream(this, fetchSize, disarm);
         } catch (RuntimeException e) {
             busy = false;
+            if (disarm != null) {
+                disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
+            }
             throw e;
         }
     }
@@ -302,7 +309,7 @@ public final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        return withQueryTimeout(executePreparedInternal(statement, parameters, fetchSize));
+        return executePreparedInternal(statement, parameters, fetchSize);
     }
 
     /** Binds and runs a prepared statement without re-parsing it (ADR-0012). No timeout wrapping. */
@@ -315,16 +322,20 @@ public final class CoreConnection implements PgConnection {
                 encoded.parameterFormatCodes(),
                 encoded.values(),
                 resultFormatPolicy.forColumns(columnTypeOids(statement.resultMetadata()), codecs));
-        if (fetchSize > 0) {
-            channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
-        } else {
-            channel.send(bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
-        }
-        busy = true;
+        Runnable disarm = armQueryTimeout();
         try {
-            return new ExtendedQueryResultStream(this, fetchSize);
+            if (fetchSize > 0) {
+                channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+            } else {
+                channel.send(bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+            }
+            busy = true;
+            return new ExtendedQueryResultStream(this, fetchSize, disarm);
         } catch (RuntimeException e) {
             busy = false;
+            if (disarm != null) {
+                disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
+            }
             throw e;
         }
     }
@@ -353,22 +364,23 @@ public final class CoreConnection implements PgConnection {
         }
     }
 
+    /** The most recently armed query-timeout future; a package-private seam for unit tests. */
+    java.util.concurrent.ScheduledFuture<?> activeQueryTimeout;
+
     /**
-     * Arms a client-side query timeout for a result stream (Phase 14): if the query has not
-     * finished within {@code queryTimeout}, a background task cancels it out-of-band; closing the
-     * stream cancels the timer. The server {@code statement_timeout} is a separate, server-side
-     * mechanism a caller may set via {@code SET}.
+     * Arms the client-side query timeout (Phase 14, analysis-004 F8): schedules an out-of-band
+     * cancel that fires unless the returned disarm action runs first. Called BEFORE sending the
+     * request so a query that blocks before its first server flush -- the primary timeout case,
+     * e.g. a bare {@code pg_sleep} -- is covered, and so results that complete during priming
+     * disarm via the stream's close hook. Returns {@code null} when no timeout applies. The
+     * disarm action is idempotent ({@code ScheduledFuture.cancel} is a no-op once fired or
+     * cancelled); a 0A000 re-prepare retry arms a fresh, attempt-scoped timer. The server
+     * {@code statement_timeout} is a separate, server-side mechanism a caller may set via SET.
      */
-    private PgResultStream withQueryTimeout(PgResultStream stream) {
+    private Runnable armQueryTimeout() {
         java.time.Duration timeout = queryTimeoutOverride != null ? queryTimeoutOverride : config.queryTimeout();
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
-            return stream;
-        }
-        // A zero-row/command result completes (and releases the connection) during priming, before
-        // we get here. Arming a timer then would later cancel an unrelated query on the reused
-        // connection, so skip it: there is nothing left to time out.
-        if (((PullResultStream) stream).isReleased()) {
-            return stream;
+            return null;
         }
         java.util.concurrent.ScheduledFuture<?> future = QueryTimers.schedule(
                 () -> {
@@ -379,8 +391,8 @@ public final class CoreConnection implements PgConnection {
                     }
                 },
                 timeout);
-        ((PullResultStream) stream).onClose(() -> future.cancel(false));
-        return stream;
+        activeQueryTimeout = future;
+        return () -> future.cancel(false);
     }
 
     /** Reads the next non-async backend message, marking broken on a socket failure. */

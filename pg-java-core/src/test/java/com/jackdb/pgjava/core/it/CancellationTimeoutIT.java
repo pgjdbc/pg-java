@@ -23,11 +23,11 @@ import org.junit.jupiter.api.Timeout;
  * <em>consuming</em> the stream; the stream then drains to {@code ReadyForQuery}, leaving the
  * connection reusable ({@code PullResultStream.failAndDrain}).
  *
- * <p>Note on the client-side {@code queryTimeout}: its background timer is armed only after the
- * first server response is read, so a statement that produces no output until it finishes (like a
- * bare {@code pg_sleep}) is not aborted by it. For a deterministic timeout this uses the server-side
- * {@code statement_timeout}, which cancels such a query and also reports 57014. The client
- * {@code queryTimeout} is covered here on its happy path (a short query is not tripped).
+ * <p>The client-side {@code queryTimeout} timer is armed before the request is sent (analysis-004
+ * F8), so a statement that produces no output until it finishes -- a bare {@code pg_sleep}, the
+ * primary timeout case -- is cancelled while blocked in {@code prime()}, on both the simple and
+ * extended protocol paths. The server-side {@code statement_timeout} is the separate server
+ * mechanism, also covered here.
  *
  * <p>These tests are timing-sensitive and use generous margins so a loaded CI host does not flake.
  */
@@ -92,6 +92,39 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
             PgException error = assertThrows(PgException.class, () -> consume(c, "SELECT pg_sleep(30)"));
             canceller.join();
             assertEquals("57014", error.sqlState(), "expected query-canceled SQLSTATE");
+        }
+    }
+
+    @Test
+    void clientQueryTimeoutCancelsQueryBlockedInPrime() {
+        // analysis-004 F8: a bare pg_sleep produces no row until it finishes, so the query blocks
+        // before its first row (simple protocol: in next(); extended: in prime(), since responses
+        // are flushed only at Sync). The timer -- armed before the request is sent -- cancels it.
+        try (CoreConnection c = PgConnections.connect(
+                connectionConfig().queryTimeout(Duration.ofMillis(500)).build())) {
+            PgException error = assertThrows(PgException.class, () -> consume(c, "SELECT pg_sleep(30)"));
+            assertEquals("57014", error.sqlState(), "client queryTimeout cancels a query blocked before first flush");
+
+            // The connection stays reusable after the cancelled query.
+            try (PgResultStream rs = c.execute("SELECT 1")) {
+                assertTrue(rs.next(), "expected one row");
+                assertEquals(1, rs.currentRow().getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void clientQueryTimeoutCancelsExtendedQueryBlockedInPrime() {
+        try (CoreConnection c = PgConnections.connect(
+                connectionConfig().queryTimeout(Duration.ofMillis(500)).build())) {
+            PgException error = assertThrows(PgException.class, () -> {
+                try (PgResultStream rs = c.execute("SELECT pg_sleep(30)", java.util.List.of())) {
+                    while (rs.next()) {
+                        // drain; the cancel error is thrown while consuming
+                    }
+                }
+            });
+            assertEquals("57014", error.sqlState(), "client queryTimeout covers the extended path too");
         }
     }
 

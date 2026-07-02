@@ -27,8 +27,8 @@ final class ExtendedQueryResultStream extends PullResultStream {
     private final int fetchSize;
     private boolean syncSent;
 
-    ExtendedQueryResultStream(CoreConnection connection, int fetchSize) {
-        super(connection);
+    ExtendedQueryResultStream(CoreConnection connection, int fetchSize, Runnable onCloseHook) {
+        super(connection, onCloseHook);
         this.fetchSize = fetchSize;
         this.syncSent = fetchSize <= 0; // the unbounded path sent Sync with the request
         start();

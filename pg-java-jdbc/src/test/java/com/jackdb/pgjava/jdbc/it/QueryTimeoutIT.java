@@ -12,12 +12,31 @@ import java.sql.Statement;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code Statement.setQueryTimeout} aborts a query via core's out-of-band cancel (N1.2). A streamed
- * prepared statement (fetchSize) yields the first row instantly -- so the timer arms after priming --
- * then later fetches block on {@code pg_sleep}, which the timer cancels (SQLSTATE 57014). A generous
- * timeout on a quick query must NOT trip.
+ * {@code Statement.setQueryTimeout} aborts a query via core's out-of-band cancel (N1.2). The timer
+ * is armed before the request is sent (analysis-004 F8), so it covers both a query blocked before
+ * its first row (a bare {@code pg_sleep} -- the primary case) and later fetches of a streamed
+ * result. A generous timeout on a quick query must NOT trip.
  */
 class QueryTimeoutIT extends AbstractJdbcPostgresIT {
+
+    @Test
+    void queryTimeoutCancelsAQueryBlockedBeforeFirstRow() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.setQueryTimeout(1);
+            // The server flushes RowDescription early, so executeQuery returns; the query then
+            // blocks producing its first row (pg_sleep) and the timer -- armed before the request
+            // was sent -- cancels it, surfacing 57014 from next().
+            SQLException error = assertThrows(SQLException.class, () -> {
+                try (ResultSet rs = st.executeQuery("select pg_sleep(30)")) {
+                    while (rs.next()) {
+                        // the first fetch blocks in pg_sleep and is cancelled by the timer
+                    }
+                }
+            });
+            assertEquals("57014", error.getSQLState(), "expected query_canceled");
+        }
+    }
 
     @Test
     void queryTimeoutCancelsAStreamingQuery() throws Exception {

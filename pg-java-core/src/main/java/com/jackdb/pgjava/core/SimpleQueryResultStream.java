@@ -14,8 +14,8 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
  */
 final class SimpleQueryResultStream extends PullResultStream {
 
-    SimpleQueryResultStream(CoreConnection connection, String sql) {
-        super(connection);
+    SimpleQueryResultStream(CoreConnection connection, String sql, Runnable onCloseHook) {
+        super(connection, onCloseHook);
         start();
     }
 
