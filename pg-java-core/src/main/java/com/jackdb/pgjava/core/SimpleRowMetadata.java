@@ -3,7 +3,10 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.protocol.message.FieldDescription;
 import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /** A {@link RowMetadata} backed by a RowDescription; column indices are 1-based. */
 final class SimpleRowMetadata implements RowMetadata {
@@ -11,6 +14,12 @@ final class SimpleRowMetadata implements RowMetadata {
     static final SimpleRowMetadata EMPTY = new SimpleRowMetadata(List.of());
 
     private final List<ColumnMetadata> columns;
+
+    // Lazily built case-insensitive (Locale.ROOT) label -> 1-based index map, first match wins.
+    // Built once per result set on the first label lookup; the metadata is shared across all rows
+    // (rows are transient, ADR-0005), so this amortizes the O(columns) scan across the whole result
+    // set. The driver is single-threaded per connection, so no synchronization is needed.
+    private Map<String, Integer> nameIndex;
 
     private SimpleRowMetadata(List<ColumnMetadata> columns) {
         this.columns = columns;
@@ -47,11 +56,16 @@ final class SimpleRowMetadata implements RowMetadata {
 
     @Override
     public int indexOf(String columnName) {
-        for (int i = 0; i < columns.size(); i++) {
-            if (columns.get(i).name().equalsIgnoreCase(columnName)) {
-                return i + 1;
+        Map<String, Integer> index = nameIndex;
+        if (index == null) {
+            index = new HashMap<>(Math.max(1, columns.size() * 2));
+            // First match wins for duplicate labels: only the first (lowest) index is kept.
+            for (int i = 0; i < columns.size(); i++) {
+                index.putIfAbsent(columns.get(i).name().toLowerCase(Locale.ROOT), i + 1);
             }
+            nameIndex = index;
         }
-        return -1;
+        Integer position = index.get(columnName.toLowerCase(Locale.ROOT));
+        return position == null ? -1 : position;
     }
 }

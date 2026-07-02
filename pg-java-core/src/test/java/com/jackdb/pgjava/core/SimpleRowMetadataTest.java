@@ -42,6 +42,33 @@ class SimpleRowMetadataTest {
     }
 
     @Test
+    void indexOfResolvesLabelsCaseInsensitivelyFirstMatchWins() {
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("id", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("Name", 0, 0, 25, -1, -1, ProtocolConstants.FORMAT_TEXT),
+                // Duplicate label "id" at a higher index must not win.
+                new FieldDescription("id", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        // Exact and case-insensitive resolution to the correct 1-based column.
+        assertEquals(1, metadata.indexOf("id"));
+        assertEquals(1, metadata.indexOf("ID"));
+        assertEquals(2, metadata.indexOf("name"));
+        assertEquals(2, metadata.indexOf("NAME"));
+        // First match wins for a duplicate label, and repeats stay stable after the lazy map builds.
+        assertEquals(1, metadata.indexOf("id"));
+        assertEquals(2, metadata.indexOf("Name"));
+        // Unknown label reports -1 (callers translate to their own not-found error).
+        assertEquals(-1, metadata.indexOf("missing"));
+    }
+
+    @Test
+    void indexOfOnEmptyMetadataReportsNotFound() {
+        assertEquals(-1, SimpleRowMetadata.EMPTY.indexOf("anything"));
+    }
+
+    @Test
     void columnMetadataDefaultsToNoTable() {
         // The default methods on the interface report "no table" for synthetic implementations.
         ColumnMetadata synthetic = new ColumnMetadata() {
