@@ -47,6 +47,22 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void decodesOidTextAndBinary() {
+        // analysis-004 F9: binary oid is 4 bytes unsigned, not int8's 8.
+        assertEquals(42L, decode(Oids.OID, "42"));
+        assertEquals(42L, decodeBinary(Oids.OID, new byte[] {0, 0, 0, 0x2A}));
+        // Above Integer.MAX_VALUE: must decode positive, not wrap negative.
+        assertEquals(
+                4294967294L, decodeBinary(Oids.OID, new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFE}));
+        assertEquals(4294967294L, decode(Oids.OID, "4294967294"));
+    }
+
+    @Test
+    void rejectsEightByteBinaryOid() {
+        assertThrows(PgException.class, () -> decodeBinary(Oids.OID, new byte[8]));
+    }
+
+    @Test
     void decodesBoolean() {
         assertEquals(Boolean.TRUE, decode(Oids.BOOL, "t"));
         assertEquals(Boolean.FALSE, decode(Oids.BOOL, "f"));

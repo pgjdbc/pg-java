@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
@@ -23,6 +24,16 @@ class ResultFormatPolicyTest {
                     registry.forOid(oid).preferredFormat(),
                     "expected binary preference for oid " + oid);
         }
+    }
+
+    @Test
+    void oidHasItsOwnFourByteCodec() {
+        // analysis-004 F9: the binary preference for oid used to be enshrined via Int8Codec,
+        // whose 8-byte decoder threw on the server's 4-byte binary oid.
+        assertNotSame(
+                registry.forOid(Oids.INT8),
+                registry.forOid(Oids.OID),
+                "oid must not share int8's 8-byte binary decoder");
     }
 
     @Test

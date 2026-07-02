@@ -22,6 +22,9 @@ final class ScalarCodecs {
         registry.register(new Int2Codec());
         registry.register(new Int4Codec());
         registry.register(new Int8Codec());
+        // After Int8Codec: registration is putIfAbsent by Java type, so Int8Codec stays the
+        // by-type codec for Long and bound Long parameters keep declaring int8, not oid.
+        registry.register(new OidCodec());
         registry.register(new Float4Codec());
         registry.register(new Float8Codec());
         registry.register(new NumericCodec());
@@ -113,7 +116,7 @@ final class ScalarCodecs {
 
     static final class Int8Codec extends AbstractCodec<Long> {
         Int8Codec() {
-            super(Long.class, Oids.INT8, Oids.OID);
+            super(Long.class, Oids.INT8);
         }
 
         @Override
@@ -124,6 +127,32 @@ final class ScalarCodecs {
         @Override
         protected Long decodeBinary(ByteSlice value, CodecContext context) {
             return binaryInt64(value);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
+    }
+
+    /**
+     * {@code oid} is an unsigned 32-bit integer on the wire -- 4 bytes in binary, not int8's 8
+     * (analysis-004 F9) -- decoded to {@link Long} to cover the full unsigned range. Int8Codec
+     * stays the by-type codec for Long, so bound Long parameters still declare int8.
+     */
+    static final class OidCodec extends AbstractCodec<Long> {
+        OidCodec() {
+            super(Long.class, Oids.OID);
+        }
+
+        @Override
+        protected Long decodeText(String text, CodecContext context) {
+            return parse("oid", text, Long::valueOf);
+        }
+
+        @Override
+        protected Long decodeBinary(ByteSlice value, CodecContext context) {
+            return Integer.toUnsignedLong(binaryInt32(value));
         }
 
         @Override
