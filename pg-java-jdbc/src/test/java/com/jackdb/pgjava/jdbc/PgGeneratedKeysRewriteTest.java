@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -67,5 +68,28 @@ class PgGeneratedKeysRewriteTest {
         assertEquals(
                 "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x RETURNING *",
                 PgStatement.appendReturning("WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x", null));
+    }
+
+    @Test
+    void leavesReturningInsideStringLiteralAlone() {
+        // The word "returning" lives in a literal, so a real RETURNING clause must still be appended.
+        String sql = "INSERT INTO t(msg) VALUES ('use returning here')";
+        assertEquals(
+                "INSERT INTO t(msg) VALUES ('use returning here') RETURNING *", PgStatement.appendReturning(sql, null));
+        assertFalse(PgStatement.hasReturning(sql));
+    }
+
+    @Test
+    void detectsDmlAfterLeadingBlockComment() {
+        assertEquals(
+                "/* hint */ INSERT INTO t VALUES (1) RETURNING *",
+                PgStatement.appendReturning("/* hint */ INSERT INTO t VALUES (1)", null));
+    }
+
+    @Test
+    void leavesDataQueryingWithAloneDespiteDmlKeywordInComment() {
+        // "delete" appears only inside a comment; this is a read-only CTE and must not get RETURNING.
+        String sql = "WITH x AS (SELECT 1) SELECT * FROM x /* delete */";
+        assertEquals(sql, PgStatement.appendReturning(sql, null));
     }
 }

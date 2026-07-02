@@ -438,6 +438,99 @@ public final class SqlParser {
         return s.length() - 1; // unterminated; stop at the end (best effort)
     }
 
+    /**
+     * The first significant word in {@code sql} (lowercased) -- a run of identifier characters after
+     * skipping leading whitespace and line/block comments; empty string if there is none. Used to
+     * detect the leading command keyword without being fooled by a leading comment.
+     */
+    public static String firstKeyword(String sql) {
+        int n = sql.length();
+        int i = skipInsignificant(sql, 0, n);
+        int start = i;
+        while (i < n && isIdentifierPart(sql.charAt(i))) {
+            i++;
+        }
+        return sql.substring(start, i).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Whether {@code word} (case-insensitive) appears as a standalone keyword in {@code sql} outside
+     * any string literal, quoted identifier, dollar-quoted string, or comment.
+     */
+    public static boolean containsKeyword(String sql, String word) {
+        int n = sql.length();
+        int len = word.length();
+        int i = 0;
+        StringBuilder sink = new StringBuilder();
+        while (i < n) {
+            char c = sql.charAt(i);
+            switch (c) {
+                case '\'' -> {
+                    sink.setLength(0);
+                    i = copyString(sql, i, n, sink, isEscapeStringPrefix(sql, i));
+                }
+                case '"' -> {
+                    sink.setLength(0);
+                    i = copyDoubleQuoted(sql, i, n, sink);
+                }
+                case '$' -> {
+                    sink.setLength(0);
+                    i = copyDollarQuote(sql, i, n, sink);
+                }
+                case '-' -> {
+                    if (i + 1 < n && sql.charAt(i + 1) == '-') {
+                        sink.setLength(0);
+                        i = copyLineComment(sql, i, n, sink);
+                    } else {
+                        i++;
+                    }
+                }
+                case '/' -> {
+                    if (i + 1 < n && sql.charAt(i + 1) == '*') {
+                        sink.setLength(0);
+                        i = copyBlockComment(sql, i, n, sink);
+                    } else {
+                        i++;
+                    }
+                }
+                default -> {
+                    if (isIdentifierPart(c)) {
+                        int start = i;
+                        while (i < n && isIdentifierPart(sql.charAt(i))) {
+                            i++;
+                        }
+                        if (i - start == len && sql.regionMatches(true, start, word, 0, len)) {
+                            return true;
+                        }
+                    } else {
+                        i++;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Skips leading whitespace and line/block comments, returning the first significant index. */
+    private static int skipInsignificant(String sql, int i, int n) {
+        StringBuilder sink = new StringBuilder();
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (Character.isWhitespace(c)) {
+                i++;
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                sink.setLength(0);
+                i = copyLineComment(sql, i, n, sink);
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                sink.setLength(0);
+                i = copyBlockComment(sql, i, n, sink);
+            } else {
+                break;
+            }
+        }
+        return i;
+    }
+
     /** Whether the SQL has more than one top-level statement (a {@code ;} with content after it). */
     private static boolean hasTrailingStatement(String sql) {
         int n = sql.length();

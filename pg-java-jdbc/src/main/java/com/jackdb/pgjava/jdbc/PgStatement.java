@@ -15,8 +15,6 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * A JDBC {@link Statement} over the core connection (C23.6).
@@ -45,10 +43,6 @@ public class PgStatement implements Statement {
 
     PgResultSet currentResultSet;
     long updateCount = -1;
-
-    private static final Pattern RETURNING = Pattern.compile("\\breturning\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DATA_MODIFYING =
-            Pattern.compile("\\b(insert|update|delete|merge)\\b", Pattern.CASE_INSENSITIVE);
 
     private PgResultSet generatedKeys;
     boolean keysCaptureActive;
@@ -112,8 +106,7 @@ public class PgStatement implements Statement {
         keysCaptureActive = false;
         if (generatedKeysRequested) {
             String withReturning = appendReturning(native_, keyColumns);
-            keysCaptureActive =
-                    !withReturning.equals(native_) || RETURNING.matcher(native_).find();
+            keysCaptureActive = !withReturning.equals(native_) || SqlParser.containsKeyword(native_, "returning");
             native_ = withReturning;
         }
         applyQueryTimeout();
@@ -241,17 +234,21 @@ public class PgStatement implements Statement {
 
     /** Appends a {@code RETURNING} clause to a DML statement that lacks one, for generated keys. */
     static String appendReturning(String sql, String[] keyColumns) {
-        String trimmed = sql.stripLeading().toLowerCase(Locale.ROOT);
-        boolean dml = trimmed.startsWith("insert")
-                || trimmed.startsWith("update")
-                || trimmed.startsWith("delete")
-                || trimmed.startsWith("merge");
+        // Detect the command via the lexer so a leading comment, or a keyword hidden inside a string
+        // literal or comment, cannot fool DML/RETURNING detection.
+        String first = SqlParser.firstKeyword(sql);
+        boolean dml =
+                first.equals("insert") || first.equals("update") || first.equals("delete") || first.equals("merge");
         // A WITH statement supports RETURNING only when it is data-modifying (a WITH ... INSERT/
         // UPDATE/DELETE/MERGE); appending RETURNING to a plain WITH ... SELECT is a syntax error.
-        if (trimmed.startsWith("with") && DATA_MODIFYING.matcher(sql).find()) {
+        if (first.equals("with")
+                && (SqlParser.containsKeyword(sql, "insert")
+                        || SqlParser.containsKeyword(sql, "update")
+                        || SqlParser.containsKeyword(sql, "delete")
+                        || SqlParser.containsKeyword(sql, "merge"))) {
             dml = true;
         }
-        if (!dml || RETURNING.matcher(sql).find()) {
+        if (!dml || SqlParser.containsKeyword(sql, "returning")) {
             return sql;
         }
         // Insert RETURNING before a trailing statement terminator so "INSERT ... ;" stays valid.
@@ -282,7 +279,7 @@ public class PgStatement implements Statement {
 
     /** Whether the SQL already carries a {@code RETURNING} clause. */
     static boolean hasReturning(String sql) {
-        return RETURNING.matcher(sql).find();
+        return SqlParser.containsKeyword(sql, "returning");
     }
 
     // -- Result navigation. --
