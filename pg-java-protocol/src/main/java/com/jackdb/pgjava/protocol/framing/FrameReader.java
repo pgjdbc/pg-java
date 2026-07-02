@@ -111,11 +111,13 @@ public final class FrameReader {
         }
         int payloadLength = length - 4;
         int payloadStart = start + headerLength;
-        byte[] payload = new byte[payloadLength];
-        System.arraycopy(buf, payloadStart, payload, 0, payloadLength);
         byte type = typed ? buf[start] : 0;
         start += (int) frameLength; // <= available() <= Integer.MAX_VALUE, so the cast is safe
-        return new Frame(typed, type, payload);
+        // Return a view into the shared accumulation buffer rather than copying the payload out.
+        // The bytes stay valid until the next feed() (which may compact/grow buf); every decoder
+        // copies out what it retains, and DataRow's row views follow the transient-row contract
+        // (ADR-0005). See Frame's class doc.
+        return new Frame(typed, type, buf, payloadStart, payloadLength);
     }
 
     private int readInt(int offset) {
