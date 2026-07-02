@@ -3,6 +3,7 @@ package com.jackdb.pgjava.jdbc;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationHandler;
@@ -14,6 +15,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import javax.transaction.xa.XAException;
 import javax.transaction.xa.XAResource;
 import javax.transaction.xa.Xid;
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 class PgXAResourceTest {
 
     private static final Xid XID = new TestXid(0x1234, new byte[] {1, 2, 3, 4}, new byte[] {9, 8, 7});
+    private static final Xid OTHER_XID = new TestXid(0x9999, new byte[] {5, 6}, new byte[] {7});
 
     @Test
     void startTurnsOffAutoCommit() throws Exception {
@@ -171,6 +174,68 @@ class PgXAResourceTest {
         assertEquals(0, xa.getTransactionTimeout());
     }
 
+    @Test
+    void startRejectsSecondBranchWhileActive() throws Exception {
+        FakeConnection fake = new FakeConnection();
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        xa.start(XID, XAResource.TMNOFLAGS);
+        XAException ex = assertThrows(XAException.class, () -> xa.start(OTHER_XID, XAResource.TMNOFLAGS));
+        assertEquals(XAException.XAER_PROTO, ex.errorCode);
+    }
+
+    @Test
+    void prepareRejectsMismatchedXid() throws Exception {
+        FakeConnection fake = new FakeConnection();
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        xa.start(XID, XAResource.TMNOFLAGS);
+        XAException ex = assertThrows(XAException.class, () -> xa.prepare(OTHER_XID));
+        assertEquals(XAException.XAER_NOTA, ex.errorCode);
+        assertTrue(fake.executed.isEmpty(), "a mismatched prepare must not touch the server");
+    }
+
+    @Test
+    void commitOnePhaseRejectsMismatchedXid() throws Exception {
+        FakeConnection fake = new FakeConnection();
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        xa.start(XID, XAResource.TMNOFLAGS);
+        XAException ex = assertThrows(XAException.class, () -> xa.commit(OTHER_XID, true));
+        assertEquals(XAException.XAER_NOTA, ex.errorCode);
+        assertEquals(0, fake.commits, "a mismatched one-phase commit must not commit");
+    }
+
+    @Test
+    void endRejectsMismatchedXid() throws Exception {
+        FakeConnection fake = new FakeConnection();
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        xa.start(XID, XAResource.TMNOFLAGS);
+        XAException ex = assertThrows(XAException.class, () -> xa.end(OTHER_XID, XAResource.TMSUCCESS));
+        assertEquals(XAException.XAER_NOTA, ex.errorCode);
+    }
+
+    @Test
+    void commitTwoPhaseUnknownGidMapsToNota() {
+        FakeConnection fake = new FakeConnection();
+        fake.commitPreparedFails = true; // server: prepared transaction does not exist (42704)
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        XAException ex = assertThrows(XAException.class, () -> xa.commit(XID, false));
+        assertEquals(XAException.XAER_NOTA, ex.errorCode);
+    }
+
+    @Test
+    void recoverFiltersByCurrentDatabase() throws Exception {
+        FakeConnection fake = new FakeConnection();
+        PgXAResource xa = new PgXAResource(fake.proxy());
+
+        xa.recover(XAResource.TMSTARTRSCAN);
+
+        assertTrue(fake.executed.get(0).contains("current_database()"), "recover must scope to the current database");
+    }
+
     private static String gidOf(String sql) {
         return sql.substring(sql.indexOf('\'') + 1, sql.lastIndexOf('\''));
     }
@@ -204,6 +269,7 @@ class PgXAResourceTest {
         int commits;
         int rollbacks;
         boolean rollbackPreparedFails;
+        boolean commitPreparedFails;
         List<String> recoverRows = List.of();
 
         Connection proxy() {
@@ -254,6 +320,9 @@ class PgXAResourceTest {
                         String sql = (String) args[0];
                         if (rollbackPreparedFails && sql.startsWith("ROLLBACK PREPARED")) {
                             throw new SQLException("transaction is not prepared", "42704");
+                        }
+                        if (commitPreparedFails && sql.startsWith("COMMIT PREPARED")) {
+                            throw new SQLException("prepared transaction with identifier ... does not exist", "42704");
                         }
                         executed.add(sql);
                         return true;

@@ -26,57 +26,105 @@ final class PgXAResource implements XAResource {
     private final Connection connection;
     private int transactionTimeout;
 
+    /** The gid of the branch this resource is currently carrying, or {@code null} if idle. */
+    private String associatedGid;
+
+    /** Whether {@link #prepare} has run for the associated branch (local tx now a prepared xact). */
+    private boolean prepared;
+
     PgXAResource(Connection connection) {
         this.connection = connection;
     }
 
     @Override
     public void start(Xid xid, int flags) throws XAException {
+        if (xid == null) {
+            throw new XAException(XAException.XAER_INVAL);
+        }
+        String gid = encode(xid);
+        if ((flags & (TMJOIN | TMRESUME)) != 0) {
+            // Rejoin/resume: must be the branch this resource already carries.
+            if (!gid.equals(associatedGid)) {
+                throw new XAException(XAException.XAER_NOTA);
+            }
+            return;
+        }
+        // TMNOFLAGS: a fresh branch. This single-connection resource can carry only one.
+        if (associatedGid != null) {
+            throw new XAException(gid.equals(associatedGid) ? XAException.XAER_DUPID : XAException.XAER_PROTO);
+        }
         try {
             connection.setAutoCommit(false);
         } catch (SQLException e) {
             throw xaException(e);
         }
+        associatedGid = gid;
+        prepared = false;
     }
 
     @Override
-    public void end(Xid xid, int flags) {
-        // PostgreSQL keeps the transaction open until prepare/commit; nothing to disassociate here.
+    public void end(Xid xid, int flags) throws XAException {
+        // The transaction stays open until prepare/commit; we keep the association (for
+        // validation) and only dissociate on prepare/commit/rollback. Reject a foreign xid.
+        if (!isAssociated(xid)) {
+            throw new XAException(XAException.XAER_NOTA);
+        }
     }
 
     @Override
     public int prepare(Xid xid) throws XAException {
+        if (!isAssociated(xid)) {
+            throw new XAException(XAException.XAER_NOTA);
+        }
         execute("PREPARE TRANSACTION " + quote(encode(xid)));
+        prepared = true;
         restoreAutoCommit();
         return XA_OK;
     }
 
     @Override
     public void commit(Xid xid, boolean onePhase) throws XAException {
-        try {
-            if (onePhase) {
-                connection.commit();
-                restoreAutoCommit();
-            } else {
-                execute("COMMIT PREPARED " + quote(encode(xid)));
+        if (onePhase) {
+            // One-phase: commit the live local transaction this resource carries.
+            if (!isAssociated(xid)) {
+                throw new XAException(XAException.XAER_NOTA);
             }
-        } catch (SQLException e) {
-            throw xaException(e);
+            if (prepared) {
+                throw new XAException(XAException.XAER_PROTO); // already prepared -> must be two-phase
+            }
+            try {
+                connection.commit();
+            } catch (SQLException e) {
+                throw xaException(e);
+            }
+            restoreAutoCommit();
+            reset();
+        } else {
+            // Two-phase: commit the prepared transaction by gid (may be a recovered xid).
+            execute("COMMIT PREPARED " + quote(encode(xid)));
+            if (isAssociated(xid)) {
+                reset();
+            }
         }
     }
 
     @Override
     public void rollback(Xid xid) throws XAException {
-        try (Statement st = connection.createStatement()) {
-            st.execute("ROLLBACK PREPARED " + quote(encode(xid)));
-        } catch (SQLException prepared) {
-            // Not prepared yet: roll back the still-active local transaction instead.
+        if (isAssociated(xid) && !prepared) {
+            // Still a live local transaction: roll it back directly.
             try {
                 connection.rollback();
-                restoreAutoCommit();
             } catch (SQLException e) {
                 throw xaException(e);
             }
+            restoreAutoCommit();
+            reset();
+            return;
+        }
+        // Prepared (or a recovered xid): roll back the prepared transaction by gid.
+        execute("ROLLBACK PREPARED " + quote(encode(xid)));
+        if (isAssociated(xid)) {
+            reset();
         }
     }
 
@@ -87,7 +135,8 @@ final class PgXAResource implements XAResource {
         }
         List<Xid> xids = new ArrayList<>();
         try (Statement st = connection.createStatement();
-                ResultSet rs = st.executeQuery("SELECT gid FROM pg_prepared_xacts")) {
+                ResultSet rs =
+                        st.executeQuery("SELECT gid FROM pg_prepared_xacts WHERE database = current_database()")) {
             while (rs.next()) {
                 Xid xid = decode(rs.getString(1));
                 if (xid != null) {
@@ -165,10 +214,29 @@ final class PgXAResource implements XAResource {
         return "'" + gid.replace("'", "''") + "'";
     }
 
+    private boolean isAssociated(Xid xid) {
+        return xid != null && associatedGid != null && associatedGid.equals(encode(xid));
+    }
+
+    private void reset() {
+        associatedGid = null;
+        prepared = false;
+    }
+
     private static XAException xaException(SQLException cause) {
-        XAException xa = new XAException(XAException.XAER_RMERR);
+        XAException xa = new XAException(rmErrorCode(cause));
         xa.initCause(cause);
         return xa;
+    }
+
+    /**
+     * Map a server error to an XA code. SQLSTATE {@code 42704} (undefined_object) is what
+     * {@code COMMIT/ROLLBACK PREPARED} raises for a gid that does not exist -- an already
+     * completed (or never-prepared) branch -- which XA models as {@code XAER_NOTA}, not a
+     * resource failure the TM should retry.
+     */
+    private static int rmErrorCode(SQLException cause) {
+        return "42704".equals(cause.getSQLState()) ? XAException.XAER_NOTA : XAException.XAER_RMERR;
     }
 
     /** An {@link Xid} reconstructed from a recovered transaction gid. */
