@@ -66,6 +66,15 @@ public final class BackendWire {
         return framed(MessageType.Backend.PARAMETER_STATUS, buf.toByteArray());
     }
 
+    /** A NotificationResponse ('A'): notifying backend pid, channel, payload. */
+    public static byte[] notificationResponse(int processId, String channel, String payload) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(processId);
+        buf.writeCString(channel);
+        buf.writeCString(payload);
+        return framed(MessageType.Backend.NOTIFICATION_RESPONSE, buf.toByteArray());
+    }
+
     public static byte[] backendKeyData(int processId, int secret) {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeInt(processId);

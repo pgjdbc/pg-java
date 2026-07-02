@@ -2,14 +2,19 @@ package com.jackdb.pgjava.core.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgNotification;
 import com.jackdb.pgjava.core.PgResultStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -121,6 +126,36 @@ class NotificationsIT extends AbstractPostgresIT {
             PgNotification n = received.get(0);
             assertEquals("chan2", n.channel());
             assertEquals("", n.payload());
+        }
+    }
+
+    @Test
+    void backgroundListenerDeliversNotification() throws Exception {
+        // analysis-004 F10: the background listener owns the socket; delivery is push-based.
+        try (CoreConnection listener = PgConnections.connect(connectionConfig().build());
+                CoreConnection notifier =
+                        PgConnections.connect(connectionConfig().build())) {
+            run(listener, "LISTEN bgchan");
+            AtomicReference<PgNotification> received = new AtomicReference<>();
+            CountDownLatch latch = new CountDownLatch(1);
+            listener.startNotificationListener(n -> {
+                received.set(n);
+                latch.countDown();
+            });
+
+            // While listening, queries on the listener connection are rejected, not corrupted.
+            PgException error = assertThrows(PgException.class, () -> listener.execute("SELECT 1"));
+            assertTrue(error.getMessage().contains("notification listener"), error.getMessage());
+
+            run(notifier, "NOTIFY bgchan, 'bg'");
+            assertTrue(latch.await(10, TimeUnit.SECONDS), "background listener did not deliver the notification");
+            assertEquals("bgchan", received.get().channel());
+            assertEquals("bg", received.get().payload());
+
+            // stopListening returns the connection to query duty; polling works again.
+            listener.stopListening();
+            run(listener, "SELECT 1");
+            assertTrue(listener.isOpen());
         }
     }
 
