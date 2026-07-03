@@ -1251,6 +1251,12 @@ Measure first, then optimize, then publish. No vanity numbers.
   with N5.4->N5.1.
 - [ ] **N5.5** Binary fast-path throughput (depends on N3.2). (analysis-003 P4: numeric/
   temporal values still decode via text String+parse; flip stable codecs to binary.)
+  Progress: the stable scalars (int2/int4/int8/oid/float4/float8/bool/bytea) and now the
+  fixed-width uuid/date/time/timestamp types decode the binary form and prefer binary, so the
+  named path requests binary for them (abdd63f; `ScalarCodecsTest`, `ResultFormatPolicyTest`).
+  Still text by design: numeric and arrays (variable-length binary structs), timetz/interval
+  (composite forms), and timestamptz (binary UTC offset would differ from the session-tz text
+  offset). Remaining for full N5.5: numeric + array binary, and quantify via the N5.1 harness.
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
 - [ ] **N5.7** Hot-path allocation/copy cleanup (analysis-003 P2/P6-P11; measure with
   N5.1). Low-risk pure wins: cache one `CodecContext` on the connection instead of
