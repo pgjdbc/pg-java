@@ -36,6 +36,7 @@ import java.util.TreeSet;
 public final class PgCallableStatement extends PgPreparedStatement implements CallableStatement {
 
     private final String routineName;
+    private final boolean returnForm;
     private final TreeSet<Integer> outParameters = new TreeSet<>();
     private boolean outRowLoaded;
     private boolean outRowPresent;
@@ -43,6 +44,36 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     PgCallableStatement(PgConnection connection, String sql, int resultSetType, int resultSetConcurrency) {
         super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
         this.routineName = parseRoutineName(sql);
+        this.returnForm = routineName != null && isReturnForm(sql);
+    }
+
+    /** Whether the SQL is the {@code {? = call name(...)}} form, whose leading {@code ?} is the return. */
+    private static boolean isReturnForm(String jdbcSql) {
+        String s = jdbcSql.strip();
+        if (s.startsWith("{") && s.endsWith("}")) {
+            s = s.substring(1, s.length() - 1).strip();
+        }
+        return s.startsWith("?");
+    }
+
+    /**
+     * Maps a 1-based JDBC parameter index to its placeholder index. In the return-value form the
+     * escape rewrite consumes the leading {@code ?} (it is not a bind placeholder), so JDBC index 1
+     * is output-only and every later index shifts down by one.
+     */
+    private int placeholderIndex(int parameterIndex) throws SQLException {
+        if (!returnForm) {
+            return parameterIndex;
+        }
+        if (parameterIndex == 1) {
+            throw new SQLException("parameter 1 of a {? = call ...} form is the return value and cannot be set");
+        }
+        return parameterIndex - 1;
+    }
+
+    @Override
+    void bind(int index, Object value) throws SQLException {
+        super.bind(placeholderIndex(index), value);
     }
 
     /** Extracts the routine name from a {@code {call name(...)}} form, or null for a passthrough query. */
@@ -88,7 +119,24 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
 
     /** The call argument values in order: IN and INOUT parameters; OUT-only parameters skipped. */
     private List<Object> inArguments() throws SQLException {
-        return callArguments(parameterCount, outParameters, bound, parameters);
+        return callArguments(parameterCount, placeholderOutParameters(), bound, parameters);
+    }
+
+    /**
+     * The registered OUT indices translated to placeholder space. Identity except in the return
+     * form, where JDBC index 1 (the return) has no placeholder and later indices shift down by one.
+     */
+    private Set<Integer> placeholderOutParameters() {
+        if (!returnForm) {
+            return outParameters;
+        }
+        TreeSet<Integer> shifted = new TreeSet<>();
+        for (int index : outParameters) {
+            if (index >= 2) {
+                shifted.add(index - 1);
+            }
+        }
+        return shifted;
     }
 
     /**

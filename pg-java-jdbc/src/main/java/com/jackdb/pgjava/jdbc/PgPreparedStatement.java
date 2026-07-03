@@ -184,7 +184,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     // -- Parameter binding. --
 
-    private void bind(int index, Object value) throws SQLException {
+    /**
+     * Binds a placeholder by its 1-based JDBC index. Every setter funnels through here;
+     * {@link PgCallableStatement} overrides it to shift indices in the {@code {? = call}} form,
+     * where JDBC index 1 is the (output-only) return parameter and carries no placeholder.
+     */
+    void bind(int index, Object value) throws SQLException {
         if (index < 1 || index > parameterCount) {
             throw new SQLException("parameter index out of range: " + index + " (have " + parameterCount + ")");
         }
