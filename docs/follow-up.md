@@ -173,3 +173,21 @@ The adjacent, already-documented cache items (byte-budget vs entry-count LRU; th
 `Close`+`Sync` on the cache-miss path, which runs while the connection is idle, not busy) are noted
 in the C12.2 correction in `docs/plans/overall.md` and are intentional/tracked, not part of this
 follow-up.
+
+## Binary result formats -- describe-before-bind for genuinely-unnamed statements
+
+Already done at HEAD (pinned by `BindResultFormatTest`): the named/prepared path requests per-column
+BINARY result formats (`CoreConnection` prepared execute -> `ResultFormatPolicy.forColumns`; stable
+scalar codecs in `ScalarCodecs` prefer binary), and the prepare threshold is fully configurable
+(default 5; `prepareThreshold=` connection-string / JDBC property; min 0), so a throughput app can set
+`prepareThreshold=1` to promote-and-go-binary on the first repeat.
+
+Deferred: making the *unnamed one-shot* extended path reach binary. That requires splitting
+`executeUnnamed`'s single pipelined batch (Parse + Bind + Describe.portal + Execute) into a
+Describe-first round trip -- send Parse + Describe.statement + Flush, read the `RowDescription` to learn
+the column OIDs, then send a Bind whose result formats come from `ResultFormatPolicy.forColumns`, then
+Execute. This trades one extra round trip for binary, so it must be gated by a policy/config knob (only
+worthwhile for repeated large results). It is MockServer-verifiable but is a fast-path flow redesign,
+not a minimal local change; track here. Interacts with the "more binary decoders" work (a wider set of
+binary-preferring codecs widens the columns that benefit) and is orthogonal to `fetchSize` (result
+formats are chosen once at Bind, unaffected by the bounded-Execute resume loop).
