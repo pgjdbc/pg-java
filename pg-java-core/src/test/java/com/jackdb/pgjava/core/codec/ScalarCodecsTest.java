@@ -11,8 +11,10 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -173,6 +175,62 @@ class ScalarCodecsTest {
         assertEquals(Boolean.FALSE, decodeBinary(Oids.BOOL, new byte[] {0}));
         assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD}, (byte[])
                 decodeBinary(Oids.BYTEA, new byte[] {(byte) 0xDE, (byte) 0xAD}));
+    }
+
+    @Test
+    void decodesBinaryUuid() {
+        UUID uuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
+        byte[] bytes = {
+            0x00,
+            0x11,
+            0x22,
+            0x33,
+            0x44,
+            0x55,
+            0x66,
+            0x77,
+            (byte) 0x88,
+            (byte) 0x99,
+            (byte) 0xAA,
+            (byte) 0xBB,
+            (byte) 0xCC,
+            (byte) 0xDD,
+            (byte) 0xEE,
+            (byte) 0xFF
+        };
+        assertEquals(uuid, decodeBinary(Oids.UUID, bytes));
+    }
+
+    @Test
+    void decodesBinaryDate() {
+        assertEquals(LocalDate.of(2000, 1, 1), decodeBinary(Oids.DATE, intBytes(0)));
+        int days = (int) (LocalDate.of(2024, 1, 15).toEpochDay()
+                - LocalDate.of(2000, 1, 1).toEpochDay());
+        assertEquals(LocalDate.of(2024, 1, 15), decodeBinary(Oids.DATE, intBytes(days)));
+        // +/-infinity sentinels.
+        assertEquals(LocalDate.MAX, decodeBinary(Oids.DATE, intBytes(Integer.MAX_VALUE)));
+        assertEquals(LocalDate.MIN, decodeBinary(Oids.DATE, intBytes(Integer.MIN_VALUE)));
+    }
+
+    @Test
+    void decodesBinaryTime() {
+        assertEquals(LocalTime.MIDNIGHT, decodeBinary(Oids.TIME, longBytes(0L)));
+        long micros = LocalTime.of(12, 34, 56).toNanoOfDay() / 1_000L;
+        assertEquals(LocalTime.of(12, 34, 56), decodeBinary(Oids.TIME, longBytes(micros)));
+        // one microsecond past midnight.
+        assertEquals(LocalTime.of(0, 0, 0, 1_000), decodeBinary(Oids.TIME, longBytes(1L)));
+    }
+
+    @Test
+    void decodesBinaryTimestamp() {
+        assertEquals(LocalDateTime.of(2000, 1, 1, 0, 0, 0), decodeBinary(Oids.TIMESTAMP, longBytes(0L)));
+        long micros = Duration.between(LocalDateTime.of(2000, 1, 1, 0, 0), LocalDateTime.of(2024, 1, 15, 12, 34, 56))
+                        .toNanos()
+                / 1_000L;
+        assertEquals(LocalDateTime.of(2024, 1, 15, 12, 34, 56), decodeBinary(Oids.TIMESTAMP, longBytes(micros)));
+        // +/-infinity sentinels.
+        assertEquals(LocalDateTime.MAX, decodeBinary(Oids.TIMESTAMP, longBytes(Long.MAX_VALUE)));
+        assertEquals(LocalDateTime.MIN, decodeBinary(Oids.TIMESTAMP, longBytes(Long.MIN_VALUE)));
     }
 
     @Test

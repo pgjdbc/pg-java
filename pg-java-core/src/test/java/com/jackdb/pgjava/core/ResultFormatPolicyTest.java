@@ -10,7 +10,10 @@ import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import org.junit.jupiter.api.Test;
 
-/** The conservative binary policy (N3.2): stable scalars prefer binary; everything else stays text. */
+/**
+ * The conservative binary policy (N3.2): stable scalars and the fixed-width uuid/date/time/timestamp
+ * types prefer binary; everything else stays text.
+ */
 class ResultFormatPolicyTest {
 
     private final CodecRegistry registry = Codecs.defaultRegistry();
@@ -23,6 +26,30 @@ class ResultFormatPolicyTest {
                     ProtocolConstants.FORMAT_BINARY,
                     registry.forOid(oid).preferredFormat(),
                     "expected binary preference for oid " + oid);
+        }
+    }
+
+    @Test
+    void fixedWidthUuidAndTemporalsPreferBinary() {
+        // Types with a direct binary decoder added by misc-improvements #9.
+        int[] binaryOids = {Oids.UUID, Oids.DATE, Oids.TIME, Oids.TIMESTAMP};
+        for (int oid : binaryOids) {
+            assertEquals(
+                    ProtocolConstants.FORMAT_BINARY,
+                    registry.forOid(oid).preferredFormat(),
+                    "expected binary preference for oid " + oid);
+        }
+    }
+
+    @Test
+    void offsetAndCompositeTemporalsStayText() {
+        // timetz/timestamptz/interval keep text (composite/offset forms; timestamptz offset semantics).
+        int[] textOids = {Oids.TIMETZ, Oids.TIMESTAMPTZ, Oids.INTERVAL};
+        for (int oid : textOids) {
+            assertEquals(
+                    ProtocolConstants.FORMAT_TEXT,
+                    registry.forOid(oid).preferredFormat(),
+                    "expected text preference for oid " + oid);
         }
     }
 
