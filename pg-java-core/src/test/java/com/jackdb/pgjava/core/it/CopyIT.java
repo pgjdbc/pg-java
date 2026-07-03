@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -139,6 +140,24 @@ class CopyIT extends AbstractPostgresIT {
             assertThrows(PgException.class, () -> in.fail("client aborted the copy"));
 
             assertEquals(0, count(connection, "t"), "a failed COPY must insert nothing");
+        }
+    }
+
+    @Test
+    void copyOutServerErrorDuringCloseDrainLeavesConnectionUsable() { // analysis-005 F7
+        try (CoreConnection connection =
+                PgConnections.connect(connectionConfig().build())) {
+            // The division fails mid-stream (row 500), well after the CopyOutResponse primes.
+            PgCopyOutStream out =
+                    connection.copyOut("COPY (SELECT 1/(500-i) FROM generate_series(1, 1000) i) TO STDOUT");
+            // Abandon the copy without reading: the discard drain in close() hits the server's
+            // ErrorResponse, which syncs to ReadyForQuery -- the connection must stay usable.
+            out.close();
+            assertFalse(connection.isBroken(), "a synced close-drain error must not cost the connection");
+            try (PgResultStream rs = connection.execute("SELECT 1")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.currentRow().getInt(1));
+            }
         }
     }
 
