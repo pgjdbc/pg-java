@@ -158,6 +158,11 @@ public final class BackendWire {
         return framed(MessageType.Backend.NO_DATA, new byte[0]);
     }
 
+    /** A PortalSuspended, sent when a bounded Execute stops at its row limit. */
+    public static byte[] portalSuspended() {
+        return framed(MessageType.Backend.PORTAL_SUSPENDED, new byte[0]);
+    }
+
     /** A ParameterDescription with the given parameter type OIDs (empty for none). */
     public static byte[] parameterDescription(int... typeOids) {
         PgWriteBuffer buf = new PgWriteBuffer();
