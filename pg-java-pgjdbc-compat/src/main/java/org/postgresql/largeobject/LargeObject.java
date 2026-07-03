@@ -87,12 +87,42 @@ public class LargeObject implements AutoCloseable {
         }
     }
 
-    /** The size of the object in bytes (seeks to the end and restores the position). */
+    /** Seeks to {@code pos} relative to {@code ref} via {@code lo_lseek64}, exact past 2 GB. */
+    public void seek64(long pos, int ref) throws SQLException {
+        try {
+            lo.seek64(pos, ref);
+        } catch (PgException e) {
+            throw PSQLException.from(e);
+        }
+    }
+
+    /** The current read/write position via {@code lo_tell64}, exact past 2 GB. */
+    public long tell64() throws SQLException {
+        try {
+            return lo.tell64();
+        } catch (PgException e) {
+            throw PSQLException.from(e);
+        }
+    }
+
+    /**
+     * The size of the object in bytes (seeks to the end and restores the position). Overflows past
+     * 2 GB; use {@link #size64()} there.
+     */
     public int size() throws SQLException {
         int current = tell();
         seek(0, SEEK_END);
         int length = tell();
         seek(current, SEEK_SET);
+        return length;
+    }
+
+    /** The size of the object in bytes as a long, exact past 2 GB. */
+    public long size64() throws SQLException {
+        long current = tell64();
+        seek64(0, SEEK_END);
+        long length = tell64();
+        seek64(current, SEEK_SET);
         return length;
     }
 

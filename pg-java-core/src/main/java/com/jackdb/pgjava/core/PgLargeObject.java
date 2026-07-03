@@ -45,6 +45,25 @@ public final class PgLargeObject implements AutoCloseable {
         return LargeObjects.toInt4(connection.fastpathCall(LargeObjects.LO_TELL, new byte[][] {LargeObjects.int4(fd)}));
     }
 
+    /**
+     * Seeks to {@code offset} relative to {@code whence} via {@code lo_lseek64} and returns the new
+     * position. Required for objects past 2 GB, where the int-based {@link #seek(int, int)} and
+     * {@link #tell()} overflow.
+     */
+    public long seek64(long offset, int whence) {
+        requireOpen();
+        return LargeObjects.toInt8(connection.fastpathCall(
+                LargeObjects.LO_LSEEK64,
+                new byte[][] {LargeObjects.int4(fd), LargeObjects.int8(offset), LargeObjects.int4(whence)}));
+    }
+
+    /** The current read/write position via {@code lo_tell64}, exact past 2 GB. */
+    public long tell64() {
+        requireOpen();
+        return LargeObjects.toInt8(
+                connection.fastpathCall(LargeObjects.LO_TELL64, new byte[][] {LargeObjects.int4(fd)}));
+    }
+
     private void requireOpen() {
         if (closed) {
             throw new PgException("large object is closed");

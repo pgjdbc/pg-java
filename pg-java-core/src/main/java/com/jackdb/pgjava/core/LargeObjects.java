@@ -20,6 +20,10 @@ final class LargeObjects {
     static final int LO_TELL = 958;
     static final int LO_UNLINK = 964;
 
+    // 64-bit seek/tell variants (PostgreSQL 9.3+, so present on every supported server, ADR-0004).
+    static final int LO_LSEEK64 = 3170;
+    static final int LO_TELL64 = 3171;
+
     // Open modes (pg_largeobject inv_api).
     static final int INV_WRITE = 0x00020000;
     static final int INV_READ = 0x00040000;
@@ -41,5 +45,28 @@ final class LargeObjects {
                     "expected a 4-byte large-object result, got " + (bytes == null ? "null" : bytes.length + " bytes"));
         }
         return ((bytes[0] & 0xFF) << 24) | ((bytes[1] & 0xFF) << 16) | ((bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
+    }
+
+    /** Encodes a long as 8 big-endian bytes (the binary int8 wire form). */
+    static byte[] int8(long value) {
+        byte[] out = new byte[8];
+        for (int i = 7; i >= 0; i--) {
+            out[i] = (byte) value;
+            value >>>= 8;
+        }
+        return out;
+    }
+
+    /** Decodes an 8-byte big-endian long result (int8 position). */
+    static long toInt8(byte[] bytes) {
+        if (bytes == null || bytes.length != 8) {
+            throw new PgException("expected an 8-byte large-object result, got "
+                    + (bytes == null ? "null" : bytes.length + " bytes"));
+        }
+        long value = 0;
+        for (byte b : bytes) {
+            value = (value << 8) | (b & 0xFF);
+        }
+        return value;
     }
 }

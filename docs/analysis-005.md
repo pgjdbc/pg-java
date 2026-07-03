@@ -86,7 +86,11 @@ nothing is published for anyone to use.
   `TemporalCodecs` (:133-135): 86400e6 micros exceeds `LocalTime.ofNanoOfDay`'s
   range. Legal PG value, undecodable (text path has the same limit); binary
   preference makes it the default failure mode now.
-- **F4 (Low-Medium) -- large objects are 32-bit only.** `PgLargeObject`
+- **F4 (Low-Medium) -- large objects are 32-bit only.** *(RESOLVED: core
+  PgLargeObject gained seek64/tell64 over lo_lseek64/lo_tell64 (PG 9.3+, all
+  supported servers) and the compat LargeObject gained pgjdbc's
+  seek64/tell64/size64. unit: LargeObjectsTest; it: LargeObjectsIT is the
+  first functional LO round-trip coverage.)* `PgLargeObject`
   seek/tell use `lo_lseek`/`lo_tell`; no `lo_lseek64`/`lo_tell64`/`size64`
   path exists, so >2 GB LOs silently misreport size/position with no caller
   workaround. Still zero functional LO tests (constants test only).
