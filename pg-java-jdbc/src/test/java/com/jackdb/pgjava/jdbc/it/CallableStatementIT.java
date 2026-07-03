@@ -1,0 +1,124 @@
+package com.jackdb.pgjava.jdbc.it;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.sql.Types;
+import org.junit.jupiter.api.Test;
+
+/**
+ * CallableStatement over PostgreSQL functions against a real server (C23.16; first functional
+ * coverage, analysis-005). {@code {call fn(...)}} runs as {@code SELECT * FROM fn(...)} with the IN
+ * and INOUT arguments; OUT/INOUT values read back from the single output row, the j-th registered
+ * OUT parameter mapping to the j-th result column. Functions live in {@code pg_temp}, so each test
+ * connection cleans up after itself.
+ */
+class CallableStatementIT extends AbstractJdbcPostgresIT {
+
+    private static void define(Connection conn, String createFunction) throws Exception {
+        try (Statement st = conn.createStatement()) {
+            st.execute(createFunction);
+        }
+    }
+
+    @Test
+    void outParametersMapToResultColumnsByRegistrationOrder() throws Exception {
+        try (Connection conn = connect()) {
+            define(
+                    conn,
+                    "create function pg_temp.fn_multi(in a int, out twice int, out label text) "
+                            + "as $$ select a * 2, 'v' || a $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_multi(?, ?, ?)}")) {
+                call.setInt(1, 21);
+                call.registerOutParameter(2, Types.INTEGER);
+                call.registerOutParameter(3, Types.VARCHAR);
+                call.execute();
+                assertEquals(42, call.getInt(2));
+                assertEquals("v21", call.getString(3));
+                assertFalse(call.wasNull());
+                // Output accessors also resolve by result-column label.
+                assertEquals("v21", call.getString("label"));
+                assertEquals(42, call.getInt("twice"));
+            }
+        }
+    }
+
+    @Test
+    void inoutParameterSendsItsInputValue() throws Exception { // analysis-005 F1 end-to-end
+        try (Connection conn = connect()) {
+            define(conn, "create function pg_temp.fn_double(inout x int) as $$ select x * 2 $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_double(?)}")) {
+                call.setInt(1, 21);
+                call.registerOutParameter(1, Types.INTEGER);
+                call.execute();
+                assertEquals(42, call.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void mixedInInoutAndOutParametersBindAndReadInOrder() throws Exception {
+        try (Connection conn = connect()) {
+            define(
+                    conn,
+                    "create function pg_temp.fn_mix(in a int, inout b int, out c int) "
+                            + "as $$ select a + b, a * b $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_mix(?, ?, ?)}")) {
+                call.setInt(1, 3);
+                call.setInt(2, 4);
+                call.registerOutParameter(2, Types.INTEGER);
+                call.registerOutParameter(3, Types.INTEGER);
+                call.execute();
+                assertEquals(7, call.getInt(2)); // b := a + b
+                assertEquals(12, call.getInt(3)); // c := a * b
+            }
+        }
+    }
+
+    @Test
+    void returnValueFormBindsTheFirstParameterToTheResult() throws Exception {
+        try (Connection conn = connect()) {
+            define(conn, "create function pg_temp.fn_inc(a int) returns int as $$ select a + 1 $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{? = call pg_temp.fn_inc(?)}")) {
+                call.registerOutParameter(1, Types.INTEGER);
+                call.setInt(2, 41);
+                call.execute();
+                assertEquals(42, call.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void nullOutValueReportsWasNull() throws Exception {
+        try (Connection conn = connect()) {
+            define(conn, "create function pg_temp.fn_null(out v text) as $$ select null::text $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_null(?)}")) {
+                call.registerOutParameter(1, Types.VARCHAR);
+                call.execute();
+                assertNull(call.getString(1));
+                assertTrue(call.wasNull());
+            }
+        }
+    }
+
+    @Test
+    void reExecutionRebindsAndRereadsTheOutputRow() throws Exception {
+        try (Connection conn = connect()) {
+            define(conn, "create function pg_temp.fn_neg(inout x int) as $$ select -x $$ language sql");
+            try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_neg(?)}")) {
+                call.registerOutParameter(1, Types.INTEGER);
+                call.setInt(1, 5);
+                call.execute();
+                assertEquals(-5, call.getInt(1));
+                call.setInt(1, -8);
+                call.execute();
+                assertEquals(8, call.getInt(1));
+            }
+        }
+    }
+}
