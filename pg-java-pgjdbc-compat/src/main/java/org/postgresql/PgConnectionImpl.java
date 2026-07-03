@@ -1,0 +1,209 @@
+package org.postgresql;
+
+import com.jackdb.pgjava.core.CoreConnection;
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.PgNotification;
+import com.jackdb.pgjava.protocol.message.BackendKeyData;
+import java.lang.reflect.Array;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.postgresql.copy.CopyManager;
+import org.postgresql.largeobject.LargeObjectManager;
+import org.postgresql.util.PGobject;
+import org.postgresql.util.PSQLException;
+
+/**
+ * The concrete {@link PGConnection} vendor view over a pg-java connection (N4.3). Installed by the
+ * compat {@link Driver} behind the connection proxy ({@link PgConnections}); reachable through
+ * {@code connection.unwrap(PGConnection.class)}.
+ *
+ * <p>The core-backed accessors ({@link #getBackendPID()}, {@link #getCopyAPI()},
+ * {@link #getLargeObjectAPI()}, {@link #getNotifications()}, {@link #createArrayOf(String, Object)},
+ * {@link #getParameterStatuses()}, {@link #getParameterStatus(String)}) delegate to the underlying
+ * {@link CoreConnection}. The remaining pgjdbc methods are stubbed and throw until the corresponding
+ * core knob is wired.
+ */
+final class PgConnectionImpl implements PGConnection {
+
+    private static final String UNSUPPORTED_SUFFIX = " is not supported by the pg-java pgjdbc compat layer";
+
+    private final Connection delegate;
+
+    /** The unwrapped core connection, resolved lazily on first core-backed call. */
+    private CoreConnection core;
+
+    PgConnectionImpl(Connection delegate) {
+        this.delegate = delegate;
+    }
+
+    /** The underlying core connection, unwrapped and cached on first use. */
+    private CoreConnection core() throws SQLException {
+        CoreConnection resolved = core;
+        if (resolved == null) {
+            resolved = delegate.unwrap(CoreConnection.class);
+            core = resolved;
+        }
+        return resolved;
+    }
+
+    // -- Supported vendor surface. -------------------------------------------------------------
+
+    @Override
+    public int getBackendPID() {
+        try {
+            BackendKeyData key = core().backendKeyData();
+            return key == null ? 0 : key.processId();
+        } catch (SQLException e) {
+            return 0; // no core / not yet negotiated: PID unknown
+        }
+    }
+
+    @Override
+    public PGNotification[] getNotifications() throws SQLException {
+        try {
+            List<PgNotification> pending = core().pollNotifications();
+            PGNotification[] out = new PGNotification[pending.size()];
+            for (int i = 0; i < out.length; i++) {
+                PgNotification n = pending.get(i);
+                out[i] = new Notification(n.channel(), n.processId(), n.payload());
+            }
+            return out;
+        } catch (PgException e) {
+            throw PSQLException.from(e);
+        }
+    }
+
+    @Override
+    public PGNotification[] getNotifications(int timeoutMillis) throws SQLException {
+        // Delivery is best-effort; the timeout is accepted for pgjdbc source compatibility only.
+        return getNotifications();
+    }
+
+    @Override
+    public CopyManager getCopyAPI() throws SQLException {
+        return new CopyManager(delegate);
+    }
+
+    @Override
+    public LargeObjectManager getLargeObjectAPI() throws SQLException {
+        return new LargeObjectManager(delegate);
+    }
+
+    @Override
+    public java.sql.Array createArrayOf(String typeName, Object elements) throws SQLException {
+        return delegate.createArrayOf(typeName, widen(elements));
+    }
+
+    @Override
+    public Map<String, String> getParameterStatuses() {
+        try {
+            return new HashMap<>(core().parameters());
+        } catch (SQLException e) {
+            return Map.of();
+        }
+    }
+
+    @Override
+    public String getParameterStatus(String parameterName) {
+        try {
+            return core().parameters().get(parameterName);
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Widens the pgjdbc {@code Object} element argument to the {@code Object[]} the native
+     * {@link Connection#createArrayOf(String, Object[])} expects: an {@code Object[]} passes through,
+     * a primitive array is boxed element-by-element, and {@code null} is forwarded so the native
+     * layer reports the same rejection pgjdbc does.
+     */
+    private static Object[] widen(Object elements) throws SQLException {
+        if (elements == null) {
+            return null;
+        }
+        if (elements instanceof Object[] array) {
+            return array;
+        }
+        if (elements.getClass().isArray()) {
+            int length = Array.getLength(elements);
+            Object[] boxed = new Object[length];
+            for (int i = 0; i < length; i++) {
+                boxed[i] = Array.get(elements, i);
+            }
+            return boxed;
+        }
+        throw new SQLException("createArrayOf elements must be an array");
+    }
+
+    // -- Declared for pgjdbc source compatibility; not yet supported. --------------------------
+
+    @Override
+    @Deprecated
+    public void addDataType(String type, String className) {
+        throw new UnsupportedOperationException("addDataType" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public void addDataType(String type, Class<? extends PGobject> klass) {
+        throw new UnsupportedOperationException("addDataType" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public void setPrepareThreshold(int threshold) {
+        throw new UnsupportedOperationException("setPrepareThreshold" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public int getPrepareThreshold() {
+        throw new UnsupportedOperationException("getPrepareThreshold" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public void setDefaultFetchSize(int fetchSize) throws SQLException {
+        throw new SQLFeatureNotSupportedException("setDefaultFetchSize" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public int getDefaultFetchSize() {
+        throw new UnsupportedOperationException("getDefaultFetchSize" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public String escapeIdentifier(String identifier) throws SQLException {
+        throw new SQLFeatureNotSupportedException("escapeIdentifier" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public String escapeLiteral(String literal) throws SQLException {
+        throw new SQLFeatureNotSupportedException("escapeLiteral" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public void cancelQuery() throws SQLException {
+        throw new SQLFeatureNotSupportedException("cancelQuery" + UNSUPPORTED_SUFFIX);
+    }
+
+    /** A {@link PGNotification} view over a core {@link PgNotification}. */
+    private record Notification(String name, int pid, String parameter) implements PGNotification {
+
+        @Override
+        public String getName() {
+            return name;
+        }
+
+        @Override
+        public int getPID() {
+            return pid;
+        }
+
+        @Override
+        public String getParameter() {
+            return parameter;
+        }
+    }
+}

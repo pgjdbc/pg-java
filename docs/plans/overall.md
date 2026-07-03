@@ -1201,10 +1201,17 @@ Make migration a non-event.
   `org.postgresql.largeobject.LargeObjectManager` (over the core `lo_*` fastpath, pgjdbc
   READ/WRITE/READWRITE modes), and `org.postgresql.ds.PGSimpleDataSource` (delegate over the native
   DataSource). Value classes and the LO-mode/DataSource-bean surfaces are unit-tested.
-  Remaining: `org.postgresql.PGConnection` + a connection wrapper installed in the compat `Driver`
-  (`getBackendPID`/`getCopyAPI`/`getLargeObjectAPI`/`getNotifications`/`createArrayOf`; other methods
-  throw). The automatic `getObject`->`PGobject` read path and the COPY/LO/PID functional round-trips
-  need a live server -> deferred to docs/follow-up.md (N4.3 section).
+  Landed too: the `org.postgresql.PGConnection`/`PGNotification` vendor interfaces and a connection
+  wrapper installed in the compat `Driver` -- a dynamic proxy (mirroring the native pooled-connection
+  logical handle) that is both a `Connection` and a `PGConnection`, so `unwrap(PGConnection.class)`
+  and direct casts work. Wired over the core connection: `getBackendPID`, `getNotifications`,
+  `getCopyAPI`, `getLargeObjectAPI`, `createArrayOf` (widening pgjdbc's `Object` arg, boxing
+  primitive arrays), `getParameterStatuses`/`getParameterStatus`; the rest throw
+  (`SQLFeatureNotSupportedException`, or `UnsupportedOperationException` where the pgjdbc signature
+  declares no checked exception). Proxy wiring, `unwrap`, `createArrayOf` widening, and the stub
+  surface are unit-tested (`PgConnectionCompatTest`, connection-free).
+  Remaining: the automatic `getObject`->`PGobject` read path and the COPY/LO/PID functional
+  round-trips need a live server -> deferred to docs/follow-up.md (N4.3 section).
 - [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
   module, restoring the strict `jdbc -> core -> protocol` chain.

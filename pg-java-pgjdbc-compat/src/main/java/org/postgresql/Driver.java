@@ -132,7 +132,8 @@ public final class Driver implements java.sql.Driver {
         if (isTruthy(rawProperty(url, info, "readOnly"))) {
             connection.setReadOnly(true);
         }
-        return connection;
+        // Install the pgjdbc vendor-extension ring (N4.3) so unwrap(PGConnection.class) and casts work.
+        return PgConnections.wrap(connection);
     }
 
     // -- Translation ---------------------------------------------------------------------------
