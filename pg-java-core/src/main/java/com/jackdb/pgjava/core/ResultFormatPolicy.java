@@ -9,11 +9,11 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
  * conservative binary policy). The format codes form the {@code Bind} result-format array: an
  * empty array means all text; otherwise one code per column.
  *
- * <p>The built-in codecs currently decode text only (the simple-query path is text, and binary
- * value decoding is a later refinement), so the policy resolves to all-text. The per-column hook
- * consults {@link Codec#preferredFormat()} and activates automatically once binary-capable codecs
- * exist; the unnamed fast path leaves columns unknown at {@code Bind} time and uses the uniform
- * default, while a describe-first path (prepared statements, Phase 12) can use the per-column form.
+ * <p>Stable built-in scalar codecs (int2/int4/int8/oid/float4/float8/bool/bytea) declare
+ * {@link Codec#preferredFormat()} == binary, so {@link #forColumns} emits per-column binary for
+ * them and stays compact all-text otherwise. The named/prepared path describes the statement first,
+ * so the result column OIDs are known at {@code Bind} time and it uses the per-column form; the
+ * unnamed fast path leaves columns unknown at {@code Bind} time and uses the uniform text default.
  */
 public final class ResultFormatPolicy {
 
