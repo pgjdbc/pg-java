@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -219,6 +220,17 @@ class ScalarCodecsTest {
         assertEquals(LocalTime.of(12, 34, 56), decodeBinary(Oids.TIME, longBytes(micros)));
         // one microsecond past midnight.
         assertEquals(LocalTime.of(0, 0, 0, 1_000), decodeBinary(Oids.TIME, longBytes(1L)));
+    }
+
+    @Test
+    void decodesTime2400AsLocalTimeMax() { // analysis-005 F3
+        // 24:00:00 is a legal PostgreSQL time value one tick past LocalTime's range; it maps to
+        // MAX (pgjdbc parity) on the binary, text, and timetz text paths instead of throwing.
+        assertEquals(LocalTime.MAX, decodeBinary(Oids.TIME, longBytes(86_400_000_000L)));
+        assertEquals(LocalTime.MAX, decode(Oids.TIME, "24:00:00"));
+        assertEquals(OffsetTime.of(LocalTime.MAX, ZoneOffset.UTC), decode(Oids.TIMETZ, "24:00:00+00"));
+        // The last representable microsecond still decodes exactly.
+        assertEquals(LocalTime.MAX.minusNanos(999), decodeBinary(Oids.TIME, longBytes(86_400_000_000L - 1)));
     }
 
     @Test
