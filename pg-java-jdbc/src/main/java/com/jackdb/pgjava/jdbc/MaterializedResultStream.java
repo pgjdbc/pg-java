@@ -109,6 +109,11 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
         return rows.size();
     }
 
+    /** The backing row list (live, not a copy), for merging materialized results (batch generated keys). */
+    List<Object[]> rows() {
+        return rows;
+    }
+
     // -- In-place mutation for updatable result sets (C23.16). --
 
     /** The backing value array of the current row, for reading key values and applying local edits. */

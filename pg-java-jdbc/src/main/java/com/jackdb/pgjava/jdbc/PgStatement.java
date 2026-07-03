@@ -44,7 +44,7 @@ public class PgStatement implements Statement {
     PgResultSet currentResultSet;
     long updateCount = -1;
 
-    private PgResultSet generatedKeys;
+    PgResultSet generatedKeys;
     boolean keysCaptureActive;
 
     PgStatement(PgConnection connection, int resultSetType, int resultSetConcurrency) {
@@ -356,19 +356,24 @@ public class PgStatement implements Statement {
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
         long[] counts = new long[sqlBatch.size()];
-        for (int i = 0; i < sqlBatch.size(); i++) {
-            try {
-                if (execute(sqlBatch.get(i))) {
-                    closeCurrentResult();
-                    throw batchFailure(
-                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+        try {
+            for (int i = 0; i < sqlBatch.size(); i++) {
+                try {
+                    if (execute(sqlBatch.get(i))) {
+                        closeCurrentResult();
+                        throw batchFailure(
+                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                    }
+                    counts[i] = updateCount;
+                } catch (SQLException e) {
+                    throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
                 }
-                counts[i] = updateCount;
-            } catch (SQLException e) {
-                throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
             }
+        } finally {
+            // The batch never survives an execute attempt (JDBC): a caller that catches the
+            // BatchUpdateException and retries must not re-run the already-executed entries.
+            sqlBatch.clear();
         }
-        sqlBatch.clear();
         return counts;
     }
 

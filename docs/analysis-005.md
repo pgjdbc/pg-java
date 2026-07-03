@@ -69,7 +69,12 @@ nothing is published for anyone to use.
   registered OUT index from the argument list, but an INOUT parameter is both
   registered and bound -- its input value is never sent, so the call binds the
   wrong arguments. CallableStatement has zero tests.
-- **F2 (Medium) -- batch not cleared on failure.** `PgStatement
+- **F2 (Medium) -- batch not cleared on failure.** *(RESOLVED: both
+  executeLargeBatch paths clear the batch in a finally, so a retry after a
+  caught BatchUpdateException cannot re-run executed entries; and the prepared
+  path folds each entry's RETURNING rows into one batch-wide generated-keys
+  result (surviving a mid-batch failure) instead of keeping only the last
+  entry's. it: JdbcBatchIT.)* `PgStatement
   .executeLargeBatch` (:356-373) and `PgPreparedStatement.executeLargeBatch`
   (:630-650) clear the batch only after a fully successful loop. Catch the
   `BatchUpdateException` and call `executeBatch()` again -> the already-executed

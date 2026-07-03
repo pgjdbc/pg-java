@@ -95,6 +95,11 @@ final class PgResultSet implements ResultSet {
                 : null;
     }
 
+    /** The backing in-memory stream when this result set is materialized (generated keys), else null. */
+    MaterializedResultStream materialized() {
+        return stream instanceof MaterializedResultStream ms ? ms : null;
+    }
+
     /** Sets the current row after a scroll movement and returns whether a row is now current. */
     private boolean moved(boolean onRow) {
         resetRowEdits();

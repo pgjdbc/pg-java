@@ -630,22 +630,44 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
         long[] counts = new long[parameterBatch.size()];
-        for (int i = 0; i < parameterBatch.size(); i++) {
-            Object[] snapshot = parameterBatch.get(i);
-            System.arraycopy(snapshot, 0, parameters, 0, snapshot.length);
-            Arrays.fill(bound, true);
-            try {
-                if (execute()) {
-                    closeCurrentResult();
-                    throw PgStatement.batchFailure(
-                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+        generatedKeys = null;
+        RowMetadata keyMetadata = null;
+        List<Object[]> keyRows = new ArrayList<>();
+        try {
+            for (int i = 0; i < parameterBatch.size(); i++) {
+                Object[] snapshot = parameterBatch.get(i);
+                System.arraycopy(snapshot, 0, parameters, 0, snapshot.length);
+                Arrays.fill(bound, true);
+                try {
+                    if (execute()) {
+                        closeCurrentResult();
+                        throw PgStatement.batchFailure(
+                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                    }
+                    counts[i] = updateCount;
+                } catch (SQLException e) {
+                    throw PgStatement.batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
                 }
-                counts[i] = updateCount;
-            } catch (SQLException e) {
-                throw PgStatement.batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+                if (generatedKeys != null) {
+                    // Fold this entry's RETURNING rows into the batch-wide key accumulator.
+                    MaterializedResultStream keys = generatedKeys.materialized();
+                    generatedKeys = null;
+                    if (keys != null) {
+                        keyMetadata = keys.metadata();
+                        keyRows.addAll(keys.rows());
+                    }
+                }
+            }
+        } finally {
+            // The batch never survives an execute attempt (JDBC): a caller that catches the
+            // BatchUpdateException and retries must not re-run the already-executed entries.
+            parameterBatch.clear();
+            // Generated keys cover the whole batch, not just the last entry; after a failure the
+            // keys of the entries that did succeed remain readable.
+            if (keyMetadata != null) {
+                generatedKeys = new PgResultSet(this, new MaterializedResultStream(keyMetadata, keyRows));
             }
         }
-        parameterBatch.clear();
         return counts;
     }
 
