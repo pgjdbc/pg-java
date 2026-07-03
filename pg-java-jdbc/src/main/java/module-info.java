@@ -11,6 +11,7 @@ module com.jackdb.pgjava.jdbc {
     requires com.jackdb.pgjava.protocol;
 
     exports com.jackdb.pgjava.jdbc;
+    exports com.jackdb.pgjava.jdbc.batch;
 
     provides java.sql.Driver with
             com.jackdb.pgjava.jdbc.PgDriver;
