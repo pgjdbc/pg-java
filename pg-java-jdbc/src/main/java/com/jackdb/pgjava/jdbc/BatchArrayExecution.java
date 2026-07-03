@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.core.TypedNull;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
 import com.jackdb.pgjava.jdbc.batch.RewriteResult;
@@ -48,7 +49,9 @@ final class BatchArrayExecution {
             List<Object> column = new ArrayList<>(batch.size());
             boolean anyNonNull = false;
             for (Object[] row : batch) {
-                Object value = row[source];
+                // setNull(...) stores a TypedNull sentinel; in an array it is just a null element, and
+                // the array's element type comes from the non-null values (or, if none, we decline).
+                Object value = row[source] instanceof TypedNull ? null : row[source];
                 column.add(value);
                 anyNonNull |= value != null;
             }
