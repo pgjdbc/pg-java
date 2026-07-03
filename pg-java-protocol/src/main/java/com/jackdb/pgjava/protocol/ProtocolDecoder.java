@@ -65,6 +65,14 @@ public final class ProtocolDecoder {
         frameReader.feed(data, offset, length);
     }
 
+    /**
+     * Reads bytes directly from {@code filler} into the framing buffer, avoiding the staging copy a
+     * {@link #feed} caller incurs. See {@link FrameReader#fillFrom(FrameReader.Filler)}.
+     */
+    public int fillFrom(FrameReader.Filler filler) {
+        return frameReader.fillFrom(filler);
+    }
+
     /** Decodes the next complete backend message, or {@code null} if more bytes are needed. */
     public BackendMessage next() {
         Frame frame = frameReader.nextTypedFrame();

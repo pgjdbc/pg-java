@@ -18,7 +18,6 @@ public final class WireChannel implements AutoCloseable {
 
     private final Transport transport;
     private final ProtocolDecoder decoder;
-    private final byte[] readBuffer = new byte[8192];
 
     /**
      * The per-connection outbound encoder, reused across sends (reset before each batch) so a
@@ -44,11 +43,13 @@ public final class WireChannel implements AutoCloseable {
     public BackendMessage next() {
         BackendMessage message = decoder.next();
         while (message == null) {
-            int n = transport.read(readBuffer, 0, readBuffer.length);
+            // Read straight into the decoder's framing buffer (no staging array + copy): the
+            // transport fills the buffer's writable tail directly. Safe because a message is only
+            // returned once fully framed, and the caller consumes it before the next read here.
+            int n = decoder.fillFrom(transport::read);
             if (n < 0) {
                 throw new PgConnectionException("server closed the connection");
             }
-            decoder.feed(readBuffer, 0, n);
             message = decoder.next();
         }
         return message;

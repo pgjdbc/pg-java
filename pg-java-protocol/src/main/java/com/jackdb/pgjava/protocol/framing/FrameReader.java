@@ -35,6 +35,13 @@ public final class FrameReader {
 
     private static final int DEFAULT_CAPACITY = 8192;
 
+    /**
+     * Minimum writable window guaranteed before a {@link #fillFrom} read, so a single socket read
+     * can pull a large chunk in one syscall rather than one read per {@code DEFAULT_CAPACITY}. Sized
+     * to amortize syscall overhead on bulk result streams without bloating an idle connection.
+     */
+    private static final int MIN_READ_CHUNK = 32 * 1024;
+
     private final long maxMessageLength;
     private byte[] buf;
     private int start;
@@ -69,6 +76,38 @@ public final class FrameReader {
         ensureWritable(length);
         System.arraycopy(data, offset, buf, end, length);
         end += length;
+    }
+
+    /** Supplies bytes straight into the accumulation buffer, avoiding a staging copy. */
+    @FunctionalInterface
+    public interface Filler {
+        /**
+         * Reads up to {@code length} bytes into {@code dst} starting at {@code offset}, returning the
+         * count read, {@code 0} if none were available, or a negative value at end of stream. Mirrors
+         * {@link java.io.InputStream#read(byte[], int, int)} so a transport's read can be passed directly.
+         */
+        int fill(byte[] dst, int offset, int length);
+    }
+
+    /**
+     * Reads bytes directly from {@code filler} into the accumulation buffer, avoiding the
+     * userspace staging copy a {@link #feed} caller incurs (the transport would otherwise read
+     * into its own array and then copy it in here). Guarantees at least {@link #MIN_READ_CHUNK}
+     * writable bytes first (compacting consumed space, then growing only if needed), and offers
+     * the whole writable tail so one read can pull a large chunk. Returns the filler's result:
+     * bytes read, {@code 0}, or its negative end-of-stream sentinel.
+     *
+     * <p>Buffer-lifetime contract is unchanged from {@link #feed}: a previously returned
+     * {@link Frame} views this same array and may be relocated by the compact/grow here, so callers
+     * must have finished with the prior frame before reading more (the transient-row rule, ADR-0005).
+     */
+    public int fillFrom(Filler filler) {
+        ensureWritable(MIN_READ_CHUNK);
+        int n = filler.fill(buf, end, buf.length - end);
+        if (n > 0) {
+            end += n;
+        }
+        return n;
     }
 
     /** Number of buffered bytes not yet consumed by a frame. */
