@@ -1,6 +1,10 @@
 package com.jackdb.pgjava.core.it;
 
+import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnectionConfig;
+import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.ServerVersion;
+import com.jackdb.pgjava.core.SslMode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -127,5 +131,26 @@ public abstract class AbstractTlsPostgresIT {
                 .database(POSTGRES.getDatabaseName())
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
+    }
+
+    /** Cached result of {@link #serverMajorVersion()}; 0 until first probed. */
+    private static volatile int serverMajor;
+
+    /**
+     * The container's PostgreSQL major version, probed once over an ordinary (SSLRequest-
+     * negotiated) TLS connection. Lets version-gated tests skip on older servers in the CI
+     * version matrix (for example direct TLS, which needs PG17+) instead of failing.
+     */
+    protected static int serverMajorVersion() {
+        int cached = serverMajor;
+        if (cached == 0) {
+            try (CoreConnection c = PgConnections.connect(
+                    connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
+                cached = ServerVersion.parse(c.parameters().get("server_version"))
+                        .major();
+            }
+            serverMajor = cached;
+        }
+        return cached;
     }
 }

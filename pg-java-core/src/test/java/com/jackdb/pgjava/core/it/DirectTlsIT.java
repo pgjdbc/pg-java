@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConfigurationException;
@@ -21,9 +22,11 @@ import org.junit.jupiter.api.Timeout;
  *
  * <p>The positive path proves direct TLS yields a genuinely encrypted session across the
  * require/verify-ca/verify-full spectrum, confirmed from the server's own {@code pg_stat_ssl}
- * view. The negative path proves direct TLS fails closed under modes that permit plaintext: it
- * requires {@code sslmode=require} or stronger because there is no plaintext fallback, so
- * pairing it with {@code prefer} or {@code disable} is a configuration error.
+ * view; those tests skip (JUnit assumption) on pre-17 servers in the CI version matrix, where
+ * the feature does not exist. The negative path proves direct TLS fails closed under modes that
+ * permit plaintext: it requires {@code sslmode=require} or stronger because there is no
+ * plaintext fallback, so pairing it with {@code prefer} or {@code disable} is a configuration
+ * error -- those checks are client-side and run against every server version.
  */
 @Timeout(120)
 class DirectTlsIT extends AbstractTlsPostgresIT {
@@ -40,8 +43,16 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
         return SslConfig.builder().rootCertFile(CA_CERT).build();
     }
 
+    /** Skips a positive-path test when the server predates direct TLS ({@code sslnegotiation}, PG17+). */
+    private static void assumeDirectTlsServer() {
+        assumeTrue(
+                serverMajorVersion() >= 17,
+                "direct TLS (sslnegotiation=direct) needs PostgreSQL 17+; server is " + serverMajorVersion());
+    }
+
     @Test
     void directTlsWithRequireConnects() {
+        assumeDirectTlsServer();
         try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslNegotiation(SslNegotiation.DIRECT)
@@ -53,6 +64,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void directTlsWithVerifyFullConnects() {
+        assumeDirectTlsServer();
         try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .sslConfig(trustingCa())
@@ -71,6 +83,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void directTlsWithVerifyCaConnects() {
+        assumeDirectTlsServer();
         try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .sslConfig(trustingCa())
