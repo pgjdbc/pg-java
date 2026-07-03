@@ -23,3 +23,4 @@ rather than edited away. The "Status" line records its current state.
 | [ADR-0011](ADR-0011-type-system-strategy.md) | Type-system strategy |
 | [ADR-0012](ADR-0012-prepared-statement-and-query-mode-policy.md) | Prepared statement and query-mode policy |
 | [ADR-0013](ADR-0013-pooler-and-proxy-compatibility.md) | Pooler and proxy compatibility |
+| [ADR-0014](ADR-0014-batch-array-rewrite.md) | Batch execution via array-parameter rewrite |
