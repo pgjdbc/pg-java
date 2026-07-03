@@ -64,6 +64,22 @@ class SimpleRowMetadataTest {
     }
 
     @Test
+    void indexOfPrefersAnExactCaseMatchOverTheCaseInsensitiveFallback() { // analysis-005 F6
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("ID", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("id", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        // With labels differing only by case, an exact match beats the case-insensitive
+        // first-match rule (pgjdbc precedence)...
+        assertEquals(1, metadata.indexOf("ID"));
+        assertEquals(2, metadata.indexOf("id"));
+        // ...and a label matching neither exactly still falls back case-insensitively.
+        assertEquals(1, metadata.indexOf("Id"));
+    }
+
+    @Test
     void indexOfOnEmptyMetadataReportsNotFound() {
         assertEquals(-1, SimpleRowMetadata.EMPTY.indexOf("anything"));
     }
