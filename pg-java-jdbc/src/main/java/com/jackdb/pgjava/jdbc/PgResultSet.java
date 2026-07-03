@@ -717,6 +717,12 @@ final class PgResultSet implements ResultSet {
         return fetchSize;
     }
 
+    /**
+     * Sets the fetch size hint. 0 (the default, unbounded) streams the whole result from a single
+     * {@code Execute} with no extra round trips; a positive value bounds client memory by reading
+     * the portal in batches (an {@code Execute} + {@code Flush} per batch) and trades round trips
+     * for bounded memory, not speed.
+     */
     @Override
     public void setFetchSize(int rows) throws SQLException {
         if (rows < 0) {

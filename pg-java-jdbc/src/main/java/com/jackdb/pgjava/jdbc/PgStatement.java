@@ -379,6 +379,15 @@ public class PgStatement implements Statement {
 
     // -- Configuration. --
 
+    /**
+     * Sets the fetch size hint. The default of 0 (unbounded) is the fast path: the driver runs one
+     * {@code Execute} for the whole result and streams every row with no extra round trips. A
+     * positive fetch size instead bounds client memory by reading the server portal in batches of
+     * that many rows (an {@code Execute} + {@code Flush} round trip per batch, resumed on
+     * {@code PortalSuspended}); it trades round trips for bounded memory and is not a speed
+     * optimization. Prefer 0 unless the result is too large to hold in memory. A positive fetch
+     * size generally needs an open transaction so the portal survives between batches.
+     */
     @Override
     public void setFetchSize(int rows) throws SQLException {
         if (rows < 0) {
