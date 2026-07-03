@@ -431,6 +431,11 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   done); heavier static analysis (SpotBugs/Error Prone) remains tracked by N1.9.
 - [ ] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
   18/17/16/15/14 + a PgBouncer job). (no tests)
+  Status: `.github/workflows/ci.yml` is written (unit + gates job, then a
+  PG 14-18 Testcontainers matrix via `-Dpg.it.image`; the PgBouncer ITs ride the
+  integration job) but has not yet run on a hosted runner -- the checkbox stays
+  open until a green run validates it. Version-gated tests (direct TLS, PG17+)
+  skip on older servers via JUnit assumptions.
 - [x] **C0.10** Test-support: Testcontainers base class + reachability smoke
   test. (it)
 
@@ -933,6 +938,13 @@ milestone in the plan.
   integration tests under `-Pintegration-tests`, is run **locally** and is green; there
   is no hosted CI yet (intentional for now). This item covers automating that run so
   regressions are caught without a manual local pass.
+  Progress: the workflow file (`.github/workflows/ci.yml`) is written with the
+  unit-and-gates job plus the PG 14-18 matrix, and `DirectTlsIT`'s PG17+-only positive
+  paths now skip on older servers (the one version-gated suite), verified locally
+  against `postgres:14`. Remaining: push, watch a hosted run go green, then check the
+  boxes. The eventual goal extends the matrix far below 14 (toward 8.4), which will
+  need non-official server images and per-feature gating as those servers lack
+  SCRAM/protocol features.
 - [x] **N1.7** Added the virtual-thread non-pinning load test (C24.2):
   `VirtualThreadPinningIT` runs 50 virtual threads (each its own connection, under the
   server's default `max_connections`), each fully draining `generate_series(1, 5000)` three
