@@ -2,6 +2,8 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -36,6 +38,24 @@ final class MiscCodecs {
         @Override
         protected UUID decodeText(String text, CodecContext context) {
             return UUID.fromString(text);
+        }
+
+        @Override
+        protected UUID decodeBinary(ByteSlice value, CodecContext context) {
+            // uuid binary form is 16 raw bytes: the high 8 (big-endian) then the low 8.
+            requireBinaryLength(value, 16);
+            long msb = 0;
+            long lsb = 0;
+            for (int i = 0; i < 8; i++) {
+                msb = (msb << 8) | (value.at(i) & 0xFF);
+                lsb = (lsb << 8) | (value.at(i + 8) & 0xFF);
+            }
+            return new UUID(msb, lsb);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
     }
 

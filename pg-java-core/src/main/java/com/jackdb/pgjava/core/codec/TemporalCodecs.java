@@ -3,6 +3,8 @@ package com.jackdb.pgjava.core.codec;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -14,16 +16,24 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.SignStyle;
 import java.time.temporal.ChronoField;
+import java.time.temporal.ChronoUnit;
 
 /**
  * The built-in temporal codecs (ADR-0011), decoding the server's ISO text format (DateStyle=ISO,
  * IntervalStyle=iso_8601 are forced by default): date, time, timetz, timestamp, timestamptz, and
- * interval. {@code +/-infinity} maps to the {@code java.time} MIN/MAX sentinels. Binary temporal
- * decoding (which depends on integer_datetimes) arrives with the extended protocol (Phase 11).
+ * interval. {@code +/-infinity} maps to the {@code java.time} MIN/MAX sentinels. The fixed-width
+ * types date, time, and timestamp also decode the {@code integer_datetimes} binary form and prefer
+ * binary; timetz, timestamptz, and interval stay text (composite/offset forms, and timestamptz's
+ * binary offset would differ from the session-timezone text offset).
  */
 final class TemporalCodecs {
 
     private TemporalCodecs() {}
+
+    /** PostgreSQL's date/timestamp binary epoch: 2000-01-01 00:00:00. */
+    private static final LocalDate PG_EPOCH_DATE = LocalDate.of(2000, 1, 1);
+
+    private static final LocalDateTime PG_EPOCH_TIMESTAMP = LocalDateTime.of(2000, 1, 1, 0, 0, 0);
 
     /** PostgreSQL ISO date, unsigned proleptic year 4-10 digits (BC is carried by a trailing " BC"). */
     private static final DateTimeFormatter LOCAL_DATE = new DateTimeFormatterBuilder()
@@ -78,6 +88,24 @@ final class TemporalCodecs {
         }
 
         @Override
+        protected LocalDate decodeBinary(ByteSlice value, CodecContext context) {
+            // date binary form is int4 days since 2000-01-01, with MAX/MIN days as +/-infinity.
+            int days = binaryInt32(value);
+            if (days == Integer.MAX_VALUE) {
+                return LocalDate.MAX;
+            }
+            if (days == Integer.MIN_VALUE) {
+                return LocalDate.MIN;
+            }
+            return PG_EPOCH_DATE.plusDays(days);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
         protected String encodeAsText(LocalDate value, CodecContext context) {
             if (value.equals(LocalDate.MAX)) {
                 return "infinity";
@@ -97,6 +125,18 @@ final class TemporalCodecs {
         @Override
         protected LocalTime decodeText(String text, CodecContext context) {
             return LocalTime.parse(text);
+        }
+
+        @Override
+        protected LocalTime decodeBinary(ByteSlice value, CodecContext context) {
+            // time binary form is int8 microseconds since midnight.
+            long micros = binaryInt64(value);
+            return LocalTime.ofNanoOfDay(micros * 1_000L);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
     }
 
@@ -128,6 +168,24 @@ final class TemporalCodecs {
                     yield parseLocalDateTime(bc ? text.substring(0, text.length() - 3) : text, bc);
                 }
             };
+        }
+
+        @Override
+        protected LocalDateTime decodeBinary(ByteSlice value, CodecContext context) {
+            // timestamp binary form is int8 microseconds since 2000-01-01, with MAX/MIN as +/-infinity.
+            long micros = binaryInt64(value);
+            if (micros == Long.MAX_VALUE) {
+                return LocalDateTime.MAX;
+            }
+            if (micros == Long.MIN_VALUE) {
+                return LocalDateTime.MIN;
+            }
+            return PG_EPOCH_TIMESTAMP.plus(micros, ChronoUnit.MICROS);
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
 
         @Override
