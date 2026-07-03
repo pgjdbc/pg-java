@@ -91,7 +91,10 @@ public final class PgCopyOutStream implements AutoCloseable {
                 // drain
             }
         } catch (RuntimeException e) {
-            connection.markBroken();
+            // A server error seen while draining was already synced to ReadyForQuery and released
+            // the connection (failAndDrain), leaving it reusable; a transport/protocol failure was
+            // marked broken at its site (pullNonAsync/unexpected). close() means the caller is
+            // discarding the copy, so the error is dropped and the connection is not re-marked.
         }
     }
 

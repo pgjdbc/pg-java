@@ -106,7 +106,10 @@ nothing is published for anyone to use.
   "id"` resolves "id" to the wrong column vs pgjdbc's exact-match-first rule.
 - **F7 (Low) -- `PgCopyOutStream.close()` marks a protocol-synced, reusable
   connection broken** after a clean error drain (:88-95). Wasteful for pools,
-  not corrupting.
+  not corrupting. *(RESOLVED: the close-drain catch no longer re-marks; a
+  server error surfaced by failAndDrain leaves the connection synced and
+  reusable, and transport/protocol failures were already marked broken at
+  their site. it: CopyIT.)*
 - Also noted (Low): the `PgResultSet.toDate` text fallback truncates wide/BC
   years (:370); pooled logical handles do not reset session state between
   handles (matches pgjdbc's contract -- document it, don't fix it).
