@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.protocol;
 
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.framing.FrameWriter;
 import com.jackdb.pgjava.protocol.message.FrontendMessage;
 
@@ -35,6 +36,15 @@ public final class ProtocolEncoder {
     /** Returns a copy of the bytes accumulated so far. */
     public byte[] toByteArray() {
         return writer.toByteArray();
+    }
+
+    /**
+     * Drains the accumulated bytes to {@code sink} without the {@link #toByteArray()} copy; the
+     * sink must consume them before the next {@link #write} or {@link #reset()}. Lets a connection
+     * flush an encoded batch straight to its transport.
+     */
+    public void drainTo(PgWriteBuffer.Sink sink) {
+        writer.buffer().drainTo(sink);
     }
 
     /** Clears the accumulated bytes for reuse. */

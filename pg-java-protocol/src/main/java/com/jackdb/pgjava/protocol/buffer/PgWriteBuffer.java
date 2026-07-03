@@ -143,6 +143,26 @@ public final class PgWriteBuffer {
         return out;
     }
 
+    /**
+     * A destination for a run of bytes, matching a transport's
+     * {@code write(buffer, offset, length)}. Lets encoded bytes reach a sink without the
+     * intermediate {@link #toByteArray()} copy.
+     */
+    @FunctionalInterface
+    public interface Sink {
+        void write(byte[] data, int offset, int length);
+    }
+
+    /**
+     * Hands the written bytes to {@code sink} without copying: the sink sees the backing array
+     * directly and must consume the bytes before this buffer is next written or {@link #reset()}.
+     * Used by the wire channel to flush an encoded frame batch straight to the transport
+     * (ADR-0008 buffer reuse).
+     */
+    public void drainTo(Sink sink) {
+        sink.write(array, 0, length);
+    }
+
     private void ensureCapacity(int additional) {
         long needed = (long) length + additional;
         if (needed <= array.length) {

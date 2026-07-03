@@ -20,6 +20,13 @@ public final class WireChannel implements AutoCloseable {
     private final ProtocolDecoder decoder;
     private final byte[] readBuffer = new byte[8192];
 
+    /**
+     * The per-connection outbound encoder, reused across sends (reset before each batch) so a
+     * connection allocates no encoder or copy per message. Safe because the channel is
+     * single-threaded per use (ADR-0005).
+     */
+    private final ProtocolEncoder encoder = new ProtocolEncoder();
+
     public WireChannel(Transport transport, SizeLimits sizeLimits) {
         this.transport = transport;
         this.decoder = sizeLimits.newDecoder();
@@ -27,9 +34,9 @@ public final class WireChannel implements AutoCloseable {
 
     /** Encodes and flushes one or more frontend messages in a single write. */
     public void send(FrontendMessage... messages) {
-        ProtocolEncoder encoder = new ProtocolEncoder();
+        encoder.reset();
         encoder.writeAll(messages);
-        transport.write(encoder.toByteArray());
+        encoder.drainTo(transport::write);
         transport.flush();
     }
 
