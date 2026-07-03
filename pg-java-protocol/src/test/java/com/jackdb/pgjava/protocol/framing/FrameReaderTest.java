@@ -233,4 +233,87 @@ class FrameReaderTest {
         reader.feed(new byte[] {(byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
         assertNull(reader.nextTypelessFrame());
     }
+
+    /** A {@link FrameReader.Filler} that hands out a fixed source in bounded chunks, like a socket. */
+    private static final class ChunkFiller implements FrameReader.Filler {
+        private final byte[] source;
+        private final int maxPerCall;
+        private int pos;
+        private int calls;
+
+        ChunkFiller(byte[] source, int maxPerCall) {
+            this.source = source;
+            this.maxPerCall = maxPerCall;
+        }
+
+        @Override
+        public int fill(byte[] dst, int offset, int length) {
+            calls++;
+            if (pos >= source.length) {
+                return -1; // end of stream
+            }
+            int n = Math.min(Math.min(length, maxPerCall), source.length - pos);
+            System.arraycopy(source, pos, dst, offset, n);
+            pos += n;
+            return n;
+        }
+    }
+
+    @Test
+    void fillFromReadsFramesDirectlyIntoBuffer() {
+        FrameReader reader = new FrameReader();
+        ChunkFiller filler = new ChunkFiller(typedFrame('Q', new byte[] {1, 2, 3}), 8192);
+
+        assertTrue(reader.fillFrom(filler) > 0);
+        Frame frame = reader.nextTypedFrame();
+        assertEquals((byte) 'Q', frame.type());
+        assertArrayEquals(new byte[] {1, 2, 3}, frame.payload());
+    }
+
+    @Test
+    void fillFromReassemblesFrameAcrossMultipleReads() {
+        // A frame larger than the per-call chunk must span several fillFrom calls, exercising the
+        // compact/grow path while reading straight into the buffer.
+        byte[] payload = new byte[5000];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) i;
+        }
+        FrameReader reader = new FrameReader();
+        ChunkFiller filler = new ChunkFiller(typedFrame('D', payload), 512);
+
+        Frame frame = null;
+        while (frame == null) {
+            assertTrue(reader.fillFrom(filler) >= 0, "should not hit EOF before the frame completes");
+            frame = reader.nextTypedFrame();
+        }
+        assertEquals((byte) 'D', frame.type());
+        assertArrayEquals(payload, frame.payload());
+        assertTrue(filler.calls > 1, "a 5 KB frame in 512-byte chunks must take multiple reads");
+    }
+
+    @Test
+    void fillFromOffersLargeWritableWindowSoOneReadPullsABigChunk() {
+        // Two full frames plus change fit well beyond the 8 KiB default capacity; a single fillFrom
+        // must offer a window large enough to pull them both in one read (few syscalls on bulk data).
+        byte[] a = typedFrame('A', new byte[4000]);
+        byte[] b = typedFrame('B', new byte[4000]);
+        byte[] both = new byte[a.length + b.length];
+        System.arraycopy(a, 0, both, 0, a.length);
+        System.arraycopy(b, 0, both, a.length, b.length);
+
+        FrameReader reader = new FrameReader();
+        ChunkFiller filler = new ChunkFiller(both, Integer.MAX_VALUE);
+
+        assertEquals(both.length, reader.fillFrom(filler), "the whole stream should be pulled in one read");
+        assertEquals((byte) 'A', reader.nextTypedFrame().type());
+        assertEquals((byte) 'B', reader.nextTypedFrame().type());
+        assertEquals(1, filler.calls);
+    }
+
+    @Test
+    void fillFromPropagatesEndOfStream() {
+        FrameReader reader = new FrameReader();
+        ChunkFiller empty = new ChunkFiller(new byte[0], 8192);
+        assertTrue(reader.fillFrom(empty) < 0, "an exhausted filler must surface its negative EOF sentinel");
+    }
 }
