@@ -1241,11 +1241,14 @@ Measure first, then optimize, then publish. No vanity numbers.
   `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
   vs pgjdbc; preserve `BatchUpdateException` semantics and bound the in-flight window.)
 - [ ] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
-- [ ] **N5.4** Protocol hot path: remove the per-frame `byte[]` copy in
-  `FrameReader.next()` (ring-buffer `ByteSlice`); avoid the full `toByteArray()`
-  materialization in `WireChannel.send` for large payloads. (analysis-003 P3/P5;
-  correctness-sensitive -- slices then alias the accumulation buffer, so benchmark + fuzz
-  gate.)
+- [x] **N5.4** Protocol hot path: both halves landed. The per-frame `byte[]` copy is gone --
+  `Frame` is a (buffer,offset,length) view into the reader's shared accumulation buffer
+  (c24b4d1; `FrameReaderTest.reusesSharedBufferAcrossFramesForcingCompaction`, `QueryModesIT`
+  green vs real PostgreSQL). And `WireChannel.send` no longer materializes via `toByteArray()`:
+  it reuses one per-connection `ProtocolEncoder` and drains it zero-copy through
+  `PgWriteBuffer.drainTo(Sink)` straight to `transport.write` (d038ea9/bf805d7; `WireChannelTest`,
+  `PgWriteBufferTest.drainToHandsBackingBytesWithoutCopy`). The JMH benchmark quantification rides
+  with N5.4->N5.1.
 - [ ] **N5.5** Binary fast-path throughput (depends on N3.2). (analysis-003 P4: numeric/
   temporal values still decode via text String+parse; flip stable codecs to binary.)
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
