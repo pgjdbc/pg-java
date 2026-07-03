@@ -100,6 +100,8 @@ nothing is published for anyone to use.
   (PgDatabaseMetaData :1176-1229), violating the JDBC spec ordering that
   type-mapping tools rely on.
 - **F6 (Low) -- column-label lookup has no exact-case precedence.**
+  *(RESOLVED: an exact-case map is consulted before the case-insensitive
+  fallback, matching pgjdbc. unit: SimpleRowMetadataTest.)*
   `SimpleRowMetadata` (:58-69) lowercases first-wins; `SELECT a AS "ID", b AS
   "id"` resolves "id" to the wrong column vs pgjdbc's exact-match-first rule.
 - **F7 (Low) -- `PgCopyOutStream.close()` marks a protocol-synced, reusable
