@@ -1,0 +1,124 @@
+package com.jackdb.pgjava.jdbc.it;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.BatchUpdateException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Batch execution semantics against a real server (C23.13, analysis-005 F2): counts, failure
+ * behavior (prefix counts, batch cleared so a retry cannot re-run entries), and generated keys
+ * accumulated across the whole batch.
+ */
+class JdbcBatchIT extends AbstractJdbcPostgresIT {
+
+    @Test
+    void statementBatchRunsAllEntriesAndReportsCounts() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b1 (v text)");
+            st.addBatch("insert into b1 (v) values ('a')");
+            st.addBatch("insert into b1 (v) values ('b'), ('c')");
+            assertArrayEquals(new int[] {1, 2}, st.executeBatch());
+            // The batch is consumed: a second run executes nothing.
+            assertArrayEquals(new int[0], st.executeBatch());
+        }
+    }
+
+    @Test
+    void failedStatementBatchReportsPrefixCountsAndDoesNotRerunOnRetry() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2 (id int primary key)");
+            st.addBatch("insert into b2 (id) values (1)");
+            st.addBatch("insert into b2 (id) values (1)"); // duplicate key
+            st.addBatch("insert into b2 (id) values (2)");
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            assertEquals("23505", e.getSQLState());
+            assertArrayEquals(new int[] {1}, e.getUpdateCounts());
+            // The failed batch was cleared: retrying must not re-run the first entry.
+            assertArrayEquals(new int[0], st.executeBatch());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void preparedBatchClearsParametersBatchOnFailure() throws Exception {
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table b3 (id int primary key)");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("insert into b3 (id) values (?)")) {
+                ps.setInt(1, 1);
+                ps.addBatch();
+                ps.setInt(1, 1); // duplicate key
+                ps.addBatch();
+                BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
+                assertArrayEquals(new int[] {1}, e.getUpdateCounts());
+                assertArrayEquals(new int[0], ps.executeBatch());
+            }
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("select count(*) from b3")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void preparedBatchAccumulatesGeneratedKeysAcrossEntries() throws Exception {
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table b4 (id serial primary key, v text)");
+            }
+            try (PreparedStatement ps =
+                    conn.prepareStatement("insert into b4 (v) values (?)", Statement.RETURN_GENERATED_KEYS)) {
+                for (String v : new String[] {"a", "b", "c"}) {
+                    ps.setString(1, v);
+                    ps.addBatch();
+                }
+                assertArrayEquals(new int[] {1, 1, 1}, ps.executeBatch());
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    for (int expected = 1; expected <= 3; expected++) {
+                        assertTrue(keys.next(), "key row " + expected);
+                        assertEquals(expected, keys.getInt("id"));
+                    }
+                    assertFalse(keys.next());
+                }
+            }
+        }
+    }
+
+    @Test
+    void generatedKeysOfSucceededEntriesSurviveAMidBatchFailure() throws Exception {
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table b5 (id serial primary key, v text unique)");
+            }
+            try (PreparedStatement ps =
+                    conn.prepareStatement("insert into b5 (v) values (?)", Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, "a");
+                ps.addBatch();
+                ps.setString(1, "a"); // unique violation
+                ps.addBatch();
+                assertThrows(BatchUpdateException.class, ps::executeBatch);
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    assertTrue(keys.next());
+                    assertEquals(1, keys.getInt("id"));
+                    assertFalse(keys.next());
+                }
+            }
+        }
+    }
+}
