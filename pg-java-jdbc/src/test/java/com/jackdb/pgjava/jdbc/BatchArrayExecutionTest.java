@@ -3,6 +3,7 @@ package com.jackdb.pgjava.jdbc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jackdb.pgjava.core.TypedNull;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
 import com.jackdb.pgjava.jdbc.batch.InsertArrayRewriter;
@@ -112,6 +113,27 @@ class BatchArrayExecutionTest {
         assertTrue(plan.isPresent());
         assertEquals(Arrays.asList(1, null), plan.get().arrayParameters().get(0));
         assertEquals(Arrays.asList(null, "y"), plan.get().arrayParameters().get(1));
+    }
+
+    @Test
+    void treatsSetNullTypedNullAsNullAndDeclinesAnAllNullColumn() {
+        // JDBC setNull(...) stores a TypedNull sentinel, not Java null; an all-TypedNull column is
+        // still all-null and must decline (its array element type can't be inferred).
+        TypedNull typedNull = new TypedNull(0);
+        List<Object[]> batch = List.of(new Object[] {typedNull, "x"}, new Object[] {typedNull, "y"});
+        assertTrue(BatchArrayExecution.plan(INSERT, "INSERT INTO t (a, b) VALUES (?, ?)", 2, batch)
+                .isEmpty());
+    }
+
+    @Test
+    void normalizesTypedNullToNullInAMixedColumn() {
+        TypedNull typedNull = new TypedNull(0);
+        List<Object[]> batch = List.of(new Object[] {1, typedNull}, new Object[] {2, "y"});
+        Optional<BatchArrayExecution.Plan> plan =
+                BatchArrayExecution.plan(INSERT, "INSERT INTO t (a, b) VALUES (?, ?)", 2, batch);
+        assertTrue(plan.isPresent());
+        assertEquals(List.of(1, 2), plan.get().arrayParameters().get(0));
+        assertEquals(Arrays.asList(null, "y"), plan.get().arrayParameters().get(1)); // TypedNull -> null
     }
 
     @Test
