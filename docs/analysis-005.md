@@ -62,7 +62,9 @@ nothing is published for anyone to use.
 
 ### New findings this round (none Critical; fix as a cluster)
 
-- **F1 (Medium) -- INOUT parameters silently mishandled.**
+- **F1 (Medium) -- INOUT parameters silently mishandled.** *(RESOLVED: only a
+  registered-and-unbound (OUT-only) index is omitted from the call arguments
+  now, so a bound INOUT value is sent; unit: PgCallableStatementTest.)*
   `PgCallableStatement.inArguments()` (pg-java-jdbc, :89-101) excludes every
   registered OUT index from the argument list, but an INOUT parameter is both
   registered and bound -- its input value is never sent, so the call binds the

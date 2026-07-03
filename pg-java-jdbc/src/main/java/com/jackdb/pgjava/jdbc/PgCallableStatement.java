@@ -21,15 +21,16 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * A JDBC {@link CallableStatement} for PostgreSQL functions (C23.16).
  *
  * <p>PostgreSQL exposes routine outputs as result columns, so {@code {call fn(...)}} is executed as
- * {@code SELECT * FROM fn(...)} with only the IN arguments, and OUT/INOUT values are read from the
- * single result row via the {@code getXxx} accessors (the j-th registered OUT parameter maps to the
- * j-th result column). Output accessors are read by column label too. Name-bound parameters and
+ * {@code SELECT * FROM fn(...)} with the IN and INOUT arguments (OUT-only parameters are not part
+ * of the call signature), and OUT/INOUT values are read from the single result row via the
+ * {@code getXxx} accessors (the j-th registered OUT parameter maps to the j-th result column). Output accessors are read by column label too. Name-bound parameters and
  * registrations are not supported (PostgreSQL resolves call arguments positionally).
  */
 public final class PgCallableStatement extends PgPreparedStatement implements CallableStatement {
@@ -85,11 +86,21 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         }
     }
 
-    /** The IN argument values in order, skipping registered OUT parameters. */
+    /** The call argument values in order: IN and INOUT parameters; OUT-only parameters skipped. */
     private List<Object> inArguments() throws SQLException {
+        return callArguments(parameterCount, outParameters, bound, parameters);
+    }
+
+    /**
+     * Selects the argument values the routine call sends. A registered OUT parameter that was never
+     * bound is OUT-only and not part of PostgreSQL's call signature; a registered parameter that was
+     * also bound is INOUT, and its input value must be sent as an argument.
+     */
+    static List<Object> callArguments(
+            int parameterCount, Set<Integer> outParameters, boolean[] bound, Object[] parameters) throws SQLException {
         List<Object> args = new ArrayList<>();
         for (int i = 1; i <= parameterCount; i++) {
-            if (outParameters.contains(i)) {
+            if (outParameters.contains(i) && !bound[i - 1]) {
                 continue;
             }
             if (!bound[i - 1]) {
