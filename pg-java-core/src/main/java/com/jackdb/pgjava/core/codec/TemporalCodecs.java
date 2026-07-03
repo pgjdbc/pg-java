@@ -33,6 +33,9 @@ final class TemporalCodecs {
     /** PostgreSQL's date/timestamp binary epoch: 2000-01-01 00:00:00. */
     private static final LocalDate PG_EPOCH_DATE = LocalDate.of(2000, 1, 1);
 
+    /** The binary form of {@code time '24:00:00'}, one microsecond-tick past LocalTime's range. */
+    private static final long MICROS_24_00 = 86_400_000_000L;
+
     private static final LocalDateTime PG_EPOCH_TIMESTAMP = LocalDateTime.of(2000, 1, 1, 0, 0, 0);
 
     /** PostgreSQL ISO date, unsigned proleptic year 4-10 digits (BC is carried by a trailing " BC"). */
@@ -56,6 +59,14 @@ final class TemporalCodecs {
         boolean bc = text.endsWith(" BC");
         LocalDate date = LocalDate.parse(bc ? text.substring(0, text.length() - 3) : text, LOCAL_DATE);
         return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
+    }
+
+    /**
+     * Parses a PostgreSQL ISO time. PostgreSQL allows {@code 24:00:00}, which {@code LocalTime}
+     * cannot represent; it maps to {@link LocalTime#MAX} (pgjdbc parity) instead of throwing.
+     */
+    private static LocalTime parseTime(String text) {
+        return text.equals("24:00:00") ? LocalTime.MAX : LocalTime.parse(text);
     }
 
     /** Parses a PostgreSQL ISO local timestamp body (no timezone), applying the BC era when requested. */
@@ -124,14 +135,14 @@ final class TemporalCodecs {
 
         @Override
         protected LocalTime decodeText(String text, CodecContext context) {
-            return LocalTime.parse(text);
+            return parseTime(text);
         }
 
         @Override
         protected LocalTime decodeBinary(ByteSlice value, CodecContext context) {
-            // time binary form is int8 microseconds since midnight.
+            // time binary form is int8 microseconds since midnight; 24:00:00 maps to MAX.
             long micros = binaryInt64(value);
-            return LocalTime.ofNanoOfDay(micros * 1_000L);
+            return micros == MICROS_24_00 ? LocalTime.MAX : LocalTime.ofNanoOfDay(micros * 1_000L);
         }
 
         @Override
@@ -148,7 +159,7 @@ final class TemporalCodecs {
         @Override
         protected OffsetTime decodeText(String text, CodecContext context) {
             int split = offsetStart(text, 0);
-            LocalTime time = LocalTime.parse(text.substring(0, split));
+            LocalTime time = parseTime(text.substring(0, split));
             return OffsetTime.of(time, parseOffset(text.substring(split)));
         }
     }

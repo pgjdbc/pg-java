@@ -81,6 +81,8 @@ nothing is published for anyone to use.
   entries re-run (double INSERTs). pgjdbc clears in a finally. Related: after a
   batch, `getGeneratedKeys()` returns only the last entry's keys.
 - **F3 (Medium) -- `time '24:00:00'` throws on the binary hot path.**
+  *(RESOLVED: 24:00:00 maps to LocalTime.MAX (pgjdbc parity) on the binary,
+  text, and timetz-text paths. unit: ScalarCodecsTest.)*
   `TemporalCodecs` (:133-135): 86400e6 micros exceeds `LocalTime.ofNanoOfDay`'s
   range. Legal PG value, undecodable (text path has the same limit); binary
   preference makes it the default failure mode now.
