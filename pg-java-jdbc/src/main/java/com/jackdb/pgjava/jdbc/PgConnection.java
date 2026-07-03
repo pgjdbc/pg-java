@@ -5,6 +5,7 @@ import com.jackdb.pgjava.core.IsolationLevel;
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.core.PgNotice;
 import com.jackdb.pgjava.core.PgResultStream;
+import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -39,14 +40,24 @@ public final class PgConnection implements Connection {
 
     private final CoreConnection core;
     private final PgConnectionConfig config;
+    private final BatchArrayRewriter batchRewriter;
     private boolean closed;
     private int holdability = ResultSet.HOLD_CURSORS_OVER_COMMIT;
     private Duration networkTimeout = Duration.ZERO;
     private int savepointCounter;
 
     public PgConnection(CoreConnection core, PgConnectionConfig config) {
+        this(core, config, null);
+    }
+
+    /**
+     * @param batchRewriter the resolved {@code rewriteBatchUsingArrays} rewriter (ADR-0014), or
+     *     {@code null} when batch array-rewriting is disabled
+     */
+    public PgConnection(CoreConnection core, PgConnectionConfig config, BatchArrayRewriter batchRewriter) {
         this.core = core;
         this.config = config;
+        this.batchRewriter = batchRewriter;
     }
 
     /** The underlying core connection (package-internal, for the statement adapters). */
@@ -56,6 +67,11 @@ public final class PgConnection implements Connection {
 
     PgConnectionConfig config() {
         return config;
+    }
+
+    /** The configured batch array-rewriter (ADR-0014), or empty when disabled. */
+    java.util.Optional<BatchArrayRewriter> batchArrayRewriter() {
+        return java.util.Optional.ofNullable(batchRewriter);
     }
 
     void checkOpen() throws SQLException {

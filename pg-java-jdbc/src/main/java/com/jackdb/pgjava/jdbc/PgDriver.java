@@ -8,6 +8,9 @@ import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.core.auth.StandardAuthenticator;
+import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
+import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriters;
+import com.jackdb.pgjava.jdbc.batch.BatchRewriteSetting;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -54,6 +57,14 @@ public final class PgDriver implements Driver {
      */
     private static final String AUTH_PLUGIN_PROPERTY = "authenticationPluginClassName";
 
+    /**
+     * Opts into batch execution via array-parameter rewriting (ADR-0014). Consumed by the JDBC layer
+     * (resolved to a {@link BatchArrayRewriter} and used by {@code executeBatch}); it is a JDBC-only
+     * knob and is never forwarded to the core parser, which would otherwise treat an unknown key as a
+     * server runtime parameter and fail the connection.
+     */
+    private static final String REWRITE_BATCH_PROPERTY = "rewriteBatchUsingArrays";
+
     static {
         try {
             DriverManager.registerDriver(new PgDriver());
@@ -85,13 +96,14 @@ public final class PgDriver implements Driver {
         }
         Properties props = info == null ? new Properties() : info;
         PgConnectionConfig config = buildConfig(url, props);
+        BatchArrayRewriter batchRewriter = resolveBatchRewriter(url, props);
         AuthenticationProvider effective =
                 provider != null ? provider : loadAuthenticationProvider(props.getProperty(AUTH_PLUGIN_PROPERTY));
         try {
             CoreConnection core = effective == null
                     ? PgConnections.connect(config)
                     : PgConnections.connect(config, new StandardAuthenticator(effective), PgConnectionListener.NO_OP);
-            return new PgConnection(core, config);
+            return new PgConnection(core, config, batchRewriter);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
@@ -128,13 +140,46 @@ public final class PgDriver implements Driver {
         }
     }
 
+    /**
+     * Resolves the {@code rewriteBatchUsingArrays} property (ADR-0014) to a rewriter, or {@code null}
+     * when disabled or unset. A URL-query value takes precedence over the {@link Properties} of the
+     * same name (matching the rest of the driver's precedence).
+     */
+    private static BatchArrayRewriter resolveBatchRewriter(String url, Properties info) throws SQLException {
+        String value = queryParam(url, REWRITE_BATCH_PROPERTY);
+        if (value == null) {
+            value = info.getProperty(REWRITE_BATCH_PROPERTY);
+        }
+        try {
+            return BatchArrayRewriters.resolve(BatchRewriteSetting.fromProperty(value))
+                    .orElse(null);
+        } catch (RuntimeException e) {
+            throw new SQLException(e.getMessage(), e);
+        }
+    }
+
+    /** The raw value of the {@code name} query parameter in {@code url}, or {@code null} if absent. */
+    private static String queryParam(String url, String name) {
+        int q = url.indexOf('?');
+        if (q < 0) {
+            return null;
+        }
+        for (String pair : url.substring(q + 1).split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq >= 0 && pair.substring(0, eq).equals(name)) {
+                return pair.substring(eq + 1);
+            }
+        }
+        return null;
+    }
+
     /** Builds a core config by merging the URL (higher precedence) with the supplied properties. */
     private static PgConnectionConfig buildConfig(String url, Properties info) throws SQLException {
         StringBuilder uri = new StringBuilder(normalizeUri(url.substring("jdbc:".length())));
         char separator = uri.indexOf("?") >= 0 ? '&' : '?';
         for (String name : info.stringPropertyNames()) {
-            if (name.equals(AUTH_PLUGIN_PROPERTY)) {
-                continue; // JDBC-only: instantiated by the driver, not a core connection-string key
+            if (name.equals(AUTH_PLUGIN_PROPERTY) || name.equals(REWRITE_BATCH_PROPERTY)) {
+                continue; // JDBC-only: consumed by the driver, not a core connection-string key
             }
             String value = info.getProperty(name);
             if (value == null) {
@@ -144,9 +189,11 @@ public final class PgDriver implements Driver {
             uri.append(separator).append(encode(key)).append('=').append(encode(value));
             separator = '&';
         }
-        // The plugin name may also have arrived in the URL query; drop it so core never sees it.
+        // JDBC-only names may also have arrived in the URL query; drop them so core never sees them.
         try {
-            return ConnectionStringParser.parse(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY));
+            String stripped =
+                    stripQueryParam(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY);
+            return ConnectionStringParser.parse(stripped);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
@@ -205,6 +252,10 @@ public final class PgDriver implements Driver {
         queryMode.choices = new String[] {"simple", "extended", "extendedForPrepared", "extendedCacheEverything"};
         props.add(queryMode);
         props.add(property("defaultRowFetchSize", info, "Default fetch size for parameterized queries."));
+        props.add(property(
+                REWRITE_BATCH_PROPERTY,
+                info,
+                "Rewrite a batched INSERT into one array-parameterized statement (on/off, or a rewriter id/class)."));
         return props.toArray(new DriverPropertyInfo[0]);
     }
 
