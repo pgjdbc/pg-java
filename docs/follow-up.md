@@ -146,9 +146,11 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
   temp table via the compat `PGConnection.getCopyAPI()`, asserting the row counts (the core
   `PgCopyOutStream.handledRowCount()` accessor added here is exercised by the core `CopyIT` but the
   compat wrapper is not). Files: `org/postgresql/copy/*`.
-- **LargeObjectManager round-trip** -- `createLO`/`open`/`write`/`seek`/`read`/`unlink` inside a
-  transaction via `PGConnection.getLargeObjectAPI()`, mirroring the core `lo_*` fastpath.
-  Files: `org/postgresql/largeobject/*`.
+- **LargeObjectManager round-trip** -- DONE: `LargeObjectManagerIT` (over the new
+  `AbstractCompatPostgresIT` Testcontainers harness, which any later compat IT can reuse) runs
+  `createLO`/`open`/`write`/`seek`/`read`/`size`/`size64`/`seek64`/`tell64`/`unlink`/`delete`
+  inside a transaction via `PGConnection.getLargeObjectAPI()`, plus cross-transaction persistence
+  and the open-after-unlink failure. The core-side round-trip is `LargeObjectsIT`.
 - **PGConnection.getBackendPID / getNotifications** -- assert the PID matches `pg_backend_pid()` and
   that a `LISTEN`/`NOTIFY` round-trip surfaces through `getNotifications()`.
 - **PGSimpleDataSource.getConnection** -- obtain and use a real connection from the compat data
