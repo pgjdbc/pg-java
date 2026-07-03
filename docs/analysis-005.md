@@ -95,6 +95,8 @@ nothing is published for anyone to use.
   path exists, so >2 GB LOs silently misreport size/position with no caller
   workaround. Still zero functional LO tests (constants test only).
 - **F5 (Low-Medium) -- `getTypeInfo()` not sorted by DATA_TYPE**
+  *(RESOLVED: rows are stably sorted by DATA_TYPE before being returned.
+  unit: PgDatabaseMetaDataTest.)*
   (PgDatabaseMetaData :1176-1229), violating the JDBC spec ordering that
   type-mapping tools rely on.
 - **F6 (Low) -- column-label lookup has no exact-case precedence.**

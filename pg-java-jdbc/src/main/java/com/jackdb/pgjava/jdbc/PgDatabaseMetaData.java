@@ -1206,6 +1206,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 10
             });
         }
+        // The JDBC contract orders getTypeInfo by DATA_TYPE (then by closeness of the mapping);
+        // the sort is stable, so declaration order breaks ties within one DATA_TYPE.
+        rows.sort(java.util.Comparator.comparingInt(row -> (Integer) row[1]));
         return ResultSets.of(
                 rows,
                 "TYPE_NAME",
