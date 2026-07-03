@@ -47,10 +47,9 @@ class InsertArrayRewriterTest {
     @Test
     void keywordsAreCaseInsensitive() {
         assertRewrites(
-                "insert Into t (a, b) values (?, ?)",
-                2,
-                "INSERT INTO t (a, b) SELECT * FROM unnest(?, ?)",
-                new int[] {0, 1});
+                "insert Into t (a, b) values (?, ?)", 2, "INSERT INTO t (a, b) SELECT * FROM unnest(?, ?)", new int[] {
+                    0, 1
+                });
     }
 
     @Test
