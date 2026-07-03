@@ -121,4 +121,24 @@ class PgWriteBufferTest {
         PgWriteBuffer buf = new PgWriteBuffer();
         assertThrows(IndexOutOfBoundsException.class, () -> buf.writeBytes(new byte[2], 1, 5));
     }
+
+    @Test
+    void drainToHandsBackingBytesWithoutCopy() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(0x04050607);
+
+        byte[][] seen = new byte[1][];
+        int[] seenOffset = new int[1];
+        int[] seenLength = new int[1];
+        buf.drainTo((data, offset, length) -> {
+            seen[0] = data;
+            seenOffset[0] = offset;
+            seenLength[0] = length;
+        });
+
+        assertEquals(0, seenOffset[0]);
+        assertEquals(4, seenLength[0]);
+        // The sink sees the buffer's own backing array (no defensive copy).
+        assertArrayEquals(new byte[] {0x04, 0x05, 0x06, 0x07}, Arrays.copyOfRange(seen[0], 0, seenLength[0]));
+    }
 }
