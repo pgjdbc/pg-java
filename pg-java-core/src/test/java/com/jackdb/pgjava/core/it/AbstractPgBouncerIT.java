@@ -55,15 +55,26 @@ public abstract class AbstractPgBouncerIT {
         PGBOUNCER = startPgBouncer(network);
     }
 
+    /**
+     * Whether the backend supports SCRAM (PG10+). Drives both the backend's host auth and the
+     * AUTH_TYPE PgBouncer presents; pre-10 backends fall back to md5 on both sides.
+     */
+    private static boolean backendSupportsScram() {
+        return AbstractPostgresIT.serverVersion().atLeastMajor(10);
+    }
+
     private static PostgreSQLContainer<?> startBackend(Network network) {
         String image = System.getProperty(AbstractPostgresIT.IMAGE_PROPERTY, DEFAULT_PG_IMAGE);
         PostgreSQLContainer<?> container = new PostgreSQLContainer<>(
                         DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"))
                 .withNetwork(network)
-                .withNetworkAliases(BACKEND_ALIAS)
-                // Force scram-sha-256 so PgBouncer authenticates to the backend with SCRAM,
-                // matching the AUTH_TYPE it presents to clients.
-                .withEnv("POSTGRES_INITDB_ARGS", "--auth-host=scram-sha-256");
+                .withNetworkAliases(BACKEND_ALIAS);
+        // Force scram-sha-256 so PgBouncer authenticates to the backend with SCRAM, matching
+        // the AUTH_TYPE it presents to clients. Pre-10 servers have no SCRAM (initdb would
+        // reject the option) and keep the image's md5 default.
+        if (backendSupportsScram()) {
+            container.withEnv("POSTGRES_INITDB_ARGS", "--auth-host=scram-sha-256");
+        }
         container.start();
         return container;
     }
@@ -78,7 +89,7 @@ public abstract class AbstractPgBouncerIT {
                 .withEnv("DB_PASSWORD", POSTGRES.getPassword())
                 .withEnv("DB_NAME", POSTGRES.getDatabaseName())
                 .withEnv("POOL_MODE", "transaction")
-                .withEnv("AUTH_TYPE", "scram-sha-256")
+                .withEnv("AUTH_TYPE", backendSupportsScram() ? "scram-sha-256" : "md5")
                 .withEnv("LISTEN_PORT", String.valueOf(PGBOUNCER_PORT))
                 // Keep the backend pool tiny so multiplexing across sessions is observable.
                 .withEnv("MAX_CLIENT_CONN", "100")

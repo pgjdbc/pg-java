@@ -6,6 +6,7 @@ import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.ServerVersion;
 import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
+import org.junit.jupiter.api.Assumptions;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -62,23 +63,46 @@ public abstract class AbstractPostgresIT {
                 .socketTimeout(Duration.ofSeconds(30));
     }
 
-    /** Cached result of {@link #serverMajorVersion()}; 0 until first probed. */
-    private static volatile int serverMajor;
+    /** Cached result of {@link #serverVersion()}; null until first probed. */
+    private static volatile ServerVersion serverVersion;
 
     /**
-     * The container's PostgreSQL major version, probed once over an ordinary plaintext
-     * connection. Lets version-gated tests skip on older servers in the CI version matrix
-     * (for example multiranges, which need PG14+) instead of failing.
+     * The container's PostgreSQL version, probed once over an ordinary plaintext connection.
+     * Lets version-gated tests skip on older servers in the CI version matrix (for example
+     * multiranges, which need PG14+) instead of failing, and lets the other IT harnesses
+     * (TLS, PgBouncer) pick container options the server actually supports.
      */
-    protected static int serverMajorVersion() {
-        int cached = serverMajor;
-        if (cached == 0) {
+    protected static ServerVersion serverVersion() {
+        ServerVersion cached = serverVersion;
+        if (cached == null) {
             try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
-                cached = ServerVersion.parse(c.parameters().get("server_version"))
-                        .major();
+                cached = c.capabilities().serverVersion();
             }
-            serverMajor = cached;
+            serverVersion = cached;
         }
         return cached;
+    }
+
+    /** The container's PostgreSQL major version (for example 18, or 9 for pre-10 servers). */
+    protected static int serverMajorVersion() {
+        return serverVersion().major();
+    }
+
+    /** Whether the server is at least {@code major.minor}; the minor only matters pre-10. */
+    protected static boolean serverAtLeast(int major, int minor) {
+        return serverVersion().atLeast(major, minor);
+    }
+
+    /** Skips the calling test (JUnit assumption) when the server predates {@code major.minor}. */
+    protected static void assumeServerAtLeast(String feature, int major, int minor) {
+        Assumptions.assumeTrue(
+                serverAtLeast(major, minor),
+                feature + " needs PostgreSQL " + major + (minor > 0 ? "." + minor : "") + "+; server is "
+                        + serverVersion().major() + "." + serverVersion().minor());
+    }
+
+    /** Skips the calling test (JUnit assumption) when the server predates major {@code major}. */
+    protected static void assumeServerAtLeast(String feature, int major) {
+        assumeServerAtLeast(feature, major, 0);
     }
 }

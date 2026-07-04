@@ -1,10 +1,6 @@
 package com.jackdb.pgjava.core.it;
 
-import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.core.PgConnections;
-import com.jackdb.pgjava.core.ServerVersion;
-import com.jackdb.pgjava.core.SslMode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -12,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.images.builder.ImageFromDockerfile;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 /**
@@ -61,11 +58,42 @@ public abstract class AbstractTlsPostgresIT {
         DockerImageName tlsImage =
                 DockerImageName.parse(buildTlsImage(baseImage)).asCompatibleSubstituteFor("postgres");
         PostgreSQLContainer<?> container = new PostgreSQLContainer<>(tlsImage);
-        // Force scram-sha-256 host auth so channelBinding can exercise SCRAM PLUS.
-        container.withEnv("POSTGRES_INITDB_ARGS", "--auth-host=scram-sha-256");
+        // Force scram-sha-256 host auth so channelBinding can exercise SCRAM PLUS. Pre-10
+        // servers have no SCRAM (initdb would reject the option), so they keep the image's
+        // md5 default and the SCRAM-dependent tests skip themselves.
+        if (AbstractPostgresIT.serverVersion().atLeastMajor(10)) {
+            container.withEnv("POSTGRES_INITDB_ARGS", "--auth-host=scram-sha-256");
+        }
+        container.withCopyToContainer(
+                Transferable.of(ENABLE_SSL_SCRIPT, 0755), "/docker-entrypoint-initdb.d/01-enable-ssl.sh");
         container.start();
         return container;
     }
+
+    /**
+     * Init script (run by the entrypoint after initdb, over the local trust socket) that turns
+     * TLS on in a form the server understands: 9.2+ takes the certificate paths as GUCs, while
+     * older servers only load {@code server.crt}/{@code server.key} from the data directory.
+     * Config appended during the init phase survives the entrypoint's restart into the real
+     * server, which is why this replaces the previous {@code ALTER SYSTEM} approach (9.4+ only).
+     */
+    private static final String ENABLE_SSL_SCRIPT = "#!/bin/bash\n"
+            + "set -e\n"
+            + "vnum=$(psql -At --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\""
+            + " -c 'SHOW server_version_num')\n"
+            + "if [ \"$vnum\" -ge 90200 ]; then\n"
+            + "    cat >> \"$PGDATA/postgresql.conf\" <<EOF\n"
+            + "ssl = on\n"
+            + "ssl_cert_file = '" + CERT_DIR + "/server.crt'\n"
+            + "ssl_key_file = '" + CERT_DIR + "/server.key'\n"
+            + "EOF\n"
+            + "else\n"
+            + "    cp " + CERT_DIR + "/server.crt \"$PGDATA/server.crt\"\n"
+            + "    cp " + CERT_DIR + "/server.key \"$PGDATA/server.key\"\n"
+            + "    chown postgres:postgres \"$PGDATA/server.key\" 2>/dev/null || true\n"
+            + "    chmod 600 \"$PGDATA/server.key\"\n"
+            + "    echo 'ssl = on' >> \"$PGDATA/postgresql.conf\"\n"
+            + "fi\n";
 
     /**
      * Builds a derived image that generates the certificate material with openssl (present in
@@ -92,16 +120,10 @@ public abstract class AbstractTlsPostgresIT {
                         + "/wrong-ca.crt -subj '/CN=pg-java-wrong-ca'",
                 "chown postgres:postgres " + CERT_DIR + "/server.key " + CERT_DIR + "/server.crt",
                 "chmod 600 " + CERT_DIR + "/server.key");
-        // ALTER SYSTEM (run against the bootstrap server by the init phase) survives the restart
-        // into the real server, so ssl is on without overriding the container's postgres command.
-        String initScript = "printf \"ALTER SYSTEM SET ssl = 'on';\\n"
-                + "ALTER SYSTEM SET ssl_cert_file = '" + CERT_DIR + "/server.crt';\\n"
-                + "ALTER SYSTEM SET ssl_key_file = '" + CERT_DIR + "/server.key';\\n\""
-                + " > /docker-entrypoint-initdb.d/01-enable-ssl.sql";
         // get() builds the image and returns its tag; LazyFuture wraps any failure unchecked.
         return new ImageFromDockerfile("pg-java-tls-it", false)
-                .withDockerfileFromBuilder(builder ->
-                        builder.from(baseImage).run(certScript).run(initScript).build())
+                .withDockerfileFromBuilder(
+                        builder -> builder.from(baseImage).run(certScript).build())
                 .get();
     }
 
@@ -133,24 +155,22 @@ public abstract class AbstractTlsPostgresIT {
                 .socketTimeout(Duration.ofSeconds(30));
     }
 
-    /** Cached result of {@link #serverMajorVersion()}; 0 until first probed. */
-    private static volatile int serverMajor;
-
     /**
-     * The container's PostgreSQL major version, probed once over an ordinary (SSLRequest-
-     * negotiated) TLS connection. Lets version-gated tests skip on older servers in the CI
-     * version matrix (for example direct TLS, which needs PG17+) instead of failing.
+     * The container's PostgreSQL major version, probed once via the plain shared container
+     * (both containers run the same image). Lets version-gated tests skip on older servers in
+     * the CI version matrix (for example direct TLS, which needs PG17+) instead of failing.
      */
     protected static int serverMajorVersion() {
-        int cached = serverMajor;
-        if (cached == 0) {
-            try (CoreConnection c = PgConnections.connect(
-                    connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
-                cached = ServerVersion.parse(c.parameters().get("server_version"))
-                        .major();
-            }
-            serverMajor = cached;
-        }
-        return cached;
+        return AbstractPostgresIT.serverVersion().major();
+    }
+
+    /** Skips the calling test (JUnit assumption) when the server predates major {@code major}. */
+    protected static void assumeServerAtLeast(String feature, int major) {
+        AbstractPostgresIT.assumeServerAtLeast(feature, major);
+    }
+
+    /** Skips the calling test (JUnit assumption) when the server predates {@code major.minor}. */
+    protected static void assumeServerAtLeast(String feature, int major, int minor) {
+        AbstractPostgresIT.assumeServerAtLeast(feature, major, minor);
     }
 }

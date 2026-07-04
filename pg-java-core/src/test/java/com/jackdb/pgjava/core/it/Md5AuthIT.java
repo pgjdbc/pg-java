@@ -37,13 +37,19 @@ class Md5AuthIT {
 
     /**
      * Init script (run by the entrypoint after initdb, over the local trust socket) that re-stores
-     * the bootstrap password as an md5 hash so md5 authentication is genuinely used.
+     * the bootstrap password as an md5 hash so md5 authentication is genuinely used. Only 10+
+     * needs it: pre-10 servers have no SCRAM and already store the bootstrap password as md5
+     * (and their boolean {@code password_encryption} rejects the value {@code 'md5'}).
      */
     private static final String MD5_PASSWORD_SCRIPT = "#!/bin/bash\n" + "set -e\n"
+            + "vnum=$(psql -At --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\""
+            + " -c 'SHOW server_version_num')\n"
+            + "if [ \"$vnum\" -ge 100000 ]; then\n"
             + "psql -v ON_ERROR_STOP=1 --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\" <<EOSQL\n"
             + "SET password_encryption = 'md5';\n"
             + "ALTER ROLE \"$POSTGRES_USER\" WITH PASSWORD '$POSTGRES_PASSWORD';\n"
-            + "EOSQL\n";
+            + "EOSQL\n"
+            + "fi\n";
 
     private static final PostgreSQLContainer<?> POSTGRES = startMd5Container();
 

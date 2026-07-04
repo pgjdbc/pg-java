@@ -62,4 +62,29 @@ public abstract class AbstractJdbcPostgresIT {
         props.setProperty("sslmode", "disable");
         return DriverManager.getConnection(jdbcUrl(), props);
     }
+
+    /** Cached {@code major * 100 + minor} from {@link #serverVersionNum()}; 0 until probed. */
+    private static volatile int serverVersionNum;
+
+    /** The server's version as {@code major * 100 + minor}, probed once via DatabaseMetaData. */
+    private static int serverVersionNum() throws SQLException {
+        int cached = serverVersionNum;
+        if (cached == 0) {
+            try (Connection c = connect()) {
+                cached = c.getMetaData().getDatabaseMajorVersion() * 100
+                        + c.getMetaData().getDatabaseMinorVersion();
+            }
+            serverVersionNum = cached;
+        }
+        return cached;
+    }
+
+    /** Skips the calling test (JUnit assumption) when the server predates {@code major.minor}. */
+    protected static void assumeServerAtLeast(String feature, int major, int minor) throws SQLException {
+        int version = serverVersionNum();
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                version >= major * 100 + minor,
+                feature + " needs PostgreSQL " + major + (minor > 0 ? "." + minor : "") + "+; server is "
+                        + (version / 100) + "." + (version % 100));
+    }
 }
