@@ -101,6 +101,45 @@ class StartupOrchestratorTest {
         assertThrows(PgAuthenticationException.class, () -> run(server, config()));
     }
 
+    private static PgConnectionConfig channelBindingRequireConfig() {
+        return PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .channelBinding(ChannelBindingMode.REQUIRE)
+                .build();
+    }
+
+    @Test
+    void channelBindingRequireRejectsMd5Request() {
+        // An md5 exchange can never be channel-bound, so require must fail closed before
+        // any credential is sent (the possible-downgrade case on pre-SCRAM servers).
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(BackendWire.authenticationMd5Password(new byte[] {1, 2, 3, 4})));
+        PgAuthenticationException e =
+                assertThrows(PgAuthenticationException.class, () -> run(server, channelBindingRequireConfig()));
+        assertTrue(e.getMessage().contains("channelBinding=require"), e.getMessage());
+    }
+
+    @Test
+    void channelBindingRequireRejectsCleartextRequest() {
+        MockServer server =
+                new MockServer().onStartup((s, frame) -> s.send(BackendWire.authenticationCleartextPassword()));
+        PgAuthenticationException e =
+                assertThrows(PgAuthenticationException.class, () -> run(server, channelBindingRequireConfig()));
+        assertTrue(e.getMessage().contains("channelBinding=require"), e.getMessage());
+    }
+
+    @Test
+    void channelBindingRequireRejectsTrustOk() {
+        // Trust (no authentication at all) also cannot satisfy require, matching libpq.
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        PgAuthenticationException e =
+                assertThrows(PgAuthenticationException.class, () -> run(server, channelBindingRequireConfig()));
+        assertTrue(e.getMessage().contains("channelBinding=require"), e.getMessage());
+    }
+
     @Test
     void serverCloseDuringStartupFails() {
         MockServer server = new MockServer(); // sends nothing

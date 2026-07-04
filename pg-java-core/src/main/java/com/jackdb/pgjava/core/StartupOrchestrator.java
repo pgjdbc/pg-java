@@ -69,10 +69,13 @@ public final class StartupOrchestrator implements AuthExchange {
                         // authentication succeeded; enforce require_auth for the trust (no-credential) case
                         if (!credentialRequested) {
                             enforceRequireAuth(AuthMethod.NONE);
+                            enforceChannelBinding(AuthMethod.NONE);
                         }
                     }
                     case AuthenticationRequest request -> {
-                        enforceRequireAuth(AuthMethod.of(request));
+                        AuthMethod method = AuthMethod.of(request);
+                        enforceRequireAuth(method);
+                        enforceChannelBinding(method);
                         credentialRequested = true;
                         authenticator.handle(request, this);
                     }
@@ -127,6 +130,24 @@ public final class StartupOrchestrator implements AuthExchange {
         if (requireAuth != null && !requireAuth.allows(method)) {
             throw new PgAuthenticationException("authentication method '" + method.token()
                     + "' is not permitted by require_auth (" + requireAuth + ")");
+        }
+    }
+
+    /**
+     * Fails closed when {@code channelBinding=require} and the server picked an authentication
+     * path that can never be channel-bound: md5, cleartext, or no authentication at all
+     * (trust). Mirrors libpq's {@code channel_binding=require}. The SCRAM exchange itself
+     * enforces the PLUS (channel-bound) variant, so passing SCRAM through here is not a hole;
+     * this closes the downgrade where an old server (or an interceptor) swaps in a weaker
+     * method that would otherwise complete without any binding.
+     */
+    private void enforceChannelBinding(AuthMethod method) {
+        if (config.channelBinding() == ChannelBindingMode.REQUIRE && method != AuthMethod.SCRAM) {
+            throw new PgAuthenticationException("channelBinding=require but the server "
+                    + (method == AuthMethod.NONE
+                            ? "did not authenticate the client"
+                            : "requested '" + method.token() + "' authentication, which cannot be channel-bound")
+                    + " (possible downgrade attack)");
         }
     }
 
