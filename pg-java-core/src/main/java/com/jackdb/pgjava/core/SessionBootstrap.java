@@ -38,6 +38,14 @@ final class SessionBootstrap {
                                 + " standard string literals). Enable it on the server or role, or set"
                                 + " forceSessionDefaults(false) to relax this.");
             }
+            // Pre-12 servers print float4/float8 text output rounded to the type's decimal
+            // precision by default, which silently loses bits on decode. Raising
+            // extra_float_digits makes the output round-trip exact. PG 12+ already prints
+            // shortest-exact representations, and pre-9.0 servers cap the setting at 2.
+            ServerVersion version = connection.capabilities().serverVersion();
+            if (!version.atLeastMajor(12)) {
+                setParameter(connection, "extra_float_digits", version.atLeastMajor(9) ? "3" : "2");
+            }
         }
 
         String encoding = currentValue(connection, parameters, "client_encoding");
