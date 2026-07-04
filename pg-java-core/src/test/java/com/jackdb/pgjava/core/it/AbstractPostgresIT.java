@@ -1,6 +1,9 @@
 package com.jackdb.pgjava.core.it;
 
+import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnectionConfig;
+import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.ServerVersion;
 import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -57,5 +60,25 @@ public abstract class AbstractPostgresIT {
                 .sslMode(SslMode.DISABLE)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
+    }
+
+    /** Cached result of {@link #serverMajorVersion()}; 0 until first probed. */
+    private static volatile int serverMajor;
+
+    /**
+     * The container's PostgreSQL major version, probed once over an ordinary plaintext
+     * connection. Lets version-gated tests skip on older servers in the CI version matrix
+     * (for example multiranges, which need PG14+) instead of failing.
+     */
+    protected static int serverMajorVersion() {
+        int cached = serverMajor;
+        if (cached == 0) {
+            try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+                cached = ServerVersion.parse(c.parameters().get("server_version"))
+                        .major();
+            }
+            serverMajor = cached;
+        }
+        return cached;
     }
 }

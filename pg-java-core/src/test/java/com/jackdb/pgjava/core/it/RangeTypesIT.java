@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Timeout;
  * exclusive bounds, the canonicalized empty range, unbounded (infinite) sides, multi-segment
  * multiranges, and SQL NULL (ADR-0011, ADR-0003). Exercise is decode-only via literal SQL casts
  * because parameter binding of range and multirange values is not yet supported by the codec layer.
+ * Multirange tests skip (JUnit assumption) on pre-14 servers, where the types do not exist.
  */
 @Timeout(60)
 class RangeTypesIT extends AbstractPostgresIT {
@@ -54,6 +56,12 @@ class RangeTypesIT extends AbstractPostgresIT {
 
     private static PgMultirange<?> selectMultirange(String sql) {
         return (PgMultirange<?>) selectObject(sql);
+    }
+
+    /** Skips a multirange test when the server predates multirange types (PG14+). */
+    private static void assumeMultirangeServer() {
+        assumeTrue(
+                serverMajorVersion() >= 14, "multirange types need PostgreSQL 14+; server is " + serverMajorVersion());
     }
 
     @Test
@@ -113,6 +121,7 @@ class RangeTypesIT extends AbstractPostgresIT {
 
     @Test
     void int4multirange() {
+        assumeMultirangeServer();
         PgMultirange<?> multirange = selectMultirange("SELECT '{[1,5),[10,20)}'::int4multirange");
         assertEquals(2, multirange.size());
         assertEquals(new PgRange<>(1, true, 5, false), multirange.ranges().get(0));
