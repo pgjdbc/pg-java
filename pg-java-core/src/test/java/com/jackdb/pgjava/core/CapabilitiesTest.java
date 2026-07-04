@@ -28,6 +28,15 @@ class CapabilitiesTest {
     }
 
     @Test
+    void serverVersionAtLeastComparesMajorAndMinor() {
+        assertTrue(new ServerVersion(9, 4).atLeast(9, 4));
+        assertTrue(new ServerVersion(9, 6).atLeast(9, 4));
+        assertTrue(new ServerVersion(10, 0).atLeast(9, 4));
+        assertFalse(new ServerVersion(9, 3).atLeast(9, 4));
+        assertFalse(new ServerVersion(8, 4).atLeast(9, 4));
+    }
+
+    @Test
     void serverVersionRejectsGarbage() {
         assertThrows(PgConfigurationException.class, () -> ServerVersion.parse(""));
         assertThrows(PgConfigurationException.class, () -> ServerVersion.parse("not-a-version"));

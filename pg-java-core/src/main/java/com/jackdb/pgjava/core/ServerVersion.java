@@ -44,4 +44,9 @@ public record ServerVersion(int major, int minor) {
     public boolean atLeastMajor(int requiredMajor) {
         return major >= requiredMajor;
     }
+
+    /** Whether this version is at least {@code major.minor}; the minor only matters pre-10. */
+    public boolean atLeast(int requiredMajor, int requiredMinor) {
+        return major > requiredMajor || (major == requiredMajor && minor >= requiredMinor);
+    }
 }

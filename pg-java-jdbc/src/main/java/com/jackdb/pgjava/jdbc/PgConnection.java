@@ -69,9 +69,16 @@ public final class PgConnection implements Connection {
         return config;
     }
 
-    /** The configured batch array-rewriter (ADR-0014), or empty when disabled. */
+    /**
+     * The configured batch array-rewriter (ADR-0014), or empty when disabled. Also empty on
+     * servers older than 9.4: the rewritten form relies on multi-argument {@code unnest(...)},
+     * so batches there quietly keep the per-element loop instead of failing at execute.
+     */
     java.util.Optional<BatchArrayRewriter> batchArrayRewriter() {
-        return java.util.Optional.ofNullable(batchRewriter);
+        if (batchRewriter == null || !core.capabilities().serverVersion().atLeast(9, 4)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(batchRewriter);
     }
 
     void checkOpen() throws SQLException {
