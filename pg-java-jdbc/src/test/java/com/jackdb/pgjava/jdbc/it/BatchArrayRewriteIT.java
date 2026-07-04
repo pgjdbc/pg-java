@@ -34,6 +34,9 @@ class BatchArrayRewriteIT extends AbstractJdbcPostgresIT {
 
     @Test
     void rewrittenBatchInsertsAllRowsAsOneStatement() throws SQLException {
+        // The rewrite needs multi-argument unnest (9.4+); older servers fall back to the
+        // per-element loop, so the one-statement assertion below cannot hold there.
+        assumeServerAtLeast("the array batch rewrite (multi-argument unnest)", 9, 4);
         try (Connection c = connectWithRewrite();
                 Statement s = c.createStatement()) {
             s.execute("DROP TABLE IF EXISTS batch_rw");
@@ -43,8 +46,10 @@ class BatchArrayRewriteIT extends AbstractJdbcPostgresIT {
             s.execute("INSERT INTO batch_rw_stmts VALUES (0)");
             s.execute("CREATE OR REPLACE FUNCTION batch_rw_bump() RETURNS trigger LANGUAGE plpgsql AS "
                     + "$$ BEGIN UPDATE batch_rw_stmts SET n = n + 1; RETURN NULL; END; $$");
+            // EXECUTE PROCEDURE rather than EXECUTE FUNCTION: both are accepted on 11+, and
+            // only the former parses on older servers in the version matrix.
             s.execute("CREATE TRIGGER batch_rw_t AFTER INSERT ON batch_rw "
-                    + "FOR EACH STATEMENT EXECUTE FUNCTION batch_rw_bump()");
+                    + "FOR EACH STATEMENT EXECUTE PROCEDURE batch_rw_bump()");
 
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch_rw (id, name) VALUES (?, ?)")) {
                 for (int i = 1; i <= 5; i++) {

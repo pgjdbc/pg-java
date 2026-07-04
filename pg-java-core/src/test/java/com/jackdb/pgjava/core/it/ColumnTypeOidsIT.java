@@ -129,7 +129,9 @@ class ColumnTypeOidsIT extends AbstractPostgresIT {
 
     @Test
     void nullLiteralOid() {
-        // Modern PostgreSQL reports an untyped NULL literal as text (25), not unknown (705).
-        assertEquals(TEXT, meta("SELECT NULL").column(1).typeOid(), "untyped NULL literal");
+        // PG 10 started coercing untyped output columns to text (25); older servers report
+        // the raw unknown pseudo-type (705).
+        int expected = serverAtLeast(10, 0) ? TEXT : 705;
+        assertEquals(expected, meta("SELECT NULL").column(1).typeOid(), "untyped NULL literal");
     }
 }

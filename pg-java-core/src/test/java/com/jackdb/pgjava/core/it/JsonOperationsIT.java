@@ -30,6 +30,8 @@ class JsonOperationsIT extends AbstractPostgresIT {
 
     @BeforeAll
     static void open() {
+        // Every test here works on jsonb, so the whole class skips on pre-9.4 servers.
+        assumeServerAtLeast("jsonb", 9, 4);
         connection = PgConnections.connect(connectionConfig().build());
     }
 
@@ -83,6 +85,7 @@ class JsonOperationsIT extends AbstractPostgresIT {
 
     @Test
     void jsonbBuildObject() {
+        assumeServerAtLeast("jsonb_build_object", 9, 5);
         // jsonb canonical text uses a space after the colon; be tolerant with contains().
         String result = selectString("SELECT jsonb_build_object('x', 1, 'y', 'two')::text");
         assertTrue(result.contains("\"x\": 1"), "expected 'x' member, got: " + result);
@@ -91,6 +94,7 @@ class JsonOperationsIT extends AbstractPostgresIT {
 
     @Test
     void jsonbSet() {
+        assumeServerAtLeast("jsonb_set", 9, 5);
         String result = selectString("SELECT jsonb_set('{\"a\":1}'::jsonb, '{a}', '99')::text");
         assertTrue(result.contains("99"), "expected updated value, got: " + result);
     }
@@ -112,6 +116,7 @@ class JsonOperationsIT extends AbstractPostgresIT {
 
     @Test
     void jsonPathQuery() {
+        assumeServerAtLeast("SQL/JSON path queries", 12);
         assertEquals("2", selectString("SELECT jsonb_path_query_first('{\"a\":[1,2,3]}'::jsonb, '$.a[1]')::text"));
     }
 }

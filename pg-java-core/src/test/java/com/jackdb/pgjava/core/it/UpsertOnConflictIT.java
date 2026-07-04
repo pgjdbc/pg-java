@@ -30,6 +30,8 @@ class UpsertOnConflictIT extends AbstractPostgresIT {
 
     @BeforeAll
     static void open() {
+        // Every test here uses INSERT ... ON CONFLICT, so the whole class skips pre-9.5.
+        assumeServerAtLeast("INSERT ... ON CONFLICT", 9, 5);
         connection = PgConnections.connect(connectionConfig().build());
     }
 

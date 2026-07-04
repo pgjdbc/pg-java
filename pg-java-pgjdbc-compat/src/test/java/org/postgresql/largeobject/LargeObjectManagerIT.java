@@ -29,6 +29,8 @@ class LargeObjectManagerIT extends AbstractCompatPostgresIT {
 
     @Test
     void createWriteReadSeekSizeRoundTrip() throws Exception {
+        // The round-trip drives size64/seek64/tell64, whose fastpath functions are 9.3+.
+        assumeServerAtLeast("the 64-bit large-object functions", 9, 3);
         try (Connection conn = connect()) {
             conn.setAutoCommit(false);
             LargeObjectManager lom = manager(conn);

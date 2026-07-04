@@ -70,11 +70,17 @@ class OidMappingsIT extends AbstractPostgresIT {
 
     @Test
     void miscOids() {
-        assertEquals(2950, typeOid("SELECT gen_random_uuid()"), "uuid");
-        assertEquals(114, typeOid("SELECT '{}'::json"), "json");
-        assertEquals(3802, typeOid("SELECT '{}'::jsonb"), "jsonb");
+        // A literal cast rather than gen_random_uuid(): the OID mapping is what is under
+        // test, and the function only exists in core on PG 13+.
+        assertEquals(2950, typeOid("SELECT '123e4567-e89b-12d3-a456-426614174000'::uuid"), "uuid");
         assertEquals(869, typeOid("SELECT '192.168.0.1'::inet"), "inet");
         assertEquals(650, typeOid("SELECT '10/8'::cidr"), "cidr");
+        if (serverAtLeast(9, 2)) {
+            assertEquals(114, typeOid("SELECT '{}'::json"), "json");
+        }
+        if (serverAtLeast(9, 4)) {
+            assertEquals(3802, typeOid("SELECT '{}'::jsonb"), "jsonb");
+        }
     }
 
     @Test
@@ -85,6 +91,7 @@ class OidMappingsIT extends AbstractPostgresIT {
 
     @Test
     void rangeOids() {
+        assumeServerAtLeast("range types", 9, 2);
         assertEquals(3904, typeOid("SELECT '[1,2)'::int4range"), "int4range");
         assertEquals(3906, typeOid("SELECT 'empty'::numrange"), "numrange");
         assertEquals(3926, typeOid("SELECT '[1,2)'::int8range"), "int8range");

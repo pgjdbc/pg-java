@@ -33,6 +33,8 @@ class RangeTypesIT extends AbstractPostgresIT {
 
     @BeforeAll
     static void open() {
+        // Range types shipped in 9.2, so the whole class skips on older servers.
+        assumeServerAtLeast("range types", 9, 2);
         connection = PgConnections.connect(connectionConfig().build());
     }
 

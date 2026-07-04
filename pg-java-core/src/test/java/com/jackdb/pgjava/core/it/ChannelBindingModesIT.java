@@ -9,6 +9,7 @@ import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.SslConfig;
 import com.jackdb.pgjava.core.SslMode;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -28,6 +29,15 @@ import org.junit.jupiter.api.Timeout;
  */
 @Timeout(120)
 class ChannelBindingModesIT extends AbstractTlsPostgresIT {
+
+    /**
+     * Channel binding rides on SCRAM, which shipped in PG 10 (and pg_stat_ssl, which every
+     * positive case consults, in 9.5), so the whole class skips on older servers.
+     */
+    @BeforeAll
+    static void requireScram() {
+        assumeServerAtLeast("SCRAM authentication", 10);
+    }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
     private static boolean sessionIsEncrypted(CoreConnection connection) {
@@ -97,6 +107,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
 
     @Test
     void channelBindingRequireOverVerifyFull() {
+        assumeServerAtLeast("SCRAM channel binding (SCRAM-SHA-256-PLUS)", 11);
         // Channel binding must work on a fully certificate- and hostname-verified connection.
         try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_FULL)
@@ -110,6 +121,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
 
     @Test
     void channelBindingRequireOverVerifyCa() {
+        assumeServerAtLeast("SCRAM channel binding (SCRAM-SHA-256-PLUS)", 11);
         // Channel binding must work on a certificate-verified (but not hostname-verified) connection.
         try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)

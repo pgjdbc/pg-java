@@ -28,9 +28,7 @@ class ReturningColumnMetadataIT extends AbstractPostgresIT {
     @BeforeAll
     static void open() {
         connection = PgConnections.connect(connectionConfig().build());
-        connection
-                .execute("CREATE TEMP TABLE rm1 (id int GENERATED ALWAYS AS IDENTITY, name text)")
-                .close();
+        connection.execute("CREATE TEMP TABLE rm1 (id serial, name text)").close();
         connection.execute("CREATE TEMP TABLE rm2 (id int primary key, v text)").close();
         connection.execute("CREATE TEMP TABLE rm3 (a int, b text)").close();
         connection.execute("CREATE TEMP TABLE rm4 (id int)").close();

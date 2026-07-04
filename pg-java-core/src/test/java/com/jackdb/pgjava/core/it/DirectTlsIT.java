@@ -12,6 +12,7 @@ import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.SslConfig;
 import com.jackdb.pgjava.core.SslMode;
 import com.jackdb.pgjava.core.SslNegotiation;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -30,6 +31,15 @@ import org.junit.jupiter.api.Timeout;
  */
 @Timeout(120)
 class DirectTlsIT extends AbstractTlsPostgresIT {
+
+    /**
+     * The suite verifies encryption from the server's own {@code pg_stat_ssl} view (9.5+);
+     * on older servers the whole class skips rather than weakening the check.
+     */
+    @BeforeAll
+    static void requirePgStatSsl() {
+        assumeServerAtLeast("pg_stat_ssl", 9, 5);
+    }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
     private static boolean sessionIsEncrypted(CoreConnection connection) {

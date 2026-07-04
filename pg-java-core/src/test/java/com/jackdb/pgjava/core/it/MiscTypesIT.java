@@ -63,12 +63,14 @@ class MiscTypesIT extends AbstractPostgresIT {
 
     @Test
     void jsonDecodes() {
+        assumeServerAtLeast("json type", 9, 2);
         // json preserves the input text verbatim, including the space after the colon.
         assertEquals("{\"a\": 1}", selectAs("SELECT '{\"a\": 1}'::json", String.class));
     }
 
     @Test
     void jsonbNormalizes() {
+        assumeServerAtLeast("jsonb", 9, 4);
         // jsonb is canonicalized (keys reordered, normalized whitespace), so check contents.
         String result = selectAs("SELECT '{\"b\":2, \"a\":1}'::jsonb", String.class);
         assertTrue(result.contains("\"a\": 1"), "expected canonical 'a' key, got: " + result);
@@ -100,6 +102,8 @@ class MiscTypesIT extends AbstractPostgresIT {
     @Test
     void nullUuid() {
         assertNull(roundTrip("uuid", null, UUID.class));
-        assertNull(selectAs("SELECT NULL::json", String.class));
+        if (serverAtLeast(9, 2)) {
+            assertNull(selectAs("SELECT NULL::json", String.class));
+        }
     }
 }

@@ -49,9 +49,13 @@ class ReturningClauseIT extends AbstractPostgresIT {
         }
     }
 
-    /** Creates a fresh TEMP table with an always-generated identity id and a text name column. */
+    /**
+     * Creates a fresh TEMP table with a sequence-backed serial id and a text name column.
+     * serial rather than an identity column so the RETURNING coverage runs on pre-10 servers
+     * too; identity columns have their own suite ({@link GeneratedColumnsIT}).
+     */
     private static void createTable(String name) {
-        exec("CREATE TEMP TABLE " + name + " (id int GENERATED ALWAYS AS IDENTITY, name text)");
+        exec("CREATE TEMP TABLE " + name + " (id serial, name text)");
     }
 
     @Test
@@ -60,7 +64,7 @@ class ReturningClauseIT extends AbstractPostgresIT {
         try (PgResultStream rs = connection.execute("INSERT INTO ret1 (name) VALUES ('a') RETURNING id")) {
             assertTrue(rs.next(), "expected the returned row");
             int id = rs.currentRow().getInt(1);
-            assertTrue(id > 0, "identity id should be positive, was " + id);
+            assertTrue(id > 0, "serial id should be positive, was " + id);
             assertFalse(rs.next(), "only one row should be returned");
             ResultSummary s = rs.summary();
             assertEquals("INSERT", s.command());
@@ -78,7 +82,7 @@ class ReturningClauseIT extends AbstractPostgresIT {
         }
         assertEquals(3, ids.size(), "three rows were inserted");
         assertEquals(3, ids.stream().distinct().count(), "returned ids should be distinct");
-        // Identity values are assigned sequentially for a single multi-row INSERT.
+        // Serial values are assigned sequentially for a single multi-row INSERT.
         int first = ids.get(0);
         assertEquals(List.of(first, first + 1, first + 2), ids, "ids should be sequential");
     }

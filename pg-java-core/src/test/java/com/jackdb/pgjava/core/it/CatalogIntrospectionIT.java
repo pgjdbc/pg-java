@@ -8,6 +8,7 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
+import com.jackdb.pgjava.core.ServerVersion;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -130,7 +131,12 @@ class CatalogIntrospectionIT extends AbstractPostgresIT {
             String raw = rs.currentRow().getString(1);
             assertNotNull(raw, "server_version_num must not be null");
             int versionNum = Integer.parseInt(raw.trim());
-            assertTrue(versionNum >= 140000, "expected PG 14+ (>= 140000), got " + versionNum);
+            // The setting must agree with the version the driver derived at connect time,
+            // whatever server the matrix is running against.
+            assertEquals(
+                    serverMajorVersion(),
+                    ServerVersion.fromVersionNum(versionNum).major(),
+                    "server_version_num should agree with the probed server version, got " + versionNum);
         }
     }
 }

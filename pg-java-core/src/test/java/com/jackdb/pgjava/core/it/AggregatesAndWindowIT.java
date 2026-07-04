@@ -98,6 +98,7 @@ class AggregatesAndWindowIT extends AbstractPostgresIT {
 
     @Test
     void filterClause() {
+        assumeServerAtLeast("aggregate FILTER clause", 9, 4);
         try (PgResultStream rs =
                 connection.execute("SELECT count(*) FILTER (WHERE g % 2 = 0) FROM generate_series(1,10) g")) {
             assertTrue(rs.next(), "expected one row");

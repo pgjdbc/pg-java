@@ -17,6 +17,10 @@ import org.junit.jupiter.api.Test;
  * and INOUT arguments; OUT/INOUT values read back from the single output row, the j-th registered
  * OUT parameter mapping to the j-th result column. Functions live in {@code pg_temp}, so each test
  * connection cleans up after itself.
+ *
+ * <p>The SQL function bodies reference parameters positionally ({@code $n}, numbered across all
+ * declared parameters including OUT): by-name references only parse on 9.2+ servers, and the
+ * subject here is the CallableStatement machinery, not the function language.
  */
 class CallableStatementIT extends AbstractJdbcPostgresIT {
 
@@ -32,7 +36,7 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
             define(
                     conn,
                     "create function pg_temp.fn_multi(in a int, out twice int, out label text) "
-                            + "as $$ select a * 2, 'v' || a $$ language sql");
+                            + "as $$ select $1 * 2, 'v' || $1 $$ language sql");
             try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_multi(?, ?, ?)}")) {
                 call.setInt(1, 21);
                 call.registerOutParameter(2, Types.INTEGER);
@@ -51,7 +55,7 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
     @Test
     void inoutParameterSendsItsInputValue() throws Exception { // analysis-005 F1 end-to-end
         try (Connection conn = connect()) {
-            define(conn, "create function pg_temp.fn_double(inout x int) as $$ select x * 2 $$ language sql");
+            define(conn, "create function pg_temp.fn_double(inout x int) as $$ select $1 * 2 $$ language sql");
             try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_double(?)}")) {
                 call.setInt(1, 21);
                 call.registerOutParameter(1, Types.INTEGER);
@@ -67,7 +71,7 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
             define(
                     conn,
                     "create function pg_temp.fn_mix(in a int, inout b int, out c int) "
-                            + "as $$ select a + b, a * b $$ language sql");
+                            + "as $$ select $1 + $2, $1 * $2 $$ language sql");
             try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_mix(?, ?, ?)}")) {
                 call.setInt(1, 3);
                 call.setInt(2, 4);
@@ -83,7 +87,7 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
     @Test
     void returnValueFormBindsTheFirstParameterToTheResult() throws Exception {
         try (Connection conn = connect()) {
-            define(conn, "create function pg_temp.fn_inc(a int) returns int as $$ select a + 1 $$ language sql");
+            define(conn, "create function pg_temp.fn_inc(a int) returns int as $$ select $1 + 1 $$ language sql");
             try (CallableStatement call = conn.prepareCall("{? = call pg_temp.fn_inc(?)}")) {
                 call.registerOutParameter(1, Types.INTEGER);
                 call.setInt(2, 41);
@@ -109,7 +113,7 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
     @Test
     void reExecutionRebindsAndRereadsTheOutputRow() throws Exception {
         try (Connection conn = connect()) {
-            define(conn, "create function pg_temp.fn_neg(inout x int) as $$ select -x $$ language sql");
+            define(conn, "create function pg_temp.fn_neg(inout x int) as $$ select -$1 $$ language sql");
             try (CallableStatement call = conn.prepareCall("{call pg_temp.fn_neg(?)}")) {
                 call.registerOutParameter(1, Types.INTEGER);
                 call.setInt(1, 5);

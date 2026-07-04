@@ -122,6 +122,7 @@ class DateTimeFunctionsIT extends AbstractPostgresIT {
 
     @Test
     void makeDateAndInterval() {
+        assumeServerAtLeast("make_date", 9, 4);
         assertEquals(LocalDate.of(2021, 6, 15), selectAs("SELECT make_date(2021, 6, 15)", LocalDate.class));
     }
 }

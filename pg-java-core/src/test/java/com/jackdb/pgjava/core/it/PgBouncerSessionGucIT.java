@@ -93,7 +93,9 @@ class PgBouncerSessionGucIT extends AbstractPgBouncerIT {
             c.begin();
             try {
                 // A second, independent GUC exercised with the same pinned-transaction pattern.
-                c.execute("SET LOCAL search_path = 'pg_catalog, public'").close();
+                // The list is unquoted: quoting the whole thing as one string only parses as a
+                // schema list on newer servers, while the bare form works everywhere.
+                c.execute("SET LOCAL search_path = pg_catalog, public").close();
                 String searchPath = setting(c, "search_path");
                 assertTrue(searchPath.contains("pg_catalog"), "search_path should contain pg_catalog");
                 assertTrue(searchPath.contains("public"), "search_path should contain public");

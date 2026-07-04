@@ -53,6 +53,7 @@ class LargeObjectsIT extends AbstractPostgresIT {
 
     @Test
     void seek64AndTell64TrackPositionsExactly() { // analysis-005 F4
+        assumeServerAtLeast("lo_lseek64/lo_tell64", 9, 3);
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.begin();
             long oid = c.createLargeObject();

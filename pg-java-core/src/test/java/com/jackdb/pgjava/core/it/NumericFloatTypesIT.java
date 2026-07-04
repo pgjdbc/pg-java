@@ -95,7 +95,10 @@ class NumericFloatTypesIT extends AbstractPostgresIT {
     @Test
     void float8RoundTrips() {
         assertEquals(3.141592653589793d, roundTrip("float8", 3.141592653589793d, Double.class));
-        assertEquals(Double.MIN_VALUE, roundTrip("float8", Double.MIN_VALUE, Double.class));
+        if (serverAtLeast(9, 2)) {
+            // Double.MIN_VALUE is subnormal, which pre-9.2 float8in rejects as out of range.
+            assertEquals(Double.MIN_VALUE, roundTrip("float8", Double.MIN_VALUE, Double.class));
+        }
         assertEquals(Double.MAX_VALUE, roundTrip("float8", Double.MAX_VALUE, Double.class));
         assertEquals(-2.5d, roundTrip("float8", -2.5d, Double.class));
         assertEquals(0.0d, roundTrip("float8", 0.0d, Double.class));

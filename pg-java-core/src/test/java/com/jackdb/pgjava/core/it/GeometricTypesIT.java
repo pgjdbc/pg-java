@@ -86,6 +86,7 @@ class GeometricTypesIT extends AbstractPostgresIT {
 
     @Test
     void lineText() {
+        assumeServerAtLeast("the fully implemented line type", 9, 4);
         assertEquals("{1,-1,0}", text("SELECT '{1,-1,0}'::line"));
     }
 }

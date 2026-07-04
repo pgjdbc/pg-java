@@ -101,6 +101,7 @@ class MathFunctionsIT extends AbstractPostgresIT {
 
     @Test
     void gcdLcm() {
+        assumeServerAtLeast("gcd/lcm", 13);
         assertEquals(6, intval("SELECT gcd(12, 18)"));
         assertEquals(12, intval("SELECT lcm(4, 6)"));
     }
