@@ -1219,15 +1219,16 @@ milestone in the plan.
     `CoreConnection.onQueryComplete` (the return-to-idle point). Distinct from N1.12 F7 (the
     per-value pre-read cap). (unit: `FrameReaderTest.shrinksOversizedBufferWhenIdle` +
     pending-bytes/small-buffer guards; `PgWriteBufferTest.resetShrinksOversizedBuffer`)
-  - [ ] **A7-F8** (Low test-reliability + possible hidden product race):
-    `PgConnectionsTest.loginTimeoutFiresWhenAuthStalls` (`:221`) leaks a thread-interrupt
-    flag under full-suite runs (failed 3/5 in the auditor's environment, passed in
-    isolation; may be environmental -- the audit substituted JUnit 5.9.1 for the project's
-    5.10+). Root cause not isolated. Triage under the real Maven build (rerun ~20x /
-    `-Dsurefire.rerunFailingTestsCount`); if real, audit `PgConnections.connectSingle`
-    (`PgConnections.java:96-109`) -- its `catch (RuntimeException e)` does not cover `Error`,
-    so a non-RuntimeException escaping `openHandshake` skips `finish()` and leaves a live
-    login timer that later interrupts the caller.
+  - [x] **A7-F8** (Low test-reliability + possible hidden product race):
+    `PgConnectionsTest.loginTimeoutFiresWhenAuthStalls` leaked a thread-interrupt flag under
+    full-suite runs in the auditor's environment (passed in isolation; likely environmental --
+    the audit substituted JUnit 5.9.1 for the project's 5.10+ on a slow sandbox, and the suite
+    is green here under the real build). The audit's identified real-race half is RESOLVED:
+    `PgConnections.connectSingle` caught only `RuntimeException`, so an `Error` escaping the
+    handshake skipped `deadline.finish()` and left the login timer armed to interrupt a thread
+    that had moved on. `connectSingle` now disarms the deadline in a `finally` on every
+    non-RuntimeException exit. (unit: `PgConnectionsTest.handshakeErrorDisarmsTheLoginTimer`,
+    which injects an `Error` during auth and asserts no interrupt fires past the loginTimeout)
   - [x] **A7-F9** (Low): `PgResultSet` date text-fallback truncated BC eras and 5-digit
     years -- `t.substring(0, Math.min(10, t.length()))` then `LocalDate.parse` silently
     turned `"0100-01-01 BC"` into AD `0100-01-01` and threw on `"10000-01-01"`. Only

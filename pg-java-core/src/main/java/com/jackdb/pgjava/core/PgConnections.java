@@ -91,22 +91,35 @@ public final class PgConnections {
     private static CoreConnection connectSingle(
             HostAndPort host, PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
         LoginDeadline deadline = LoginDeadline.start(config.loginTimeout());
-        CoreConnection connection;
+        boolean disarmed = false;
         try {
-            connection = openHandshake(host, config, authenticator, listener, deadline);
-        } catch (RuntimeException e) {
-            if (deadline != null && deadline.finish()) {
-                throw loginTimedOut(host, config.loginTimeout(), e);
+            CoreConnection connection;
+            try {
+                connection = openHandshake(host, config, authenticator, listener, deadline);
+            } catch (RuntimeException e) {
+                disarmed = true;
+                if (deadline != null && deadline.finish()) {
+                    throw loginTimedOut(host, config.loginTimeout(), e);
+                }
+                throw e;
             }
-            throw e;
+            // Succeeded, but the deadline may have fired in the window before we cancel it; in that
+            // race the transport was closed under us, so discard the (now broken) connection.
+            disarmed = true;
+            if (deadline != null && deadline.finish()) {
+                connection.close();
+                throw loginTimedOut(host, config.loginTimeout(), null);
+            }
+            return connection;
+        } finally {
+            // Backstop: if the handshake threw something other than a RuntimeException (an Error, e.g.
+            // an assertion or a StackOverflowError from a codec), neither branch above ran finish(),
+            // so the login timer would stay armed and later interrupt a thread that has moved on to
+            // unrelated work (A7-F8). Disarm it here on every non-RuntimeException exit.
+            if (!disarmed && deadline != null) {
+                deadline.finish();
+            }
         }
-        // Succeeded, but the deadline may have fired in the window before we cancel it; in that
-        // race the transport was closed under us, so discard the (now broken) connection.
-        if (deadline != null && deadline.finish()) {
-            connection.close();
-            throw loginTimedOut(host, config.loginTimeout(), null);
-        }
-        return connection;
     }
 
     private static CoreConnection openHandshake(
