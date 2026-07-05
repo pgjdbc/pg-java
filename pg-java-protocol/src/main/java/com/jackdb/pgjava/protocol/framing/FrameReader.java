@@ -35,6 +35,12 @@ public final class FrameReader {
 
     private static final int DEFAULT_CAPACITY = 8192;
 
+    /** Capacity above which a fully-consumed buffer is released back down (ADR-0008, A7-F7). */
+    private static final int SHRINK_THRESHOLD = 1 << 20;
+
+    /** Capacity a shrunk buffer is reset to: room for one bulk read plus a partial frame. */
+    private static final int SHRINK_TO_CAPACITY = 64 * 1024;
+
     /**
      * Minimum writable window guaranteed before a {@link #fillFrom} read, so a single socket read
      * can pull a large chunk in one syscall rather than one read per {@code DEFAULT_CAPACITY}. Sized
@@ -113,6 +119,25 @@ public final class FrameReader {
     /** Number of buffered bytes not yet consumed by a frame. */
     public int available() {
         return end - start;
+    }
+
+    /** The current accumulation-buffer capacity in bytes (for tests and diagnostics). */
+    public int capacity() {
+        return buf.length;
+    }
+
+    /**
+     * Releases an oversized accumulation buffer once it is fully consumed, so a single large message
+     * does not pin its capacity for the connection's lifetime (ADR-0008, A7-F7). A no-op unless the
+     * buffer is empty (no partially-read frame pending) and has grown past {@link #SHRINK_THRESHOLD};
+     * call when the connection returns to idle (after ReadyForQuery).
+     */
+    public void shrinkIfIdle() {
+        if (start == end && buf.length > SHRINK_THRESHOLD) {
+            buf = new byte[SHRINK_TO_CAPACITY];
+            start = 0;
+            end = 0;
+        }
     }
 
     /** Pulls the next complete typed frame, or {@code null} if more bytes are needed. */

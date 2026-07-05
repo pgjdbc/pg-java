@@ -889,6 +889,8 @@ public final class CoreConnection implements PgConnection {
             // The transaction ended; any autosave savepoint is gone with it.
             this.autosaveActive = false;
         }
+        // Back to idle: release the inbound framing buffer if a large row grew it (A7-F7).
+        channel.shrinkReadBuffer();
     }
 
     /** The result stream calls this when the connection failed irrecoverably (socket/protocol). */

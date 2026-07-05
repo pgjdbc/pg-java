@@ -21,6 +21,12 @@ public final class PgWriteBuffer {
     /** Default initial capacity; large enough for most startup and query messages. */
     public static final int DEFAULT_INITIAL_CAPACITY = 256;
 
+    /** Capacity above which {@link #reset()} releases the oversized buffer instead of keeping it. */
+    private static final int SHRINK_THRESHOLD = 1 << 20;
+
+    /** Capacity a shrunk buffer is reset to; comfortably above most frontend messages. */
+    private static final int SHRINK_TO_CAPACITY = 64 * 1024;
+
     private byte[] array;
     private int length;
 
@@ -41,9 +47,22 @@ public final class PgWriteBuffer {
         return length;
     }
 
-    /** Discards all written bytes so the buffer can be reused; capacity is retained. */
+    /** The current backing-array capacity in bytes (for tests and diagnostics). */
+    public int capacity() {
+        return array.length;
+    }
+
+    /**
+     * Discards all written bytes so the buffer can be reused. Capacity is retained for reuse, except
+     * that a buffer grown past {@link #SHRINK_THRESHOLD} by one large message (e.g. a big Bind or COPY
+     * chunk) is released back down so it does not pin its capacity for the connection's life (ADR-0008,
+     * A7-F7). The drained bytes must already be consumed (the {@link #drainTo} contract).
+     */
     public void reset() {
         length = 0;
+        if (array.length > SHRINK_THRESHOLD) {
+            array = new byte[SHRINK_TO_CAPACITY];
+        }
     }
 
     public PgWriteBuffer writeByte(int b) {

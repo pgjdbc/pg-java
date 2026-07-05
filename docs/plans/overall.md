@@ -267,12 +267,12 @@ rs.close();   // or auto-closed when fully drained
   by the message cap). This is fail-fast policy, not the pre-read allocation guard
   the wording above implies. To make it a true pre-read guard, per-value length
   enforcement must move into `DataRow` decode. Tracked in N1.12/F7.
-- **Status note (analysis-007, F7):** the "big transient allocations are released
-  promptly" clause is **not honored** -- the read buffer (`FrameReader.ensureWritable`)
-  grows and never shrinks, and `PgWriteBuffer.reset()` keeps capacity, so a single large
-  message pins up to its size (bounded only by the message cap, default 1 GiB) per
-  connection for the connection's lifetime. A shrink-on-idle policy is needed. Tracked in
-  N1.13/A7-F7 (candidate to fold into N5.7).
+- **Status note (analysis-007, F7 -- RESOLVED):** the "big transient allocations are
+  released promptly" clause now holds. A shrink-on-idle policy releases both per-connection
+  buffers once a large message is drained: `PgWriteBuffer.reset()` drops a buffer grown past
+  1 MiB back to 64 KiB, and `FrameReader.shrinkIfIdle()` does the same for the inbound buffer
+  when fully consumed, called from `CoreConnection.onQueryComplete` via
+  `WireChannel.shrinkReadBuffer()`. Fixed in N1.13/A7-F7.
 
 ### ADR-0009: TLS and transport security
 
@@ -1207,15 +1207,18 @@ milestone in the plan.
     overrides (the bounded `isValid` probe, the listener poll tick) restore that field instead
     of the immutable config default. (unit:
     `CoreConnectionNetworkTimeoutTest.isValidPreservesLiveNetworkTimeout`)
-  - [ ] **A7-F7** (Low-Medium): read/write buffers never shrink --
-    `FrameReader.ensureWritable` (`FrameReader.java:169`) grows and never releases, and
-    `PgWriteBuffer.reset()` (`PgWriteBuffer.java:45`) zeroes length but keeps capacity. One
-    512 MB row (under the 1 GiB default cap) permanently pins a >=512 MB `byte[]` per
-    connection; a 50-connection pool that ever sees such rows retains ~25 GB, violating
-    ADR-0008's "big transient allocations are released promptly." Fix: shrink-on-idle
-    (reallocate down when capacity exceeds a high-water threshold and the buffer is empty,
-    e.g. at ReadyForQuery or in `PullResultStream.completeAndRelease`). Distinct from N1.12
-    F7 (the per-value pre-read cap). Candidate to fold into N5.7.
+  - [x] **A7-F7** (Low-Medium): read/write buffers never shrank --
+    `FrameReader.ensureWritable` grew and never released, and `PgWriteBuffer.reset()` zeroed
+    length but kept capacity. One 512 MB row (under the 1 GiB default cap) permanently pinned
+    a >=512 MB `byte[]` per connection; a 50-connection pool that ever saw such rows retained
+    ~25 GB, violating ADR-0008's "big transient allocations are released promptly." RESOLVED
+    with shrink-on-idle: `PgWriteBuffer.reset()` releases a buffer grown past 1 MiB back to
+    64 KiB (the drained-bytes contract makes this safe), and `FrameReader.shrinkIfIdle()`
+    does the same for the inbound buffer when it is fully consumed -- wired through
+    `ProtocolDecoder`/`WireChannel.shrinkReadBuffer()` and called from
+    `CoreConnection.onQueryComplete` (the return-to-idle point). Distinct from N1.12 F7 (the
+    per-value pre-read cap). (unit: `FrameReaderTest.shrinksOversizedBufferWhenIdle` +
+    pending-bytes/small-buffer guards; `PgWriteBufferTest.resetShrinksOversizedBuffer`)
   - [ ] **A7-F8** (Low test-reliability + possible hidden product race):
     `PgConnectionsTest.loginTimeoutFiresWhenAuthStalls` (`:221`) leaks a thread-interrupt
     flag under full-suite runs (failed 3/5 in the auditor's environment, passed in

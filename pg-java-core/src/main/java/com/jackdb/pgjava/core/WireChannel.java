@@ -59,6 +59,14 @@ public final class WireChannel implements AutoCloseable {
         return transport;
     }
 
+    /**
+     * Releases the inbound framing buffer if a large message grew it, called when the connection
+     * returns to idle so one big row does not pin memory for the connection's life (A7-F7).
+     */
+    public void shrinkReadBuffer() {
+        decoder.shrinkIfIdle();
+    }
+
     /** Whether this connection is running over TLS. */
     public boolean isTls() {
         return transport instanceof TlsTransport;

@@ -79,6 +79,11 @@ public final class ProtocolDecoder {
         return frame == null ? null : decode(frame);
     }
 
+    /** Releases an oversized framing buffer once idle; see {@link FrameReader#shrinkIfIdle()}. */
+    public void shrinkIfIdle() {
+        frameReader.shrinkIfIdle();
+    }
+
     /** Dispatches a single framed backend message to its decoder by type byte. */
     public static BackendMessage decode(Frame frame) {
         PgReadBuffer payload = frame.payloadReader();
