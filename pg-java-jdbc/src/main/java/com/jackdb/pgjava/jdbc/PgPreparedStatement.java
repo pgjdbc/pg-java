@@ -373,8 +373,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         }
     }
 
-    /** Interprets a value as a SQL boolean: Boolean as-is, a Number's != 0, or textual t/true/1/y/yes. */
-    private static boolean toBoolean(Object x) {
+    /**
+     * Interprets a value as a SQL boolean: a {@code Boolean} as-is, a {@code Number}'s {@code != 0}, or
+     * an explicit textual token. Unrecognized text throws rather than silently binding {@code false}
+     * (N1.12 F3): the accepted tokens mirror PostgreSQL's boolean input (t/true/1/y/yes/on and
+     * f/false/0/n/no/off), case-insensitive.
+     */
+    static boolean toBoolean(Object x) throws SQLException {
         if (x instanceof Boolean b) {
             return b;
         }
@@ -382,11 +387,23 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             return n.doubleValue() != 0;
         }
         String s = x.toString().trim();
-        return s.equalsIgnoreCase("t")
+        if (s.equalsIgnoreCase("t")
                 || s.equalsIgnoreCase("true")
                 || s.equals("1")
                 || s.equalsIgnoreCase("y")
-                || s.equalsIgnoreCase("yes");
+                || s.equalsIgnoreCase("yes")
+                || s.equalsIgnoreCase("on")) {
+            return true;
+        }
+        if (s.equalsIgnoreCase("f")
+                || s.equalsIgnoreCase("false")
+                || s.equals("0")
+                || s.equalsIgnoreCase("n")
+                || s.equalsIgnoreCase("no")
+                || s.equalsIgnoreCase("off")) {
+            return false;
+        }
+        throw new SQLException("cannot convert string \"" + s + "\" to a SQL boolean");
     }
 
     @Override

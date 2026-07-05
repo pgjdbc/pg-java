@@ -1126,9 +1126,11 @@ milestone in the plan.
     line/block comments, so `RETURNING` lands inside a `-- comment` and keys come back empty.
     Add a lexer-based end-of-first-statement locator that inserts before trailing comments
     and a real `;`.
-  - [ ] **F3** (Medium): `setObject(..., Types.BOOLEAN)` silently maps unrecognized strings to
-    `false`. Accept explicit true/false token sets (t/true/1/y/yes/on, f/false/0/n/no/off) and
-    throw `SQLException` on anything else; add unit + real-server tests for invalid strings.
+  - [x] **F3** (Medium): `setObject(..., Types.BOOLEAN)` silently maps unrecognized strings to
+    `false`. RESOLVED: `toBoolean` now accepts the explicit token sets (t/true/1/y/yes/on,
+    f/false/0/n/no/off, case-insensitive, mirroring PostgreSQL boolean input) and throws
+    `SQLException` on anything else, instead of defaulting unknown text to `false`. (unit:
+    `PgPreparedStatementBooleanTest`)
   - [x] **F4** (Medium): `setUnicodeStream`/`setNCharacterStream`/`setNClob` ignore their
     declared length and read the entire stream/reader. RESOLVED: `setUnicodeStream(_,_,int)`
     now reads via `readN(x, length)`, and `setNCharacterStream(_,_,long)` /
