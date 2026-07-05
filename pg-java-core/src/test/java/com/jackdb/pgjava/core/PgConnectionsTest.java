@@ -247,8 +247,7 @@ class PgConnectionsTest {
             };
 
             assertThrows(
-                    AssertionError.class,
-                    () -> PgConnections.connect(config, throwsError, PgConnectionListener.NO_OP));
+                    AssertionError.class, () -> PgConnections.connect(config, throwsError, PgConnectionListener.NO_OP));
 
             // Wait well past the 200ms loginTimeout: a still-armed deadline would interrupt us here.
             boolean interrupted;

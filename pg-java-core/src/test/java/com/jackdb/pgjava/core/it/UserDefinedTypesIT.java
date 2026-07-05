@@ -108,8 +108,7 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS pt_arr CASCADE").close();
             c.execute("CREATE TYPE pt_arr AS (x int4, y int4)").close();
-            Object decoded =
-                    resolveAndSelect(c, "pt_arr[]", "SELECT ARRAY[ROW(1,2)::pt_arr, ROW(3,4)::pt_arr]");
+            Object decoded = resolveAndSelect(c, "pt_arr[]", "SELECT ARRAY[ROW(1,2)::pt_arr, ROW(3,4)::pt_arr]");
             assertEquals(List.of(List.of(1, 2), List.of(3, 4)), decoded);
         }
     }

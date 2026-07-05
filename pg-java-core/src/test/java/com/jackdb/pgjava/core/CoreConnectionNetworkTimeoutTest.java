@@ -75,8 +75,8 @@ class CoreConnectionNetworkTimeoutTest {
     }
 
     private static MockServer livenessServer() {
-        MockServer server =
-                new MockServer().onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        MockServer server = new MockServer()
+                .onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
         return server.onMessage((s, f) -> s.send(
                 BackendWire.rowDescription("c"),
                 BackendWire.dataRow("1"),

@@ -288,7 +288,10 @@ public final class CoreConnection implements PgConnection {
      */
     private String cacheKey(String sql, int[] parameterOids) {
         StringBuilder key = new StringBuilder(sql.length() + 32);
-        key.append(sql).append('\0').append(runtimeParameters.getOrDefault("search_path", "")).append('\0');
+        key.append(sql)
+                .append('\0')
+                .append(runtimeParameters.getOrDefault("search_path", ""))
+                .append('\0');
         for (int oid : parameterOids) {
             key.append(oid).append(',');
         }

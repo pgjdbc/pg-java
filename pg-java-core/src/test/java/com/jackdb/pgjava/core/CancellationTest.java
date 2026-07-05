@@ -79,7 +79,8 @@ class CancellationTest {
             // CancelRequest (A7-F5); a declined negotiation fails closed rather than sending in the clear.
             assertThrows(
                     PgTlsException.class,
-                    () -> Cancellation.cancel(connectedHost, config, new BackendKeyData(7, new byte[] {1, 2, 3, 4}), true));
+                    () -> Cancellation.cancel(
+                            connectedHost, config, new BackendKeyData(7, new byte[] {1, 2, 3, 4}), true));
 
             assertTrue(latch.await(5, TimeUnit.SECONDS), "the TLS cancel never contacted the server");
             assertEquals(
