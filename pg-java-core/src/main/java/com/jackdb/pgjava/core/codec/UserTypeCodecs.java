@@ -31,6 +31,15 @@ public final class UserTypeCodecs {
         return new CompositeCodec(oid, fieldNames, fieldCodecs);
     }
 
+    /**
+     * An array codec over a resolved element codec, for user-defined element types whose array is not
+     * globally registered (enum[]/composite[]/domain[], C10.8). Decodes the server array text format
+     * into nested {@code List}s using the element codec.
+     */
+    public static Codec<?> arrayCodec(int oid, Codec<?> element) {
+        return new ArrayCodecs.ArrayCodec(oid, element);
+    }
+
     static final class EnumCodec extends AbstractCodec<String> {
         EnumCodec(int oid) {
             super(String.class, oid);

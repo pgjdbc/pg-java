@@ -53,9 +53,18 @@ final class TypeCache {
 
     private void queryAndRegister(int oid) {
         String[] type = queryRow(
-                "SELECT typtype, typbasetype, typrelid FROM pg_type WHERE oid = " + Integer.toUnsignedString(oid), 3);
+                "SELECT typtype, typbasetype, typrelid, typelem, typcategory FROM pg_type WHERE oid = "
+                        + Integer.toUnsignedString(oid),
+                5);
         if (type == null) {
             return; // unknown OID: leave the text/raw fallback in place
+        }
+        // An array of a user-defined element type (typcategory 'A') is a base type ('b'), so it must be
+        // handled before the typtype switch: resolve the element codec and register an array codec over
+        // it so enum[]/composite[]/domain[] decode instead of falling back to the raw literal (C10.8).
+        if ("A".equals(type[4])) {
+            registerArray(oid, parseOid(type[3]));
+            return;
         }
         switch (type[0]) {
             case "e" -> register(oid, UserTypeCodecs.enumCodec(oid));
@@ -68,6 +77,17 @@ final class TypeCache {
             default -> {
                 // a plain base type with no specific codec keeps the text/raw fallback
             }
+        }
+    }
+
+    /** Registers an array codec over the resolved element codec; no-op if the element has no codec. */
+    private void registerArray(int oid, int elementOid) {
+        if (elementOid == 0) {
+            return;
+        }
+        Codec<?> element = resolve(elementOid);
+        if (element != null) {
+            register(oid, UserTypeCodecs.arrayCodec(oid, element));
         }
     }
 

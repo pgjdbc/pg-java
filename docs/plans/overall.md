@@ -338,13 +338,13 @@ rs.close();   // or auto-closed when fully drained
   composite arrays.
 - **Type-cache invalidation** after DDL and `search_path` changes; the cache is
   per-connection/per-database (user OIDs are not global).
-- **Status note (analysis-007, F3/F4):** two clauses above are not yet met. (F3) User-type
-  ARRAY decode is missing -- `TypeCache.queryAndRegister` handles typtype e/d/c but not an
-  array type (typtype 'b'/typcategory 'A'), so `enum[]`/`composite[]`/`domain[]` fall back
-  to raw text; C10.8 overstates. (F4) There is **no DDL invalidation**: the type cache is
+- **Status note (analysis-007, F3/F4):** (F3, RESOLVED) user-type ARRAY decode
+  (`enum[]`/`composite[]`/`domain[]`) now works -- `TypeCache.queryAndRegister` detects
+  typcategory 'A' and registers an array codec over the resolved element codec
+  (N1.13/A7-F3). (F4, OPEN) there is still **no DDL invalidation**: the type cache is
   cleared only by `CoreConnection.reset()`, so an `ALTER TYPE` under a stable OID leaves a
   stale codec; the "invalidation after DDL" clause and the `TypeCache` javadoc promise more
-  than the code delivers. Tracked in N1.13/A7-F3 and A7-F4.
+  than the code delivers. Tracked in N1.13/A7-F4.
 
 ### ADR-0012: Prepared statement and query-mode policy
 
@@ -669,11 +669,12 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
 - [x] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
   bounds, multi-dim). (post-MVP) (epic) (unit + it)
-  Correction (analysis-007, F3): built-in arrays decode (int4[]/text[] incl. nulls and
-  multi-dim), but **user-defined element arrays do NOT** -- `TypeCache.queryAndRegister`
-  handles typtype e/d/c only, so `enum[]`/`composite[]`/`domain[]` return the raw literal
-  as text and JDBC `getArray` yields no elements. The "incl. enum/composite/domain arrays"
-  claim is overstated until N1.13/A7-F3 lands.
+  Correction (analysis-007, F3 -- RESOLVED): built-in arrays always decoded, but
+  user-defined element arrays did not -- `TypeCache.queryAndRegister` handled typtype e/d/c
+  only, so `enum[]`/`composite[]`/`domain[]` returned the raw literal as text. Fixed in
+  N1.13/A7-F3: `queryAndRegister` detects typcategory 'A', resolves the element codec, and
+  registers an array codec over it (`UserTypeCodecs.arrayCodec`), so the claim now holds.
+  (unit: `UserTypeCodecsTest`; it: `UserDefinedTypesIT`)
 - [x] **C10.9** Per-database type cache (enums/domains/composites) with
   invalidation on DDL/`search_path` change. (post-MVP) (epic) (unit + it)
   Correction (analysis-007, F4): the cache resolves enums/domains/composites, but
@@ -1160,14 +1161,18 @@ milestone in the plan.
     SQL + search_path key, so the same SQL text with different Java parameter types resolves
     to distinct server statements. (unit:
     `StatementCacheParameterTypeTest.differentParameterTypesReprepareUnderDistinctKeys`)
-  - [ ] **A7-F3** (Medium, live): user-defined ARRAY types (enum[]/composite[]/domain[])
-    never decode -- `TypeCache.queryAndRegister` (`TypeCache.java:60-71`) switches on
-    typtype e/d/c only, so an array type (typtype 'b', typcategory 'A') falls into the raw
-    text fallback. `SELECT ARRAY['sad','ok']::mood[]` returns the literal `{sad,ok}` as a
-    String and JDBC `getArray` yields no elements, contradicting C10.8's `[x]`. Fix: also
-    select `typelem`/`typcategory`, and when typcategory is 'A' register an array codec
-    parameterized by the element codec (the built-in array machinery already exists).
-    Reopen/annotate C10.8.
+  - [x] **A7-F3** (Medium, live): user-defined ARRAY types (enum[]/composite[]/domain[])
+    never decode -- `TypeCache.queryAndRegister` (`TypeCache.java:60-71`) switched on typtype
+    e/d/c only, so an array type (typtype 'b', typcategory 'A') fell into the raw text
+    fallback. `SELECT ARRAY['sad','ok']::mood[]` returned the literal `{sad,ok}` as a String
+    and JDBC `getArray` yielded no elements, contradicting C10.8's `[x]`. RESOLVED:
+    `queryAndRegister` now also selects `typelem`/`typcategory`, and when typcategory is 'A'
+    it resolves the element codec and registers an array codec over it via the new
+    `UserTypeCodecs.arrayCodec(oid, element)` (reusing the built-in `ArrayCodec`). The
+    element resolves through the same recursion, so enum[]/composite[]/domain[] all decode.
+    (unit: `UserTypeCodecsTest.arrayDecodesUserEnumElements` /
+    `arrayDecodesUserCompositeElementsWithNulls`; it: `UserDefinedTypesIT`
+    `userDefinedEnumArrayDecodes` / `userDefinedCompositeArrayDecodes`)
   - [ ] **A7-F4** (Medium-Low; absence CONFIRMED, stale-decode consequence PLAUSIBLE): the
     type cache has no DDL invalidation despite ADR-0011 and its own javadoc
     (`TypeCache.java:20-22`) -- `clear()` is reachable only from `CoreConnection.reset()`
