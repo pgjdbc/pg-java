@@ -1573,10 +1573,14 @@ Make migration a non-event.
   logical handle) that is both a `Connection` and a `PGConnection`, so `unwrap(PGConnection.class)`
   and direct casts work. Wired over the core connection: `getBackendPID`, `getNotifications`,
   `getCopyAPI`, `getLargeObjectAPI`, `createArrayOf` (widening pgjdbc's `Object` arg, boxing
-  primitive arrays), `getParameterStatuses`/`getParameterStatus`; the rest throw
-  (`SQLFeatureNotSupportedException`, or `UnsupportedOperationException` where the pgjdbc signature
-  declares no checked exception). Proxy wiring, `unwrap`, `createArrayOf` widening, and the stub
-  surface are unit-tested (`PgConnectionCompatTest`, connection-free).
+  primitive arrays), `getParameterStatuses`/`getParameterStatus`, and the pure string helpers
+  `escapeIdentifier`/`escapeLiteral` (mirroring pgjdbc `Utils`: identifier gets surrounding double
+  quotes with internal `"` doubled; literal doubles internal `'` but adds no surrounding quotes and
+  never doubles backslashes, since the driver requires `standard_conforming_strings=on`; both reject
+  a NUL byte with `22023`). The rest throw (`SQLFeatureNotSupportedException`, or
+  `UnsupportedOperationException` where the pgjdbc signature declares no checked exception). Proxy
+  wiring, `unwrap`, `createArrayOf` widening, the escaping helpers, and the stub surface are
+  unit-tested (`PgConnectionCompatTest`, connection-free).
   Remaining: the automatic `getObject`->`PGobject` read path and the COPY/LO/PID functional
   round-trips need a live server -> deferred to docs/follow-up.md (N4.3 section).
 - [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the

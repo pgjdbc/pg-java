@@ -89,8 +89,6 @@ class PgConnectionCompatTest {
     void checkedStubsThrowFeatureNotSupported() {
         PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
 
-        assertThrows(SQLFeatureNotSupportedException.class, () -> pg.escapeLiteral("x"));
-        assertThrows(SQLFeatureNotSupportedException.class, () -> pg.escapeIdentifier("x"));
         assertThrows(SQLFeatureNotSupportedException.class, () -> pg.setDefaultFetchSize(10));
         assertThrows(SQLFeatureNotSupportedException.class, pg::cancelQuery);
     }

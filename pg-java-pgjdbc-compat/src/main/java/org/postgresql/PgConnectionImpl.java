@@ -15,6 +15,7 @@ import org.postgresql.copy.CopyManager;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.util.PGobject;
 import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
 
 /**
  * The concrete {@link PGConnection} vendor view over a pg-java connection (N4.3). Installed by the
@@ -140,7 +141,8 @@ final class PgConnectionImpl implements PGConnection {
         throw new SQLException("createArrayOf elements must be an array");
     }
 
-    // -- Declared for pgjdbc source compatibility; not yet supported. --------------------------
+    // -- pgjdbc source-compat surface: escapeIdentifier/escapeLiteral are wired below; the rest
+    // throw until the corresponding core knob exists. ------------------------------------------
 
     @Override
     @Deprecated
@@ -175,12 +177,43 @@ final class PgConnectionImpl implements PGConnection {
 
     @Override
     public String escapeIdentifier(String identifier) throws SQLException {
-        throw new SQLFeatureNotSupportedException("escapeIdentifier" + UNSUPPORTED_SUFFIX);
+        // Mirrors pgjdbc org.postgresql.core.Utils.escapeIdentifier: wrap in double quotes and
+        // double any internal double quote; a NUL byte cannot appear in an identifier.
+        StringBuilder out = new StringBuilder(2 + identifier.length() + identifier.length() / 8);
+        out.append('"');
+        for (int i = 0; i < identifier.length(); i++) {
+            char ch = identifier.charAt(i);
+            if (ch == '\0') {
+                throw new PSQLException("Zero bytes may not occur in identifiers.", PSQLState.INVALID_PARAMETER_VALUE);
+            }
+            if (ch == '"') {
+                out.append('"');
+            }
+            out.append(ch);
+        }
+        out.append('"');
+        return out.toString();
     }
 
     @Override
     public String escapeLiteral(String literal) throws SQLException {
-        throw new SQLFeatureNotSupportedException("escapeLiteral" + UNSUPPORTED_SUFFIX);
+        // Mirrors pgjdbc org.postgresql.core.Utils.escapeLiteral: double any single quote; a NUL byte
+        // cannot appear. This driver requires standard_conforming_strings=on (SessionBootstrap refuses
+        // to connect otherwise), so backslashes are never special and are not doubled. Note pgjdbc
+        // does NOT add surrounding quotes here -- the caller supplies them.
+        StringBuilder out = new StringBuilder(literal.length() + literal.length() / 8);
+        for (int i = 0; i < literal.length(); i++) {
+            char ch = literal.charAt(i);
+            if (ch == '\0') {
+                throw new PSQLException(
+                        "Zero bytes may not occur in string parameters.", PSQLState.INVALID_PARAMETER_VALUE);
+            }
+            if (ch == '\'') {
+                out.append('\'');
+            }
+            out.append(ch);
+        }
+        return out.toString();
     }
 
     @Override

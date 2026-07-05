@@ -16,8 +16,9 @@ import org.postgresql.util.PGobject;
  *
  * <p>Supported today: {@link #getBackendPID()}, {@link #getCopyAPI()},
  * {@link #getLargeObjectAPI()}, {@link #getNotifications()} / {@link #getNotifications(int)},
- * {@link #createArrayOf(String, Object)}, {@link #getParameterStatuses()} and
- * {@link #getParameterStatus(String)}. The remaining methods are declared for source compatibility
+ * {@link #createArrayOf(String, Object)}, {@link #getParameterStatuses()},
+ * {@link #getParameterStatus(String)}, {@link #escapeIdentifier(String)} and
+ * {@link #escapeLiteral(String)}. The remaining methods are declared for source compatibility
  * and throw until the corresponding core knob is wired: the ones whose pgjdbc signature declares
  * {@link java.sql.SQLException} throw {@link java.sql.SQLFeatureNotSupportedException}, and the rest
  * (which declare no checked exception, so a source-compatible signature cannot) throw
