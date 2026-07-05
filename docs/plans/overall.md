@@ -258,23 +258,29 @@ rs.close();   // or auto-closed when fully drained
   to avoid native-memory blowup across many connections; sizing and growth are
   bounded and configurable.
 - **Large single values are unavoidable** (a field length is an int32, up to
-  ~1 GB) and are not streamed; the codec materializes them. To bound memory the
-  connection exposes **optional size limits enforced before the body is read**:
-  the incoming length prefix (message length and per-field/`DataRow` length) is
-  checked against the cap before any buffer grows, so an oversized value fails
-  fast instead of allocating gigabytes.
+  ~1 GB) and are not streamed; the codec materializes them. Memory is bounded in
+  two tiers: the **message-length cap is the pre-read allocation guard** -- the
+  incoming message length prefix is checked before any buffer grows, so an
+  oversized frame fails fast instead of allocating gigabytes (default 1 GiB, N2.2).
+  The **optional per-value cap is a fail-fast policy check**, not a second pre-read
+  guard: a `DataRow`'s columns are zero-copy slices of the already-message-capped
+  frame, so `maxSingleValueLength` is checked as each column is exposed (N2.11),
+  rejecting an over-large value without ever having allocated beyond the message cap.
 - **Defaults are unlimited.** Applications expecting hostile/buggy servers, or
   wanting fail-fast on unexpectedly large rows, set a max-message and/or
   max-single-value limit.
 - Buffers are reused across messages where clarity allows; big transient
   allocations are released promptly.
-- **Status note (analysis-006, F7):** the *message-length* cap is enforced
+- **Status note (analysis-006, F7 -- RESOLVED):** the *message-length* cap is enforced
   pre-read (N2.2), but the *per-value* cap is only a **post-frame policy check**:
   `PullResultStream.next()` rejects an oversized column after the whole `DataRow`
-  frame has already been buffered and decoded (values are zero-copy slices bounded
-  by the message cap). This is fail-fast policy, not the pre-read allocation guard
-  the wording above implies. To make it a true pre-read guard, per-value length
-  enforcement must move into `DataRow` decode. Tracked in N1.12/F7.
+  frame has already been buffered (values are zero-copy slices bounded by the message
+  cap). RESOLVED as a doc downgrade (N1.12/F7): this post-frame check is the intended
+  design, not a defect -- the message cap is the allocation guard, and moving per-value
+  enforcement earlier would buy nothing while the frame is already bounded (see N2.11,
+  which shipped exactly this fail-fast semantics). The ADR-0008 "Large single values"
+  bullet above is corrected to describe the two tiers accurately rather than implying a
+  per-value pre-read guard.
 - **Status note (analysis-007, F7 -- RESOLVED):** the "big transient allocations are
   released promptly" clause now holds. A shrink-on-idle policy releases both per-connection
   buffers once a large message is drained: `PgWriteBuffer.reset()` drops a buffer grown past
@@ -1156,9 +1162,13 @@ milestone in the plan.
     field (seeded from the config, updated by `setNetworkTimeout`) and both temporary overrides
     restore that value, not the immutable config default. (unit:
     `CoreConnectionNetworkTimeoutTest`)
-  - [ ] **F7** (Medium): ADR-0008's per-value pre-read cap is post-frame policy, not the
+  - [x] **F7** (Medium): ADR-0008's per-value pre-read cap is post-frame policy, not the
     pre-read allocation guard the ADR implies (see the ADR-0008 status note above and N2.11).
-    Either move per-value length enforcement into `DataRow` decode, or keep the doc downgrade.
+    RESOLVED via the doc-downgrade option: the message-length cap is the pre-read allocation
+    guard, and the per-value cap is intentionally a fail-fast policy check on the already-capped
+    frame (this is what N2.11 shipped). The ADR-0008 "Large single values" bullet is rewritten
+    to state the two tiers accurately and the F7 status note is marked RESOLVED; no code change
+    since the current behavior is the intended design.
   - [ ] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
     directly and imports protocol OIDs/status. Owned by **N4.4** (now flagged an architecture
     release blocker).
