@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.core.Oids;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;

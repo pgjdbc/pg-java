@@ -1,8 +1,8 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.ColumnMetadata;
+import com.jackdb.pgjava.core.Oids;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.Oids;
 import java.util.ArrayList;
 import java.util.List;
 

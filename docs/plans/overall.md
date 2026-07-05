@@ -1173,9 +1173,9 @@ milestone in the plan.
     to state the two tiers accurately and the F7 status note is marked RESOLVED; no code change
     since the current behavior is the intended design.
   - [x] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
-    directly and imports protocol OIDs/status. ROUTED (not fixed in N1.12): the fix is owned by
-    **N4.4** (still open, flagged an architecture release blocker); N1.12 only confirms and
-    routes the finding rather than duplicating that milestone's work.
+    directly and imports protocol OIDs/status. ROUTED to **N4.4**, which has now RESOLVED it:
+    jdbc references only core types (`core.Oids` re-export + `CoreConnection.inTransaction()`)
+    and no longer `requires com.jackdb.pgjava.protocol`, restoring the strict layering.
   - [x] **F9** (Medium, PLAUSIBLE): the prepared-statement cache key omits parameter types
     despite ADR-0012 (see the ADR-0012 status note above). RESOLVED under N1.13/A7-F1+A7-F2,
     which escalated and subsumed this finding: the cache key now appends the declared
@@ -1583,19 +1583,22 @@ Make migration a non-event.
   unit-tested (`PgConnectionCompatTest`, connection-free).
   Remaining: the automatic `getObject`->`PGobject` read path and the COPY/LO/PID functional
   round-trips need a live server -> deferred to docs/follow-up.md (N4.3 section).
-- [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
+- [x] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
   module, restoring the strict `jdbc -> core -> protocol` chain.
-  Priority note (analysis-006, F8): treat this as an **architecture release
-  blocker**, not a cleanup nicety -- `pg-java-jdbc/module-info.java` currently
-  `requires com.jackdb.pgjava.protocol` and imports protocol OIDs/status directly,
-  making the protocol surface part of JDBC's compile-time contract.
-  In progress (landed in safe steps): the jdbc use of the protocol
-  `TransactionStatus` enum is removed -- `CoreConnection.inTransaction()` exposes the
-  `!= IDLE` check as a boolean, and `PgResultSet` calls it, so no jdbc file references
-  `protocol.message.TransactionStatus` any longer. Remaining before the `requires` can
-  drop: the `Oids` constants used across ~6 jdbc files must move behind a core-owned
-  re-export.
+  Priority note (analysis-006, F8): treated as an **architecture release
+  blocker** -- `pg-java-jdbc/module-info.java` `requires com.jackdb.pgjava.protocol`
+  and imported protocol OIDs/status directly, making the protocol surface part of
+  JDBC's compile-time contract. RESOLVED in safe steps: (1) `CoreConnection.inTransaction()`
+  exposes the `!= IDLE` check as a boolean so `PgResultSet` no longer references
+  `protocol.message.TransactionStatus`; (2) a core-owned `com.jackdb.pgjava.core.Oids`
+  re-exports every built-in type OID (each constant references its `protocol.Oids`
+  counterpart, so values are compiler-verified and cannot drift), and the ~6 jdbc files
+  switch their import to it; (3) with no protocol reference left in jdbc source, the
+  `requires com.jackdb.pgjava.protocol` is dropped from `pg-java-jdbc/module-info.java`.
+  jdbc source now names only core types; protocol stays readable transitively through
+  core (which is `requires transitive protocol` because its own API exposes protocol
+  types). (unit: `CoreOidsParityTest` pins the re-export against `protocol.Oids`)
 - [x] **N4.5** Runtime credential provider: a core `AuthenticationProvider` seam
   (supplies the secret per connection from the chosen mechanism + target host/port/
   user, e.g. an AWS RDS IAM token), wired through `StandardAuthenticator`; the JDBC

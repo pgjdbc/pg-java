@@ -1,12 +1,12 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.CorePreparedStatement;
+import com.jackdb.pgjava.core.Oids;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.RowMetadata;
 import com.jackdb.pgjava.core.TypedNull;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
-import com.jackdb.pgjava.protocol.Oids;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
