@@ -158,6 +158,16 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
 - **Automatic getObject -> PGobject read path** -- currently unknown/custom types read back as text;
   wiring `getObject` to return a `PGobject` needs a compat `ResultSet` wrapper (or core support) and
   is best verified against a live server.
+- **PGConnection prepare-threshold / default-fetch-size mutators** -- `escapeIdentifier` and
+  `escapeLiteral` are wired (pure, unit-tested). `getPrepareThreshold`/`setPrepareThreshold` and
+  `getDefaultFetchSize`/`setDefaultFetchSize` still throw: `CoreConnection.prepareThreshold` is
+  `final` and, more importantly, gates whether the statement cache is even constructed
+  (`cacheEnabled` requires `prepareThreshold > 0`), so a runtime setter is not a simple field write
+  -- it needs a mutable knob plus a decision on pgjdbc's boundary semantics (threshold `<= 0`) and on
+  whether toggling it can enable a cache that was constructed disabled. `defaultFetchSize` is a
+  smaller mutable-field change but shares the "affects the live execute path" caveat. Deferred as a
+  considered core change rather than an in-loop edit. `addDataType` rides the getObject->PGobject
+  path above; `cancelQuery` needs the core cancel wired plus a live-server functional test.
 
 ## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy (server-side leak)
 
