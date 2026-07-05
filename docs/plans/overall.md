@@ -1276,12 +1276,28 @@ milestone in the plan.
     to the `docs/adr/README.md` index and summarized inline in this plan; (d) the `TypeCache`
     javadoc was corrected under A7-F4, and the stale `PgDatabaseMetaData` javadoc is tracked
     by N1.12 F12 (fixed there).
-  - [ ] **A7-F11** (tracked residuals; promote one to a milestone): 0A000 transparent
+  - [x] **A7-F11** (tracked residuals; promote one to a milestone): 0A000 transparent
     re-prepare inside an explicit transaction surfaces a confusing 25P02; SQLSTATE 26000 is
     not retried; and `deallocate` no-ops while the connection is busy, leaking the
-    server-side statement for the connection's life. All are in docs/follow-up.md;
-    **promote the busy-deallocate server-side statement leak from a follow-up.md paragraph
-    to a numbered milestone item.**
+    server-side statement for the connection's life. All are in docs/follow-up.md. RESOLVED:
+    the busy-deallocate server-side statement leak is promoted from the `docs/follow-up.md`
+    paragraph to a numbered milestone item, **N1.14** above (still deferred there -- it needs
+    a deferred-deallocation queue and a live-server test -- but now tracked as a plan item,
+    not a loose follow-up). The 25P02 and 26000-retry residuals remain in `docs/follow-up.md`.
+
+- [ ] **N1.14** Prepared-statement deallocate leaks a server-side statement when the
+  connection is busy (promoted from `docs/follow-up.md` per analysis-007/A7-F11, originally
+  analysis-004 Medium/Low). `CoreConnection.deallocate(...)` early-returns while the
+  connection is `busy` (mid-stream), so a prepared statement evicted from the cache -- or
+  explicitly closed -- while a result stream over a *different* statement is still open never
+  sends its `Close`/`Sync`, and the server-side prepared statement leaks for the life of the
+  connection. Not a purely-local fix: it needs a deferred-deallocation queue drained at the
+  next idle point (after the busy stream releases), care not to reorder against an in-flight
+  extended-protocol exchange, and a mock or live-server test proving the deferred `Close`
+  reaches the wire. The adjacent cache items (byte-budget vs entry-count LRU; the eviction
+  `Close`+`Sync` on the idle cache-miss path) are intentional/tracked under the C12.2
+  correction, not part of this item. Deferred (needs a live-server test); tracked here rather
+  than fixed under the loop.
 
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
 High/Medium correctness findings (including analysis-006 F1-F7 and analysis-007 F1-F5);

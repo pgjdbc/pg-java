@@ -161,6 +161,11 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
 
 ## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy (server-side leak)
 
+Promoted to a numbered plan milestone -- **N1.14** in `docs/plans/overall.md` (per
+analysis-007/A7-F11). It remains deferred (it needs a deferred-deallocation queue and a
+live-server test), but is now tracked as a plan item rather than a loose follow-up; this
+paragraph is retained for the detailed rationale.
+
 Deferred from the analysis-004 "Also confirmed, Medium/Low" cluster (the other genuinely small
 items -- scrollable `getInt`/`getLong` range checks and the compat `Driver` volatile field -- landed).
 `CoreConnection.deallocate(...)` early-returns when the connection is `busy` (mid-stream), so a
