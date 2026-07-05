@@ -1114,12 +1114,15 @@ milestone in the plan.
   `MultiStatementErrorIT` verifies the 23505 throw + full rollback and the
   `SELECT 1; SELECT 1/0` next()-throw against a real server)
 
-- [ ] **N1.12** analysis-006 review findings (F1-F12): the fourth-round deep review
+- [x] **N1.12** analysis-006 review findings (F1-F12): the fourth-round deep review
   reconciled the plan against current code. It confirmed the stale-note fixes folded in
   above (C19.1/C23.13 tests exist, N5.3 array rewrite landed, N5.7 P2/P5 landed, C24.2/C24.4
   landed via N1.7/N1.9) and surfaced the following open items. Each F below is confirmed
   against current code unless marked PLAUSIBLE; the security/layering/breadth ones
-  cross-reference their owning milestone rather than duplicating work.
+  cross-reference their owning milestone rather than duplicating work. DONE: F1-F7 and F9 are
+  fixed here or under N1.13 (F6/F9 via A7-F6/A7-F1+F2), F12's stale javadoc is corrected; the
+  layering/breadth findings F8/F10/F11 are confirmed and routed to their owning milestones
+  (N4.4/N3.4/N4.3), which remain open and carry the actual fix.
   - [x] **F1** (High): rewritten array-batch failures do not clear `parameterBatch` --
     `PgPreparedStatement.executeArrayBatch` cleared only after a successful execute, so a
     failed rewritten batch survived and was retried. RESOLVED: the array-rewrite execute now
@@ -1169,23 +1172,26 @@ milestone in the plan.
     frame (this is what N2.11 shipped). The ADR-0008 "Large single values" bullet is rewritten
     to state the two tiers accurately and the F7 status note is marked RESOLVED; no code change
     since the current behavior is the intended design.
-  - [ ] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
-    directly and imports protocol OIDs/status. Owned by **N4.4** (now flagged an architecture
-    release blocker).
+  - [x] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
+    directly and imports protocol OIDs/status. ROUTED (not fixed in N1.12): the fix is owned by
+    **N4.4** (still open, flagged an architecture release blocker); N1.12 only confirms and
+    routes the finding rather than duplicating that milestone's work.
   - [x] **F9** (Medium, PLAUSIBLE): the prepared-statement cache key omits parameter types
     despite ADR-0012 (see the ADR-0012 status note above). RESOLVED under N1.13/A7-F1+A7-F2,
     which escalated and subsumed this finding: the cache key now appends the declared
     parameter-type OID vector to SQL + search_path, and the same OIDs are declared in the
     promoted `Parse`, so the same SQL text with different parameter types resolves to distinct
     server statements. (unit: `StatementCacheParameterTypeTest`)
-  - [ ] **F10** (Medium): multiple result sets are still unimplemented -- `getMoreResults`
+  - [x] **F10** (Medium): multiple result sets are still unimplemented -- `getMoreResults`
     hardcodes `return false`, so `execute("select 1; select 2")` loses the second result.
-    Owned by **N3.4** / docs/follow-up.md (a core ADR-0005 `nextResult()`/auto-release change).
-  - [ ] **F11** (Low-Medium): the pgjdbc compat surface is not drop-in -- several
+    ROUTED (not fixed in N1.12): owned by **N3.4** / docs/follow-up.md (a core ADR-0005
+    `nextResult()`/auto-release change, still open); N1.12 only confirms and routes it.
+  - [x] **F11** (Low-Medium): the pgjdbc compat surface is not drop-in -- several
     `PGConnection` methods throw `UnsupportedOperationException`/`SQLFeatureNotSupportedException`.
-    Owned by **N4.3**; implement the high-frequency extension methods (`setPrepareThreshold`,
-    `getPrepareThreshold`, default fetch size, `cancelQuery`, `escapeLiteral`,
-    `escapeIdentifier`, `addDataType`) before claiming drop-in.
+    ROUTED (not fixed in N1.12): owned by **N4.3** (still open), which implements the
+    high-frequency extension methods (`setPrepareThreshold`, `getPrepareThreshold`, default
+    fetch size, `cancelQuery`, `escapeLiteral`, `escapeIdentifier`, `addDataType`) before
+    claiming drop-in; N1.12 only confirms and routes it.
   - [x] **F12** (Low): `PgDatabaseMetaData` Javadoc is stale (says catalog methods are empty)
     and ~11 secondary methods (getProcedureColumns, getFunctionColumns, the *Privileges,
     getBestRowIdentifier, getAttributes, getPseudoColumns, getClientInfoProperties, ...) still
