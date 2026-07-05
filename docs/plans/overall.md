@@ -367,12 +367,14 @@ rs.close();   // or auto-closed when fully drained
   objects); memory budget by SQL text + metadata size; deallocation on eviction.
 - **Failure semantics:** transparent re-prepare on "cached plan must not change
   result type" (0A000) after DDL; result-shape change handling.
-- **Status note (analysis-006, F9):** the shipped cache key is `SQL + '\0' +
-  search_path` -- it **omits parameter types** despite the "keyed by SQL +
-  parameter types" language above. Named statements are prepared with `new int[0]`
-  type hints, so server-side inference masks most cases, but ambiguous/typed-null
-  SQL can bind differently across executions of the same text. Either add the
-  described parameter OIDs to the key or correct this ADR. Tracked in N1.12/F9.
+- **Status note (analysis-006, F9 -- RESOLVED):** the shipped cache key was `SQL + '\0' +
+  search_path` -- it **omitted parameter types** despite the "keyed by SQL + parameter
+  types" language above, so ambiguous/typed-null SQL could bind differently across executions
+  of the same text. Fixed under N1.13/A7-F1+A7-F2 (which escalated and subsumed this): the key
+  is now `SQL + search_path + declared parameter-type OIDs` (`CoreConnection.cacheKey`), and
+  the same OID vector both keys the cache and is declared in the `Parse` when a statement is
+  promoted, so the same text with different parameter types resolves to distinct server
+  statements. (unit: `StatementCacheParameterTypeTest`)
 - **Status note (analysis-007, F1/F2) -- RESOLVED:** the fifth-round audit
   **live-reproduced** the consequence this ADR was written to prevent (`SELECT $1 + 1` with
   a bigint literal succeeding below the threshold then failing `out of range for type
@@ -1146,10 +1148,12 @@ milestone in the plan.
   - [ ] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
     directly and imports protocol OIDs/status. Owned by **N4.4** (now flagged an architecture
     release blocker).
-  - [ ] **F9** (Medium, PLAUSIBLE): the prepared-statement cache key omits parameter types
-    despite ADR-0012 (see the ADR-0012 status note above). Either include described parameter
-    OIDs in the key or correct the ADR; add regression tests over ambiguous/null/string
-    parameters repeated on the same SQL text.
+  - [x] **F9** (Medium, PLAUSIBLE): the prepared-statement cache key omits parameter types
+    despite ADR-0012 (see the ADR-0012 status note above). RESOLVED under N1.13/A7-F1+A7-F2,
+    which escalated and subsumed this finding: the cache key now appends the declared
+    parameter-type OID vector to SQL + search_path, and the same OIDs are declared in the
+    promoted `Parse`, so the same SQL text with different parameter types resolves to distinct
+    server statements. (unit: `StatementCacheParameterTypeTest`)
   - [ ] **F10** (Medium): multiple result sets are still unimplemented -- `getMoreResults`
     hardcodes `return false`, so `execute("select 1; select 2")` loses the second result.
     Owned by **N3.4** / docs/follow-up.md (a core ADR-0005 `nextResult()`/auto-release change).
