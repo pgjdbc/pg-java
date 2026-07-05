@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.transport.LoopbackPgServer;
@@ -52,6 +53,39 @@ class CancellationTest {
             assertEquals(ProtocolConstants.CANCEL_REQUEST_CODE, payload.readInt());
             assertEquals(7, payload.readInt());
             assertArrayEquals(secret, payload.readBytes(payload.remaining()));
+        }
+    }
+
+    @Test
+    void cancelOverTlsNegotiatesSslFirst() throws Exception {
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            AtomicReference<Frame> received = new AtomicReference<>();
+            CountDownLatch latch = new CountDownLatch(1);
+            server.onStartup((frame, out) -> {
+                received.set(frame);
+                latch.countDown();
+                out.write('N'); // decline TLS: the driver then fails the cancel rather than downgrading
+            });
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .cancelTimeout(Duration.ofSeconds(5))
+                    .build();
+            HostAndPort connectedHost = new HostAndPort(server.host(), server.port());
+
+            // With useTls=true the side connection must negotiate TLS (send SSLRequest) before the
+            // CancelRequest (A7-F5); a declined negotiation fails closed rather than sending in the clear.
+            assertThrows(
+                    PgTlsException.class,
+                    () -> Cancellation.cancel(connectedHost, config, new BackendKeyData(7, new byte[] {1, 2, 3, 4}), true));
+
+            assertTrue(latch.await(5, TimeUnit.SECONDS), "the TLS cancel never contacted the server");
+            assertEquals(
+                    ProtocolConstants.SSL_REQUEST_CODE,
+                    received.get().payloadReader().readInt(),
+                    "a TLS cancel must send SSLRequest first, not a plaintext CancelRequest");
         }
     }
 }

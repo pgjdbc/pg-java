@@ -10,6 +10,7 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.core.PgConnections;
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.PgTlsException;
 import com.jackdb.pgjava.core.SslConfig;
@@ -56,6 +57,39 @@ class TlsIT extends AbstractTlsPostgresIT {
         try (CoreConnection connection = PgConnections.connect(
                 connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
             assertTrue(sessionIsEncrypted(connection), "sslmode=require must yield an encrypted session");
+        }
+    }
+
+    @Test
+    void cancelsOverTls() throws InterruptedException {
+        try (CoreConnection connection = PgConnections.connect(
+                connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
+            assertTrue(sessionIsEncrypted(connection), "precondition: the connection under test must be TLS");
+            // The out-of-band cancel side connection must itself negotiate TLS (A7-F5): on this
+            // TLS-only path a plaintext cancel would never reach the backend and pg_sleep(30) would
+            // run to completion instead of failing with 57014.
+            Thread canceller = new Thread(
+                    () -> {
+                        try {
+                            Thread.sleep(500);
+                            connection.cancel();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        } catch (RuntimeException ignored) {
+                            // a cancel that races a completed query is harmless
+                        }
+                    },
+                    "cancel-over-tls");
+            canceller.start();
+            PgException error = assertThrows(PgException.class, () -> {
+                try (PgResultStream rs = connection.execute("SELECT pg_sleep(30)")) {
+                    while (rs.next()) {
+                        // drain; the cancel error is thrown while consuming
+                    }
+                }
+            });
+            canceller.join();
+            assertEquals("57014", error.sqlState(), "a TLS cancel must reach the backend and cancel the query");
         }
     }
 
