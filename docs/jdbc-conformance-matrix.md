@@ -38,9 +38,9 @@ greppable in the source.
 | holdability (both `HOLD_CURSORS_OVER_COMMIT` / `CLOSE_CURSORS_AT_COMMIT`) | FULL | validated in `PgConnection` |
 | savepoints | FULL | C23.11 |
 | `nativeSQL` / escape processing | FULL | `SqlParser` (`{fn ...}`, `{call ...}`, date/time literals, outer joins) |
-| `createArrayOf` | DEFERRED (N3.6) | array *input* binding; read-side works. See `docs/follow-up.md` |
+| `createArrayOf` | LIMITED | builds a bindable `PgArray` (`PgConnection.java:487`); built-in element type names map to OIDs, an unrecognized name falls back to server inference (`PgTypes.oidForName`) |
 | custom type maps (`get/setTypeMap`) | UNSUPPORTED | `PgConnection.java:427` |
-| `setNetworkTimeout` enforcement | DEFERRED (N1.2) | stored; not yet enforced |
+| `setNetworkTimeout` enforcement | FULL | applied to the socket read timeout via core (`PgConnection.java:542`); survives `isValid` / the NOTIFY listener (A7-F6) |
 
 ## Statement / PreparedStatement
 
@@ -52,11 +52,11 @@ greppable in the source.
 | generated keys by column *index* | LIMITED / DEFERRED (N3.6) | falls back to `RETURNING *` (all columns); narrowing deferred |
 | `setNull` / `setObject(targetSqlType)` typing | FULL | type propagated via core `TypedNull` (N3.4) |
 | binary parameter binding | LIMITED | parameters sent as text; result columns can be binary (N3.2) |
-| `setArray` | DEFERRED (N3.6) | see `docs/follow-up.md` |
+| `setArray` | FULL | binds a `PgArray` / `Object[]` via the element-OID array codec; a primitive-base array throws `SQLFeatureNotSupportedException` (`PgPreparedStatement.java:580`) |
 | `setRef` | UNSUPPORTED | `PgPreparedStatement.java:477` |
 | `setRowId` | N/A | PostgreSQL has no ROWID (`PgPreparedStatement.java:558`) |
 | `setSQLXML` / stream setters | LIMITED | supported; large values bounded (> 2GB rejected, N3.7) |
-| `setQueryTimeout` / `setMaxFieldSize` enforcement | DEFERRED (N1.2) | stored; not yet enforced |
+| `setQueryTimeout` / `setMaxFieldSize` enforcement | FULL | query timeout applied to core before execute (`PgStatement.java:122`); max field size truncates `String` / `byte[]` columns (`PgStatement.java:144`, `PgResultSet.java:254,332`) |
 | multiple result sets (`getMoreResults`) | DEFERRED (N3.6) | only the first result is surfaced; see `docs/follow-up.md` |
 | named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.java:480` |
 | batch execution | FULL (non-pipelined) | C23.13; pipelining is N5.2 |
@@ -99,7 +99,7 @@ greppable in the source.
 | identifiers, capabilities, type info | FULL | C23.12 |
 | catalog queries (tables/columns/keys/indexes/procedures/functions/UDTs) | FULL | real `pg_catalog` queries (N3.3) |
 | secondary catalog methods (procedure columns, privileges, attributes, ...) | DEFERRED | return shaped-empty results (N3.3) |
-| `getDriverName()` pgjdbc-shaped | DEFERRED (N4.2) | dialect autodetection |
+| `getDriverName()` pgjdbc-shaped | FULL | pgjdbc-identical `PostgreSQL JDBC Driver` for dialect autodetection parity (`PgDatabaseMetaData.java:67`, N4.2) |
 
 ## Notes on verification
 
