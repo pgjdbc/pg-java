@@ -1228,12 +1228,13 @@ milestone in the plan.
     (`PgConnections.java:96-109`) -- its `catch (RuntimeException e)` does not cover `Error`,
     so a non-RuntimeException escaping `openHandshake` skips `finish()` and leaves a live
     login timer that later interrupts the caller.
-  - [ ] **A7-F9** (Low): `PgResultSet` date text-fallback truncates BC eras and 5-digit
-    years -- `t.substring(0, Math.min(10, t.length()))` then `LocalDate.parse`
-    (`PgResultSet.java:375`) silently turns `"0100-01-01 BC"` into AD `0100-01-01` and
-    throws on `"10000-01-01"`. Only reachable when the codec yields a non-`java.time`
-    value (unknown-type text fallback). Fix: parse the full PostgreSQL date grammar (era
-    suffix) or route through the core date codec. Owned by the N3 JDBC cluster.
+  - [x] **A7-F9** (Low): `PgResultSet` date text-fallback truncated BC eras and 5-digit
+    years -- `t.substring(0, Math.min(10, t.length()))` then `LocalDate.parse` silently
+    turned `"0100-01-01 BC"` into AD `0100-01-01` and threw on `"10000-01-01"`. Only
+    reachable when the codec yields a non-`java.time` value (unknown-type text fallback).
+    RESOLVED: a new `parsePgDate` strips a trailing " BC" (applying `IsoEra.BCE`), takes the
+    date portion of a timestamp text, and parses the year with a 4-10 digit formatter
+    mirroring the core `TemporalCodecs` grammar. (unit: `PgResultSetDateParseTest`)
   - [ ] **A7-F10** (Low individually, Medium collectively -- doc drift): (a) ADR-0004 says
     supported majors 18..14, but the IT matrix and version-gated code now target down to
     9.1 -- update the compatibility contract (see the ADR-0004 status note) or gate the

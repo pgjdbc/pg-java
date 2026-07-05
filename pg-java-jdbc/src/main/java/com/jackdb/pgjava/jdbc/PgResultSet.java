@@ -34,6 +34,11 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
+import java.time.chrono.IsoEra;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.SignStyle;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
@@ -361,6 +366,15 @@ final class PgResultSet implements ResultSet {
     // fallback (only decoded if the codec ever yields a non-java.time value), so the common path
     // decodes the column exactly once via getObject instead of also allocating a String. --
 
+    /** PostgreSQL ISO date, unsigned proleptic year of 4-10 digits; BC is a trailing " BC" marker. */
+    private static final DateTimeFormatter PG_LOCAL_DATE = new DateTimeFormatterBuilder()
+            .appendValue(ChronoField.YEAR, 4, 10, SignStyle.NEVER)
+            .appendLiteral('-')
+            .appendValue(ChronoField.MONTH_OF_YEAR, 2)
+            .appendLiteral('-')
+            .appendValue(ChronoField.DAY_OF_MONTH, 2)
+            .toFormatter();
+
     private static Date toDate(Object value, Supplier<String> text) {
         if (value == null) {
             return null;
@@ -370,12 +384,26 @@ final class PgResultSet implements ResultSet {
                     case LocalDate d -> d;
                     case LocalDateTime dt -> dt.toLocalDate();
                     case OffsetDateTime dt -> dt.toLocalDate();
-                    default -> {
-                        String t = text.get().trim();
-                        yield LocalDate.parse(t.substring(0, Math.min(10, t.length())));
-                    }
+                    default -> parsePgDate(text.get());
                 };
         return Date.valueOf(date);
+    }
+
+    /**
+     * Parses the date portion of a PostgreSQL ISO date/timestamp text (the fallback used only when the
+     * codec yields a non-{@code java.time} value). Honors wide years (5+ digit years, which the old
+     * fixed 10-char substring truncated) and a trailing " BC" era marker (which it silently dropped,
+     * turning a BC date into AD) -- A7-F9.
+     */
+    static LocalDate parsePgDate(String raw) {
+        String t = raw.trim();
+        boolean bc = t.endsWith(" BC");
+        if (bc) {
+            t = t.substring(0, t.length() - 3).trim();
+        }
+        int space = t.indexOf(' '); // strip any time-of-day portion of a timestamp text
+        LocalDate date = LocalDate.parse(space < 0 ? t : t.substring(0, space), PG_LOCAL_DATE);
+        return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
     }
 
     private static Time toTime(Object value, Supplier<String> text) {
