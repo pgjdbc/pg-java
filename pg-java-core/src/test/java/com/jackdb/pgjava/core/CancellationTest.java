@@ -45,7 +45,7 @@ class CancellationTest {
                     .build();
             byte[] secret = {1, 2, 3, 4};
             HostAndPort connectedHost = new HostAndPort(server.host(), server.port());
-            Cancellation.cancel(connectedHost, config, new BackendKeyData(7, secret));
+            Cancellation.cancel(connectedHost, config, new BackendKeyData(7, secret), false);
 
             assertTrue(latch.await(5, TimeUnit.SECONDS), "cancel request never reached the connected host");
             PgReadBuffer payload = received.get().payloadReader();

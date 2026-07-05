@@ -752,11 +752,11 @@ driver exists after the first few items; later slices are post-MVP.
   authoritative even if the cancel connection fails), and handles the race where
   the cancel arrives after the query already completed. Cancel connect/socket
   timeouts. (it)
-  Caveat (analysis-007, F5): the cancel side connection is **always plaintext** -- it never
-  negotiates TLS. In TLS-only deployments (TLS-terminating proxies, some managed PG,
-  stunnel-fronted servers) `setQueryTimeout`/`cancel` silently fail to reach the backend
-  and the runaway query runs to completion. pgjdbc cancels over the same SSL config. Reuse
-  the connection's negotiated TLS pathway for the side connection. Tracked in N1.13/A7-F5.
+  Resolved (analysis-007, F5): the cancel side connection now negotiates TLS whenever the
+  connection being cancelled is encrypted (`CoreConnection.cancel()` passes `channel.isTls()`;
+  `Cancellation` runs the same `SslNegotiation`/`TlsNegotiator` path as connect), so cancels
+  reach the backend in TLS-only deployments (TLS-terminating proxies, managed PG, stunnel).
+  A Unix-socket cancel stays plaintext. Fixed in N1.13/A7-F5.
 - [x] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
@@ -1188,13 +1188,17 @@ milestone in the plan.
     same-OID alter needs reset/invalidateTypes). (unit:
     `SessionCommandsTest.typeAffectingDdlAndDiscardInvalidateTypeCache`; it:
     `UserDefinedTypesIT.alterTypeInvalidatesCompositeCache`)
-  - [ ] **A7-F5** (Medium-Low): query cancellation always opens a PLAINTEXT side connection
-    (`Cancellation.java:20` note + `openSideConnection` at `Cancellation.java:39-46`, which
-    never negotiates TLS). In TLS-only deployments (TLS-terminating proxies, some managed
-    PG, stunnel-fronted servers) `Statement.setQueryTimeout`/`cancel` silently never reach
-    the backend and a runaway query runs to completion; pgjdbc cancels over the same SSL
-    configuration. Fix: reuse the connection's negotiated TLS pathway (SSLRequest + upgrade
-    with the same `SslMaterials`) for the side connection; caveat C14.1 until then.
+  - [x] **A7-F5** (Medium-Low): query cancellation always opened a PLAINTEXT side connection,
+    which never negotiated TLS. In TLS-only deployments (TLS-terminating proxies, some managed
+    PG, stunnel-fronted servers) `Statement.setQueryTimeout`/`cancel` silently never reached
+    the backend and a runaway query ran to completion; pgjdbc cancels over the same SSL
+    configuration. RESOLVED: `CoreConnection.cancel()` passes the connection's live
+    `channel.isTls()` into `Cancellation.cancel(..., useTls)`, and the side connection now
+    negotiates TLS when the connection is encrypted -- direct negotiation upgrades immediately,
+    the PostgreSQL negotiation sends `SSLRequest` first, both reusing the connection's
+    `SslNegotiation` and TLS material via `TlsNegotiator`. A Unix-socket cancel stays plaintext
+    (never TLS). (unit: `CancellationTest.cancelOverTlsNegotiatesSslFirst`; it:
+    `CancellationTimeoutIT.cancelsOverTls`)
   - [ ] **A7-F6** (Medium, = N1.12 F6): `isValid(Duration)` and the NOTIFY listener restore
     `config.socketTimeout()` in their `finally`, clobbering a live JDBC `setNetworkTimeout`.
     Already tracked as N1.12 F6 -- listed here for cross-reference only.

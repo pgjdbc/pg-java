@@ -1111,7 +1111,7 @@ public final class CoreConnection implements PgConnection {
      * result stream. A cancel that races a completed query is harmless.
      */
     public void cancel() {
-        Cancellation.cancel(connectedHost, config, startup.backendKeyData());
+        Cancellation.cancel(connectedHost, config, startup.backendKeyData(), channel.isTls());
     }
 
     /** The host this connection actually landed on (multi-host failover / load balancing). */
