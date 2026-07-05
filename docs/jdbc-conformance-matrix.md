@@ -105,7 +105,11 @@ greppable in the source.
 
 - **Locally pinned** (`JdbcConformanceMatrixTest`, no server): the connection-free
   UNSUPPORTED methods -- `PgArray.getResultSet`, `PgDriver.getParentLogger`,
-  `PgSimpleDataSource.getParentLogger`.
+  `PgSimpleDataSource.getParentLogger` -- plus the connection-free FULL/LIMITED
+  classifications that were reclassified out of DEFERRED: `getDriverName()` (FULL,
+  pgjdbc-identical) and `createArrayOf` element-name resolution (LIMITED: built-in names
+  map to an OID, unknown names fall back to server inference), so a row cannot silently
+  drift back.
 - **Under N3.6** (live server): SQL-executing conformance assertions -- CallableStatement
   round-trips, scrollable/updatable result sets over real rows, `Blob`/`Clob`/`SQLXML`
   read-back, generated keys end-to-end, and the binary result-format wire-compat edge

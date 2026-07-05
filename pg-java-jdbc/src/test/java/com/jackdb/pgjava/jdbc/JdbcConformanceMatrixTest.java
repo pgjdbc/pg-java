@@ -1,5 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.protocol.Oids;
@@ -8,10 +10,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the "deliberately unsupported" cells of {@code docs/jdbc-conformance-matrix.md} that are
- * reachable without a live connection: they must throw {@link SQLFeatureNotSupportedException}, never
- * silently no-op (N3.5). The SQL-executing conformance assertions ride with the JDBC integration
- * suite (N3.6).
+ * Pins the cells of {@code docs/jdbc-conformance-matrix.md} that are reachable without a live
+ * connection: the "deliberately unsupported" ones must throw {@link SQLFeatureNotSupportedException}
+ * rather than silently no-op (N3.5), and the connection-free FULL/LIMITED classifications are pinned
+ * so a reclassified row cannot silently drift back (A7-F10). The SQL-executing conformance
+ * assertions ride with the JDBC integration suite (N3.6).
  */
 class JdbcConformanceMatrixTest {
 
@@ -30,5 +33,29 @@ class JdbcConformanceMatrixTest {
     @Test
     void dataSourceParentLoggerIsUnsupported() {
         assertThrows(SQLFeatureNotSupportedException.class, () -> new PgSimpleDataSource().getParentLogger());
+    }
+
+    /** getDriverName is FULL: pgjdbc-identical so driver-name-based dialect autodetection matches. */
+    @Test
+    void driverNameIsPgjdbcIdentical() {
+        // getDriverName returns a constant and never touches the connection.
+        assertEquals("PostgreSQL JDBC Driver", new PgDatabaseMetaData(null).getDriverName());
+    }
+
+    /**
+     * createArrayOf is LIMITED: a built-in element type name resolves to a concrete OID (so the
+     * array binds with a declared element type), while an unrecognized name falls back to
+     * {@link Oids#UNSPECIFIED} for server inference. Pinning both halves keeps the row honest.
+     */
+    @Test
+    void createArrayOfElementNameResolution() {
+        assertEquals(Oids.INT4, PgTypes.oidForName("integer"));
+        assertEquals(Oids.INT4, PgTypes.oidForName("int4"));
+        assertEquals(Oids.TEXT, PgTypes.oidForName("text"));
+        // The PostgreSQL array-type spelling (leading underscore) is accepted for the element name.
+        assertEquals(Oids.INT4, PgTypes.oidForName("_int4"));
+        // An unknown / user-defined type name is left to server inference, not silently mistyped.
+        assertEquals(Oids.UNSPECIFIED, PgTypes.oidForName("mood"));
+        assertNotEquals(Oids.UNSPECIFIED, PgTypes.oidForName("uuid"));
     }
 }
