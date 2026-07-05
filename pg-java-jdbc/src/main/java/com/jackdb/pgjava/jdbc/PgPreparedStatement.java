@@ -720,8 +720,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         } catch (RuntimeException e) {
             SQLException wrapped = PgSqlExceptions.wrap(e);
             throw PgStatement.batchFailure(wrapped.getMessage(), wrapped.getSQLState(), new long[0], wrapped);
+        } finally {
+            // The rewritten batch never survives an execute attempt (JDBC), matching the per-element
+            // path in executeLargeBatch: a caller that catches the BatchUpdateException and retries
+            // must not re-run the already-attempted batch. Clearing only on success left a failed
+            // rewritten batch armed for an accidental re-execute (N1.12 F1).
+            parameterBatch.clear();
         }
-        parameterBatch.clear();
         long[] counts = new long[elements];
         long value = plan.countSemantics() == CountSemantics.ONE_PER_ELEMENT ? 1L : java.sql.Statement.SUCCESS_NO_INFO;
         Arrays.fill(counts, value);

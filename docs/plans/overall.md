@@ -1112,11 +1112,13 @@ milestone in the plan.
   landed via N1.7/N1.9) and surfaced the following open items. Each F below is confirmed
   against current code unless marked PLAUSIBLE; the security/layering/breadth ones
   cross-reference their owning milestone rather than duplicating work.
-  - [ ] **F1** (High): rewritten array-batch failures do not clear `parameterBatch` --
-    `PgPreparedStatement.executeArrayBatch` clears only after a successful execute, so a
-    failed rewritten batch survives and is retried. Wrap the array-rewrite execute in
-    try/finally and clear on every attempt; add a `rewriteBatchUsingArrays=on`
-    failure-clearing IT parallel to `JdbcBatchIT`. (also gates N5.3)
+  - [x] **F1** (High): rewritten array-batch failures do not clear `parameterBatch` --
+    `PgPreparedStatement.executeArrayBatch` cleared only after a successful execute, so a
+    failed rewritten batch survived and was retried. RESOLVED: the array-rewrite execute now
+    clears `parameterBatch` in a `finally` (mirroring the per-element path in
+    `executeLargeBatch`), so a caught `BatchUpdateException` cannot re-run the batch. (it:
+    `BatchArrayRewriteIT.failedRewrittenBatchIsClearedNotRetried`, a
+    `rewriteBatchUsingArrays=on` failure-clearing test parallel to the per-element batch ITs)
   - [ ] **F2** (High): the generated-key `RETURNING` rewrite still appends inside a trailing
     comment (the open C23.11 follow-up) -- `appendReturning` trims whitespace/`;` but not
     line/block comments, so `RETURNING` lands inside a `-- comment` and keys come back empty.
