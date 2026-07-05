@@ -80,6 +80,28 @@ class PgGeneratedKeysRewriteTest {
     }
 
     @Test
+    void insertsReturningBeforeTrailingLineComment() {
+        // The RETURNING must land before the "-- c" comment, not inside it where the server ignores it.
+        assertEquals(
+                "INSERT INTO t VALUES (1) RETURNING * -- c",
+                PgStatement.appendReturning("INSERT INTO t VALUES (1) -- c", null));
+    }
+
+    @Test
+    void insertsReturningBeforeTrailingBlockComment() {
+        assertEquals(
+                "INSERT INTO t VALUES (1) RETURNING * /* c */",
+                PgStatement.appendReturning("INSERT INTO t VALUES (1) /* c */", null));
+    }
+
+    @Test
+    void insertsReturningBeforeSemicolonThenComment() {
+        assertEquals(
+                "INSERT INTO t VALUES (1) RETURNING *; -- c",
+                PgStatement.appendReturning("INSERT INTO t VALUES (1); -- c", null));
+    }
+
+    @Test
     void detectsDmlAfterLeadingBlockComment() {
         assertEquals(
                 "/* hint */ INSERT INTO t VALUES (1) RETURNING *",
