@@ -411,7 +411,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setUnicodeStream(int parameterIndex, InputStream x, int length) throws SQLException {
-        bind(parameterIndex, x == null ? null : new String(readAll(x), StandardCharsets.UTF_8));
+        // Honor the declared length rather than draining the whole stream (N1.12 F4).
+        bind(parameterIndex, x == null ? null : new String(readN(x, length), StandardCharsets.UTF_8));
     }
 
     @Override
@@ -451,7 +452,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setNCharacterStream(int parameterIndex, Reader value, long length) throws SQLException {
-        setCharacterStream(parameterIndex, value);
+        // Honor the declared length rather than draining the whole reader (N1.12 F4).
+        setCharacterStream(parameterIndex, value, length);
     }
 
     @Override
@@ -585,7 +587,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setNClob(int parameterIndex, Reader reader, long length) throws SQLException {
-        setCharacterStream(parameterIndex, reader);
+        // Honor the declared length rather than draining the whole reader (N1.12 F4).
+        setCharacterStream(parameterIndex, reader, length);
     }
 
     @Override

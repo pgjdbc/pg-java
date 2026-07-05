@@ -1129,9 +1129,13 @@ milestone in the plan.
   - [ ] **F3** (Medium): `setObject(..., Types.BOOLEAN)` silently maps unrecognized strings to
     `false`. Accept explicit true/false token sets (t/true/1/y/yes/on, f/false/0/n/no/off) and
     throw `SQLException` on anything else; add unit + real-server tests for invalid strings.
-  - [ ] **F4** (Medium): `setUnicodeStream`/`setNCharacterStream`/`setNClob` ignore their
-    declared length and read the entire stream/reader. Route every length-taking overload
-    through `readN(...)` with length validation.
+  - [x] **F4** (Medium): `setUnicodeStream`/`setNCharacterStream`/`setNClob` ignore their
+    declared length and read the entire stream/reader. RESOLVED: `setUnicodeStream(_,_,int)`
+    now reads via `readN(x, length)`, and `setNCharacterStream(_,_,long)` /
+    `setNClob(_,_,long)` route to the length-taking `setCharacterStream` overload instead of
+    the drain-everything one, so all three honor the declared length and reject a short source
+    (the length enforcement is unit-tested through `readN` under F5;
+    `PgPreparedStatementStreamTest.readNRejectsShortStream` / `readNRejectsShortReader`).
   - [x] **F5** (Medium): `readN(InputStream,long)` accepts a short stream silently
     (`InputStream.readNBytes(n)` returns fewer bytes on EOF without throwing, despite the
     "reads exactly" comment). RESOLVED: `readN(InputStream,long)` now throws `SQLException`
