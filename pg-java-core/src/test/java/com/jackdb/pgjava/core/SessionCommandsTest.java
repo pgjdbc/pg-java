@@ -44,4 +44,24 @@ class SessionCommandsTest {
         assertFalse(SessionCommands.invalidatesStatementCache(""));
         assertFalse(SessionCommands.invalidatesStatementCache("   "));
     }
+
+    @Test
+    void typeAffectingDdlAndDiscardInvalidateTypeCache() {
+        assertTrue(SessionCommands.invalidatesTypeCache("ALTER TYPE mood ADD ATTRIBUTE z int"));
+        assertTrue(SessionCommands.invalidatesTypeCache("drop type mood"));
+        assertTrue(SessionCommands.invalidatesTypeCache("DROP DOMAIN posint"));
+        assertTrue(SessionCommands.invalidatesTypeCache("alter domain posint drop constraint c"));
+        assertTrue(SessionCommands.invalidatesTypeCache("DISCARD ALL"));
+        assertTrue(SessionCommands.invalidatesTypeCache("/* c */ ALTER TYPE mood RENAME TO m2"));
+    }
+
+    @Test
+    void unrelatedCommandsDoNotInvalidateTypeCache() {
+        assertFalse(SessionCommands.invalidatesTypeCache("SELECT 1"));
+        assertFalse(SessionCommands.invalidatesTypeCache("ALTER TABLE t ADD COLUMN c int"));
+        assertFalse(SessionCommands.invalidatesTypeCache("DROP TABLE t"));
+        assertFalse(SessionCommands.invalidatesTypeCache("CREATE TYPE mood AS ENUM ('a')"));
+        assertFalse(SessionCommands.invalidatesTypeCache("SET search_path TO a"));
+        assertFalse(SessionCommands.invalidatesTypeCache(""));
+    }
 }

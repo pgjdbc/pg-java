@@ -115,6 +115,22 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
     }
 
     @Test
+    void alterTypeInvalidatesCompositeCache() {
+        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+            c.execute("DROP TYPE IF EXISTS pt_evolve CASCADE").close();
+            c.execute("CREATE TYPE pt_evolve AS (x int4)").close();
+            assertEquals(List.of(1), resolveAndSelect(c, "pt_evolve", "SELECT ROW(1)::pt_evolve"));
+
+            // ALTER TYPE ADD ATTRIBUTE keeps the OID but changes the field list; the type cache must
+            // re-describe so the second decode sees both fields instead of reusing the stale
+            // single-field composite codec (A7-F4). The DDL runs on this connection, so the cache is
+            // invalidated automatically at submission time.
+            c.execute("ALTER TYPE pt_evolve ADD ATTRIBUTE y int4").close();
+            assertEquals(List.of(1, 2), resolveAndSelect(c, "pt_evolve", "SELECT ROW(1,2)::pt_evolve"));
+        }
+    }
+
+    @Test
     void nullUserType() {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood_null").close();
