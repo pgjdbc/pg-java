@@ -138,7 +138,14 @@ virtual-thread friendly. No async/reactive API.**
 
 ### ADR-0004: Compatibility contract (versions, protocol, defaults)
 
-- **Supported servers:** maintained majors 18/17/16/15/14; optional dev/beta.
+- **Supported servers:** the **maintained matrix** -- exercised on every CI build -- is
+  majors 18/17/16/15/14, plus optional dev/beta. Beyond that the driver is
+  **capability-gated down to PostgreSQL 9.1**: version-dependent behavior checks a
+  capability set (see below) and the IT harnesses skip features an older server lacks via
+  `assumeServerAtLeast`, so the suite runs green against any 9.1-18 image driven through
+  `scripts/run-integration-matrix.sh` (verified on demand; not in the default CI matrix).
+  9.0 and 8.4 are deferred -- no official Docker images ship for them, so a pre-9.1 leg
+  needs a pinned or self-built image.
 - **Protocol version policy (default 3.0):**
   - `protocolVersion=3.0` is the **default**, for maximum compatibility with old
     servers and protocol-aware middleware. libpq still defaults to 3.0, and some
@@ -164,14 +171,15 @@ virtual-thread friendly. No async/reactive API.**
 - **Out-of-scope auth:** GSSAPI/Kerberos, SSPI, and OAUTHBEARER. The protocol
   still decodes their request messages so an unsupported mechanism fails with a
   clear "unsupported authentication mechanism" error, not a protocol violation.
-- **Status note (analysis-007, F10a):** the supported-version floor above (14) has
-  drifted -- the IT matrix and version-gated behavior now target down to **PostgreSQL
-  9.1** ("core: raise extra_float_digits on pre-12 servers", "jdbc: skip the array batch
-  rewrite on servers without multi-arg unnest"). The compatibility contract has widened
-  without an ADR update. Either raise the documented floor to match the 9.1-18 matrix the
-  tests exercise (with per-feature capability gating for the SCRAM/protocol/multirange
-  features older servers lack) or gate the pre-14 tests until the contract is formally
-  changed. Tracked in N1.13/A7-F10.
+- **Status note (analysis-007, F10a -- RESOLVED):** the supported-version floor above (14)
+  had drifted -- the IT harnesses and version-gated behavior already targeted down to
+  **PostgreSQL 9.1** ("core: raise extra_float_digits on pre-12 servers", "jdbc: skip the
+  array batch rewrite on servers without multi-arg unnest") without an ADR update. Fixed in
+  N1.13/A7-F10 by rewriting the "Supported servers" contract above to name both tiers
+  explicitly: the maintained CI matrix stays 14-18, and the capability-gated compatibility
+  floor is documented as 9.1 (features older servers lack are skipped via
+  `assumeServerAtLeast`; 9.0/8.4 deferred for lack of official images). The contract now
+  matches the code and the 9.1-18 matrix that `scripts/run-integration-matrix.sh` exercises.
 
 ### ADR-0005: Pull-first streaming result model
 

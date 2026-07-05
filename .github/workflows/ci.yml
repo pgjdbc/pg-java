@@ -11,12 +11,14 @@
 #     property, which every IT harness honors; version-gated tests (for example
 #     direct TLS, PG17+) skip themselves on older servers via JUnit assumptions.
 #
-# The matrix currently stops at 14, the ADR-0004 support floor. The eventual goal
-# is to run much older servers (down to 8.4). When extending past the floor, add
-# entries to `matrix.pg` below -- but note Docker Hub's official `postgres` images
-# only reach back to 9.x, so pre-9 legs will need a pinned third-party or
-# self-built image; switch the matrix values to full image references (e.g.
-# `someorg/postgres:8.4`) at that point, since the property takes the whole image.
+# The default CI matrix stops at 14, the ADR-0004 *maintained*-matrix floor run on
+# every build. The driver is capability-gated further down to PostgreSQL 9.1 (ADR-0004
+# "Supported servers"), and `scripts/run-integration-matrix.sh` can drive those 9.1-13
+# legs on demand. The eventual goal is to run much older servers (down to 8.4). When
+# extending the default matrix, add entries to `matrix.pg` below -- but note Docker Hub's
+# official `postgres` images only reach back to 9.x, so pre-9 legs will need a pinned
+# third-party or self-built image; switch the matrix values to full image references
+# (e.g. `someorg/postgres:8.4`) at that point, since the property takes the whole image.
 
 name: ci
 
