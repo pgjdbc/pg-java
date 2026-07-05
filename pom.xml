@@ -33,6 +33,12 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>21</maven.compiler.release>
 
+        <!-- Reproducible builds (N7.1 / C24.8): a fixed timestamp makes archive entries
+             (JAR manifests, class file dates) byte-for-byte stable across rebuilds. Maven's
+             archiver plugins honor this property automatically. Release engineering bumps it
+             per release (e.g. to the release commit date). -->
+        <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+
         <!-- Build prerequisites enforced by maven-enforcer-plugin. -->
         <minimum.maven.version>3.8.0</minimum.maven.version>
         <minimum.java.version>21</minimum.java.version>

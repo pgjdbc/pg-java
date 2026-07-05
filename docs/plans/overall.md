@@ -1699,6 +1699,11 @@ least two "pgjdbc can't do this cleanly" capabilities documented with examples.
 
 - [ ] **N7.1** Reproducible builds (`project.build.outputTimestamp`), signing, Maven
   Central (C24.8); semver + changelog.
+  In progress: the reproducible-build timestamp is set -- `project.build.outputTimestamp`
+  (a fixed ISO-8601 value in the parent pom `properties`, bumped per release) makes the
+  Maven archiver plugins stamp deterministic entry dates, so rebuilds are byte-stable
+  (`mvn -o package` builds all module JARs green with it). Remaining before N7.1 checks off:
+  GPG signing, Maven Central (OSSRH) deployment wiring, and the semver policy + changelog.
 - [ ] **N7.2** Javadoc, user guide, docs site (C24.6); migration-from-pgjdbc guide.
 - [ ] **N7.3** Finalize `module-info` surfaces; lock the public API; expanded fuzzing
   (C24.5).
