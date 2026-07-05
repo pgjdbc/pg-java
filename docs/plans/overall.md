@@ -1629,12 +1629,14 @@ Measure first, then optimize, then publish. No vanity numbers.
   semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
   `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
   vs pgjdbc; preserve `BatchUpdateException` semantics and bound the in-flight window.)
-- [ ] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
-  Status (analysis-006): **implemented with a known correctness bug.** The opt-in
-  `rewriteBatchUsingArrays` SPI, execution path (`PgPreparedStatement.executeArrayBatch`),
-  and `BatchArrayRewriteIT` have landed (ADR-0014). The checkbox stays open because
-  the rewritten failure path does not clear `parameterBatch` (analysis-006 F1,
-  tracked in N1.12) -- close F1 before checking this off.
+- [x] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
+  Status (analysis-006): the opt-in `rewriteBatchUsingArrays` SPI, execution path
+  (`PgPreparedStatement.executeArrayBatch`), and `BatchArrayRewriteIT` landed (ADR-0014).
+  The one blocking correctness bug -- the rewritten failure path not clearing
+  `parameterBatch` (analysis-006 F1) -- is now RESOLVED under N1.12/F1:
+  `executeArrayBatch` clears the batch in a `finally`, so a failed rewritten batch is not
+  retried (it: `BatchArrayRewriteIT.failedRewrittenBatchIsClearedNotRetried`). With F1
+  closed, N5.3 is complete.
 - [x] **N5.4** Protocol hot path: both halves landed. The per-frame `byte[]` copy is gone --
   `Frame` is a (buffer,offset,length) view into the reader's shared accumulation buffer
   (c24b4d1; `FrameReaderTest.reusesSharedBufferAcrossFramesForcingCompaction`, `QueryModesIT`
