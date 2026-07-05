@@ -1,0 +1,139 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jackdb.pgjava.core.auth.TrustAuthenticator;
+import com.jackdb.pgjava.core.transport.BackendWire;
+import com.jackdb.pgjava.core.transport.MockServer;
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
+import com.jackdb.pgjava.protocol.framing.Frame;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Pins A7-F1/F2 (analysis-007): promotion to a named statement must declare the same parameter-type
+ * OIDs the unnamed fast path declares, and the cache key must include those OIDs. The mock server
+ * records each Parse's declared parameter OIDs, so the promoted Parse's type hints and the
+ * re-prepare on a differing type profile are directly observable without a live server.
+ */
+class StatementCacheParameterTypeTest {
+
+    /** A recorded Parse: the query text and its declared parameter-type OIDs. */
+    private record ParsedStatement(String sql, int[] paramOids) {}
+
+    /** Scripts the extended-protocol exchanges and records every Parse's SQL and declared OIDs. */
+    private static final class ParseCapturingScript implements MockServer.Reaction {
+        final List<ParsedStatement> parses = new ArrayList<>();
+        private boolean sawParse;
+        private boolean sawBind;
+
+        @Override
+        public void react(MockServer server, Frame frame) {
+            switch ((char) frame.type()) {
+                case 'P' -> {
+                    PgReadBuffer reader = frame.payloadReader();
+                    reader.readCString(); // statement name
+                    String sql = reader.readCString();
+                    int count = reader.readUnsignedShort();
+                    int[] oids = new int[count];
+                    for (int i = 0; i < count; i++) {
+                        oids[i] = reader.readInt();
+                    }
+                    parses.add(new ParsedStatement(sql, oids));
+                    sawParse = true;
+                }
+                case 'B' -> sawBind = true;
+                case 'S' -> {
+                    if (sawParse && !sawBind) {
+                        // prepare(): Parse + Describe.statement + Sync
+                        server.send(
+                                BackendWire.parseComplete(),
+                                BackendWire.parameterDescription(),
+                                BackendWire.rowDescription("c"),
+                                BackendWire.readyForQuery('I'));
+                    } else if (sawBind) {
+                        if (sawParse) {
+                            server.send(BackendWire.parseComplete());
+                        }
+                        server.send(
+                                BackendWire.bindComplete(),
+                                BackendWire.rowDescription("c"),
+                                BackendWire.dataRow("1"),
+                                BackendWire.commandComplete("SELECT 1"),
+                                BackendWire.readyForQuery('I'));
+                    }
+                    sawParse = false;
+                    sawBind = false;
+                }
+                default -> {
+                    /* Describe/Execute need no per-frame response; answered on Sync */
+                }
+            }
+        }
+    }
+
+    private static CoreConnection connect(MockServer server) {
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .prepareThreshold(1)
+                .build();
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
+        StartupResult startup = new StartupOrchestrator(
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
+        return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
+    }
+
+    private static void runSelect(CoreConnection connection, String sql, Object parameter) {
+        try (PgResultStream rs = connection.execute(sql, List.of(parameter))) {
+            assertTrue(rs.next());
+        }
+    }
+
+    private static List<int[]> oidsFor(ParseCapturingScript script, String sql) {
+        return script.parses.stream()
+                .filter(p -> p.sql().equals(sql))
+                .map(ParsedStatement::paramOids)
+                .toList();
+    }
+
+    @Test
+    void promotedParseDeclaresParameterOids() {
+        ParseCapturingScript script = new ParseCapturingScript();
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        // prepareThreshold=1, so the first execute promotes to a named statement immediately.
+        runSelect(connection, "SELECT $1", 5_000_000_000L);
+
+        List<int[]> parses = oidsFor(script, "SELECT $1");
+        assertEquals(1, parses.size(), "the query is prepared once");
+        assertArrayEquals(
+                new int[] {Oids.INT8},
+                parses.get(0),
+                "the promoted Parse must declare the codec-derived OID (int8 for a Long), not drop it");
+    }
+
+    @Test
+    void differentParameterTypesReprepareUnderDistinctKeys() {
+        ParseCapturingScript script = new ParseCapturingScript();
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        // Same SQL text, two different Java parameter types: each must prepare its own statement so a
+        // Bind never runs against a statement parsed for the other type profile (ADR-0012 / A7-F2).
+        runSelect(connection, "SELECT $1", 42L); // Long -> int8
+        runSelect(connection, "SELECT $1", "x"); // String -> string OID
+
+        List<int[]> parses = oidsFor(script, "SELECT $1");
+        assertEquals(2, parses.size(), "a differing parameter type profile must re-prepare, not collide");
+        assertArrayEquals(new int[] {Oids.INT8}, parses.get(0), "first profile declares int8");
+        assertFalse(java.util.Arrays.equals(parses.get(0), parses.get(1)), "the two profiles declare different OIDs");
+    }
+}
