@@ -590,4 +590,70 @@ public final class SqlParser {
     private static int consumeTopLevel(boolean sawSemicolon, int i) {
         return sawSemicolon ? -1 : i + 1;
     }
+
+    /**
+     * The index at which a trailing clause (e.g. {@code RETURNING}) should be spliced into the first
+     * statement: just past its last significant token, before any trailing line/block comment or a
+     * top-level {@code ;} terminator. Whitespace and comments are not significant, so both
+     * {@code "INSERT ... -- c"} and {@code "INSERT ...; -- c"} splice the clause before the comment
+     * rather than inside it, where the server would ignore it (N1.12 F2). String literals,
+     * quoted identifiers, and dollar-quoted bodies are significant and are stepped over as opaque units
+     * so a {@code ;} or {@code --} inside them does not end the statement early.
+     */
+    public static int endOfFirstStatement(String sql) {
+        int n = sql.length();
+        int i = 0;
+        int lastSignificant = 0;
+        StringBuilder sink = new StringBuilder();
+        while (i < n) {
+            char c = sql.charAt(i);
+            switch (c) {
+                case '\'' -> {
+                    sink.setLength(0);
+                    i = copyString(sql, i, n, sink, isEscapeStringPrefix(sql, i));
+                    lastSignificant = i;
+                }
+                case '"' -> {
+                    sink.setLength(0);
+                    i = copyDoubleQuoted(sql, i, n, sink);
+                    lastSignificant = i;
+                }
+                case '$' -> {
+                    sink.setLength(0);
+                    i = copyDollarQuote(sql, i, n, sink);
+                    lastSignificant = i;
+                }
+                case '-' -> {
+                    if (i + 1 < n && sql.charAt(i + 1) == '-') {
+                        sink.setLength(0);
+                        i = copyLineComment(sql, i, n, sink); // comment: not significant
+                    } else {
+                        i++;
+                        lastSignificant = i;
+                    }
+                }
+                case '/' -> {
+                    if (i + 1 < n && sql.charAt(i + 1) == '*') {
+                        sink.setLength(0);
+                        i = copyBlockComment(sql, i, n, sink); // comment: not significant
+                    } else {
+                        i++;
+                        lastSignificant = i;
+                    }
+                }
+                case ';' -> {
+                    return lastSignificant; // end of the first top-level statement
+                }
+                default -> {
+                    if (Character.isWhitespace(c)) {
+                        i++; // whitespace: not significant
+                    } else {
+                        i++;
+                        lastSignificant = i;
+                    }
+                }
+            }
+        }
+        return lastSignificant;
+    }
 }

@@ -1121,11 +1121,16 @@ milestone in the plan.
     `executeLargeBatch`), so a caught `BatchUpdateException` cannot re-run the batch. (it:
     `BatchArrayRewriteIT.failedRewrittenBatchIsClearedNotRetried`, a
     `rewriteBatchUsingArrays=on` failure-clearing test parallel to the per-element batch ITs)
-  - [ ] **F2** (High): the generated-key `RETURNING` rewrite still appends inside a trailing
-    comment (the open C23.11 follow-up) -- `appendReturning` trims whitespace/`;` but not
-    line/block comments, so `RETURNING` lands inside a `-- comment` and keys come back empty.
-    Add a lexer-based end-of-first-statement locator that inserts before trailing comments
-    and a real `;`.
+  - [x] **F2** (High): the generated-key `RETURNING` rewrite still appends inside a trailing
+    comment (the open C23.11 follow-up) -- `appendReturning` trimmed whitespace/`;` but not
+    line/block comments, so `RETURNING` landed inside a `-- comment` and keys came back empty.
+    RESOLVED: added the lexer-based `SqlParser.endOfFirstStatement`, which walks tokens (stepping
+    over string/quoted/dollar bodies as opaque units and skipping whitespace and line/block
+    comments) and returns the index just past the last significant token, before any trailing
+    comment or a top-level `;`. `appendReturning` now splices `RETURNING` there, so
+    `INSERT ... -- c`, `INSERT ...; -- c`, and `INSERT ... /* c */` all keep the clause outside
+    the comment. (unit: `SqlParserEndOfStatementTest`, `PgGeneratedKeysRewriteTest` trailing-comment
+    cases)
   - [x] **F3** (Medium): `setObject(..., Types.BOOLEAN)` silently maps unrecognized strings to
     `false`. RESOLVED: `toBoolean` now accepts the explicit token sets (t/true/1/y/yes/on,
     f/false/0/n/no/off, case-insensitive, mirroring PostgreSQL boolean input) and throws

@@ -251,14 +251,10 @@ public class PgStatement implements Statement {
         if (!dml || SqlParser.containsKeyword(sql, "returning")) {
             return sql;
         }
-        // Insert RETURNING before a trailing statement terminator so "INSERT ... ;" stays valid.
-        int end = sql.length();
-        while (end > 0 && Character.isWhitespace(sql.charAt(end - 1))) {
-            end--;
-        }
-        if (end > 0 && sql.charAt(end - 1) == ';') {
-            end--;
-        }
+        // Splice RETURNING in via the lexer so it lands before a trailing statement terminator AND
+        // before any trailing line/block comment (a "-- ..." comment would otherwise swallow it),
+        // keeping "INSERT ... ;", "INSERT ... -- c", and "INSERT ...; -- c" all valid (N1.12 F2).
+        int end = SqlParser.endOfFirstStatement(sql);
         return sql.substring(0, end) + " RETURNING " + keyColumnList(keyColumns) + sql.substring(end);
     }
 
