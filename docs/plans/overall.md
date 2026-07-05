@@ -395,6 +395,23 @@ rs.close();   // or auto-closed when fully drained
   document which features are unavailable under transaction pooling. Where
   feasible, CI exercises a PgBouncer transaction-pooling job.
 
+### ADR-0014: Batch execution via array-parameter rewrite (Accepted)
+
+- A JDBC batch of a single parameterized INSERT runs today as N Bind/Execute/Sync
+  round-trips -- the `N*L` latency wall pgjdbc's `reWriteBatchedInserts` addresses.
+- Collapse a qualifying INSERT batch into **one** execution whose parameters are
+  PostgreSQL arrays (`unnest`-style expansion), off by default and opt-in, gated on the
+  server supporting multi-argument `unnest`. Non-qualifying batches fall back to the
+  per-element path unchanged. Landed under N5.3; see `docs/adr/ADR-0014-batch-array-rewrite.md`.
+
+### ADR-0015: JDBC URL scheme ownership and driver arbitration (Proposed)
+
+- The native driver, the `org.postgresql`-shim compat driver, and the real pgjdbc can all
+  answer `jdbc:postgresql://`; `DriverManager` then hands the connection to whichever
+  registered first (classpath / `ServiceLoader` order), a silent-wrong-driver hazard.
+- Proposes a scheme-ownership and arbitration policy so the intended driver wins
+  deterministically. Status Proposed; see `docs/adr/ADR-0015-jdbc-url-scheme.md`.
+
 ## Milestones
 
 - **M0 Protocol skeleton:** frame codec, core messages, fuzzing. (Phases 1-3)
@@ -1244,16 +1261,21 @@ milestone in the plan.
     RESOLVED: a new `parsePgDate` strips a trailing " BC" (applying `IsoEra.BCE`), takes the
     date portion of a timestamp text, and parses the year with a 4-10 digit formatter
     mirroring the core `TemporalCodecs` grammar. (unit: `PgResultSetDateParseTest`)
-  - [ ] **A7-F10** (Low individually, Medium collectively -- doc drift): (a) ADR-0004 says
-    supported majors 18..14, but the IT matrix and version-gated code now target down to
-    9.1 -- update the compatibility contract (see the ADR-0004 status note) or gate the
-    pre-14 tests behind an explicit floor change; (b) `docs/jdbc-conformance-matrix.md` rows
-    for `createArrayOf` (listed DEFERRED) and `setNetworkTimeout` (listed "stored; not yet
-    enforced") contradict the code, and `JdbcConformanceMatrixTest` guards only the
-    UNSUPPORTED set -- regenerate the rows and extend the test to pin FULL/LIMITED rows so
-    the matrix cannot drift again; (c) the ADR index still enumerates 0001..0013 though
-    ADR-0014 (batch array rewrite) shipped -- add it; (d) the `PgDatabaseMetaData` javadoc
-    (= N1.12 F12) and the `TypeCache` javadoc (= A7-F4) are stale.
+  - [x] **A7-F10** (Low individually, Medium collectively -- doc drift): (a) ADR-0004 said
+    supported majors 18..14, but the IT harnesses and version-gated code target down to
+    9.1; (b) `docs/jdbc-conformance-matrix.md` rows for `createArrayOf` /
+    `setNetworkTimeout` (and, on re-check, `setArray`, `setQueryTimeout`/`setMaxFieldSize`,
+    and `getDriverName`) contradicted the code, and `JdbcConformanceMatrixTest` guarded only
+    the UNSUPPORTED set; (c) the ADR index still enumerated 0001..0013; (d) the
+    `PgDatabaseMetaData` javadoc (= N1.12 F12) and the `TypeCache` javadoc (= A7-F4) were
+    stale. RESOLVED: (a) ADR-0004's "Supported servers" now states both tiers -- maintained
+    CI matrix 14-18, capability-gated floor 9.1 (F10a status note); (b) the five drifted rows
+    are regenerated to FULL/LIMITED with file:line notes, and `JdbcConformanceMatrixTest`
+    now pins the connection-free reclassified rows (`getDriverName`, `createArrayOf`
+    element-name resolution) so they cannot drift back; (c) ADR-0014 and ADR-0015 are added
+    to the `docs/adr/README.md` index and summarized inline in this plan; (d) the `TypeCache`
+    javadoc was corrected under A7-F4, and the stale `PgDatabaseMetaData` javadoc is tracked
+    by N1.12 F12 (fixed there).
   - [ ] **A7-F11** (tracked residuals; promote one to a milestone): 0A000 transparent
     re-prepare inside an explicit transaction surfaces a confusing 25P02; SQLSTATE 26000 is
     not retried; and `deallocate` no-ops while the connection is busy, leaking the
