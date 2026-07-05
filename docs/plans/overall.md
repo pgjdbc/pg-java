@@ -164,6 +164,14 @@ virtual-thread friendly. No async/reactive API.**
 - **Out-of-scope auth:** GSSAPI/Kerberos, SSPI, and OAUTHBEARER. The protocol
   still decodes their request messages so an unsupported mechanism fails with a
   clear "unsupported authentication mechanism" error, not a protocol violation.
+- **Status note (analysis-007, F10a):** the supported-version floor above (14) has
+  drifted -- the IT matrix and version-gated behavior now target down to **PostgreSQL
+  9.1** ("core: raise extra_float_digits on pre-12 servers", "jdbc: skip the array batch
+  rewrite on servers without multi-arg unnest"). The compatibility contract has widened
+  without an ADR update. Either raise the documented floor to match the 9.1-18 matrix the
+  tests exercise (with per-feature capability gating for the SCRAM/protocol/multirange
+  features older servers lack) or gate the pre-14 tests until the contract is formally
+  changed. Tracked in N1.13/A7-F10.
 
 ### ADR-0005: Pull-first streaming result model
 
@@ -259,6 +267,12 @@ rs.close();   // or auto-closed when fully drained
   by the message cap). This is fail-fast policy, not the pre-read allocation guard
   the wording above implies. To make it a true pre-read guard, per-value length
   enforcement must move into `DataRow` decode. Tracked in N1.12/F7.
+- **Status note (analysis-007, F7):** the "big transient allocations are released
+  promptly" clause is **not honored** -- the read buffer (`FrameReader.ensureWritable`)
+  grows and never shrinks, and `PgWriteBuffer.reset()` keeps capacity, so a single large
+  message pins up to its size (bounded only by the message cap, default 1 GiB) per
+  connection for the connection's lifetime. A shrink-on-idle policy is needed. Tracked in
+  N1.13/A7-F7 (candidate to fold into N5.7).
 
 ### ADR-0009: TLS and transport security
 
@@ -324,6 +338,13 @@ rs.close();   // or auto-closed when fully drained
   composite arrays.
 - **Type-cache invalidation** after DDL and `search_path` changes; the cache is
   per-connection/per-database (user OIDs are not global).
+- **Status note (analysis-007, F3/F4):** two clauses above are not yet met. (F3) User-type
+  ARRAY decode is missing -- `TypeCache.queryAndRegister` handles typtype e/d/c but not an
+  array type (typtype 'b'/typcategory 'A'), so `enum[]`/`composite[]`/`domain[]` fall back
+  to raw text; C10.8 overstates. (F4) There is **no DDL invalidation**: the type cache is
+  cleared only by `CoreConnection.reset()`, so an `ALTER TYPE` under a stable OID leaves a
+  stale codec; the "invalidation after DDL" clause and the `TypeCache` javadoc promise more
+  than the code delivers. Tracked in N1.13/A7-F3 and A7-F4.
 
 ### ADR-0012: Prepared statement and query-mode policy
 
@@ -344,6 +365,15 @@ rs.close();   // or auto-closed when fully drained
   type hints, so server-side inference masks most cases, but ambiguous/typed-null
   SQL can bind differently across executions of the same text. Either add the
   described parameter OIDs to the key or correct this ADR. Tracked in N1.12/F9.
+- **Status note (analysis-007, F1/F2) -- ESCALATED to VIOLATED:** the fifth-round audit
+  **live-reproduced** the consequence this ADR was written to prevent, so this is no longer
+  a masked/PLAUSIBLE edge case. Beyond the cache key (F2), the named `prepare()` sends
+  `new int[0]` parameter-type OIDs while the unnamed fast path declares codec-derived OIDs,
+  so query semantics **change at `prepareThreshold`**: `SELECT $1 + 1` with a bigint literal
+  succeeds below the threshold and then fails `out of range for type integer` on promotion,
+  result column types flip int8->int4, and success/failure flips for varchar-vs-inferred
+  queries. Fix by carrying declared OIDs into promotion AND into the cache key. This is the
+  audit's #1 ship-blocker. Tracked in N1.13/A7-F1+A7-F2.
 
 ### ADR-0013: Pooler and proxy compatibility
 
@@ -639,8 +669,19 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C10.7** Remaining scalars: xml, money, bit/varbit. (post-MVP) (unit + it)
 - [x] **C10.8** Arrays (incl. enum/composite/domain arrays, null elements, lower
   bounds, multi-dim). (post-MVP) (epic) (unit + it)
+  Correction (analysis-007, F3): built-in arrays decode (int4[]/text[] incl. nulls and
+  multi-dim), but **user-defined element arrays do NOT** -- `TypeCache.queryAndRegister`
+  handles typtype e/d/c only, so `enum[]`/`composite[]`/`domain[]` return the raw literal
+  as text and JDBC `getArray` yields no elements. The "incl. enum/composite/domain arrays"
+  claim is overstated until N1.13/A7-F3 lands.
 - [x] **C10.9** Per-database type cache (enums/domains/composites) with
   invalidation on DDL/`search_path` change. (post-MVP) (epic) (unit + it)
+  Correction (analysis-007, F4): the cache resolves enums/domains/composites, but
+  **"with invalidation" is overstated** -- the only clearing path is
+  `CoreConnection.reset()`; there is no DDL detection, so an `ALTER TYPE` under a stable
+  OID leaves a stale codec. Either implement invalidation (explicit `invalidateTypes()` or
+  re-describe-on-mismatch) or strike the clause; align the `TypeCache` javadoc and ADR-0011.
+  Tracked in N1.13/A7-F4.
 - [x] **C10.10** Range and multirange (gated PG14+). (post-MVP) (unit + it)
 - [x] **C10.11** User-codec extension point for application-supplied types.
   (post-MVP) (unit + it)
@@ -677,6 +718,13 @@ driver exists after the first few items; later slices are post-MVP.
   Still true: the "memory budget" is an **entry-count LRU cap, not a byte budget**, and
   the 0A000 retry inside an explicit (now-FAILED) transaction fails with 25P02 -- see
   docs/follow-up.md.
+  Correction (analysis-007, F1/F2 -- ship-blocker): promotion to a named statement drops
+  the declared parameter-type OIDs (`prepare()` sends `new int[0]` while the unnamed path
+  declares codec-derived OIDs), and the cache key omits parameter types, so query semantics
+  change at `prepareThreshold` (live-reproduced: bigint `$1 + 1` fails `out of range for
+  type integer` on promotion; result types flip int8->int4). Do not treat these boxes as
+  fully done; fix under N1.13/A7-F1+A7-F2 (carry declared OIDs into promotion and into the
+  key). ADR-0012 is VIOLATED until then.
 
 ## Phase 13 -- Transactions and session state (pg-java-core)
 
@@ -700,6 +748,11 @@ driver exists after the first few items; later slices are post-MVP.
   authoritative even if the cancel connection fails), and handles the race where
   the cancel arrives after the query already completed. Cancel connect/socket
   timeouts. (it)
+  Caveat (analysis-007, F5): the cancel side connection is **always plaintext** -- it never
+  negotiates TLS. In TLS-only deployments (TLS-terminating proxies, some managed PG,
+  stunnel-fronted servers) `setQueryTimeout`/`cancel` silently fail to reach the backend
+  and the runaway query runs to completion. pgjdbc cancels over the same SSL config. Reuse
+  the connection's negotiated TLS pathway for the side connection. Tracked in N1.13/A7-F5.
 - [x] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
@@ -913,6 +966,14 @@ rewrite landed, N5.7 P2/P5 landed, C24.2/C24.4 landed) and surfaced two High JDB
 correctness bugs (F1 array-batch clearing, F2 RETURNING-in-comment) plus a cluster of
 Medium contract defects (F3-F7) and cross-references to open milestones (F8->N4.4,
 F9->ADR-0012, F10->N3.4, F11->N4.3, F12->N3.3).
+The fifth-round due-diligence audit `docs/analysis-007.md` (full read + a live exercise
+against PostgreSQL 16.14) is folded into **N1.13** (its own findings F1-F11): it confirmed
+the plan's checkbox honesty but **escalated the prepared-statement type-OID defect from
+PLAUSIBLE to a live-reproduced High** (its F1, ESCALATES N1.12 F9) and surfaced new
+untracked items -- user-type array decode (F3), type-cache DDL invalidation (F4),
+plaintext-only cancel (F5), never-shrinking buffers (F7), a flaky login-timeout test with
+a possible interrupt-leak race (F8), and a date text-fallback truncation (F9) -- plus a
+doc-drift cluster (F10: ADR-0004 version floor, conformance-matrix rows, ADR index).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -1070,9 +1131,101 @@ milestone in the plan.
     getBestRowIdentifier, getAttributes, getPseudoColumns, getClientInfoProperties, ...) still
     return shaped-empty results. Owned by **N3.3**; update the Javadoc and the conformance matrix.
 
+- [ ] **N1.13** analysis-007 due-diligence audit findings: the fifth-round external audit
+  (full read of the plan/ADRs/core classes + a live exercise of the built driver against
+  PostgreSQL 16.14) confirmed the plan's checkbox honesty but surfaced the following. The
+  numbering is analysis-007's own F1-F11 and does **not** align with N1.12's F1-F12 above;
+  each is confirmed against current code unless marked PLAUSIBLE.
+  - [ ] **A7-F1** (High, live-reproduced -- ESCALATES N1.12 F9): prepared-statement
+    promotion drops declared parameter-type OIDs, changing query semantics at
+    `prepareThreshold`. Below the threshold the unnamed path declares codec-derived OIDs
+    (`CoreConnection.java:204`); at/above it `prepare()` sends `new int[0]`
+    (`CoreConnection.java:293`) and the server re-infers. Live: `SELECT $1 + 1` with
+    `5_000_000_000L` succeeds 4x then fails `value "5000000000" is out of range for type
+    integer` on execution 5; a result column flips oid 20/Long -> oid 23/Integer at the
+    threshold (ClassCastException fuel); and success/failure itself flips for
+    varchar-vs-inferred queries (`operator does not exist` -> `operator is not unique`).
+    Fix F1 and F2 together: derive the declared OIDs at `cacheNewStatement`
+    (`CoreConnection.java:276`) from the current execution's `ParameterEncoder` and carry
+    them into `prepare()`, AND fold the OID vector into the cache key (F2) so a later
+    execution with different Java types re-prepares instead of colliding (this is what
+    pgjdbc does). Contradicts ADR-0012, which is now VIOLATED, not merely at risk. This is
+    the audit's headline defect and the #1 MVP ship-blocker.
+  - [ ] **A7-F2** (Medium, = N1.12 F9): the statement-cache key omits parameter types
+    (`CoreConnection.java:234`, `sql + '\0' + search_path`), violating ADR-0012. Today
+    masked by F1 discarding types entirely; once F1 declares OIDs the key MUST grow the OID
+    vector or a second type-profile will Bind against a statement parsed for the first.
+    Fixed together with F1.
+  - [ ] **A7-F3** (Medium, live): user-defined ARRAY types (enum[]/composite[]/domain[])
+    never decode -- `TypeCache.queryAndRegister` (`TypeCache.java:60-71`) switches on
+    typtype e/d/c only, so an array type (typtype 'b', typcategory 'A') falls into the raw
+    text fallback. `SELECT ARRAY['sad','ok']::mood[]` returns the literal `{sad,ok}` as a
+    String and JDBC `getArray` yields no elements, contradicting C10.8's `[x]`. Fix: also
+    select `typelem`/`typcategory`, and when typcategory is 'A' register an array codec
+    parameterized by the element codec (the built-in array machinery already exists).
+    Reopen/annotate C10.8.
+  - [ ] **A7-F4** (Medium-Low; absence CONFIRMED, stale-decode consequence PLAUSIBLE): the
+    type cache has no DDL invalidation despite ADR-0011 and its own javadoc
+    (`TypeCache.java:20-22`) -- `clear()` is reachable only from `CoreConnection.reset()`
+    (`CoreConnection.java:580`), and `invalidateStatementCacheIfSessionCommand` clears only
+    the statement cache. `ALTER TYPE ... ADD ATTRIBUTE` (same OID) then leaves a stale field
+    list that mis-maps composite columns. Fix: expose an explicit `invalidateTypes()` or
+    re-describe composites on decode mismatch; at minimum correct the `TypeCache` javadoc,
+    ADR-0011, and C10.9's "with invalidation" claim to match what is actually provided.
+  - [ ] **A7-F5** (Medium-Low): query cancellation always opens a PLAINTEXT side connection
+    (`Cancellation.java:20` note + `openSideConnection` at `Cancellation.java:39-46`, which
+    never negotiates TLS). In TLS-only deployments (TLS-terminating proxies, some managed
+    PG, stunnel-fronted servers) `Statement.setQueryTimeout`/`cancel` silently never reach
+    the backend and a runaway query runs to completion; pgjdbc cancels over the same SSL
+    configuration. Fix: reuse the connection's negotiated TLS pathway (SSLRequest + upgrade
+    with the same `SslMaterials`) for the side connection; caveat C14.1 until then.
+  - [ ] **A7-F6** (Medium, = N1.12 F6): `isValid(Duration)` and the NOTIFY listener restore
+    `config.socketTimeout()` in their `finally`, clobbering a live JDBC `setNetworkTimeout`.
+    Already tracked as N1.12 F6 -- listed here for cross-reference only.
+  - [ ] **A7-F7** (Low-Medium): read/write buffers never shrink --
+    `FrameReader.ensureWritable` (`FrameReader.java:169`) grows and never releases, and
+    `PgWriteBuffer.reset()` (`PgWriteBuffer.java:45`) zeroes length but keeps capacity. One
+    512 MB row (under the 1 GiB default cap) permanently pins a >=512 MB `byte[]` per
+    connection; a 50-connection pool that ever sees such rows retains ~25 GB, violating
+    ADR-0008's "big transient allocations are released promptly." Fix: shrink-on-idle
+    (reallocate down when capacity exceeds a high-water threshold and the buffer is empty,
+    e.g. at ReadyForQuery or in `PullResultStream.completeAndRelease`). Distinct from N1.12
+    F7 (the per-value pre-read cap). Candidate to fold into N5.7.
+  - [ ] **A7-F8** (Low test-reliability + possible hidden product race):
+    `PgConnectionsTest.loginTimeoutFiresWhenAuthStalls` (`:221`) leaks a thread-interrupt
+    flag under full-suite runs (failed 3/5 in the auditor's environment, passed in
+    isolation; may be environmental -- the audit substituted JUnit 5.9.1 for the project's
+    5.10+). Root cause not isolated. Triage under the real Maven build (rerun ~20x /
+    `-Dsurefire.rerunFailingTestsCount`); if real, audit `PgConnections.connectSingle`
+    (`PgConnections.java:96-109`) -- its `catch (RuntimeException e)` does not cover `Error`,
+    so a non-RuntimeException escaping `openHandshake` skips `finish()` and leaves a live
+    login timer that later interrupts the caller.
+  - [ ] **A7-F9** (Low): `PgResultSet` date text-fallback truncates BC eras and 5-digit
+    years -- `t.substring(0, Math.min(10, t.length()))` then `LocalDate.parse`
+    (`PgResultSet.java:375`) silently turns `"0100-01-01 BC"` into AD `0100-01-01` and
+    throws on `"10000-01-01"`. Only reachable when the codec yields a non-`java.time`
+    value (unknown-type text fallback). Fix: parse the full PostgreSQL date grammar (era
+    suffix) or route through the core date codec. Owned by the N3 JDBC cluster.
+  - [ ] **A7-F10** (Low individually, Medium collectively -- doc drift): (a) ADR-0004 says
+    supported majors 18..14, but the IT matrix and version-gated code now target down to
+    9.1 -- update the compatibility contract (see the ADR-0004 status note) or gate the
+    pre-14 tests behind an explicit floor change; (b) `docs/jdbc-conformance-matrix.md` rows
+    for `createArrayOf` (listed DEFERRED) and `setNetworkTimeout` (listed "stored; not yet
+    enforced") contradict the code, and `JdbcConformanceMatrixTest` guards only the
+    UNSUPPORTED set -- regenerate the rows and extend the test to pin FULL/LIMITED rows so
+    the matrix cannot drift again; (c) the ADR index still enumerates 0001..0013 though
+    ADR-0014 (batch array rewrite) shipped -- add it; (d) the `PgDatabaseMetaData` javadoc
+    (= N1.12 F12) and the `TypeCache` javadoc (= A7-F4) are stale.
+  - [ ] **A7-F11** (tracked residuals; promote one to a milestone): 0A000 transparent
+    re-prepare inside an explicit transaction surfaces a confusing 25P02; SQLSTATE 26000 is
+    not retried; and `deallocate` no-ops while the connection is busy, leaking the
+    server-side statement for the connection's life. All are in docs/follow-up.md;
+    **promote the busy-deallocate server-side statement leak from a follow-up.md paragraph
+    to a numbered milestone item.**
+
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
-High/Medium correctness findings (including analysis-006 F1-F7); coverage and ASCII gates
-enforced.
+High/Medium correctness findings (including analysis-006 F1-F7 and analysis-007 F1-F5);
+coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
 
