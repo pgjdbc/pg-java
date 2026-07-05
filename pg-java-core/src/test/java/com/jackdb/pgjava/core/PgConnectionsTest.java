@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jackdb.pgjava.core.auth.Authenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.LoopbackPgServer;
 import java.io.IOException;
@@ -219,6 +220,45 @@ class PgConnectionsTest {
             assertTrue(timeout.getMessage().contains("login"), timeout.getMessage());
             // The deadline interrupts the connecting thread; the flag must not leak past connect().
             assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+
+    @Test
+    void handshakeErrorDisarmsTheLoginTimer() throws IOException {
+        // An Error (not a RuntimeException) escaping the handshake must still disarm the login
+        // deadline; otherwise the timer fires later and interrupts a thread that has moved on to
+        // unrelated work (A7-F8). The server requests cleartext auth so the authenticator runs.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> out.write(BackendWire.authenticationCleartextPassword()));
+
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(server.host(), server.port())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.DISABLE)
+                    .forceSessionDefaults(false)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(5))
+                    .loginTimeout(java.time.Duration.ofMillis(200))
+                    .build();
+
+            Authenticator throwsError = (request, exchange) -> {
+                throw new AssertionError("boom during auth");
+            };
+
+            assertThrows(
+                    AssertionError.class,
+                    () -> PgConnections.connect(config, throwsError, PgConnectionListener.NO_OP));
+
+            // Wait well past the 200ms loginTimeout: a still-armed deadline would interrupt us here.
+            boolean interrupted;
+            try {
+                Thread.sleep(500);
+                interrupted = Thread.interrupted();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+            assertFalse(interrupted, "a handshake Error must not leave the login timer armed");
         }
     }
 
