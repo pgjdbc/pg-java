@@ -63,8 +63,12 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
 8. **Fidelity in errors.** Surface full PostgreSQL error/notice fields
    (SQLSTATE, severity, message, detail, hint, position, schema/table/column,
    constraint, file/line/routine).
-9. **Security by default.** TLS, channel binding, hostname verification, and
-   downgrade protection are first-class with safe defaults. See ADR-0009.
+9. **Secure modes are first-class.** TLS, channel binding, hostname verification,
+   and downgrade protection are first-class and safe when selected. The shipped
+   *default* remains libpq-compatible opportunistic TLS (`sslmode=prefer`, no
+   validation, silent plaintext fallback) unless the caller opts into a verify
+   mode; "secure by default" is a deliberate product choice not yet made
+   (analysis-006 recommendation; see ADR-0009 status note and N2.1). See ADR-0009.
 10. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
 
 ## Architectural decisions (ADRs, recorded in Phase 0)
@@ -248,6 +252,13 @@ rs.close();   // or auto-closed when fully drained
   max-single-value limit.
 - Buffers are reused across messages where clarity allows; big transient
   allocations are released promptly.
+- **Status note (analysis-006, F7):** the *message-length* cap is enforced
+  pre-read (N2.2), but the *per-value* cap is only a **post-frame policy check**:
+  `PullResultStream.next()` rejects an oversized column after the whole `DataRow`
+  frame has already been buffered and decoded (values are zero-copy slices bounded
+  by the message cap). This is fail-fast policy, not the pre-read allocation guard
+  the wording above implies. To make it a true pre-read guard, per-value length
+  enforcement must move into `DataRow` decode. Tracked in N1.12/F7.
 
 ### ADR-0009: TLS and transport security
 
@@ -327,6 +338,12 @@ rs.close();   // or auto-closed when fully drained
   objects); memory budget by SQL text + metadata size; deallocation on eviction.
 - **Failure semantics:** transparent re-prepare on "cached plan must not change
   result type" (0A000) after DDL; result-shape change handling.
+- **Status note (analysis-006, F9):** the shipped cache key is `SQL + '\0' +
+  search_path` -- it **omits parameter types** despite the "keyed by SQL +
+  parameter types" language above. Named statements are prepared with `new int[0]`
+  type hints, so server-side inference masks most cases, but ambiguous/typed-null
+  SQL can bind differently across executions of the same text. Either add the
+  described parameter OIDs to the key or correct this ADR. Tracked in N1.12/F9.
 
 ### ADR-0013: Pooler and proxy compatibility
 
@@ -728,8 +745,9 @@ driver exists after the first few items; later slices are post-MVP.
 ## Phase 19 -- Large objects (pg-java-core, deferrable)
 
 - [x] **C19.1** `lo_*` fastpath API. (unit + it)
-  Coverage gap (analysis-004): the API is implemented but has **no automated tests of
-  either kind**. Tests pending.
+  Coverage update (analysis-006): the analysis-004 "no automated tests" note is now
+  **stale** -- `LargeObjectsIT` (core, 64-bit seek/tell round trips) and
+  `LargeObjectManagerIT` (pgjdbc-compat) exercise the API against a real server.
 
 ## Phase 20 -- Multi-host and failover (pg-java-core)
 
@@ -831,9 +849,10 @@ production features; advanced items are explicitly later.
   info). (unit + it)
 - [x] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
   once C11.4 lands). (unit + it)
-  Coverage gap (analysis-004): `addBatch`/`executeBatch` are implemented (one
-  round-trip per entry) but have **no automated tests of either kind**. Tests pending;
-  pipelined rewrite tracked under N5.2.
+  Coverage update (analysis-006): the analysis-004 "no automated tests" note is now
+  **stale** -- `JdbcBatchIT` covers ordinary batch counts, failure clearing, and
+  generated keys. Still open: the array-rewrite failure path does **not** clear
+  `parameterBatch` (analysis-006 F1, tracked in N1.12); pipelined rewrite is N5.2.
 - [x] **C23.14** `module-info.java` (requires `java.sql`). (unit)
 - [ ] **C23.15** JDBC compliance / conformance suite **with a triage matrix**
   classifying every feature as: fully supported / supported-with-limitation /
@@ -859,9 +878,13 @@ production features; advanced items are explicitly later.
   extended-query latency, repeated prepared-statement execution, fetch-size
   behavior, decode throughput for common types, memory use for large result
   sets, and COPY throughput. (no tests)
-- [ ] **C24.2** Virtual-thread pinning test under load. (it)
+- [x] **C24.2** Virtual-thread pinning test under load. (it) Landed as
+  `VirtualThreadPinningIT` under N1.7 (JFR-based, asserts zero pins in
+  `com.jackdb.pgjava.core.transport`); hosted-CI verification rides with N1.6.
 - [ ] **C24.3** Differential test harness vs libpq/pgjdbc. (it)
-- [ ] **C24.4** Coverage gates (JaCoCo). (no tests)
+- [x] **C24.4** Coverage gates (JaCoCo). (no tests) Landed under N1.9 (per-module
+  `BUNDLE` check at verify, 0.20 line/branch floor); the static-analysis half
+  (ErrorProne/SpotBugs/etc.) stays deferred to docs/follow-up.md.
 - [ ] **C24.5** Expanded fuzzing. (unit)
 - [ ] **C24.6** Javadoc, user guide, docs site. (no tests)
 - [ ] **C24.7** PostgreSQL version matrix + PgBouncer job in CI. (it)
@@ -884,6 +907,12 @@ in below: its correctness finding C1 (range/array parameter codec collision) was
 already resolved by the N3.1 work, and its High security regression (N2.8, the SCRAM
 secret-zeroing leak) is now fixed. What remains open from it is reflective-loader
 hardening (N2.9, the next security item) and a batch of hot-path performance wins (N5.7).
+The fourth-round review `docs/analysis-006.md` is folded into **N1.12** (findings
+F1-F12): it flipped several stale plan notes (C19.1/C23.13 tests now exist, N5.3 array
+rewrite landed, N5.7 P2/P5 landed, C24.2/C24.4 landed) and surfaced two High JDBC
+correctness bugs (F1 array-batch clearing, F2 RETURNING-in-comment) plus a cluster of
+Medium contract defects (F3-F7) and cross-references to open milestones (F8->N4.4,
+F9->ADR-0012, F10->N3.4, F11->N4.3, F12->N3.3).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -987,8 +1016,63 @@ milestone in the plan.
   `MultiStatementErrorIT` verifies the 23505 throw + full rollback and the
   `SELECT 1; SELECT 1/0` next()-throw against a real server)
 
+- [ ] **N1.12** analysis-006 review findings (F1-F12): the fourth-round deep review
+  reconciled the plan against current code. It confirmed the stale-note fixes folded in
+  above (C19.1/C23.13 tests exist, N5.3 array rewrite landed, N5.7 P2/P5 landed, C24.2/C24.4
+  landed via N1.7/N1.9) and surfaced the following open items. Each F below is confirmed
+  against current code unless marked PLAUSIBLE; the security/layering/breadth ones
+  cross-reference their owning milestone rather than duplicating work.
+  - [ ] **F1** (High): rewritten array-batch failures do not clear `parameterBatch` --
+    `PgPreparedStatement.executeArrayBatch` clears only after a successful execute, so a
+    failed rewritten batch survives and is retried. Wrap the array-rewrite execute in
+    try/finally and clear on every attempt; add a `rewriteBatchUsingArrays=on`
+    failure-clearing IT parallel to `JdbcBatchIT`. (also gates N5.3)
+  - [ ] **F2** (High): the generated-key `RETURNING` rewrite still appends inside a trailing
+    comment (the open C23.11 follow-up) -- `appendReturning` trims whitespace/`;` but not
+    line/block comments, so `RETURNING` lands inside a `-- comment` and keys come back empty.
+    Add a lexer-based end-of-first-statement locator that inserts before trailing comments
+    and a real `;`.
+  - [ ] **F3** (Medium): `setObject(..., Types.BOOLEAN)` silently maps unrecognized strings to
+    `false`. Accept explicit true/false token sets (t/true/1/y/yes/on, f/false/0/n/no/off) and
+    throw `SQLException` on anything else; add unit + real-server tests for invalid strings.
+  - [ ] **F4** (Medium): `setUnicodeStream`/`setNCharacterStream`/`setNClob` ignore their
+    declared length and read the entire stream/reader. Route every length-taking overload
+    through `readN(...)` with length validation.
+  - [ ] **F5** (Medium): `readN(InputStream,long)` accepts a short stream silently
+    (`InputStream.readNBytes(n)` returns fewer bytes on EOF without throwing, despite the
+    "reads exactly" comment). Assert `bytes.length == n` or throw `SQLException`; same for the
+    reader paths.
+  - [ ] **F6** (Medium): `CoreConnection.isValid(Duration)` and the NOTIFY listener poll both
+    restore `config.socketTimeout()` in their `finally`, clobbering a live JDBC
+    `setNetworkTimeout`. Core should track an effective read-timeout override (get/set current
+    transport timeout) and restore the previous *effective* value, not the immutable config
+    default.
+  - [ ] **F7** (Medium): ADR-0008's per-value pre-read cap is post-frame policy, not the
+    pre-read allocation guard the ADR implies (see the ADR-0008 status note above and N2.11).
+    Either move per-value length enforcement into `DataRow` decode, or keep the doc downgrade.
+  - [ ] **F8** (Medium): strict layering is violated -- `pg-java-jdbc` `requires` protocol
+    directly and imports protocol OIDs/status. Owned by **N4.4** (now flagged an architecture
+    release blocker).
+  - [ ] **F9** (Medium, PLAUSIBLE): the prepared-statement cache key omits parameter types
+    despite ADR-0012 (see the ADR-0012 status note above). Either include described parameter
+    OIDs in the key or correct the ADR; add regression tests over ambiguous/null/string
+    parameters repeated on the same SQL text.
+  - [ ] **F10** (Medium): multiple result sets are still unimplemented -- `getMoreResults`
+    hardcodes `return false`, so `execute("select 1; select 2")` loses the second result.
+    Owned by **N3.4** / docs/follow-up.md (a core ADR-0005 `nextResult()`/auto-release change).
+  - [ ] **F11** (Low-Medium): the pgjdbc compat surface is not drop-in -- several
+    `PGConnection` methods throw `UnsupportedOperationException`/`SQLFeatureNotSupportedException`.
+    Owned by **N4.3**; implement the high-frequency extension methods (`setPrepareThreshold`,
+    `getPrepareThreshold`, default fetch size, `cancelQuery`, `escapeLiteral`,
+    `escapeIdentifier`, `addDataType`) before claiming drop-in.
+  - [ ] **F12** (Low): `PgDatabaseMetaData` Javadoc is stale (says catalog methods are empty)
+    and ~11 secondary methods (getProcedureColumns, getFunctionColumns, the *Privileges,
+    getBestRowIdentifier, getAttributes, getPseudoColumns, getClientInfoProperties, ...) still
+    return shaped-empty results. Owned by **N3.3**; update the Javadoc and the conformance matrix.
+
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
-High/Medium correctness findings; coverage and ASCII gates enforced.
+High/Medium correctness findings (including analysis-006 F1-F7); coverage and ASCII gates
+enforced.
 
 ### N2 -- Secure by default, for real
 
@@ -1227,6 +1311,10 @@ Make migration a non-event.
 - [ ] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
   module, restoring the strict `jdbc -> core -> protocol` chain.
+  Priority note (analysis-006, F8): treat this as an **architecture release
+  blocker**, not a cleanup nicety -- `pg-java-jdbc/module-info.java` currently
+  `requires com.jackdb.pgjava.protocol` and imports protocol OIDs/status directly,
+  making the protocol surface part of JDBC's compile-time contract.
 - [x] **N4.5** Runtime credential provider: a core `AuthenticationProvider` seam
   (supplies the secret per connection from the chosen mechanism + target host/port/
   user, e.g. an AWS RDS IAM token), wired through `StandardAuthenticator`; the JDBC
@@ -1253,6 +1341,11 @@ Measure first, then optimize, then publish. No vanity numbers.
   `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
   vs pgjdbc; preserve `BatchUpdateException` semantics and bound the in-flight window.)
 - [ ] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
+  Status (analysis-006): **implemented with a known correctness bug.** The opt-in
+  `rewriteBatchUsingArrays` SPI, execution path (`PgPreparedStatement.executeArrayBatch`),
+  and `BatchArrayRewriteIT` have landed (ADR-0014). The checkbox stays open because
+  the rewritten failure path does not clear `parameterBatch` (analysis-006 F1,
+  tracked in N1.12) -- close F1 before checking this off.
 - [x] **N5.4** Protocol hot path: both halves landed. The per-frame `byte[]` copy is gone --
   `Frame` is a (buffer,offset,length) view into the reader's shared accumulation buffer
   (c24b4d1; `FrameReaderTest.reusesSharedBufferAcrossFramesForcingCompaction`, `QueryModesIT`
@@ -1271,10 +1364,10 @@ Measure first, then optimize, then publish. No vanity numbers.
   offset). Remaining for full N5.5: numeric + array binary, and quantify via the N5.1 harness.
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
 - [ ] **N5.7** Hot-path allocation/copy cleanup (analysis-003 P2/P6-P11; measure with
-  N5.1). Low-risk pure wins: cache one `CodecContext` on the connection instead of
-  allocating per column access (**P2**, `CoreConnection.java:906` -- trivial, do first);
-  reuse a per-`WireChannel` encoder and `transport.write(array, 0, len)` instead of a new
-  encoder + `toByteArray()` per send (P5, shared with N5.4); coalesce COPY-IN `CopyData`
+  N5.1). Already landed (analysis-006): **P2** -- `CodecContext` is now cached on the
+  connection (`CoreConnection.codecContext()`, rebuilt only when session state changes)
+  rather than allocated per column access; **P5** -- the per-`WireChannel` encoder reuse
+  + zero-copy drain landed with N5.4. Remaining low-risk pure wins: coalesce COPY-IN `CopyData`
   and flush on a size threshold instead of a syscall per chunk (P6); decode JDBC temporal
   getters once instead of codec + string (P7); index columns by name via a lazily-built
   map instead of an O(cols) scan (P8); cache the prepared-statement cache key instead of
