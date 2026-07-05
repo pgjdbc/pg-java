@@ -92,6 +92,29 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
     }
 
     @Test
+    void userDefinedEnumArrayDecodes() {
+        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+            c.execute("DROP TYPE IF EXISTS mood_arr CASCADE").close();
+            c.execute("CREATE TYPE mood_arr AS ENUM ('sad','ok','happy')").close();
+            // Resolving the array type registers both the enum element codec and the array codec over
+            // it (A7-F3), so the array literal decodes to a List of enum-label Strings, not raw text.
+            assertEquals(
+                    List.of("sad", "ok"), resolveAndSelect(c, "mood_arr[]", "SELECT ARRAY['sad','ok']::mood_arr[]"));
+        }
+    }
+
+    @Test
+    void userDefinedCompositeArrayDecodes() {
+        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+            c.execute("DROP TYPE IF EXISTS pt_arr CASCADE").close();
+            c.execute("CREATE TYPE pt_arr AS (x int4, y int4)").close();
+            Object decoded =
+                    resolveAndSelect(c, "pt_arr[]", "SELECT ARRAY[ROW(1,2)::pt_arr, ROW(3,4)::pt_arr]");
+            assertEquals(List.of(List.of(1, 2), List.of(3, 4)), decoded);
+        }
+    }
+
+    @Test
     void nullUserType() {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood_null").close();

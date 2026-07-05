@@ -39,6 +39,25 @@ class UserTypeCodecsTest {
     }
 
     @Test
+    void arrayDecodesUserEnumElements() {
+        // A user-defined enum[] whose array type is not globally registered (A7-F3): the array codec
+        // decodes {sad,ok} to a List of enum-label Strings via the element codec, not raw text.
+        Codec<?> enumArray = UserTypeCodecs.arrayCodec(99010, UserTypeCodecs.enumCodec(99001));
+        assertEquals(List.of("sad", "ok"), decode(enumArray, "{sad,ok}"));
+    }
+
+    @Test
+    void arrayDecodesUserCompositeElementsWithNulls() {
+        Codec<?> element = UserTypeCodecs.compositeCodec(
+                99003, List.of("x", "y"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.INT4)));
+        Codec<?> compositeArray = UserTypeCodecs.arrayCodec(99011, element);
+        @SuppressWarnings("unchecked")
+        List<Object> rows = (List<Object>) decode(compositeArray, "{\"(1,2)\",NULL}");
+        assertEquals(List.of(1, 2), rows.get(0));
+        assertNull(rows.get(1));
+    }
+
+    @Test
     void compositeHandlesQuotingAndNull() {
         Codec<?> composite = UserTypeCodecs.compositeCodec(
                 99004, List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
