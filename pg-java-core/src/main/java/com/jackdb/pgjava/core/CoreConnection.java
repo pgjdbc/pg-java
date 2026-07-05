@@ -104,6 +104,7 @@ public final class CoreConnection implements PgConnection {
         this.transactionStatus = startup.transactionStatus();
         this.runtimeParameters = new LinkedHashMap<>(startup.parameters());
         this.prepareThreshold = config.prepareThreshold();
+        this.effectiveReadTimeout = config.socketTimeout();
         boolean cacheEnabled = config.preparedStatementCacheQueries() > 0
                 && config.prepareThreshold() > 0
                 && config.queryMode().allowsNamedStatements();
@@ -757,7 +758,7 @@ public final class CoreConnection implements PgConnection {
         try {
             return isValid();
         } finally {
-            channel.transport().setReadTimeout(config.socketTimeout());
+            channel.transport().setReadTimeout(effectiveReadTimeout);
         }
     }
 
@@ -845,6 +846,14 @@ public final class CoreConnection implements PgConnection {
     private java.time.Duration queryTimeoutOverride;
 
     /**
+     * The effective socket read (SO_TIMEOUT) timeout: {@code config.socketTimeout()} until a JDBC
+     * {@code setNetworkTimeout} overrides it. Operations that temporarily change the socket timeout
+     * (isValid's bounded check, the NOTIFY listener's poll tick) restore <em>this</em> value, not the
+     * immutable config default, so a live {@code setNetworkTimeout} survives them (A7-F6 / N1.12 F6).
+     */
+    private java.time.Duration effectiveReadTimeout;
+
+    /**
      * Sets the per-execute query timeout for the next {@code execute}, taking precedence over the
      * connection's configured {@code queryTimeout}; {@code null} clears it. The out-of-band cancel
      * path is otherwise unchanged (JDBC {@code Statement.setQueryTimeout}, N1.2).
@@ -858,6 +867,7 @@ public final class CoreConnection implements PgConnection {
      * {@code Connection.setNetworkTimeout}; {@code null}/zero means no timeout.
      */
     public void setNetworkTimeout(java.time.Duration timeout) {
+        this.effectiveReadTimeout = timeout;
         channel.transport().setReadTimeout(timeout);
     }
 
@@ -1028,7 +1038,7 @@ public final class CoreConnection implements PgConnection {
             notificationHandler = null;
             listening = false;
             if (isOpen()) {
-                channel.transport().setReadTimeout(config.socketTimeout());
+                channel.transport().setReadTimeout(effectiveReadTimeout);
             }
         }
     }

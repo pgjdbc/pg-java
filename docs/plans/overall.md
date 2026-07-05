@@ -1107,11 +1107,12 @@ milestone in the plan.
     (`InputStream.readNBytes(n)` returns fewer bytes on EOF without throwing, despite the
     "reads exactly" comment). Assert `bytes.length == n` or throw `SQLException`; same for the
     reader paths.
-  - [ ] **F6** (Medium): `CoreConnection.isValid(Duration)` and the NOTIFY listener poll both
-    restore `config.socketTimeout()` in their `finally`, clobbering a live JDBC
-    `setNetworkTimeout`. Core should track an effective read-timeout override (get/set current
-    transport timeout) and restore the previous *effective* value, not the immutable config
-    default.
+  - [x] **F6** (Medium): `CoreConnection.isValid(Duration)` and the NOTIFY listener poll both
+    restored `config.socketTimeout()` in their `finally`, clobbering a live JDBC
+    `setNetworkTimeout`. RESOLVED (with N1.13/A7-F6): core tracks an `effectiveReadTimeout`
+    field (seeded from the config, updated by `setNetworkTimeout`) and both temporary overrides
+    restore that value, not the immutable config default. (unit:
+    `CoreConnectionNetworkTimeoutTest`)
   - [ ] **F7** (Medium): ADR-0008's per-value pre-read cap is post-frame policy, not the
     pre-read allocation guard the ADR implies (see the ADR-0008 status note above and N2.11).
     Either move per-value length enforcement into `DataRow` decode, or keep the doc downgrade.
@@ -1199,9 +1200,13 @@ milestone in the plan.
     `SslNegotiation` and TLS material via `TlsNegotiator`. A Unix-socket cancel stays plaintext
     (never TLS). (unit: `CancellationTest.cancelOverTlsNegotiatesSslFirst`; it:
     `CancellationTimeoutIT.cancelsOverTls`)
-  - [ ] **A7-F6** (Medium, = N1.12 F6): `isValid(Duration)` and the NOTIFY listener restore
+  - [x] **A7-F6** (Medium, = N1.12 F6): `isValid(Duration)` and the NOTIFY listener restored
     `config.socketTimeout()` in their `finally`, clobbering a live JDBC `setNetworkTimeout`.
-    Already tracked as N1.12 F6 -- listed here for cross-reference only.
+    RESOLVED (also closes N1.12 F6): `CoreConnection` tracks an `effectiveReadTimeout` field
+    seeded from `config.socketTimeout()` and updated by `setNetworkTimeout`; both temporary
+    overrides (the bounded `isValid` probe, the listener poll tick) restore that field instead
+    of the immutable config default. (unit:
+    `CoreConnectionNetworkTimeoutTest.isValidPreservesLiveNetworkTimeout`)
   - [ ] **A7-F7** (Low-Medium): read/write buffers never shrink --
     `FrameReader.ensureWritable` (`FrameReader.java:169`) grows and never releases, and
     `PgWriteBuffer.reset()` (`PgWriteBuffer.java:45`) zeroes length but keeps capacity. One
