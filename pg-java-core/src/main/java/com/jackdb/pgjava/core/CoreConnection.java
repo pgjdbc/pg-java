@@ -1186,6 +1186,16 @@ public final class CoreConnection implements PgConnection {
         return transactionStatus;
     }
 
+    /**
+     * Whether the connection is currently inside a transaction block (open or failed), i.e. not
+     * {@code IDLE}. Exposed as a boolean so callers outside the core module need not depend on the
+     * protocol {@link TransactionStatus} enum, keeping the strict {@code jdbc -> core -> protocol}
+     * layering (N4.4 / analysis-006 F8).
+     */
+    public boolean inTransaction() {
+        return transactionStatus != TransactionStatus.IDLE;
+    }
+
     /** Whether the connection has broken (socket/protocol failure) and is no longer reusable. */
     public boolean isBroken() {
         // A write failure closes the transport without going through markBroken(); treat a transport

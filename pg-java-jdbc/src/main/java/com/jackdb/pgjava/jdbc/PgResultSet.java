@@ -4,7 +4,6 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
@@ -191,10 +190,7 @@ final class PgResultSet implements ResultSet {
             return;
         }
         CoreConnection core = pg.core;
-        if (!core.isOpen()
-                || core.isBroken()
-                || !core.isAutoCommit()
-                || core.transactionStatus() != TransactionStatus.IDLE) {
+        if (!core.isOpen() || core.isBroken() || !core.isAutoCommit() || core.inTransaction()) {
             return;
         }
         for (int i = 1; i <= metadata.columnCount(); i++) {

@@ -1590,6 +1590,12 @@ Make migration a non-event.
   blocker**, not a cleanup nicety -- `pg-java-jdbc/module-info.java` currently
   `requires com.jackdb.pgjava.protocol` and imports protocol OIDs/status directly,
   making the protocol surface part of JDBC's compile-time contract.
+  In progress (landed in safe steps): the jdbc use of the protocol
+  `TransactionStatus` enum is removed -- `CoreConnection.inTransaction()` exposes the
+  `!= IDLE` check as a boolean, and `PgResultSet` calls it, so no jdbc file references
+  `protocol.message.TransactionStatus` any longer. Remaining before the `requires` can
+  drop: the `Oids` constants used across ~6 jdbc files must move behind a core-owned
+  re-export.
 - [x] **N4.5** Runtime credential provider: a core `AuthenticationProvider` seam
   (supplies the secret per connection from the chosen mechanism + target host/port/
   user, e.g. an AWS RDS IAM token), wired through `StandardAuthenticator`; the JDBC
