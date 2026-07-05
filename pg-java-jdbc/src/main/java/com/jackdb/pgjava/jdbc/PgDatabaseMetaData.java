@@ -11,10 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@link DatabaseMetaData} basics (C23.12): product/driver identification, identifier handling,
- * capability flags, and transaction support. Catalog query methods ({@code getTables},
- * {@code getColumns}, and the rest) return correctly-shaped but empty result sets in this first cut;
- * populating them from {@code pg_catalog} queries is deferred (C23.16).
+ * {@link DatabaseMetaData} (C23.12): product/driver identification, identifier handling, capability
+ * flags, and transaction support. The primary catalog query methods -- {@code getTables},
+ * {@code getColumns}, {@code getSchemas}, {@code getCatalogs}, {@code getPrimaryKeys},
+ * {@code getImportedKeys}/{@code getExportedKeys}/{@code getCrossReference}, {@code getIndexInfo},
+ * {@code getProcedures}, {@code getFunctions}, and the UDT queries -- run real {@code pg_catalog}
+ * queries (N3.3). A set of secondary methods ({@code getProcedureColumns}, {@code getFunctionColumns},
+ * the {@code *Privileges}, {@code getBestRowIdentifier}, {@code getVersionColumns},
+ * {@code getAttributes}, {@code getPseudoColumns}, {@code getSuperTypes}/{@code getSuperTables},
+ * {@code getClientInfoProperties}) still return correctly-shaped but empty result sets; populating
+ * them is the remaining N3.3 work. See {@code docs/jdbc-conformance-matrix.md}.
  */
 final class PgDatabaseMetaData implements DatabaseMetaData {
 

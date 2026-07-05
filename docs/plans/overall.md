@@ -1176,10 +1176,15 @@ milestone in the plan.
     Owned by **N4.3**; implement the high-frequency extension methods (`setPrepareThreshold`,
     `getPrepareThreshold`, default fetch size, `cancelQuery`, `escapeLiteral`,
     `escapeIdentifier`, `addDataType`) before claiming drop-in.
-  - [ ] **F12** (Low): `PgDatabaseMetaData` Javadoc is stale (says catalog methods are empty)
+  - [x] **F12** (Low): `PgDatabaseMetaData` Javadoc is stale (says catalog methods are empty)
     and ~11 secondary methods (getProcedureColumns, getFunctionColumns, the *Privileges,
     getBestRowIdentifier, getAttributes, getPseudoColumns, getClientInfoProperties, ...) still
-    return shaped-empty results. Owned by **N3.3**; update the Javadoc and the conformance matrix.
+    return shaped-empty results. RESOLVED (doc half, = the stale javadoc A7-F10(d) pointed at):
+    the class javadoc now states that the primary catalog methods run real `pg_catalog` queries
+    (N3.3) and enumerates the secondary methods that still return shaped-empty results; the
+    conformance matrix already records this split (FULL for the catalog queries, DEFERRED for
+    the secondary methods). Actually *implementing* those ~11 secondary methods remains the
+    open **N3.3** work.
 
 - [x] **N1.13** analysis-007 due-diligence audit findings: the fifth-round external audit
   (full read of the plan/ADRs/core classes + a live exercise of the built driver against
