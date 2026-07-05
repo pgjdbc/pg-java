@@ -1596,11 +1596,16 @@ Make migration a non-event.
   driver loads it from `authenticationPluginClassName`; and the compat layer adapts
   a pgjdbc `org.postgresql.plugin.AuthenticationPlugin` to it, moving that property
   from UNSUPPORTED to supported.
-- [ ] **N4.6** Define the compat scope explicitly (analysis-002): state in the docs
+- [x] **N4.6** Define the compat scope explicitly (analysis-002): state in the docs
   whether `pg-java-pgjdbc-compat` is a thin property/driver-name adapter, a migration
   aid, or a true drop-in, and describe it conservatively until N4.1-N4.3 land. The
   "drop-in" claim gates on `PSQLException` + `ServerErrorMessage` parity (N4.1) and the
-  vendor-extension ring (N4.3).
+  vendor-extension ring (N4.3). RESOLVED: the README module description now classifies
+  the layer as a **migration aid, not a certified drop-in (yet)** -- naming what is in
+  place (exception parity N4.1, driver name N4.2, the value classes and vendor-ring shims)
+  and what still gates a true drop-in (stubbed `PGConnection` methods and the live-server
+  functional paths tracked in docs/follow-up.md N4.3). The unqualified "drop-in shim"
+  wording is removed.
 
 Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the driver
 coordinate changed; every claimed compat behavior is real and tested.

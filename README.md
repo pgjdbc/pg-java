@@ -52,8 +52,15 @@ modules together. The modules are:
   core driver. Depends on `pg-java-core`. Registers a `java.sql.Driver` and
   provides `Connection`, `PreparedStatement`, `ResultSet`, `DatabaseMetaData`,
   `DataSource`, and XA support.
-- **`pg-java-pgjdbc-compat`** - A pgjdbc drop-in compatibility shim exposing
-  `org.postgresql.Driver` on top of `pg-java-jdbc`.
+- **`pg-java-pgjdbc-compat`** - A pgjdbc source-compatibility layer on top of
+  `pg-java-jdbc`, exposing `org.postgresql.Driver` and common `org.postgresql.*`
+  types. It is a **migration aid, not a certified drop-in (yet)**: the exception
+  types (`PSQLException`/`ServerErrorMessage`), the pgjdbc-identical driver name,
+  and the vendor-extension ring (`PGConnection`, `PGobject`, geometric types,
+  `PGInterval`, `CopyManager`, `LargeObjectManager`, `PGSimpleDataSource`) are in
+  place, but some `PGConnection` methods are still stubbed and several functional
+  paths await live-server verification. Treat the "drop-in" goal conservatively
+  until that ring fully lands (see `docs/follow-up.md`, N4.3).
 - **`pg-java-coverage`** - Aggregates per-module JaCoCo coverage into one
   combined report. Build-only; not published.
 
