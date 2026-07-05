@@ -32,10 +32,10 @@ class PgPreparedStatementStreamTest {
     }
 
     @Test
-    void readNStopsAtEndOfShortStream() throws SQLException {
+    void readNRejectsShortStream() {
         byte[] data = {1, 2};
-        // A declared length longer than the stream reads only what is available.
-        assertArrayEquals(new byte[] {1, 2}, PgPreparedStatement.readN(new ByteArrayInputStream(data), 10));
+        // A declared length longer than the stream is a caller error, not a silent truncation (F5).
+        assertThrows(SQLException.class, () -> PgPreparedStatement.readN(new ByteArrayInputStream(data), 10));
     }
 
     @Test
@@ -47,7 +47,12 @@ class PgPreparedStatementStreamTest {
     @Test
     void readNReadsExactlyTheRequestedCharCount() throws SQLException {
         assertEquals("hel", PgPreparedStatement.readN(new StringReader("hello"), 3));
-        assertEquals("hi", PgPreparedStatement.readN(new StringReader("hi"), 10));
+    }
+
+    @Test
+    void readNRejectsShortReader() {
+        // A reader that ends before the declared character count is a caller error (F5).
+        assertThrows(SQLException.class, () -> PgPreparedStatement.readN(new StringReader("hi"), 10));
     }
 
     @Test

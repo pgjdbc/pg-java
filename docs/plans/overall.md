@@ -1132,10 +1132,13 @@ milestone in the plan.
   - [ ] **F4** (Medium): `setUnicodeStream`/`setNCharacterStream`/`setNClob` ignore their
     declared length and read the entire stream/reader. Route every length-taking overload
     through `readN(...)` with length validation.
-  - [ ] **F5** (Medium): `readN(InputStream,long)` accepts a short stream silently
+  - [x] **F5** (Medium): `readN(InputStream,long)` accepts a short stream silently
     (`InputStream.readNBytes(n)` returns fewer bytes on EOF without throwing, despite the
-    "reads exactly" comment). Assert `bytes.length == n` or throw `SQLException`; same for the
-    reader paths.
+    "reads exactly" comment). RESOLVED: `readN(InputStream,long)` now throws `SQLException`
+    when the stream yields fewer than the declared bytes, and `readN(Reader,long)` throws when
+    the reader ends before the declared character count; both javadocs drop the "(up to)"
+    hedge. (unit: `PgPreparedStatementStreamTest.readNRejectsShortStream` /
+    `readNRejectsShortReader`)
   - [x] **F6** (Medium): `CoreConnection.isValid(Duration)` and the NOTIFY listener poll both
     restored `config.socketTimeout()` in their `finally`, clobbering a live JDBC
     `setNetworkTimeout`. RESOLVED (with N1.13/A7-F6): core tracks an `effectiveReadTimeout`

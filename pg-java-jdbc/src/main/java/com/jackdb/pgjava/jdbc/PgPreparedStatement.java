@@ -481,17 +481,30 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         return out.toString();
     }
 
-    /** Reads exactly (up to) {@code length} bytes from {@code in}, rejecting an out-of-range length. */
+    /**
+     * Reads exactly {@code length} bytes from {@code in}, rejecting an out-of-range length or a stream
+     * that ends early. The declared length is the parameter's byte count (JDBC), so a short stream is a
+     * caller error, not a silent truncation (N1.12 F5): {@code readNBytes} returns fewer bytes on EOF.
+     */
     static byte[] readN(InputStream in, long length) throws SQLException {
         int n = checkedLength(length);
+        byte[] bytes;
         try {
-            return in.readNBytes(n);
+            bytes = in.readNBytes(n);
         } catch (IOException e) {
             throw new SQLException("failed to read parameter stream", e);
         }
+        if (bytes.length != n) {
+            throw new SQLException(
+                    "parameter stream ended after " + bytes.length + " bytes but " + n + " were declared");
+        }
+        return bytes;
     }
 
-    /** Reads exactly (up to) {@code length} characters from {@code reader}, rejecting a bad length. */
+    /**
+     * Reads exactly {@code length} characters from {@code reader}, rejecting a bad length or a reader
+     * that ends early (N1.12 F5): a short reader is a caller error, not a silent truncation.
+     */
     static String readN(Reader reader, long length) throws SQLException {
         int n = checkedLength(length);
         char[] buffer = new char[Math.min(n, 8192)];
@@ -508,6 +521,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             }
         } catch (IOException e) {
             throw new SQLException("failed to read parameter reader", e);
+        }
+        if (remaining > 0) {
+            throw new SQLException(
+                    "parameter reader ended after " + (n - remaining) + " characters but " + n + " were declared");
         }
         return out.toString();
     }
