@@ -3,6 +3,7 @@ package com.jackdb.pgjava.protocol.framing;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -207,6 +208,44 @@ class FrameReaderTest {
     @Test
     void rejectsNegativeMaxMessageLength() {
         assertThrows(IllegalArgumentException.class, () -> new FrameReader(-1));
+    }
+
+    @Test
+    void shrinksOversizedBufferWhenIdle() {
+        FrameReader reader = new FrameReader();
+        reader.feed(typedFrame('D', new byte[1 << 21])); // 2 MiB payload grows the buffer past 1 MiB
+        assertNotNull(reader.nextTypedFrame());
+        assertEquals(0, reader.available(), "the large frame was fully consumed");
+        assertTrue(reader.capacity() > (1 << 20), "the buffer grew for the large frame");
+
+        reader.shrinkIfIdle();
+        assertTrue(reader.capacity() <= 64 * 1024, "an idle oversized buffer is released back down (A7-F7)");
+    }
+
+    @Test
+    void shrinkIfIdleKeepsSmallBuffer() {
+        FrameReader reader = new FrameReader();
+        reader.feed(typedFrame('Q', new byte[] {1, 2, 3}));
+        assertNotNull(reader.nextTypedFrame());
+        int before = reader.capacity();
+        reader.shrinkIfIdle();
+        assertEquals(before, reader.capacity(), "a buffer under the threshold is not reallocated");
+    }
+
+    @Test
+    void shrinkIfIdleIsNoOpWithPendingBytes() {
+        FrameReader reader = new FrameReader();
+        // A large frame grows the buffer; trailing partial bytes of the next frame stay pending.
+        byte[] big = typedFrame('D', new byte[1 << 21]);
+        reader.feed(big);
+        reader.feed(new byte[] {'B', 0, 0}); // 3 bytes of an incomplete next header
+        assertNotNull(reader.nextTypedFrame());
+        assertEquals(3, reader.available(), "the partial next frame is still buffered");
+
+        int before = reader.capacity();
+        reader.shrinkIfIdle();
+        assertEquals(before, reader.capacity(), "must not reallocate while bytes are pending");
+        assertEquals(3, reader.available(), "pending bytes are preserved");
     }
 
     @Test

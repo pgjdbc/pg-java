@@ -3,6 +3,7 @@ package com.jackdb.pgjava.protocol.buffer;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -114,6 +115,24 @@ class PgWriteBufferTest {
         assertEquals(0, buf.length());
         buf.writeByte(7);
         assertArrayEquals(new byte[] {7}, buf.toByteArray());
+    }
+
+    @Test
+    void resetKeepsSmallBufferCapacity() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(42);
+        int before = buf.capacity();
+        buf.reset();
+        assertEquals(before, buf.capacity(), "a small buffer retains its capacity for reuse");
+    }
+
+    @Test
+    void resetShrinksOversizedBuffer() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeBytes(new byte[1 << 21]); // 2 MiB grows the buffer past the 1 MiB shrink threshold
+        assertTrue(buf.capacity() > (1 << 20), "the buffer grew for the large message");
+        buf.reset();
+        assertTrue(buf.capacity() <= 64 * 1024, "an oversized write buffer is released on reset (A7-F7)");
     }
 
     @Test
