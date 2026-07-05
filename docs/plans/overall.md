@@ -338,13 +338,13 @@ rs.close();   // or auto-closed when fully drained
   composite arrays.
 - **Type-cache invalidation** after DDL and `search_path` changes; the cache is
   per-connection/per-database (user OIDs are not global).
-- **Status note (analysis-007, F3/F4):** (F3, RESOLVED) user-type ARRAY decode
+- **Status note (analysis-007, F3/F4 -- RESOLVED):** (F3) user-type ARRAY decode
   (`enum[]`/`composite[]`/`domain[]`) now works -- `TypeCache.queryAndRegister` detects
   typcategory 'A' and registers an array codec over the resolved element codec
-  (N1.13/A7-F3). (F4, OPEN) there is still **no DDL invalidation**: the type cache is
-  cleared only by `CoreConnection.reset()`, so an `ALTER TYPE` under a stable OID leaves a
-  stale codec; the "invalidation after DDL" clause and the `TypeCache` javadoc promise more
-  than the code delivers. Tracked in N1.13/A7-F4.
+  (N1.13/A7-F3). (F4) the "invalidation after DDL" clause now holds for what a connection can
+  observe: a same-connection DROP/ALTER TYPE/DOMAIN and DISCARD clear the type cache, joined
+  by `reset()` and an explicit `CoreConnection.invalidateTypes()` (N1.13/A7-F4). The one gap,
+  a same-OID `ALTER TYPE` on another connection, is documented as requiring reset/invalidate.
 
 ### ADR-0012: Prepared statement and query-mode policy
 
@@ -677,12 +677,13 @@ driver exists after the first few items; later slices are post-MVP.
   (unit: `UserTypeCodecsTest`; it: `UserDefinedTypesIT`)
 - [x] **C10.9** Per-database type cache (enums/domains/composites) with
   invalidation on DDL/`search_path` change. (post-MVP) (epic) (unit + it)
-  Correction (analysis-007, F4): the cache resolves enums/domains/composites, but
-  **"with invalidation" is overstated** -- the only clearing path is
-  `CoreConnection.reset()`; there is no DDL detection, so an `ALTER TYPE` under a stable
-  OID leaves a stale codec. Either implement invalidation (explicit `invalidateTypes()` or
-  re-describe-on-mismatch) or strike the clause; align the `TypeCache` javadoc and ADR-0011.
-  Tracked in N1.13/A7-F4.
+  Correction (analysis-007, F4 -- RESOLVED): the cache resolves enums/domains/composites and
+  now honors "with invalidation" for what a connection can see -- a same-connection DROP/ALTER
+  of a TYPE or DOMAIN and any DISCARD clear the cache (via
+  `SessionCommands.invalidatesTypeCache`), plus `reset()` and an explicit
+  `CoreConnection.invalidateTypes()`. Cross-connection same-OID alters are re-resolved only on
+  reset/invalidateTypes (documented). Fixed in N1.13/A7-F4. (unit: `SessionCommandsTest`; it:
+  `UserDefinedTypesIT`)
 - [x] **C10.10** Range and multirange (gated PG14+). (post-MVP) (unit + it)
 - [x] **C10.11** User-codec extension point for application-supplied types.
   (post-MVP) (unit + it)
@@ -1173,14 +1174,20 @@ milestone in the plan.
     (unit: `UserTypeCodecsTest.arrayDecodesUserEnumElements` /
     `arrayDecodesUserCompositeElementsWithNulls`; it: `UserDefinedTypesIT`
     `userDefinedEnumArrayDecodes` / `userDefinedCompositeArrayDecodes`)
-  - [ ] **A7-F4** (Medium-Low; absence CONFIRMED, stale-decode consequence PLAUSIBLE): the
-    type cache has no DDL invalidation despite ADR-0011 and its own javadoc
-    (`TypeCache.java:20-22`) -- `clear()` is reachable only from `CoreConnection.reset()`
-    (`CoreConnection.java:580`), and `invalidateStatementCacheIfSessionCommand` clears only
-    the statement cache. `ALTER TYPE ... ADD ATTRIBUTE` (same OID) then leaves a stale field
-    list that mis-maps composite columns. Fix: expose an explicit `invalidateTypes()` or
-    re-describe composites on decode mismatch; at minimum correct the `TypeCache` javadoc,
-    ADR-0011, and C10.9's "with invalidation" claim to match what is actually provided.
+  - [x] **A7-F4** (Medium-Low; absence CONFIRMED, stale-decode consequence PLAUSIBLE): the
+    type cache had no DDL invalidation despite ADR-0011 and its own javadoc -- `clear()` was
+    reachable only from `CoreConnection.reset()`, and the session-command hook cleared only
+    the statement cache. `ALTER TYPE ... ADD ATTRIBUTE` (same OID) then left a stale field
+    list that mis-mapped composite columns. RESOLVED: `SessionCommands.invalidatesTypeCache`
+    now detects a same-connection DROP/ALTER of a TYPE or DOMAIN and any DISCARD, and the
+    renamed `invalidateCachesForSessionCommand` clears the type cache on those (in addition to
+    the statement cache), so a subsequent decode re-resolves. A public
+    `CoreConnection.invalidateTypes()` is added for DDL the driver cannot observe (another
+    connection). The `TypeCache`/`resolveType` javadocs, ADR-0011, and C10.9 are corrected to
+    describe exactly this (same-connection DDL + DISCARD + reset + explicit; cross-connection
+    same-OID alter needs reset/invalidateTypes). (unit:
+    `SessionCommandsTest.typeAffectingDdlAndDiscardInvalidateTypeCache`; it:
+    `UserDefinedTypesIT.alterTypeInvalidatesCompositeCache`)
   - [ ] **A7-F5** (Medium-Low): query cancellation always opens a PLAINTEXT side connection
     (`Cancellation.java:20` note + `openSideConnection` at `Cancellation.java:39-46`, which
     never negotiates TLS). In TLS-only deployments (TLS-terminating proxies, some managed

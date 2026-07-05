@@ -17,6 +17,30 @@ final class SessionCommands {
 
     private SessionCommands() {}
 
+    /**
+     * Whether {@code sql}'s leading top-level command can invalidate the user-type cache (ADR-0011):
+     * a same-connection {@code DROP}/{@code ALTER} of a {@code TYPE} or {@code DOMAIN} can change a
+     * cached OID-to-codec mapping (notably {@code ALTER TYPE ... ADD ATTRIBUTE}, which keeps the OID
+     * but changes a composite's fields), and {@code DISCARD} is a full session reset. Cross-connection
+     * DDL cannot be seen here; a drop-and-recreate gets a new OID (so the stale entry is never queried
+     * again), and the residual same-OID case on another connection is only cleared by
+     * {@link CoreConnection#reset()} -- documented in {@link TypeCache}.
+     */
+    static boolean invalidatesTypeCache(String sql) {
+        int i = skipTrivia(sql, 0);
+        String keyword = word(sql, i);
+        switch (keyword) {
+            case "discard":
+                return true;
+            case "drop":
+            case "alter":
+                String object = word(sql, skipTrivia(sql, i + keyword.length()));
+                return object.equals("type") || object.equals("domain");
+            default:
+                return false;
+        }
+    }
+
     /** Whether {@code sql}'s leading top-level command can invalidate cached named statements. */
     static boolean invalidatesStatementCache(String sql) {
         int i = skipTrivia(sql, 0);

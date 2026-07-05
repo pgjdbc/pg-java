@@ -17,9 +17,13 @@ import java.util.Set;
  * explicit step (not performed mid-stream while rows are being decoded). Once an OID is resolved its
  * codec is registered on the connection's registry and reused for subsequent queries.
  *
- * <p>{@link #clear()} invalidates the cache after DDL or a search_path change: the OID-to-name
- * resolution can change (a type dropped and recreated gets a new OID; a composite gains a column),
- * so the registered user codecs are removed and will be re-resolved on next use.
+ * <p>{@link #clear()} invalidates the cache so the registered user codecs are removed and re-resolved
+ * on next use. It runs on {@link CoreConnection#reset()}, on a DISCARD, and before a same-connection
+ * DROP/ALTER of a TYPE or DOMAIN (A7-F4) -- the case that matters is {@code ALTER TYPE ... ADD
+ * ATTRIBUTE}, which keeps the OID but changes a composite's fields, leaving a cached codec stale.
+ * DDL on another connection is not observed here: a drop-and-recreate yields a new OID (so the stale
+ * entry is simply never queried again), and the residual same-OID alter on another session is cleared
+ * only by {@code reset()} or an explicit {@link CoreConnection#invalidateTypes()}.
  */
 final class TypeCache {
 

@@ -123,15 +123,28 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Resolves a user-defined type OID (enum, domain, composite) to a codec by querying the catalog
-     * and registering it for reuse (C10.9). Requires the connection to be idle, since it runs catalog
-     * queries; call it before decoding rows that contain the type, not mid-stream. The cache is
-     * per-database and is invalidated by {@link #reset()}.
+     * Resolves a user-defined type OID (enum, domain, composite, or an array of one) to a codec by
+     * querying the catalog and registering it for reuse (C10.9). Requires the connection to be idle,
+     * since it runs catalog queries; call it before decoding rows that contain the type, not
+     * mid-stream. The cache is per-database and is invalidated by {@link #reset()}, by a DISCARD, and
+     * by a same-connection DROP/ALTER of a TYPE or DOMAIN (A7-F4); call {@link #invalidateTypes()} to
+     * force re-resolution after DDL issued out of band.
      */
     public Codec<?> resolveType(int oid) {
         requireOpen();
         requireIdle();
         return typeCache.resolve(oid);
+    }
+
+    /**
+     * Drops every cache-registered user-type codec so the next {@link #resolveType(int)} re-queries
+     * the catalog (ADR-0011, A7-F4). Use after DDL the driver cannot observe (a type altered on
+     * another connection); same-connection DROP/ALTER TYPE/DOMAIN and DISCARD invalidate automatically.
+     */
+    public void invalidateTypes() {
+        requireOpen();
+        requireIdle();
+        typeCache.clear();
     }
 
     /**
@@ -143,7 +156,7 @@ public final class CoreConnection implements PgConnection {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
-        invalidateStatementCacheIfSessionCommand(sql);
+        invalidateCachesForSessionCommand(sql);
         ensureTransactionOpen();
         Runnable disarm = armQueryTimeout();
         try {
@@ -190,7 +203,7 @@ public final class CoreConnection implements PgConnection {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
-        invalidateStatementCacheIfSessionCommand(sql);
+        invalidateCachesForSessionCommand(sql);
         ensureTransactionOpen();
         return statementCache != null
                 ? executeCached(sql, parameters, fetchSize)
@@ -282,22 +295,25 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Invalidates the statement cache before a command that can change {@code search_path} or drop
-     * server statements (SET/RESET touching search_path, RESET ALL, DISCARD): deallocates every
-     * cached statement and clears the cache so subsequent executes re-prepare under the new state.
-     * Runs at submission time while the connection is idle, so the deallocation round trips are
-     * legal; over-invalidating (e.g. a SET that later fails) only costs a re-prepare, never
-     * correctness. Server-side changes the client cannot see (function SET clauses, set_config in
-     * queries) are backstopped by the server's own plan revalidation (PostgreSQL 9.3+).
+     * Invalidates the statement and/or type caches before a command that can change what they hold.
+     * The statement cache is cleared (with server-side deallocation) before a command that can change
+     * {@code search_path} or drop server statements (SET/RESET touching search_path, RESET ALL,
+     * DISCARD); the type cache is cleared before a same-connection DROP/ALTER of a TYPE or DOMAIN, or
+     * a DISCARD, so a later decode re-resolves the codec (ADR-0011, A7-F4). Runs at submission time
+     * while the connection is idle; over-invalidating (e.g. a SET that later fails) only costs a
+     * re-resolve, never correctness. Server-side changes the client cannot see (function SET clauses,
+     * set_config in queries) are backstopped by the server's own plan revalidation (PostgreSQL 9.3+).
      */
-    private void invalidateStatementCacheIfSessionCommand(String sql) {
-        if (statementCache == null || !SessionCommands.invalidatesStatementCache(sql)) {
-            return;
+    private void invalidateCachesForSessionCommand(String sql) {
+        if (statementCache != null && SessionCommands.invalidatesStatementCache(sql)) {
+            for (CorePreparedStatement statement : statementCache.all()) {
+                deallocate(statement);
+            }
+            statementCache.clear();
         }
-        for (CorePreparedStatement statement : statementCache.all()) {
-            deallocate(statement);
+        if (SessionCommands.invalidatesTypeCache(sql)) {
+            typeCache.clear();
         }
-        statementCache.clear();
     }
 
     /** Prepares {@code sql}, caches it under {@code key}, and deallocates any evicted statement. */
