@@ -197,10 +197,17 @@ public final class CoreConnection implements PgConnection {
                 : executeUnnamed(sql, parameters, fetchSize);
     }
 
+    /** Encodes bind parameters under the current codec context and string-type policy. */
+    private ParameterEncoder.Encoded encode(List<?> parameters) {
+        return ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
+    }
+
     /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
     private PgResultStream executeUnnamed(String sql, List<?> parameters, int fetchSize) {
-        ParameterEncoder.Encoded encoded =
-                ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
+        return executeUnnamed(sql, encode(parameters), fetchSize);
+    }
+
+    private PgResultStream executeUnnamed(String sql, ParameterEncoder.Encoded encoded, int fetchSize) {
         Parse parse = new Parse("", sql, encoded.typeOids());
         // Unnamed fast path: result columns are not known until Describe, so use the uniform format.
         int[] resultFormats = resultFormatPolicy.forUnknownColumns();
@@ -231,26 +238,47 @@ public final class CoreConnection implements PgConnection {
      * type" error (SQLSTATE 0A000) after DDL (ADR-0012).
      */
     private PgResultStream executeCached(String sql, List<?> parameters, int fetchSize) {
-        String key = sql + '\0' + runtimeParameters.getOrDefault("search_path", "");
+        // Encode once so the declared parameter-type OIDs feed both the cache key (ADR-0012: SQL +
+        // parameter types + search_path) and the Parse when this statement is promoted (A7-F1/F2):
+        // the same encoded OIDs are declared below and above the threshold, so promotion cannot
+        // change the query's parameter typing or result column types.
+        ParameterEncoder.Encoded encoded = encode(parameters);
+        int[] parameterOids = encoded.typeOids();
+        String key = cacheKey(sql, parameterOids);
         CorePreparedStatement statement = statementCache.get(key);
         if (statement == null) {
             // Only count uses while un-cached; once promoted, the cache hit above short-circuits and
             // the counter is dropped, so the counter map never accumulates entries for cached SQL.
             if (statementCache.recordUse(key) < prepareThreshold) {
-                return executeUnnamed(sql, parameters, fetchSize);
+                return executeUnnamed(sql, encoded, fetchSize);
             }
-            statement = cacheNewStatement(key, sql);
+            statement = cacheNewStatement(key, sql, parameterOids);
         }
         try {
-            return executePreparedInternal(statement, parameters, fetchSize);
+            return executePreparedInternal(statement, encoded, fetchSize);
         } catch (PgException e) {
             if (!"0A000".equals(e.sqlState())) {
                 throw e;
             }
             statementCache.remove(key);
             deallocate(statement);
-            return executePreparedInternal(cacheNewStatement(key, sql), parameters, fetchSize);
+            return executePreparedInternal(cacheNewStatement(key, sql, parameterOids), encoded, fetchSize);
         }
+    }
+
+    /**
+     * The prepared-statement cache key: SQL + search_path + declared parameter-type OIDs (ADR-0012).
+     * The OID vector is part of the key so two executions of the same SQL text with different Java
+     * parameter types resolve to different server statements instead of binding against a statement
+     * parsed for the first type profile (A7-F2).
+     */
+    private String cacheKey(String sql, int[] parameterOids) {
+        StringBuilder key = new StringBuilder(sql.length() + 32);
+        key.append(sql).append('\0').append(runtimeParameters.getOrDefault("search_path", "")).append('\0');
+        for (int oid : parameterOids) {
+            key.append(oid).append(',');
+        }
+        return key.toString();
     }
 
     /**
@@ -273,8 +301,8 @@ public final class CoreConnection implements PgConnection {
     }
 
     /** Prepares {@code sql}, caches it under {@code key}, and deallocates any evicted statement. */
-    private CorePreparedStatement cacheNewStatement(String key, String sql) {
-        CorePreparedStatement prepared = prepare(sql);
+    private CorePreparedStatement cacheNewStatement(String key, String sql, int[] parameterOids) {
+        CorePreparedStatement prepared = prepare(sql, parameterOids);
         CorePreparedStatement evicted = statementCache.put(key, prepared);
         if (evicted != null) {
             deallocate(evicted);
@@ -283,14 +311,26 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Prepares a named server statement (ADR-0012): parses it once and describes it to capture the
-     * parameter type OIDs and result column metadata. Reusable via {@link CorePreparedStatement}.
+     * Prepares a named server statement with no declared parameter types, letting the server infer
+     * them from the query. Used for explicit prepares (e.g. JDBC {@code PreparedStatement}) whose
+     * parameter values are not yet known at Parse time.
      */
     public CorePreparedStatement prepare(String sql) {
+        return prepare(sql, new int[0]);
+    }
+
+    /**
+     * Prepares a named server statement (ADR-0012): parses it once with the given declared parameter
+     * type OIDs and describes it to capture the resolved parameter OIDs and result column metadata.
+     * Declaring the OIDs keeps a promoted statement's parameter typing identical to the unnamed fast
+     * path, so query semantics do not change at {@code prepareThreshold} (A7-F1). Reusable via
+     * {@link CorePreparedStatement}.
+     */
+    public CorePreparedStatement prepare(String sql, int[] declaredParameterOids) {
         requireOpen();
         requireIdle();
         String name = "pgjava_s" + (++statementCounter);
-        channel.send(new Parse(name, sql, new int[0]), Describe.statement(name), Sync.instance());
+        channel.send(new Parse(name, sql, declaredParameterOids), Describe.statement(name), Sync.instance());
         busy = true;
         int[] parameterOids = new int[0];
         RowMetadata resultMetadata = SimpleRowMetadata.EMPTY;
@@ -324,8 +364,11 @@ public final class CoreConnection implements PgConnection {
 
     /** Binds and runs a prepared statement without re-parsing it (ADR-0012). No timeout wrapping. */
     private PgResultStream executePreparedInternal(CorePreparedStatement statement, List<?> parameters, int fetchSize) {
-        ParameterEncoder.Encoded encoded =
-                ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
+        return executePreparedInternal(statement, encode(parameters), fetchSize);
+    }
+
+    private PgResultStream executePreparedInternal(
+            CorePreparedStatement statement, ParameterEncoder.Encoded encoded, int fetchSize) {
         Bind bind = new Bind(
                 "",
                 statement.name(),

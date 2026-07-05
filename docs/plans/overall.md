@@ -365,15 +365,15 @@ rs.close();   // or auto-closed when fully drained
   type hints, so server-side inference masks most cases, but ambiguous/typed-null
   SQL can bind differently across executions of the same text. Either add the
   described parameter OIDs to the key or correct this ADR. Tracked in N1.12/F9.
-- **Status note (analysis-007, F1/F2) -- ESCALATED to VIOLATED:** the fifth-round audit
-  **live-reproduced** the consequence this ADR was written to prevent, so this is no longer
-  a masked/PLAUSIBLE edge case. Beyond the cache key (F2), the named `prepare()` sends
-  `new int[0]` parameter-type OIDs while the unnamed fast path declares codec-derived OIDs,
-  so query semantics **change at `prepareThreshold`**: `SELECT $1 + 1` with a bigint literal
-  succeeds below the threshold and then fails `out of range for type integer` on promotion,
-  result column types flip int8->int4, and success/failure flips for varchar-vs-inferred
-  queries. Fix by carrying declared OIDs into promotion AND into the cache key. This is the
-  audit's #1 ship-blocker. Tracked in N1.13/A7-F1+A7-F2.
+- **Status note (analysis-007, F1/F2) -- RESOLVED:** the fifth-round audit
+  **live-reproduced** the consequence this ADR was written to prevent (`SELECT $1 + 1` with
+  a bigint literal succeeding below the threshold then failing `out of range for type
+  integer` on promotion; result types flipping int8->int4). Fixed in N1.13/A7-F1+A7-F2:
+  `executeCached` encodes parameters once and threads the declared OID vector into both the
+  cache key (`cacheKey(sql, parameterOids)`) and the promoted `Parse`
+  (`prepare(sql, declaredParameterOids)`), so parameter typing is identical below and above
+  the threshold and same-SQL-different-types re-prepares under a distinct key. The ADR's
+  "keyed by SQL + parameter types and search_path" contract now holds.
 
 ### ADR-0013: Pooler and proxy compatibility
 
@@ -718,13 +718,15 @@ driver exists after the first few items; later slices are post-MVP.
   Still true: the "memory budget" is an **entry-count LRU cap, not a byte budget**, and
   the 0A000 retry inside an explicit (now-FAILED) transaction fails with 25P02 -- see
   docs/follow-up.md.
-  Correction (analysis-007, F1/F2 -- ship-blocker): promotion to a named statement drops
-  the declared parameter-type OIDs (`prepare()` sends `new int[0]` while the unnamed path
-  declares codec-derived OIDs), and the cache key omits parameter types, so query semantics
-  change at `prepareThreshold` (live-reproduced: bigint `$1 + 1` fails `out of range for
-  type integer` on promotion; result types flip int8->int4). Do not treat these boxes as
-  fully done; fix under N1.13/A7-F1+A7-F2 (carry declared OIDs into promotion and into the
-  key). ADR-0012 is VIOLATED until then.
+  Correction (analysis-007, F1/F2 -- RESOLVED): promotion to a named statement previously
+  dropped the declared parameter-type OIDs (`prepare()` sent `new int[0]` while the unnamed
+  path declared codec-derived OIDs), and the cache key omitted parameter types, so query
+  semantics changed at `prepareThreshold` (live-reproduced: bigint `$1 + 1` failed `out of
+  range for type integer` on promotion; result types flipped int8->int4). Fixed in
+  N1.13/A7-F1+A7-F2: `executeCached` encodes once and carries the declared OID vector into
+  both `cacheKey(...)` and the promoted `prepare(sql, declaredParameterOids)`, so typing is
+  identical across the threshold and differing type profiles re-prepare under distinct keys.
+  (unit: `StatementCacheParameterTypeTest`)
 
 ## Phase 13 -- Transactions and session state (pg-java-core)
 
@@ -1136,7 +1138,7 @@ milestone in the plan.
   PostgreSQL 16.14) confirmed the plan's checkbox honesty but surfaced the following. The
   numbering is analysis-007's own F1-F11 and does **not** align with N1.12's F1-F12 above;
   each is confirmed against current code unless marked PLAUSIBLE.
-  - [ ] **A7-F1** (High, live-reproduced -- ESCALATES N1.12 F9): prepared-statement
+  - [x] **A7-F1** (High, live-reproduced -- ESCALATES N1.12 F9): prepared-statement
     promotion drops declared parameter-type OIDs, changing query semantics at
     `prepareThreshold`. Below the threshold the unnamed path declares codec-derived OIDs
     (`CoreConnection.java:204`); at/above it `prepare()` sends `new int[0]`
@@ -1145,17 +1147,19 @@ milestone in the plan.
     integer` on execution 5; a result column flips oid 20/Long -> oid 23/Integer at the
     threshold (ClassCastException fuel); and success/failure itself flips for
     varchar-vs-inferred queries (`operator does not exist` -> `operator is not unique`).
-    Fix F1 and F2 together: derive the declared OIDs at `cacheNewStatement`
-    (`CoreConnection.java:276`) from the current execution's `ParameterEncoder` and carry
-    them into `prepare()`, AND fold the OID vector into the cache key (F2) so a later
-    execution with different Java types re-prepares instead of colliding (this is what
-    pgjdbc does). Contradicts ADR-0012, which is now VIOLATED, not merely at risk. This is
-    the audit's headline defect and the #1 MVP ship-blocker.
-  - [ ] **A7-F2** (Medium, = N1.12 F9): the statement-cache key omits parameter types
+    RESOLVED: `executeCached` now encodes the parameters once, and the resulting declared
+    OID vector feeds both the cache key (F2) and the `Parse` sent when the statement is
+    promoted (`prepare(sql, declaredParameterOids)`), so the same OIDs are declared below
+    and above the threshold and promotion cannot change parameter typing or result column
+    types. (unit: `StatementCacheParameterTypeTest.promotedParseDeclaresParameterOids`)
+  - [x] **A7-F2** (Medium, = N1.12 F9): the statement-cache key omits parameter types
     (`CoreConnection.java:234`, `sql + '\0' + search_path`), violating ADR-0012. Today
     masked by F1 discarding types entirely; once F1 declares OIDs the key MUST grow the OID
     vector or a second type-profile will Bind against a statement parsed for the first.
-    Fixed together with F1.
+    RESOLVED with F1: `cacheKey(sql, parameterOids)` appends the declared OID vector to the
+    SQL + search_path key, so the same SQL text with different Java parameter types resolves
+    to distinct server statements. (unit:
+    `StatementCacheParameterTypeTest.differentParameterTypesReprepareUnderDistinctKeys`)
   - [ ] **A7-F3** (Medium, live): user-defined ARRAY types (enum[]/composite[]/domain[])
     never decode -- `TypeCache.queryAndRegister` (`TypeCache.java:60-71`) switches on
     typtype e/d/c only, so an array type (typtype 'b', typcategory 'A') falls into the raw
