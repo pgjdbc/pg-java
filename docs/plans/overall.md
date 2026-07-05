@@ -1161,9 +1161,10 @@ milestone in the plan.
     getBestRowIdentifier, getAttributes, getPseudoColumns, getClientInfoProperties, ...) still
     return shaped-empty results. Owned by **N3.3**; update the Javadoc and the conformance matrix.
 
-- [ ] **N1.13** analysis-007 due-diligence audit findings: the fifth-round external audit
+- [x] **N1.13** analysis-007 due-diligence audit findings: the fifth-round external audit
   (full read of the plan/ADRs/core classes + a live exercise of the built driver against
-  PostgreSQL 16.14) confirmed the plan's checkbox honesty but surfaced the following. The
+  PostgreSQL 16.14) confirmed the plan's checkbox honesty but surfaced the following (all
+  eleven findings A7-F1..A7-F11 now RESOLVED). The
   numbering is analysis-007's own F1-F11 and does **not** align with N1.12's F1-F12 above;
   each is confirmed against current code unless marked PLAUSIBLE.
   - [x] **A7-F1** (High, live-reproduced -- ESCALATES N1.12 F9): prepared-statement
