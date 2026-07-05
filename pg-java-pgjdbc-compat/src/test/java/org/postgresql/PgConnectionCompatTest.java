@@ -86,6 +86,28 @@ class PgConnectionCompatTest {
     }
 
     @Test
+    void escapeIdentifierQuotesAndDoublesInternalQuotes() throws SQLException {
+        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+
+        assertEquals("\"plain\"", pg.escapeIdentifier("plain"));
+        assertEquals("\"we\"\"ird\"", pg.escapeIdentifier("we\"ird"));
+        assertEquals("\"\"", pg.escapeIdentifier(""));
+        assertThrows(SQLException.class, () -> pg.escapeIdentifier("bad\0name"));
+    }
+
+    @Test
+    void escapeLiteralDoublesQuotesWithoutSurroundingQuotes() throws SQLException {
+        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+
+        // pgjdbc's escapeLiteral escapes the interior only; the caller adds the surrounding quotes.
+        assertEquals("O''Brien", pg.escapeLiteral("O'Brien"));
+        assertEquals("plain", pg.escapeLiteral("plain"));
+        // standard_conforming_strings is on, so a backslash is an ordinary character (not doubled).
+        assertEquals("a\\b", pg.escapeLiteral("a\\b"));
+        assertThrows(SQLException.class, () -> pg.escapeLiteral("bad\0value"));
+    }
+
+    @Test
     void checkedStubsThrowFeatureNotSupported() {
         PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
 
