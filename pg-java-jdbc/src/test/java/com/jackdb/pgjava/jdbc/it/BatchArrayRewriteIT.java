@@ -3,6 +3,7 @@ package com.jackdb.pgjava.jdbc.it;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -71,6 +72,40 @@ class BatchArrayRewriteIT extends AbstractJdbcPostgresIT {
 
             // The statement-level trigger fired once: the five rows went in as a single INSERT.
             try (ResultSet rs = s.executeQuery("SELECT n FROM batch_rw_stmts")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void failedRewrittenBatchIsClearedNotRetried() throws SQLException {
+        // The rewrite needs multi-argument unnest (9.4+); the fallback per-element path already
+        // clears on failure, so pin the rewrite path here to exercise the F1 fix (N1.12 F1).
+        assumeServerAtLeast("the array batch rewrite (multi-argument unnest)", 9, 4);
+        try (Connection c = connectWithRewrite();
+                Statement s = c.createStatement()) {
+            s.execute("DROP TABLE IF EXISTS batch_rw_fail");
+            s.execute("CREATE TABLE batch_rw_fail (id int primary key, name text)");
+            s.execute("INSERT INTO batch_rw_fail VALUES (2, 'pre')");
+
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch_rw_fail (id, name) VALUES (?, ?)")) {
+                for (int i = 1; i <= 3; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, "row" + i);
+                    ps.addBatch();
+                }
+                // The rewritten single INSERT hits the pre-existing id=2 duplicate key and fails
+                // as one statement.
+                assertThrows(SQLException.class, ps::executeBatch);
+
+                // The failed batch must not survive: a second executeBatch runs an empty batch
+                // (nothing to do) rather than retrying the three already-attempted rows.
+                assertArrayEquals(new int[0], ps.executeBatch());
+            }
+
+            // The rewrite is all-or-nothing, so none of the batch rows landed; only the pre-row.
+            try (ResultSet rs = s.executeQuery("SELECT count(*) FROM batch_rw_fail")) {
                 assertTrue(rs.next());
                 assertEquals(1, rs.getInt(1));
             }
