@@ -82,8 +82,7 @@ class ConnectionStringParserTest {
     @Test
     void keyValueSupportsEscapedQuoteInsideQuotedValue() {
         // A backslash-escaped quote is a literal, not the terminator: this value is well-formed.
-        PgConnectionConfig c =
-                ConnectionStringParser.parse("host=h user=app application_name='a\\'b'", Map.of());
+        PgConnectionConfig c = ConnectionStringParser.parse("host=h user=app application_name='a\\'b'", Map.of());
         assertEquals("a'b", c.applicationName());
     }
 
@@ -100,8 +99,7 @@ class ConnectionStringParserTest {
     void rejectsTrailingBackslashInQuotedValue() {
         // The trailing backslash escapes the closing quote, leaving the value unterminated.
         assertThrows(
-                PgConfigurationException.class,
-                () -> ConnectionStringParser.parse("host='localhost\\'", Map.of()));
+                PgConfigurationException.class, () -> ConnectionStringParser.parse("host='localhost\\'", Map.of()));
     }
 
     @Test
