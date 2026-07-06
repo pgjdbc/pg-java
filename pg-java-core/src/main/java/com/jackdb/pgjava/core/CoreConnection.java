@@ -602,15 +602,11 @@ public final class CoreConnection implements PgConnection {
                 case CloseComplete ignored -> {
                     /* the piggybacked deallocate on the last window */
                 }
-                case RowDescription ignored -> {
+                case RowDescription ignored -> error = batchRowError(error);
+                case NoData ignored -> {
                     /* no Describe was sent; ignore defensively */
                 }
-                case NoData ignored -> {
-                    /* ditto */
-                }
-                case DataRow ignored -> {
-                    /* row-count batch: discard any rows a RETURNING would emit */
-                }
+                case DataRow ignored -> error = batchRowError(error);
                 case CommandComplete complete -> {
                     if (error == null && filled < chunk) {
                         counts[offset + filled] = complete.hasAffectedRows() ? complete.affectedRows() : 0L;
@@ -628,6 +624,19 @@ public final class CoreConnection implements PgConnection {
                 default -> throw unexpectedSynchronous(message);
             }
         }
+    }
+
+    /**
+     * The error recorded when a batch element returns a result set (a RowDescription or DataRow):
+     * {@code executeBatch} entries must be row-count statements (JDBC contract), so a batched
+     * {@code SELECT ?} or {@code INSERT ... RETURNING} off the generated-keys path fails the batch
+     * rather than silently discarding its rows (A9-F1). The first error wins, and the window still
+     * drains to ReadyForQuery. The SQLSTATE/message mirror pgjdbc's for drop-in parity.
+     */
+    private static PgServerMessage batchRowError(PgServerMessage existing) {
+        return existing != null
+                ? existing
+                : ServerErrors.client("0100E", "A result was returned when none was expected.");
     }
 
     /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */

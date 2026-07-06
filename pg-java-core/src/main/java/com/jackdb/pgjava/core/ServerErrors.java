@@ -35,4 +35,14 @@ public final class ServerErrors {
     public static PgNotice toNotice(ErrorOrNotice fields) {
         return new PgNotice(toServerMessage(fields));
     }
+
+    /**
+     * A synthetic {@code ERROR}-severity {@link PgServerMessage} for a driver-detected condition (one
+     * the server did not itself report), carrying only a SQLSTATE and message.
+     */
+    public static PgServerMessage client(String sqlState, String message) {
+        return new PgServerMessage(
+                "ERROR", "ERROR", sqlState, message, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+    }
 }

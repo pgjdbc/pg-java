@@ -1423,14 +1423,16 @@ milestone in the plan.
   static-only) surfaced four confirmed batch/type correctness holes plus doc-drift. Prefixed
   `A9-F*`; ordered broken-first. A9-F1/A9-F2 are correctness holes inside the N5.2 batch-pipelining
   primitive, so they qualify that item's completion.
-  - [ ] **A9-F1** (High, CONFIRMED -- new): the pipelined `executeBatch` silently discards result
-    rows. `CoreConnection.readBatchWindow` treats a `DataRow` as ignorable, so a batched row-returning
-    statement (`SELECT ?`, or `INSERT ... RETURNING` off the generated-keys path) is reported as a
+  - [x] **A9-F1** (High, CONFIRMED -- new): the pipelined `executeBatch` silently discarded result
+    rows. `CoreConnection.readBatchWindow` treated a `DataRow` as ignorable, so a batched row-returning
+    statement (`SELECT ?`, or `INSERT ... RETURNING` off the generated-keys path) was reported as a
     row-count batch instead of failing per the JDBC contract (a batch element that returns a ResultSet
-    must raise `BatchUpdateException`). The per-row fallback enforces this; the pipelined path bypasses
-    it. Fix: make the core batch primitive row-count-only -- on `RowDescription`/`DataRow` record an
-    error, drain to `ReadyForQuery`, and throw `PgBatchException`; add ITs for `SELECT ?`,
-    `INSERT ... RETURNING` without generated keys, and multi-statement row-returning batches.
+    must raise `BatchUpdateException`). RESOLVED: `readBatchWindow` now records a client-side error on a
+    `RowDescription`/`DataRow` (via `ServerErrors.client`, SQLSTATE `0100E` / "A result was returned when
+    none was expected." for pgjdbc parity), drains the window to `ReadyForQuery`, and throws
+    `PgBatchException` so the JDBC layer raises `BatchUpdateException`. (unit:
+    `CoreConnectionBatchTest.rowReturningBatchElementFails`; live ITs for `SELECT ?` /
+    `INSERT ... RETURNING` remain to add.)
   - [ ] **A9-F2** (High, CONFIRMED -- new): the pipelined `executeBatch` parses the named statement
     once using only the first element's declared OIDs (`encoded[0].typeOids()`), then binds every later
     element through it. A batch whose rows differ in Java parameter type (e.g. `setInt` then `setLong`
