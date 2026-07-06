@@ -22,7 +22,8 @@
 #   DB_PASSWORD database password (default: bench)
 #   PGJDBC_JAR  path to a pgjdbc jar; if unset it is fetched into .drivers/ via
 #               scripts/fetch-driver.sh (so the pgjdbc cell always runs)
-#   PGJDBC_VERSION pgjdbc version to fetch when PGJDBC_JAR is unset (default: 42.7.4)
+#   PGJDBC_VERSION pgjdbc version to fetch when PGJDBC_JAR is unset (default: the
+#               latest release read from Maven Central)
 #   REWRITE     on|off -- turn on batch rewrite per driver (rewriteBatchUsingArrays
 #               for native, reWriteBatchedInserts for compat/pgjdbc); labels get -rw
 #   WORKLOAD    workload selection (default: all)
@@ -54,7 +55,9 @@ REPEAT="${REPEAT:-1}"
 BUILD="${BUILD:-1}"
 OUTPUT="${OUTPUT:-csv}"
 RESULTS_DIR="${RESULTS_DIR:-results}"
-PGJDBC_VERSION="${PGJDBC_VERSION:-42.7.4}"
+# Empty by default: the latest pgjdbc release is resolved on demand (see main) only
+# when no PGJDBC_JAR is supplied. Set PGJDBC_VERSION to pin a specific release.
+PGJDBC_VERSION="${PGJDBC_VERSION:-}"
 # REWRITE=on turns on batch-rewrite per driver: rewriteBatchUsingArrays=on for the
 # native driver, reWriteBatchedInserts=true for compat/pgjdbc (compat maps the latter
 # onto the former). Cells are then labelled with a -rw suffix. Default off.
@@ -66,6 +69,23 @@ ROOT="$(cd "$(dirname "${0}")/.." && pwd)"
 log() { echo "$*" >&2; }
 
 ext() { case "${OUTPUT}" in json) echo json ;; csv) echo csv ;; *) echo txt ;; esac; }
+
+# Latest stable pgjdbc release, read from the <release> element of Maven Central's
+# maven-metadata.xml. Prints the version on stdout. Fails hard if it can't be resolved
+# rather than guessing a version -- set PGJDBC_VERSION to run without this lookup.
+latest_pgjdbc_version() {
+    local metadata_url="https://repo1.maven.org/maven2/org/postgresql/postgresql/maven-metadata.xml"
+    local version=""
+    version="$(curl -fsSL "${metadata_url}" 2>/dev/null \
+        | grep -oE '<release>[^<]+</release>' | head -1 \
+        | sed -E 's#</?release>##g')" || true
+    if [ -z "${version}" ]; then
+        log "error: could not resolve latest pgjdbc version from Maven Central"
+        log "       set PGJDBC_VERSION to pin a release, or PGJDBC_JAR to supply a jar"
+        exit 1
+    fi
+    echo "${version}"
+}
 
 # run_cell <label> <driver-cp> <driver-class> [--prop k=v ...]
 run_cell() {
@@ -94,6 +114,10 @@ main() {
     # real-pgjdbc comparison cell always runs. Set PGJDBC_JAR to override, or
     # PGJDBC_VERSION to pick a different pgjdbc release.
     if [ -z "${PGJDBC_JAR:-}" ]; then
+        if [ -z "${PGJDBC_VERSION}" ]; then
+            PGJDBC_VERSION="$(latest_pgjdbc_version)"
+            log "resolved latest pgjdbc release: ${PGJDBC_VERSION} (set PGJDBC_VERSION to pin)"
+        fi
         log "resolving pgjdbc ${PGJDBC_VERSION} into .drivers/ (set PGJDBC_JAR to override)"
         PGJDBC_JAR="$("${ROOT}/scripts/fetch-driver.sh" "org.postgresql:postgresql:${PGJDBC_VERSION}")"
     fi
