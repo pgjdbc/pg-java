@@ -25,3 +25,4 @@ rather than edited away. The "Status" line records its current state.
 | [ADR-0013](ADR-0013-pooler-and-proxy-compatibility.md) | Pooler and proxy compatibility |
 | [ADR-0014](ADR-0014-batch-array-rewrite.md) | Batch execution via array-parameter rewrite |
 | [ADR-0015](ADR-0015-jdbc-url-scheme.md) | JDBC URL scheme ownership and driver arbitration |
+| [ADR-0016](ADR-0016-batch-multi-values-rewrite.md) | Batch execution via multi-row VALUES rewrite |
