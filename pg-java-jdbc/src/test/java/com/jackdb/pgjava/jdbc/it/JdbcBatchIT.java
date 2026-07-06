@@ -109,6 +109,36 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void pipelinedBatchOfWideRowsChunksByBytesWithoutDeadlock() throws Exception {
+        // Rows large enough that their bound bytes exceed the per-window byte budget, so the batch is
+        // chunked by bytes (not just item count). This must complete (no write/read deadlock) and
+        // insert every row exactly once.
+        int n = 100;
+        String wide = "x".repeat(100 * 1024); // 100 KiB per row -> >8 MiB total, several byte-bound windows
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table bp3 (id int primary key, v text)");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("insert into bp3 (id, v) values (?, ?)")) {
+                for (int i = 0; i < n; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, wide);
+                    ps.addBatch();
+                }
+                int[] counts = ps.executeBatch();
+                assertEquals(n, counts.length);
+            }
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("select count(*), min(length(v)), max(length(v)) from bp3")) {
+                assertTrue(rs.next());
+                assertEquals(n, rs.getInt(1));
+                assertEquals(100 * 1024, rs.getInt(2));
+                assertEquals(100 * 1024, rs.getInt(3));
+            }
+        }
+    }
+
+    @Test
     void pipelinedBatchFailureCommitsPriorWindowsAndLeavesConnectionUsable() throws Exception {
         // A duplicate key well past the first window fails its (rolled-back) window, but earlier
         // fully-committed windows persist. The reported prefix counts must match exactly the rows

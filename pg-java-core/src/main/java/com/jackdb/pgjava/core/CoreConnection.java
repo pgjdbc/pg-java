@@ -430,6 +430,14 @@ public final class CoreConnection implements PgConnection {
     /** Result-format vector for a statement with no result columns (INSERT/UPDATE/DELETE batches). */
     private static final int[] NO_RESULT_FORMATS = new int[0];
 
+    /**
+     * Per-window byte budget for a pipelined batch: a window closes early once its bound parameter
+     * bytes reach this, so a batch of a few huge parameters cannot balloon the outbound buffer or
+     * fill both socket buffers before we read (the pipelining deadlock). A window always holds at
+     * least one item even if that item alone exceeds the budget.
+     */
+    private static final long BATCH_WINDOW_BYTE_BUDGET = 8L * 1024 * 1024;
+
     /** The ReadyForQuery status and any server error captured while reading one pipelined window. */
     private record BatchWindow(TransactionStatus status, PgServerMessage error) {}
 
@@ -470,7 +478,7 @@ public final class CoreConnection implements PgConnection {
             boolean parsed = false;
             int done = 0;
             while (done < n) {
-                int chunk = Math.min(windowSize, n - done);
+                int chunk = windowItemCount(encoded, done, windowSize, n);
                 boolean lastWindow = done + chunk >= n;
                 channel.beginSend();
                 if (!parsed) {
@@ -508,6 +516,36 @@ public final class CoreConnection implements PgConnection {
                 disarm.run();
             }
         }
+    }
+
+    /**
+     * The number of items in the next pipelined window starting at {@code done}: up to
+     * {@code windowSize}, but fewer if their bound bytes would exceed {@link #BATCH_WINDOW_BYTE_BUDGET}
+     * (always at least one, even if a single item is larger than the budget).
+     */
+    private static int windowItemCount(ParameterEncoder.Encoded[] encoded, int done, int windowSize, int n) {
+        int chunk = 0;
+        long bytes = 0;
+        while (done + chunk < n && chunk < windowSize) {
+            long itemBytes = boundByteSize(encoded[done + chunk]);
+            if (chunk > 0 && bytes + itemBytes > BATCH_WINDOW_BYTE_BUDGET) {
+                break;
+            }
+            bytes += itemBytes;
+            chunk++;
+        }
+        return chunk;
+    }
+
+    /** The total bound-parameter byte size of one encoded parameter set (nulls count as zero). */
+    private static long boundByteSize(ParameterEncoder.Encoded encoded) {
+        long total = 0;
+        for (byte[] value : encoded.values()) {
+            if (value != null) {
+                total += value.length;
+            }
+        }
+        return total;
     }
 
     /**
