@@ -51,6 +51,23 @@ License. Verified runtime dependencies are PostgreSQL-License-compatible.
 Property/fuzz testing uses plain JUnit with a seeded RNG; no dedicated property-testing
 library is taken.
 
+## Benchmark-tool dependencies (`pg-java-bench`, not shipped)
+
+`pg-java-bench` is a build-only, non-published CLI application (like `pg-java-coverage`);
+none of these are shipped in the driver artifacts. The JDBC driver under test is never a
+dependency -- it is supplied externally at runtime and PostgreSQL-specific APIs are reached
+reflectively. All three added dependencies are permissive:
+
+| Dependency | License | Purpose |
+| --- | --- | --- |
+| `info.picocli:picocli` | Apache-2.0 | command-line parsing |
+| `org.hdrhistogram:HdrHistogram` | BSD-2-Clause / CC0-1.0 | lock-free latency histograms |
+| `org.testcontainers:testcontainers` (core) | MIT | the managed-server `--pg` mode |
+
+Testcontainers pulls docker-java and Jackson transitively (both Apache-2.0), aligned by the
+existing `testcontainers-bom`. A runtime-scope `org.slf4j:slf4j-simple` (MIT) provides the
+logging binding docker-java expects; it is bench-only.
+
 ## Build / plugin dependencies (not shipped)
 
 | Plugin | License | Purpose |

@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jackdb.pgjava</groupId>
+        <artifactId>pg-java-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>pg-java-bench</artifactId>
+    <packaging>jar</packaging>
+
+    <name>pg-java benchmark tool</name>
+    <description>
+        A driver-agnostic, pgbench-style JDBC benchmark that measures the driver, not the database.
+        Build-only and NOT published: the JDBC driver under test (pg-java or pgjdbc) is always supplied
+        externally at runtime, never bundled. See docs/plans/jdbc-bench-module.md.
+    </description>
+
+    <properties>
+        <!-- Build-only tool; nothing here is deployed. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
+    <dependencies>
+        <!-- CLI parsing. -->
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+        </dependency>
+
+        <!-- Latency histograms (lock-free, thread-local; merged after the run). -->
+        <dependency>
+            <groupId>org.hdrhistogram</groupId>
+            <artifactId>HdrHistogram</artifactId>
+        </dependency>
+
+        <!--
+            Testcontainers CORE ONLY (GenericContainer) for the managed-server mode (the pg option).
+            We deliberately do NOT use testcontainers-postgresql: its JDBC wait strategy needs a
+            driver on the parent classloader, which this tool never has. Compile scope so it is
+            shaded into the runnable jar.
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+        </dependency>
+
+        <!--
+            A logging binding for docker-java/testcontainers at runtime only (they log via slf4j).
+            Bench-only; never shipped in the driver artifacts.
+        -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+            The JDBC driver is NEVER a dependency of this module. PostgreSQL-specific APIs (COPY,
+            notifications) are reached purely reflectively through org.postgresql.PGConnection off
+            the connection's own class loader, so nothing here compiles against any driver. The
+            driver (pg-java or pgjdbc) is supplied at runtime on the classpath or via a jar path.
+        -->
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>pg-java-bench</finalName>
+        <plugins>
+            <!-- Runnable fat jar (the driver is never shaded in). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer
+                                    implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>com.jackdb.pgjava.bench.Main</mainClass>
+                                </transformer>
+                                <!-- Keep testcontainers/docker-java ServiceLoader lookups working after shading. -->
+                                <transformer
+                                    implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/versions/*/module-info.class</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                Coverage gate (inherited from parent): the pure-logic classes (metrics, output,
+                durations, workload registry/support, script parser) are unit-tested. The CLI glue,
+                managed-server, connection loading, thread runner, and workload bodies need a live
+                server and are excluded from the ratio so the honest logic coverage is what is gated.
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>com/jackdb/pgjava/bench/Main.class</exclude>
+                        <exclude>com/jackdb/pgjava/bench/cli/BenchCommand.*</exclude>
+                        <exclude>com/jackdb/pgjava/bench/core/**</exclude>
+                        <exclude>com/jackdb/pgjava/bench/db/**</exclude>
+                        <exclude>com/jackdb/pgjava/bench/workload/impl/**</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

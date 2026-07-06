@@ -25,6 +25,7 @@
         <module>pg-java-core</module>
         <module>pg-java-jdbc</module>
         <module>pg-java-pgjdbc-compat</module>
+        <module>pg-java-bench</module>
         <module>pg-java-coverage</module>
     </modules>
 
@@ -59,6 +60,12 @@
         <!-- Test dependency versions -->
         <junit.version>5.11.4</junit.version>
         <testcontainers.version>1.20.6</testcontainers.version>
+
+        <!-- Benchmark-tool (pg-java-bench) dependency versions. The bench module is a
+             build-only, non-published CLI app (like pg-java-coverage); these are not shipped
+             in the driver artifacts. See docs/dependencies.md and docs/plans/jdbc-bench-module.md. -->
+        <picocli.version>4.7.6</picocli.version>
+        <hdrhistogram.version>2.2.2</hdrhistogram.version>
 
         <!-- Docker Engine API version the integration-test JVM advertises to the daemon.
              1.41 is supported by every Docker since 2021 and satisfies modern daemons that
@@ -126,6 +133,18 @@
                 <artifactId>slf4j-simple</artifactId>
                 <version>${slf4j.version}</version>
                 <scope>test</scope>
+            </dependency>
+
+            <!-- Benchmark-tool deps (pg-java-bench only; not shipped in the driver). -->
+            <dependency>
+                <groupId>info.picocli</groupId>
+                <artifactId>picocli</artifactId>
+                <version>${picocli.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.hdrhistogram</groupId>
+                <artifactId>HdrHistogram</artifactId>
+                <version>${hdrhistogram.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
