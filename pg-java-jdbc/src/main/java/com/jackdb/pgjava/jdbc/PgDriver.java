@@ -19,10 +19,12 @@ import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 /**
@@ -39,11 +41,24 @@ import java.util.logging.Logger;
  */
 public final class PgDriver implements Driver {
 
+    private static final System.Logger LOG = System.getLogger(PgDriver.class.getName());
+
     /** The native driver's canonical scheme (ADR-0015): accepted unconditionally, owned by no one else. */
     private static final String NATIVE_PREFIX = "jdbc:pg:";
 
     /** The legacy scheme shared with pgjdbc and the compat shim. */
     private static final String[] LEGACY_PREFIXES = {"jdbc:postgresql:", "jdbc:postgres:"};
+
+    /** The org.postgresql.Driver the native driver yields the legacy scheme to under {@code auto}. */
+    private static final String POSTGRESQL_DRIVER_CLASS = "org.postgresql.Driver";
+
+    /** Controls whether the native driver claims the legacy {@code jdbc:postgresql:} scheme (ADR-0015). */
+    private static final String CLAIM_SCHEME_PROPERTY = "claimPostgresqlScheme";
+
+    private static final String CLAIM_SCHEME_SYSTEM_PROPERTY = "pgjava.claimPostgresqlScheme";
+
+    /** One-shot latch so the "yielding the legacy scheme" WARN is logged at most once per JVM. */
+    private static final AtomicBoolean YIELD_WARNED = new AtomicBoolean(false);
 
     /** Property names that need translation to the core connection-string spelling. */
     private static final Map<String, String> PROPERTY_RENAMES = Map.of("ApplicationName", "application_name");
@@ -81,7 +96,97 @@ public final class PgDriver implements Driver {
 
     @Override
     public boolean acceptsURL(String url) {
-        return matchingPrefix(url) != null;
+        String prefix = matchingPrefix(url);
+        if (prefix == null) {
+            return false;
+        }
+        // The native jdbc:pg: scheme is always ours; the legacy scheme is arbitrated (ADR-0015).
+        // acceptsURL has no Properties, so the policy comes from the URL query or the system property.
+        return prefix.equals(NATIVE_PREFIX) || claimsLegacyScheme(resolveClaimScheme(url, null));
+    }
+
+    /**
+     * The {@code claimPostgresqlScheme} policy in effect, resolved (highest first) from the URL query,
+     * the connection {@link Properties}, the {@code pgjava.claimPostgresqlScheme} system property, then
+     * the {@code auto} default (ADR-0015).
+     */
+    private static ClaimScheme resolveClaimScheme(String url, Properties info) {
+        String value = queryParam(url, CLAIM_SCHEME_PROPERTY);
+        if (value == null && info != null) {
+            value = info.getProperty(CLAIM_SCHEME_PROPERTY);
+        }
+        if (value == null) {
+            value = System.getProperty(CLAIM_SCHEME_SYSTEM_PROPERTY);
+        }
+        return ClaimScheme.from(value);
+    }
+
+    /**
+     * Whether the native driver claims a legacy {@code jdbc:postgresql:} URL under the given policy.
+     * Under {@code auto} it yields (returns {@code false}) when another {@code org.postgresql.Driver}
+     * -- the real pgjdbc or the compat shim -- is registered with {@link DriverManager}, re-evaluated on
+     * every call, and logs the yield once per JVM.
+     */
+    private static boolean claimsLegacyScheme(ClaimScheme policy) {
+        String incumbent = registeredPostgresqlDriver();
+        boolean claim = decideLegacyClaim(policy, incumbent != null);
+        if (!claim && policy == ClaimScheme.AUTO && incumbent != null) {
+            warnOnceOnYield(incumbent);
+        }
+        return claim;
+    }
+
+    /** The pure claim decision (a test seam): {@code auto} claims only when no incumbent is present. */
+    static boolean decideLegacyClaim(ClaimScheme policy, boolean incumbentRegistered) {
+        return switch (policy) {
+            case ALWAYS -> true;
+            case NEVER -> false;
+            case AUTO -> !incumbentRegistered;
+        };
+    }
+
+    /** The class name of a registered {@code org.postgresql.Driver}, or {@code null} if none is. */
+    private static String registeredPostgresqlDriver() {
+        Enumeration<Driver> drivers = DriverManager.getDrivers();
+        while (drivers.hasMoreElements()) {
+            String name = drivers.nextElement().getClass().getName();
+            if (name.equals(POSTGRESQL_DRIVER_CLASS)) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    private static void warnOnceOnYield(String incumbent) {
+        if (YIELD_WARNED.compareAndSet(false, true)) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "pg-java is yielding the jdbc:postgresql: scheme to " + incumbent
+                            + " (registered with DriverManager). Set claimPostgresqlScheme=always to claim it,"
+                            + " or use the native jdbc:pg: scheme.");
+        }
+    }
+
+    /** The {@code claimPostgresqlScheme} policy for the legacy scheme (ADR-0015). */
+    enum ClaimScheme {
+        /** Yield the legacy scheme to a registered {@code org.postgresql.Driver}, else claim it. */
+        AUTO,
+        /** Never claim the legacy scheme; only {@code jdbc:pg:} reaches the native driver. */
+        NEVER,
+        /** Always claim the legacy scheme, regardless of other registered drivers. */
+        ALWAYS;
+
+        /** Parses the policy; an absent or unrecognized value falls back to {@link #AUTO}. */
+        static ClaimScheme from(String value) {
+            if (value == null || value.isBlank()) {
+                return AUTO;
+            }
+            return switch (value.trim().toLowerCase(Locale.ROOT)) {
+                case "never" -> NEVER;
+                case "always" -> ALWAYS;
+                default -> AUTO;
+            };
+        }
     }
 
     @Override
@@ -99,6 +204,9 @@ public final class PgDriver implements Driver {
         String prefix = matchingPrefix(url);
         if (prefix == null) {
             return null; // not our URL: let the next driver try (JDBC contract)
+        }
+        if (!prefix.equals(NATIVE_PREFIX) && !claimsLegacyScheme(resolveClaimScheme(url, info))) {
+            return null; // legacy scheme yielded to another org.postgresql.Driver (ADR-0015)
         }
         Properties props = info == null ? new Properties() : info;
         PgConnectionConfig config = buildConfig(url, props);
@@ -184,7 +292,9 @@ public final class PgDriver implements Driver {
         StringBuilder uri = new StringBuilder(normalizeUri(url.substring("jdbc:".length())));
         char separator = uri.indexOf("?") >= 0 ? '&' : '?';
         for (String name : info.stringPropertyNames()) {
-            if (name.equals(AUTH_PLUGIN_PROPERTY) || name.equals(REWRITE_BATCH_PROPERTY)) {
+            if (name.equals(AUTH_PLUGIN_PROPERTY)
+                    || name.equals(REWRITE_BATCH_PROPERTY)
+                    || name.equals(CLAIM_SCHEME_PROPERTY)) {
                 continue; // JDBC-only: consumed by the driver, not a core connection-string key
             }
             String value = info.getProperty(name);
@@ -197,8 +307,9 @@ public final class PgDriver implements Driver {
         }
         // JDBC-only names may also have arrived in the URL query; drop them so core never sees them.
         try {
-            String stripped =
-                    stripQueryParam(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY);
+            String stripped = stripQueryParam(
+                    stripQueryParam(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY),
+                    CLAIM_SCHEME_PROPERTY);
             return ConnectionStringParser.parse(stripped);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
