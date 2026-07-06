@@ -27,6 +27,17 @@ class ConnectionStringParserTest {
     }
 
     @Test
+    void parsesNativePgScheme() {
+        // ADR-0015: the pg:// scheme uses the same grammar as postgresql://.
+        PgConnectionConfig c = parse("pg://app:s3cret@db.example.com:5432/appdb?sslmode=require");
+        assertEquals("db.example.com", c.firstHost().host());
+        assertEquals(5432, c.firstHost().port());
+        assertEquals("app", c.user());
+        assertEquals("appdb", c.database());
+        assertEquals(SslMode.REQUIRE, c.sslMode());
+    }
+
+    @Test
     void parsesMultipleHostsWithPorts() {
         PgConnectionConfig c = parse("postgresql://h1:5432,h2:5433,h3/db?user=app");
         assertTrue(c.isMultiHost());
