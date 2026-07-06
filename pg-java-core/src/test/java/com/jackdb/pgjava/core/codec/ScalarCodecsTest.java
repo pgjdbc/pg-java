@@ -145,6 +145,52 @@ class ScalarCodecsTest {
         assertEquals(new BigDecimal("3.14159"), decode(Oids.NUMERIC, "3.14159"));
     }
 
+    /** Builds a PostgreSQL binary numeric payload from its header fields and base-10000 digits. */
+    private static byte[] numericBinary(int ndigits, int weight, int sign, int dscale, int... digits) {
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(8 + digits.length * 2);
+        buf.putShort((short) ndigits)
+                .putShort((short) weight)
+                .putShort((short) sign)
+                .putShort((short) dscale);
+        for (int d : digits) {
+            buf.putShort((short) d);
+        }
+        return buf.array();
+    }
+
+    @Test
+    void decodesNumericBinary() {
+        // N5.5: value = digits (base-10000, MSB first) scaled by weight, shown at dscale places.
+        assertEquals(new BigDecimal("1.5"), decodeBinary(Oids.NUMERIC, numericBinary(2, 0, 0x0000, 1, 1, 5000)));
+        assertEquals(
+                new BigDecimal("-12345.678"),
+                decodeBinary(Oids.NUMERIC, numericBinary(3, 1, 0x4000, 3, 1, 2345, 6780)));
+        assertEquals(new BigDecimal("0.0001"), decodeBinary(Oids.NUMERIC, numericBinary(1, -1, 0x0000, 4, 1)));
+        assertEquals(new BigDecimal("10000"), decodeBinary(Oids.NUMERIC, numericBinary(1, 1, 0x0000, 0, 1)));
+        // Zero, including a display-scaled zero.
+        assertEquals(new BigDecimal("0"), decodeBinary(Oids.NUMERIC, numericBinary(0, 0, 0x0000, 0)));
+        assertEquals(new BigDecimal("0.00"), decodeBinary(Oids.NUMERIC, numericBinary(0, 0, 0x0000, 2)));
+        // Wide value (>4 digits) exercises the BigInteger path: 1 0002 0003 0004 0005 (base 10000).
+        assertEquals(
+                new BigDecimal("10002000300040005"),
+                decodeBinary(Oids.NUMERIC, numericBinary(5, 4, 0x0000, 0, 1, 2, 3, 4, 5)));
+    }
+
+    @Test
+    void numericBinaryMatchesTextDecode() {
+        // The binary and text paths must produce equal BigDecimals (value and scale) for the same value.
+        assertEquals(
+                decode(Oids.NUMERIC, "3.14159"),
+                decodeBinary(Oids.NUMERIC, numericBinary(3, 0, 0x0000, 5, 3, 1415, 9000)));
+    }
+
+    @Test
+    void numericBinaryRejectsNonFinite() {
+        assertThrows(PgException.class, () -> decodeBinary(Oids.NUMERIC, numericBinary(0, 0, 0xC000, 0))); // NaN
+        assertThrows(PgException.class, () -> decodeBinary(Oids.NUMERIC, numericBinary(0, 0, 0xD000, 0))); // +Inf
+        assertThrows(PgException.class, () -> decodeBinary(Oids.NUMERIC, numericBinary(0, 0, 0xF000, 0))); // -Inf
+    }
+
     @Test
     void decodesByteaHex() {
         assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}, (byte[])
