@@ -1744,10 +1744,14 @@ Measure first, then optimize, then publish. No vanity numbers.
   the named path requests binary for them (`ScalarCodecsTest`, `ResultFormatPolicyTest`). Binary
   numeric reconstructs the base-10000 digit vector into a `BigDecimal` (long accumulator for the
   common <=4-digit case, BigInteger otherwise) at the server's display scale; NaN/Infinity have no
-  `BigDecimal` form and throw, matching the text path. Still text by design: arrays
-  (variable-length binary structs) -- the remaining N5.5 decoder -- plus timetz/interval (composite
-  forms) and timestamptz (binary UTC offset would differ from the session-tz text offset).
-  Remaining for full N5.5: array binary, and quantify via the N5.1 harness.
+  `BigDecimal` form and throw, matching the text path. **Arrays** also decode binary now: the
+  binary array wire form (ndim/hasnull/elemtype header, per-dimension bounds, then row-major
+  length-prefixed elements) nests into `List`s, each element decoded in binary by its element codec;
+  an array prefers binary exactly when its element type does, so `int4[]`/`numeric[]` go binary while
+  `text[]`, `jsonb[]`, and the text-only temporals stay text (`ArrayCodecsTest`). Still text by
+  design: timetz/interval (composite forms) and timestamptz (binary UTC offset would differ from the
+  session-tz text offset). The binary decoders are complete; what remains for N5.5 is quantifying
+  the win via the N5.1 harness.
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
 - [ ] **N5.7** Hot-path allocation/copy cleanup (analysis-003 P2/P6-P11; measure with
   N5.1). Already landed (analysis-006): **P2** -- `CodecContext` is now cached on the

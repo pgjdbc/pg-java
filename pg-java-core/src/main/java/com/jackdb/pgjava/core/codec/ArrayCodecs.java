@@ -76,6 +76,28 @@ final class ArrayCodecs {
             return new Parser(text, element, context).parse();
         }
 
+        /**
+         * Decodes the PostgreSQL binary array form (N5.5): {@code int32 ndim, int32 hasnull,
+         * int32 elemtype}, then per dimension {@code int32 length, int32 lowerbound}, then the
+         * elements in row-major order as {@code int32 length}-prefixed values ({@code -1} = NULL),
+         * each decoded in binary by the element codec. Nests into {@link List}s per dimension, matching
+         * {@link #decodeText}.
+         */
+        @Override
+        protected List decodeBinary(ByteSlice value, CodecContext context) {
+            return new BinaryDecoder(value, element, context).decode();
+        }
+
+        /**
+         * An array prefers binary exactly when its element type does, so a binary array is requested
+         * only when every element can be binary-decoded (e.g. int4[]/numeric[] go binary; text[],
+         * jsonb[], and the text-only temporals stay text).
+         */
+        @Override
+        public int preferredFormat() {
+            return element.preferredFormat();
+        }
+
         @Override
         protected String encodeAsText(List value, CodecContext context) {
             return render(value, context);
@@ -117,6 +139,76 @@ final class ArrayCodecs {
                 out.append(c);
             }
             return out.append('"').toString();
+        }
+    }
+
+    /** Reads the binary array wire format into nested {@link List}s, row-major, per dimension. */
+    private static final class BinaryDecoder {
+        private final ByteSlice slice;
+        private final Codec<?> element;
+        private final CodecContext context;
+        private int pos;
+
+        BinaryDecoder(ByteSlice slice, Codec<?> element, CodecContext context) {
+            this.slice = slice;
+            this.element = element;
+            this.context = context;
+        }
+
+        List<Object> decode() {
+            if (slice.length() < 12) {
+                throw new PgException("binary array header truncated: " + slice.length() + " bytes");
+            }
+            int ndim = readInt();
+            readInt(); // hasnull flag: element lengths already distinguish NULL, so it is not needed
+            readInt(); // element OID: the codec is already selected by the column type
+            if (ndim == 0) {
+                return new ArrayList<>();
+            }
+            if (ndim < 0) {
+                throw new PgException("invalid binary array dimension count: " + ndim);
+            }
+            int[] dims = new int[ndim];
+            for (int d = 0; d < ndim; d++) {
+                dims[d] = readInt();
+                readInt(); // lower bound: ignored (the decoded lists are 0-based)
+                if (dims[d] < 0) {
+                    throw new PgException("invalid binary array dimension length: " + dims[d]);
+                }
+            }
+            return buildDimension(dims, 0);
+        }
+
+        private List<Object> buildDimension(int[] dims, int depth) {
+            int count = dims[depth];
+            boolean last = depth == dims.length - 1;
+            List<Object> out = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                out.add(last ? readElement() : buildDimension(dims, depth + 1));
+            }
+            return out;
+        }
+
+        private Object readElement() {
+            int len = readInt();
+            if (len == -1) {
+                return null;
+            }
+            if (len < 0) {
+                throw new PgException("invalid binary array element length: " + len);
+            }
+            ByteSlice elem = new ByteSlice(slice.array(), slice.offset() + pos, len);
+            pos += len;
+            return element.decode(elem, ProtocolConstants.FORMAT_BINARY, context);
+        }
+
+        private int readInt() {
+            int b0 = slice.at(pos) & 0xFF;
+            int b1 = slice.at(pos + 1) & 0xFF;
+            int b2 = slice.at(pos + 2) & 0xFF;
+            int b3 = slice.at(pos + 3) & 0xFF;
+            pos += 4;
+            return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
         }
     }
 
