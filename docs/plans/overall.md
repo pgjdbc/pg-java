@@ -613,6 +613,10 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   TCP options, `ReentrantLock`-guarded I/O (no pinning). (it)
 - [x] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
   `SocketChannel`); empty/absolute-path host means a local socket. (it)
+  Gap (analysis-008, A8-F1): read/network timeouts are **not** applied on this transport --
+  `UnixSocketTransport` does not override the no-op `Transport.setReadTimeout`
+  (`Transport.java:43`), so `setNetworkTimeout`/bounded `isValid` do not bound a stalled Unix-
+  socket read. See C14.2 and the fix under N1.15.
 
 ## Phase 6 -- Startup, trust auth, and the walking skeleton (pg-java-core)
 
@@ -793,6 +797,11 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
+  Coverage gap (analysis-008, A8-F1): socket read timeouts are applied on TCP/TLS
+  (`SocketTransport`/`TlsTransport` override `Transport.setReadTimeout`) but **not on Unix-
+  domain sockets** (`UnixSocketTransport` keeps the no-op default, `Transport.java:43`), so a
+  Unix-socket `setNetworkTimeout` / bounded `isValid(timeout)` does not actually bound a stalled
+  read. Pools depend on bounded validation, so this is fixed (not merely rejected) under N1.15.
 
 ## Phase 15 -- Resource lifecycle (pg-java-core)
 
@@ -1011,6 +1020,11 @@ untracked items -- user-type array decode (F3), type-cache DDL invalidation (F4)
 plaintext-only cancel (F5), never-shrinking buffers (F7), a flaky login-timeout test with
 a possible interrupt-leak race (F8), and a date text-fallback truncation (F9) -- plus a
 doc-drift cluster (F10: ADR-0004 version floor, conformance-matrix rows, ADR index).
+The sixth-round audit `docs/analysis-008.md` (a static read plus a build-environment review;
+Maven was unavailable in that sandbox, so its build status is "not locally verified") is folded
+into **N1.15**, with its F1-F12 prefixed `A8-F*`. Most of its findings were already tracked; the
+genuinely new, actionable ones are the Unix-socket read-timeout gap (A8-F1), an
+unterminated-quote parser bug (A8-F6), and a `BackendKeyData` secret-length hardening (A8-F4).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -1341,8 +1355,55 @@ milestone in the plan.
   correction, not part of this item. Deferred (needs a live-server test); tracked here rather
   than fixed under the loop.
 
+- [ ] **N1.15** analysis-008 audit findings: the sixth-round review (a full static read plus a
+  build-environment audit). Its findings are numbered F1-F12 and are **its own** numbering,
+  prefixed `A8-F*` here (unrelated to the `A7-F*` numbering in N1.13). Most were already tracked
+  elsewhere; only three are new work (A8-F1, A8-F6, A8-F4). Ordered broken-first, then hardening.
+  - [ ] **A8-F1** (High, CONFIRMED -- new): Unix-domain sockets silently ignore read/network
+    timeouts. `Transport.setReadTimeout` is a default no-op (`Transport.java:43`) and
+    `UnixSocketTransport` never overrides it, so over a Unix socket JDBC `setNetworkTimeout` and
+    the bounded `isValid(timeout)` do not bound a stalled read (TCP/TLS do). Fix: give
+    `UnixSocketTransport` a real read timeout -- a selectable non-blocking `SocketChannel` +
+    deadline (or a bounded `Selector.select` around each read) -- so network timeout and pool
+    validation are uniform across transports; add an IT that stalls a Unix-socket read and
+    asserts the timeout fires. Do not merely reject timeouts on Unix sockets -- pools depend on
+    bounded validation. Also annotated at C5.7 / C14.2. (unit + it)
+  - [ ] **A8-F6** (Medium, CONFIRMED -- new): `ConnectionStringParser.parseKeyValue` accepts an
+    unterminated quoted value. The quote loop exits at end-of-input and then unconditionally
+    `i++` past a closing quote that was never found (`ConnectionStringParser.java:170-179`), so
+    `host='localhost port=5432 user=x` is swallowed whole as one quoted host value instead of
+    being rejected -- diverging from libpq and hiding a config typo. Fix: track whether the
+    closing quote was seen and throw `PgConfigurationException` (with the offending
+    offset/substring) when it was not; add unit cases for unterminated quotes and a trailing
+    backslash-in-quote. (unit)
+  - [ ] **A8-F4** (Medium-Low, CONFIRMED -- new, hardening): `BackendKeyData.decode` accepts any
+    remaining payload length as the secret, including zero (`BackendKeyData.java:18-21`), so a
+    server sending a PID with no secret is accepted and a later `CancelRequest` encodes an empty
+    key rather than failing at decode. Fix: reject a secret shorter than 4 bytes as a protocol
+    error; keep accepting `>256` bytes (the opaque-middleware-key passthrough is deliberate --
+    see `BackendKeyData` javadoc / ADR-0004) but document that the spec's 4..256 range is
+    enforced only at the lower bound. (unit)
+  - [ ] Already tracked elsewhere (no new N1.15 work, listed for traceability): JDBC multiple
+    result sets (A8-F2 = **N3.4** / N1.12 F10 / C23.6 correction); busy-deallocate server-side
+    leak (A8-F3 = **N1.14**); pgjdbc-compat `PGConnection` methods that throw (A8-F5 =
+    **N4.3** / N1.12 F11); COPY-IN per-chunk flush (A8-F9 = **N5.7 P6**); and `CommandComplete`
+    tag re-parse on every accessor (A8-F10 = **N5.7 P11**).
+  - [ ] Already documented (honesty notes exist, no code change intended): the C7.3 TLS
+    test-coverage gap (A8-F7, carried in the C7.3 note) and the 0.20 JaCoCo floor being a
+    regression tripwire rather than an assurance gate (A8-F8, carried in the C24.4 / N1.9 notes,
+    with module ratchets tracked separately).
+  - [ ] **A8-F11** (Low): `PgPooledConnection.add/removeStatementEventListener` are no-ops
+    (statement pooling is unimplemented). Record this as a DELIBERATELY-UNSUPPORTED row in the
+    JDBC conformance matrix (C23.15) instead of a silent code comment; implement only if
+    statement pooling is ever added.
+  - [ ] **A8-F12** (Low, PLAUSIBLE): concurrent misuse of one `Connection` is guarded only by
+    the `busy`/`listening` flags, not a general owner guard. Optional debug-mode owner/use guard
+    on public entry points, keeping the single-thread contract; deferred to N6 ergonomics/
+    hardening, noted here for traceability only.
+
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
-High/Medium correctness findings (including analysis-006 F1-F7 and analysis-007 F1-F5);
+High/Medium correctness findings (including analysis-006 F1-F7, analysis-007 F1-F5, and the
+analysis-008 Unix-socket-timeout and connection-string-parser findings, N1.15);
 coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
