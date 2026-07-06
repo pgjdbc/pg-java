@@ -13,12 +13,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * Guards against locale-dependent number formatting (e.g. a comma decimal
  * separator under {@code de_DE}) leaking into machine-readable output, and
  * against unescaped control characters in JSON strings.
+ *
+ * <p>Marked {@link Isolated} because it swaps the JVM-global default {@link Locale}
+ * (and restores it), which would corrupt other tests running concurrently.
  */
+@Isolated
 class ReporterLocaleTest {
 
     /**

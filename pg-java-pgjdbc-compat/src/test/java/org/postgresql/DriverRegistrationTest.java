@@ -8,7 +8,11 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
+// Mutates the process-global JDBC DriverManager registry (register/deregister), so it
+// must not run concurrently with any other class under parallel test execution.
+@Isolated
 class DriverRegistrationTest {
 
     @AfterEach
