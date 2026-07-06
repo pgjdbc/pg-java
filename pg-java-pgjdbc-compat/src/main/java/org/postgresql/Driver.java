@@ -3,6 +3,8 @@ package org.postgresql;
 import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.jdbc.PgDriver;
 import com.jackdb.pgjava.jdbc.PgExceptionFactories;
+import java.io.IOException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -65,6 +67,9 @@ public final class Driver implements java.sql.Driver {
     private static volatile Driver registeredDriver;
 
     static {
+        // Fail fast if the real pgjdbc is co-present (ADR-0015): two org.postgresql.Driver definitions
+        // on one classpath have undefined resolution order, so no arbitration can make it safe.
+        requireSinglePostgresqlDriver(driverClassResources());
         try {
             // Route pg-java server errors through PSQLException so ported pgjdbc code's
             // `catch (PSQLException)` / getServerErrorMessage() works (H3, N4.1).
@@ -72,6 +77,34 @@ public final class Driver implements java.sql.Driver {
             register();
         } catch (SQLException e) {
             throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /** The classpath URLs defining {@code org.postgresql.Driver}; {@code >1} means a duplicate jar. */
+    private static List<URL> driverClassResources() {
+        List<URL> urls = new ArrayList<>();
+        try {
+            Enumeration<URL> found = Driver.class.getClassLoader().getResources("org/postgresql/Driver.class");
+            while (found.hasMoreElements()) {
+                urls.add(found.nextElement());
+            }
+        } catch (IOException e) {
+            return List.of(); // cannot enumerate: do not block startup on the safety check
+        }
+        return urls;
+    }
+
+    /**
+     * Fails fast (ADR-0015) when more than one {@code org.postgresql.Driver} is on the classpath -- the
+     * compat shim plus the real pgjdbc -- since duplicate {@code org.postgresql.*} trees resolve in an
+     * undefined order. A test seam; the message says to remove one jar.
+     */
+    static void requireSinglePostgresqlDriver(List<URL> driverClassResources) {
+        if (driverClassResources.size() > 1) {
+            throw new IllegalStateException(
+                    "Multiple org.postgresql.Driver definitions are on the classpath: " + driverClassResources
+                            + ". The pg-java pgjdbc-compat shim and the real pgjdbc cannot coexist"
+                            + " (duplicate org.postgresql.* trees have undefined resolution order); remove one jar.");
         }
     }
 
