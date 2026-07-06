@@ -37,6 +37,22 @@ mvn compile           # compile only
 - Add tests for new functionality. Prefer fast, deterministic unit tests; use
   integration tests (against a real PostgreSQL) where protocol behavior matters.
 
+### Parallel test execution
+
+Tests run in parallel to keep the suite fast:
+
+- **Class-level JUnit parallelism** is enabled in every module via
+  `src/test/resources/junit-platform.properties`: test *classes* run
+  concurrently, but methods within a class stay on a single thread. The
+  integration tests share one PostgreSQL container (`AbstractPostgresIT`) and
+  are isolation-safe across classes, so a new `*IT` needs no special handling.
+- **Reactor parallelism** (`-T 1C`) is set in `.mvn/maven.config`, so `mvn`
+  builds modules in parallel by default. Force a serial build with `-T 1`.
+- Any test that mutates **process-global JVM state** (the JDBC `DriverManager`
+  registry, the default `Locale`/`TimeZone`, system properties) must be marked
+  `@Isolated` so it does not run alongside other classes. Prefer designing
+  tests to avoid global mutation in the first place.
+
 ## Conventions
 
 - **Plaintext ASCII only.** Use only plain ASCII characters in all source files,
