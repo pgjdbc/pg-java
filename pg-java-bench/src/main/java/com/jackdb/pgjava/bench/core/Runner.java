@@ -34,15 +34,25 @@ public final class Runner {
      * Run warmup (if configured) then {@code ctx.repeat} back-to-back measured
      * phases for one workload, returning one result per phase (repeat 1..N).
      *
+     * <p>{@code beforePhase} runs on this thread, with no workers active, before
+     * warmup and before every measured phase. Write workloads use it to truncate
+     * the write table so each repeat measures steady-state throughput instead of a
+     * decay curve as the table bloats across back-to-back repeats; read-only
+     * workloads pass a no-op.
+     *
      * @param workloadFactory supplies a fresh per-worker workload instance
+     * @param beforePhase per-phase reset hook (never null; use {@code () -> {}} for none)
      */
-    public List<RunResult> run(String name, Supplier<Workload> workloadFactory) throws InterruptedException {
+    public List<RunResult> run(String name, Supplier<Workload> workloadFactory, Runnable beforePhase)
+            throws InterruptedException {
         if (ctx.warmupNanos > 0) {
+            beforePhase.run();
             phase(workloadFactory, true, 0);
         }
         int repeats = Math.max(ctx.repeat, 1);
         List<RunResult> out = new ArrayList<>(repeats);
         for (int i = 1; i <= repeats; i++) {
+            beforePhase.run();
             out.add(phase(workloadFactory, false, i));
         }
         return out;

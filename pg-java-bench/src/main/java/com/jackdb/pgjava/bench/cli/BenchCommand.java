@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -281,8 +282,9 @@ public final class BenchCommand implements Callable<Integer> {
             }
 
             // Reset shared-table state between workloads so results are independent of
-            // the order workloads run in: truncate the write table before a writer, and
-            // vacuum the read table after a workload that left dead tuples behind.
+            // the order workloads run in: vacuum the read table after a workload that
+            // left dead tuples behind, and -- for writers -- truncate the write table
+            // before every measured phase (see the per-phase hook below).
             SchemaManager schemaReset = new SchemaManager(factory);
             Runner runner = new Runner(ctx);
             List<RunResult> results = new ArrayList<>();
@@ -293,13 +295,24 @@ public final class BenchCommand implements Callable<Integer> {
                 if (prevDirtiedReadTable) {
                     schemaReset.vacuumReadTable();
                 }
-                if (probe.usesWriteTable()) {
-                    schemaReset.resetWriteTable();
-                }
                 prevDirtiedReadTable = probe.dirtiesReadTable();
 
+                // Truncate the write table before warmup and before EVERY measured repeat
+                // (not just once per workload), so repeated/long writer runs measure
+                // steady-state insert throughput rather than a decay curve as bench_ingest
+                // bloats across back-to-back phases. Read-only workloads get a no-op.
+                Runnable beforePhase = probe.usesWriteTable()
+                        ? () -> {
+                            try {
+                                schemaReset.resetWriteTable();
+                            } catch (SQLException e) {
+                                throw new RuntimeException("failed to reset the write table between phases", e);
+                            }
+                        }
+                        : () -> {};
+
                 System.err.println("running workload: " + name);
-                results.addAll(runner.run(name, workloadFactory));
+                results.addAll(runner.run(name, workloadFactory, beforePhase));
             }
 
             Map<String, String> env = new LinkedHashMap<>();
