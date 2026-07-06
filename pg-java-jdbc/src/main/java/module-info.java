@@ -12,6 +12,7 @@
 module com.jackdb.pgjava.jdbc {
     requires transitive java.sql;
     requires transitive com.jackdb.pgjava.core;
+    requires org.slf4j;
 
     exports com.jackdb.pgjava.jdbc;
     exports com.jackdb.pgjava.jdbc.batch;

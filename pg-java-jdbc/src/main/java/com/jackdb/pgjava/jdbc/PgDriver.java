@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The JDBC {@link Driver} for pg-java (C23.3).
@@ -43,7 +44,7 @@ import java.util.logging.Logger;
  */
 public final class PgDriver implements Driver {
 
-    private static final System.Logger LOG = System.getLogger(PgDriver.class.getName());
+    private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(PgDriver.class);
 
     /** The native driver's canonical scheme (ADR-0015): accepted unconditionally, owned by no one else. */
     private static final String NATIVE_PREFIX = "jdbc:pg:";
@@ -205,11 +206,10 @@ public final class PgDriver implements Driver {
 
     private static void warnOnceOnYield(String incumbent) {
         if (YIELD_WARNED.compareAndSet(false, true)) {
-            LOG.log(
-                    System.Logger.Level.WARNING,
-                    "pg-java is yielding the jdbc:postgresql: scheme to " + incumbent
-                            + " (registered with DriverManager). Set claimPostgresqlScheme=always to claim it,"
-                            + " or use the native jdbc:pg: scheme.");
+            LOG.warn(
+                    "pg-java is yielding the jdbc:postgresql: scheme to {} (registered with DriverManager)."
+                            + " Set claimPostgresqlScheme=always to claim it, or use the native jdbc:pg: scheme.",
+                    incumbent);
         }
     }
 

@@ -21,6 +21,12 @@
             <artifactId>pg-java-core</artifactId>
         </dependency>
 
+        <!-- Logging API only (no bundled binding), matching core; the JDBC driver logs via SLF4J. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
