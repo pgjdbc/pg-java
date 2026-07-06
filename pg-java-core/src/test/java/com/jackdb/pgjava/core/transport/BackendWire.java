@@ -92,6 +92,17 @@ public final class BackendWire {
         return framed(MessageType.Backend.COMMAND_COMPLETE, buf.toByteArray());
     }
 
+    /** A CopyInResponse ('G') in text format with {@code columnCount} text columns. */
+    public static byte[] copyInResponse(int columnCount) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte(0); // overall format: text
+        buf.writeShort(columnCount);
+        for (int i = 0; i < columnCount; i++) {
+            buf.writeShort(0); // per-column format: text
+        }
+        return framed(MessageType.Backend.COPY_IN_RESPONSE, buf.toByteArray());
+    }
+
     public static byte[] errorResponse(String severity, String sqlState, String message) {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeByte('S');
