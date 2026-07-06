@@ -91,4 +91,22 @@ numbers; a per-workload spread above ~5% means the environment is too noisy.
 The tool exits non-zero if any selected workload produced zero ops or failed more than
 half its attempts, so scripted matrices notice a bad cell.
 
+## Comparing pg-java vs pgjdbc
+
+`scripts/run-pgjava-vs-pgjdbc.sh` builds the reactor, assembles the pg-java native and
+compat runtime classpaths, and runs the suite against one shared server as three labelled
+cells (`pg-java-native`, `pg-java-compat`, and `pgjdbc` when `PGJDBC_JAR` is set), writing
+one result file per cell:
+
+```
+URL='jdbc:postgresql://localhost:5432/bench' DB_USER=bench DB_PASSWORD=bench \
+  PGJDBC_JAR=/path/to/postgresql-42.7.4.jar \
+  scripts/run-pgjava-vs-pgjdbc.sh
+```
+
+The `pg-java-native` cell runs the generic-JDBC workloads; the PG-specific
+copy/copy-out/listen-notify workloads have no `org.postgresql.PGConnection` there and are
+reported as errored (run them against `pg-java-compat`). Requires network on the first run
+(Maven resolves plugins and the dependency tree) and a local server.
+
 See `docs/plans/jdbc-bench-module.md` for the full design and the workload catalog.
