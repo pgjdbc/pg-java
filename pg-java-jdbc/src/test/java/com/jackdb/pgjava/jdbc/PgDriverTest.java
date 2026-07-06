@@ -46,6 +46,51 @@ class PgDriverTest {
     }
 
     @Test
+    void decideLegacyClaimByPolicy() {
+        // ADR-0015: always claims regardless; never yields regardless; auto yields iff an incumbent is present.
+        assertTrue(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.ALWAYS, true));
+        assertTrue(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.ALWAYS, false));
+        assertFalse(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.NEVER, true));
+        assertFalse(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.NEVER, false));
+        assertTrue(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.AUTO, false));
+        assertFalse(PgDriver.decideLegacyClaim(PgDriver.ClaimScheme.AUTO, true));
+    }
+
+    @Test
+    void claimSchemeParsingIsLenient() {
+        assertEquals(PgDriver.ClaimScheme.AUTO, PgDriver.ClaimScheme.from(null));
+        assertEquals(PgDriver.ClaimScheme.AUTO, PgDriver.ClaimScheme.from(""));
+        assertEquals(PgDriver.ClaimScheme.AUTO, PgDriver.ClaimScheme.from("auto"));
+        assertEquals(PgDriver.ClaimScheme.NEVER, PgDriver.ClaimScheme.from("NEVER"));
+        assertEquals(PgDriver.ClaimScheme.ALWAYS, PgDriver.ClaimScheme.from(" Always "));
+        assertEquals(PgDriver.ClaimScheme.AUTO, PgDriver.ClaimScheme.from("bogus"));
+    }
+
+    @Test
+    void legacySchemePolicyViaUrlQuery() {
+        // never/always are honored per-URL; the native scheme ignores the policy (always ours).
+        assertFalse(driver.acceptsURL("jdbc:postgresql://h/db?claimPostgresqlScheme=never"));
+        assertTrue(driver.acceptsURL("jdbc:postgresql://h/db?claimPostgresqlScheme=always"));
+        assertTrue(driver.acceptsURL("jdbc:pg://h/db?claimPostgresqlScheme=never"));
+    }
+
+    @Test
+    void autoYieldsLegacySchemeToRegisteredPgjdbc() throws Exception {
+        // With an org.postgresql.Driver registered, auto yields the legacy scheme (evaluated per call).
+        Driver stub = new org.postgresql.Driver();
+        DriverManager.registerDriver(stub);
+        try {
+            assertFalse(driver.acceptsURL("jdbc:postgresql://h/db"), "auto yields to a registered pgjdbc");
+            assertTrue(driver.acceptsURL("jdbc:pg://h/db"), "the native scheme is never yielded");
+            assertTrue(
+                    driver.acceptsURL("jdbc:postgresql://h/db?claimPostgresqlScheme=always"),
+                    "always overrides the yield");
+        } finally {
+            DriverManager.deregisterDriver(stub);
+        }
+    }
+
+    @Test
     void reportsVersionAndCompliance() {
         assertEquals(0, driver.getMajorVersion());
         assertFalse(driver.jdbcCompliant());
