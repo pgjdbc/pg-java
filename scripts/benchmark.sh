@@ -27,7 +27,10 @@ log() { echo "$*" >&2; }
 main() {
     cd "${ROOT}"
 
-    local url="jdbc:postgresql://localhost:5432/bench"
+    # sslmode=disable: a throwaway local benchmark container reached over loopback, so
+    # opt out of TLS explicitly. This also silences the unauthenticated-transport warning
+    # on every connection across all three cells (native/compat/pgjdbc).
+    local url="jdbc:postgresql://localhost:5432/bench?sslmode=disable"
     local results_dir="results/benchmark"
 
     # Representative non-batch workloads: point reads, result decode, prepared,

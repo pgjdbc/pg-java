@@ -83,7 +83,12 @@ public final class ManagedPostgres implements AutoCloseable {
 
     /** The JDBC URL for the running container's mapped host port. */
     public String jdbcUrl() {
-        return "jdbc:postgresql://" + container.getHost() + ":" + container.getMappedPort(PG_PORT) + "/bench";
+        // sslmode=disable: the container is a throwaway local server reached over a mapped
+        // loopback port, so we opt out of TLS explicitly. This also silences the
+        // unauthenticated-transport warning on every bench connection (disable is a
+        // deliberate choice the driver does not warn about).
+        return "jdbc:postgresql://" + container.getHost() + ":" + container.getMappedPort(PG_PORT)
+                + "/bench?sslmode=disable";
     }
 
     /** The resolved image reference (for env metadata). */
