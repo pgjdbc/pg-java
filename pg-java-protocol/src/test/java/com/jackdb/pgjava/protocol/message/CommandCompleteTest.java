@@ -59,6 +59,21 @@ class CommandCompleteTest {
     }
 
     @Test
+    void reusesParsedTagAcrossAccessors() {
+        // N5.7 P11: the tag is parsed once at construction; every accessor reads the memoized result,
+        // so repeated and mixed reads stay consistent.
+        CommandComplete cc = tag("INSERT 0 3");
+        for (int i = 0; i < 3; i++) {
+            assertEquals("INSERT", cc.command());
+            assertEquals(3, cc.affectedRows());
+            assertTrue(cc.hasAffectedRows());
+            assertEquals(0, cc.insertOid());
+            assertEquals("INSERT 0 3", cc.tag());
+        }
+        assertEquals("CommandComplete[tag=INSERT 0 3]", cc.toString());
+    }
+
+    @Test
     void largeRowCountUsesLong() {
         long big = 5_000_000_000L; // exceeds Integer.MAX_VALUE
         CommandComplete cc = tag("DELETE " + big);
