@@ -1625,6 +1625,12 @@ Measure first, then optimize, then publish. No vanity numbers.
 
 - [ ] **N5.1** JMH harness with explicit pgjdbc comparisons (C24.1) across all key
   paths, plus a high-concurrency virtual-thread scenario.
+  Macro half landed: the `pg-java-bench` module (a driver-agnostic, pgbench-style
+  workload benchmark; `docs/plans/jdbc-bench-module.md`) runs the same ~20 workloads
+  against pg-java-native, pg-java-pgjdbc-compat, and real pgjdbc, reporting ops/sec,
+  latency percentiles, and bytes/op, with a `--virtual-threads` high-concurrency
+  scenario. Remaining for N5.1: the JMH *micro*-benchmark harness for the per-call hot
+  paths, and a committed comparison report (the latter is the N5 exit criterion).
 - [ ] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
   semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
   `executeBatch` is currently one full round-trip per row -- the biggest real-world gap

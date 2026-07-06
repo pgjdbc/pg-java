@@ -13,6 +13,22 @@ comparisons across all key paths + a high-concurrency virtual-thread scenario), 
 benchmark report shows parity-or-better"). It is the *macro / real-workload* complement
 to the JMH micro-benchmarks N5.1 also calls for.
 
+## Status
+
+LANDED (module works end-to-end): B0 scaffolding + dependency governance (picocli /
+HdrHistogram / Testcontainers-core managed in the parent pom, recorded in the
+`docs/dependencies.md` license gate; enforcer convergence, spotless, and the jacoco 20%
+gate all pass); B1 the full driver-agnostic core; B2 all ~20 workloads (generic +
+PG-specific copy/copy-out/listen-notify); B4 pure-logic unit tests. The shaded
+`pg-java-bench.jar` builds via `mvn package` and the CLI runs (`--help`, `--version`,
+argument validation verified). B3 additions folded in early: `--virtual-threads` and
+`--label`. `mvn verify` is green across the reactor.
+
+REMAINING (follow-up): B3 run scripts (`pg-java` classpath helper +
+`run-pgjava-vs-pgjdbc.sh` matrix), an optional Testcontainers smoke IT under the
+`integration-tests` profile, and the committed pg-java-vs-pgjdbc comparison report (the
+N5 exit artifact) once the driver is functionally complete enough to run the full suite.
+
 ## 0. Source of truth and what we reuse
 
 The external tool is mature and well-factored; we copy most of it. Key pieces:

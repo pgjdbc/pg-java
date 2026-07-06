@@ -61,6 +61,10 @@ modules together. The modules are:
   place, but some `PGConnection` methods are still stubbed and several functional
   paths await live-server verification. Treat the "drop-in" goal conservatively
   until that ring fully lands (see `docs/follow-up.md`, N4.3).
+- **`pg-java-bench`** - A driver-agnostic, pgbench-style JDBC benchmark that
+  measures the driver, not the database. The driver under test (pg-java or pgjdbc)
+  is supplied at runtime, never bundled. Build-only; not published. See
+  `pg-java-bench/README.md`.
 - **`pg-java-coverage`** - Aggregates per-module JaCoCo coverage into one
   combined report. Build-only; not published.
 
