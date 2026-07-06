@@ -1,13 +1,18 @@
 package org.postgresql;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.jdbc.PgDriver;
+import java.net.URI;
+import java.net.URL;
 import java.sql.DriverManager;
+import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +31,18 @@ class DriverTest {
         assertFalse(driver.acceptsURL("jdbc:mysql://localhost/db"));
         assertFalse(driver.acceptsURL("jdbc:postgres://localhost/db")); // pgjdbc only accepts jdbc:postgresql:
         assertFalse(driver.acceptsURL(null));
+    }
+
+    @Test
+    void failsFastOnDuplicatePostgresqlDriver() throws Exception {
+        // ADR-0015: one definition (the shim) or none is fine; two means the real pgjdbc is co-present.
+        URL a = URI.create("file:///a/org/postgresql/Driver.class").toURL();
+        URL b = URI.create("file:///b/org/postgresql/Driver.class").toURL();
+        assertDoesNotThrow(() -> Driver.requireSinglePostgresqlDriver(List.of()));
+        assertDoesNotThrow(() -> Driver.requireSinglePostgresqlDriver(List.of(a)));
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> Driver.requireSinglePostgresqlDriver(List.of(a, b)));
+        assertTrue(e.getMessage().contains("remove one jar"));
     }
 
     @Test
