@@ -75,6 +75,24 @@ public abstract class AbstractCodec<T> implements Codec<T> {
         return (short) (((value.at(0) & 0xFF) << 8) | (value.at(1) & 0xFF));
     }
 
+    /** Reads a big-endian unsigned 16-bit value at {@code index} within the slice (multi-field reads). */
+    protected static int binaryUInt16At(ByteSlice value, int index) {
+        return ((value.at(index) & 0xFF) << 8) | (value.at(index + 1) & 0xFF);
+    }
+
+    /** Reads a big-endian signed 16-bit value at {@code index} within the slice. */
+    protected static short binaryInt16At(ByteSlice value, int index) {
+        return (short) binaryUInt16At(value, index);
+    }
+
+    /** Reads a big-endian signed 32-bit value at {@code index} within the slice. */
+    protected static int binaryInt32At(ByteSlice value, int index) {
+        return ((value.at(index) & 0xFF) << 24)
+                | ((value.at(index + 1) & 0xFF) << 16)
+                | ((value.at(index + 2) & 0xFF) << 8)
+                | (value.at(index + 3) & 0xFF);
+    }
+
     /** Reads a big-endian 32-bit binary value, requiring exactly four bytes. */
     protected static int binaryInt32(ByteSlice value) {
         requireBinaryLength(value, 4);

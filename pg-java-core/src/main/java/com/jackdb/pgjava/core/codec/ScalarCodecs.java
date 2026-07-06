@@ -5,6 +5,7 @@ import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.function.Function;
 
 /**
@@ -205,6 +206,14 @@ final class ScalarCodecs {
     }
 
     static final class NumericCodec extends AbstractCodec<BigDecimal> {
+        // Binary numeric header field offsets and the sign words (postgres.h NUMERIC_*).
+        private static final int NUMERIC_POS = 0x0000;
+        private static final int NUMERIC_NEG = 0x4000;
+        private static final int NUMERIC_NAN = 0xC000;
+        private static final int NUMERIC_PINF = 0xD000; // +Infinity (PG14+)
+        private static final int NUMERIC_NINF = 0xF000; // -Infinity (PG14+)
+        private static final int NBASE = 10000; // base-10000 digits, 4 decimal places each
+
         NumericCodec() {
             super(BigDecimal.class, Oids.NUMERIC);
         }
@@ -221,9 +230,68 @@ final class ScalarCodecs {
             return parse("numeric", trimmed, BigDecimal::new);
         }
 
+        /**
+         * Decodes the PostgreSQL binary numeric form: {@code int16 ndigits, int16 weight, uint16 sign,
+         * uint16 dscale}, then {@code ndigits} base-10000 digits (int16 each, most significant first).
+         * The value is {@code sign * (digits as a base-10000 integer) * 10000^(weight-ndigits+1)},
+         * displayed at {@code dscale} decimal places. NaN/Infinity have no {@link BigDecimal} form and
+         * throw, matching {@link #decodeText}.
+         */
+        @Override
+        protected BigDecimal decodeBinary(ByteSlice value, CodecContext context) {
+            if (value.length() < 8) {
+                throw new PgException("binary numeric header truncated: " + value.length() + " bytes");
+            }
+            int ndigits = binaryInt16At(value, 0);
+            int weight = binaryInt16At(value, 2);
+            int sign = binaryUInt16At(value, 4);
+            int dscale = binaryUInt16At(value, 6);
+            if (sign == NUMERIC_NAN || sign == NUMERIC_PINF || sign == NUMERIC_NINF) {
+                String name = sign == NUMERIC_NAN ? "NaN" : sign == NUMERIC_PINF ? "Infinity" : "-Infinity";
+                throw new PgException("numeric value " + name + " has no BigDecimal representation");
+            }
+            if (sign != NUMERIC_POS && sign != NUMERIC_NEG) {
+                throw new PgException("invalid binary numeric sign 0x" + Integer.toHexString(sign));
+            }
+            if (value.length() != 8 + ndigits * 2) {
+                throw new PgException(
+                        "binary numeric length mismatch: " + value.length() + " bytes for " + ndigits + " digits");
+            }
+            // Assemble the digits into an unscaled integer. Up to four base-10000 digits (10000^4 < 2^63)
+            // fit in a long, which covers the common case with no BigInteger churn; wider values fall
+            // back to BigInteger.
+            BigInteger unscaled;
+            if (ndigits <= 4) {
+                long acc = 0;
+                for (int i = 0; i < ndigits; i++) {
+                    acc = acc * NBASE + binaryUInt16At(value, 8 + i * 2);
+                }
+                unscaled = BigInteger.valueOf(acc);
+            } else {
+                BigInteger base = BigInteger.valueOf(NBASE);
+                unscaled = BigInteger.ZERO;
+                for (int i = 0; i < ndigits; i++) {
+                    unscaled = unscaled.multiply(base).add(BigInteger.valueOf(binaryUInt16At(value, 8 + i * 2)));
+                }
+            }
+            if (sign == NUMERIC_NEG) {
+                unscaled = unscaled.negate();
+            }
+            // value = unscaled * 10^(4*(weight-ndigits+1)); as BigDecimal that is a scale of
+            // 4*(ndigits-1-weight). Then normalize to the server's display scale (the dropped base-10000
+            // padding digits are always zero for a well-formed numeric, so no rounding is needed).
+            BigDecimal result = new BigDecimal(unscaled, 4 * (ndigits - 1 - weight));
+            return result.setScale(dscale, java.math.RoundingMode.UNNECESSARY);
+        }
+
         @Override
         protected String encodeAsText(BigDecimal value, CodecContext context) {
             return value.toPlainString();
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
     }
 

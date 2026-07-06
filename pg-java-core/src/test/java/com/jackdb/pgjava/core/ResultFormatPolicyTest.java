@@ -64,10 +64,10 @@ class ResultFormatPolicyTest {
     }
 
     @Test
-    void numericAndTextStayText() {
-        // numeric has no binary decoder; text's binary form is identical bytes, so no benefit.
+    void numericPrefersBinaryTextStaysText() {
+        // numeric now has a binary decoder (N5.5); text's binary form is identical bytes, so it stays text.
         assertEquals(
-                ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.NUMERIC).preferredFormat());
+                ProtocolConstants.FORMAT_BINARY, registry.forOid(Oids.NUMERIC).preferredFormat());
         assertEquals(ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.TEXT).preferredFormat());
     }
 
@@ -75,12 +75,12 @@ class ResultFormatPolicyTest {
     void forColumnsRequestsPerColumnBinaryWhenAnyColumnIsBinary() {
         assertArrayEquals(
                 new int[] {ProtocolConstants.FORMAT_BINARY, ProtocolConstants.FORMAT_TEXT},
-                ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.INT4, Oids.NUMERIC}, registry));
+                ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.INT4, Oids.TEXT}, registry));
     }
 
     @Test
     void forColumnsStaysCompactAllTextWhenNoColumnIsBinary() {
-        assertEquals(0, ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.NUMERIC, Oids.TEXT}, registry).length);
+        assertEquals(0, ResultFormatPolicy.TEXT.forColumns(new int[] {Oids.TEXT, Oids.INTERVAL}, registry).length);
     }
 
     @Test
