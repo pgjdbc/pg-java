@@ -7,7 +7,6 @@ import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
 import com.jackdb.pgjava.core.transport.Transport;
-import com.jackdb.pgjava.protocol.framing.Frame;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -79,7 +78,9 @@ class CopyInCoalescingTest {
                 case 'Q' -> s.send(BackendWire.copyInResponse(1)); // COPY t FROM STDIN
                 case 'd' -> received.add(f.payload()); // a CopyData chunk
                 case 'c' -> s.send(BackendWire.commandComplete("COPY 3"), BackendWire.readyForQuery('I'));
-                default -> { /* other frames need no response */ }
+                default -> {
+                    /* other frames need no response */
+                }
             }
         });
         CountingTransport counting = new CountingTransport(server);

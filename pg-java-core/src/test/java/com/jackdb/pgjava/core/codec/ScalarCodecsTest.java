@@ -56,8 +56,7 @@ class ScalarCodecsTest {
         // N5.7 P10: AbstractCodec (the hot bind-path codecs) returns the first OID without cloning.
         for (Object sample : new Object[] {(short) 7, 42, 9001L, true, 1.5d}) {
             Codec<Object> codec = (Codec<Object>) registry.forType(sample.getClass());
-            assertEquals(
-                    codec.oids()[0], codec.primaryOid(), sample.getClass().getSimpleName() + " primaryOid");
+            assertEquals(codec.oids()[0], codec.primaryOid(), sample.getClass().getSimpleName() + " primaryOid");
         }
         assertEquals(Oids.INT4, registry.forType(Integer.class).primaryOid());
     }
