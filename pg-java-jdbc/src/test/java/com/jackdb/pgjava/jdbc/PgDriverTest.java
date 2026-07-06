@@ -24,9 +24,18 @@ class PgDriverTest {
     }
 
     @Test
+    void acceptsNativePgScheme() {
+        // ADR-0015: jdbc:pg:// is the native driver's canonical scheme.
+        assertTrue(driver.acceptsURL("jdbc:pg://localhost/db"));
+        assertTrue(driver.acceptsURL("jdbc:pg:db"));
+    }
+
+    @Test
     void rejectsOtherUrls() {
         assertFalse(driver.acceptsURL("jdbc:mysql://localhost/db"));
         assertFalse(driver.acceptsURL("jdbc:h2:mem:test"));
+        // jdbc:pgsql: (pgjdbc-ng) is not ours: the native scheme is exactly jdbc:pg:.
+        assertFalse(driver.acceptsURL("jdbc:pgsql://localhost/db"));
         assertFalse(driver.acceptsURL(null));
     }
 
