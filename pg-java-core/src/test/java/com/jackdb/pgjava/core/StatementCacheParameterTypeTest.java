@@ -3,6 +3,9 @@ package com.jackdb.pgjava.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
@@ -135,5 +138,25 @@ class StatementCacheParameterTypeTest {
         assertEquals(2, parses.size(), "a differing parameter type profile must re-prepare, not collide");
         assertArrayEquals(new int[] {Oids.INT8}, parses.get(0), "first profile declares int8");
         assertFalse(java.util.Arrays.equals(parses.get(0), parses.get(1)), "the two profiles declare different OIDs");
+    }
+
+    @Test
+    void memoizesCacheKeyForRepeatedIdenticalInputs() {
+        // N5.7 P9: a repeated execute of the same statement (same SQL + parameter-type OIDs +
+        // search_path) must reuse the memoized key instead of rebuilding it, without changing the
+        // key that a differing type profile produces.
+        CoreConnection connection = connect(new MockServer());
+        String sql = "SELECT $1";
+
+        String first = connection.cacheKeyMemoized(sql, new int[] {Oids.INT8});
+        String second = connection.cacheKeyMemoized(sql, new int[] {Oids.INT8});
+        assertSame(first, second, "identical (sql, oids, search_path) must reuse the memoized key instance");
+
+        String textProfile = connection.cacheKeyMemoized(sql, new int[] {Oids.TEXT});
+        assertNotEquals(first, textProfile, "a different parameter-type profile must produce a different key");
+
+        String backToInt = connection.cacheKeyMemoized(sql, new int[] {Oids.INT8});
+        assertEquals(first, backToInt, "the same profile again produces an equal key");
+        assertNotSame(first, backToInt, "...rebuilt after an intervening profile change, not the stale memo");
     }
 }

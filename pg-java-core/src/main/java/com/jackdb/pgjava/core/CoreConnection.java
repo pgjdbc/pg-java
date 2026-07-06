@@ -317,8 +317,10 @@ public final class CoreConnection implements PgConnection {
      * pass the same SQL and OID vector under an unchanged search_path, so the key is rebuilt only
      * when one of those inputs changes. {@code parameterOids} is a fresh array per {@link #encode}
      * and is treated as immutable, so it is stored by reference rather than copied.
+     *
+     * <p>Package-private as a unit-test seam.
      */
-    private String cacheKeyMemoized(String sql, int[] parameterOids) {
+    String cacheKeyMemoized(String sql, int[] parameterOids) {
         String searchPath = runtimeParameters.getOrDefault("search_path", "");
         if (sql.equals(lastCacheKeySql)
                 && searchPath.equals(lastCacheKeySearchPath)
