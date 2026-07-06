@@ -33,8 +33,27 @@ public final class WireChannel implements AutoCloseable {
 
     /** Encodes and flushes one or more frontend messages in a single write. */
     public void send(FrontendMessage... messages) {
+        beginSend();
+        append(messages);
+        flush();
+    }
+
+    /**
+     * Starts a fresh outbound batch, discarding any bytes appended but not yet flushed. Pair with
+     * {@link #append} and {@link #flush} to pipeline many messages into bounded writes (N5.2); a
+     * plain {@link #send} is {@code beginSend} + {@code append} + {@code flush}.
+     */
+    public void beginSend() {
         encoder.reset();
+    }
+
+    /** Appends frontend messages to the current outbound batch without flushing. */
+    public void append(FrontendMessage... messages) {
         encoder.writeAll(messages);
+    }
+
+    /** Drains the current outbound batch to the transport in a single write and flushes it. */
+    public void flush() {
         encoder.drainTo(transport::write);
         transport.flush();
     }

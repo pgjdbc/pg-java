@@ -8,8 +8,11 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import com.jackdb.pgjava.protocol.message.BackendMessage;
 import com.jackdb.pgjava.protocol.message.Bind;
+import com.jackdb.pgjava.protocol.message.BindComplete;
 import com.jackdb.pgjava.protocol.message.Close;
+import com.jackdb.pgjava.protocol.message.CloseComplete;
 import com.jackdb.pgjava.protocol.message.CommandComplete;
+import com.jackdb.pgjava.protocol.message.DataRow;
 import com.jackdb.pgjava.protocol.message.Describe;
 import com.jackdb.pgjava.protocol.message.EmptyQueryResponse;
 import com.jackdb.pgjava.protocol.message.ErrorResponse;
@@ -32,6 +35,7 @@ import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -421,6 +425,138 @@ public final class CoreConnection implements PgConnection {
             oids[i] = columns.get(i).typeOid();
         }
         return oids;
+    }
+
+    /** Result-format vector for a statement with no result columns (INSERT/UPDATE/DELETE batches). */
+    private static final int[] NO_RESULT_FORMATS = new int[0];
+
+    /** The ReadyForQuery status and any server error captured while reading one pipelined window. */
+    private record BatchWindow(TransactionStatus status, PgServerMessage error) {}
+
+    /**
+     * Executes {@code sql} once per parameter set over a pipelined exchange (N5.2). The statement is
+     * parsed once as a named statement, then {@code Bind}+{@code Execute} are streamed in windows of
+     * up to {@code window} items, each window terminated by a single {@code Sync}, so N executions
+     * cost {@code ceil(N/window)} network round-trips instead of N. Returns one update count per
+     * parameter set.
+     *
+     * <p>Intended for row-count batches (INSERT/UPDATE/DELETE without RETURNING); any result rows are
+     * discarded. Each window is an implicit transaction: in autocommit each window commits on its
+     * Sync, so a failure rolls back only the failing window and the update counts of prior,
+     * fully-committed windows are preserved. On failure a {@link PgBatchException} carries those
+     * prefix counts and the server error; the connection is drained to ReadyForQuery and left usable.
+     * All parameter sets must share the SQL's parameter types (as a JDBC {@code PreparedStatement}
+     * does); the declared OIDs come from the first set.
+     */
+    public long[] executeBatch(String sql, List<? extends List<?>> parameterSets, int window) {
+        requireOpen();
+        requireIdle();
+        requireUsableTransaction();
+        ensureTransactionOpen();
+        int n = parameterSets.size();
+        long[] counts = new long[n];
+        if (n == 0) {
+            return counts;
+        }
+        int windowSize = Math.max(window, 1);
+        ParameterEncoder.Encoded[] encoded = new ParameterEncoder.Encoded[n];
+        for (int i = 0; i < n; i++) {
+            encoded[i] = encode(parameterSets.get(i));
+        }
+        String name = "pgjava_b" + (++statementCounter);
+        Runnable disarm = armQueryTimeout();
+        busy = true;
+        try {
+            boolean parsed = false;
+            int done = 0;
+            while (done < n) {
+                int chunk = Math.min(windowSize, n - done);
+                boolean lastWindow = done + chunk >= n;
+                channel.beginSend();
+                if (!parsed) {
+                    channel.append(new Parse(name, sql, encoded[0].typeOids()));
+                    parsed = true;
+                }
+                for (int j = 0; j < chunk; j++) {
+                    ParameterEncoder.Encoded e = encoded[done + j];
+                    channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
+                    channel.append(Execute.unlimited(""));
+                }
+                if (lastWindow) {
+                    // Piggyback the deallocate on the last window so a successful batch frees the
+                    // named statement without an extra round trip. (A failing window skips it; the
+                    // orphaned statement is released when the connection is reset or closed.)
+                    channel.append(Close.statement(name));
+                }
+                channel.append(Sync.instance());
+                channel.flush();
+                BatchWindow result = readBatchWindow(counts, done, chunk);
+                if (result.error() != null) {
+                    onQueryComplete(result.status());
+                    throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
+                }
+                done += chunk;
+                if (lastWindow) {
+                    onQueryComplete(result.status());
+                }
+                // Between windows the connection is ready (Sync returned ReadyForQuery); keep it
+                // busy so no other query interleaves, and send the next window immediately.
+            }
+            return counts;
+        } finally {
+            if (disarm != null) {
+                disarm.run();
+            }
+        }
+    }
+
+    /**
+     * Reads one pipelined batch window to its ReadyForQuery, recording each item's update count into
+     * {@code counts[offset..offset+chunk)}. Returns the transaction status and the first server error
+     * (null on success); on error the server skips the remaining items to the Sync, so fewer than
+     * {@code chunk} CommandCompletes arrive and the window's items are left uncounted.
+     */
+    private BatchWindow readBatchWindow(long[] counts, int offset, int chunk) {
+        int filled = 0;
+        PgServerMessage error = null;
+        while (true) {
+            BackendMessage message = pullNonAsync();
+            switch (message) {
+                case ParseComplete ignored -> {
+                    /* statement parsed (first window only) */
+                }
+                case BindComplete ignored -> {
+                    /* one per item */
+                }
+                case CloseComplete ignored -> {
+                    /* the piggybacked deallocate on the last window */
+                }
+                case RowDescription ignored -> {
+                    /* no Describe was sent; ignore defensively */
+                }
+                case NoData ignored -> {
+                    /* ditto */
+                }
+                case DataRow ignored -> {
+                    /* row-count batch: discard any rows a RETURNING would emit */
+                }
+                case CommandComplete complete -> {
+                    if (error == null && filled < chunk) {
+                        counts[offset + filled] = complete.hasAffectedRows() ? complete.affectedRows() : 0L;
+                    }
+                    filled++;
+                }
+                case ErrorResponse failure -> {
+                    if (error == null) {
+                        error = ServerErrors.toServerMessage(failure.fields());
+                    }
+                }
+                case ReadyForQuery ready -> {
+                    return new BatchWindow(ready.status(), error);
+                }
+                default -> throw unexpectedSynchronous(message);
+            }
+        }
     }
 
     /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */
