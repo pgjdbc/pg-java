@@ -147,4 +147,52 @@ class CoreConnectionBatchTest {
         assertEquals("23505", e.sqlState());
         assertArrayEquals(new long[] {}, e.updateCounts());
     }
+
+    @Test
+    void rowReturningBatchElementFails() {
+        // A9-F1: a batch element that returns a result set (SELECT ?, INSERT ... RETURNING) must fail
+        // the batch, not silently discard its rows. The mock returns a DataRow per Execute.
+        CoreConnection connection = connect(new MockServer().onMessage(new RowReturningScript()));
+
+        PgBatchException e =
+                assertThrows(PgBatchException.class, () -> connection.executeBatch("SELECT $1", sets(2), 10));
+        assertEquals("0100E", e.sqlState(), "pgjdbc's TOO_MANY_RESULTS state");
+        assertEquals(0, e.updateCounts().length, "the failing window's items are not counted");
+    }
+
+    /** Scripts a pipelined batch whose every Execute returns one row (a row-returning statement). */
+    private static final class RowReturningScript implements MockServer.Reaction {
+        private int binds;
+        private boolean sawParse;
+        private boolean sawClose;
+
+        @Override
+        public void react(MockServer server, Frame frame) {
+            switch ((char) frame.type()) {
+                case 'P' -> sawParse = true;
+                case 'B' -> binds++;
+                case 'C' -> sawClose = true;
+                case 'S' -> {
+                    if (sawParse) {
+                        server.send(BackendWire.parseComplete());
+                    }
+                    for (int i = 0; i < binds; i++) {
+                        server.send(BackendWire.bindComplete());
+                        server.send(BackendWire.dataRow("1"));
+                        server.send(BackendWire.commandComplete("SELECT 1"));
+                    }
+                    if (sawClose) {
+                        server.send(BackendWire.closeComplete());
+                    }
+                    server.send(BackendWire.readyForQuery('I'));
+                    binds = 0;
+                    sawParse = false;
+                    sawClose = false;
+                }
+                default -> {
+                    /* Execute is answered on the terminating Sync */
+                }
+            }
+        }
+    }
 }
