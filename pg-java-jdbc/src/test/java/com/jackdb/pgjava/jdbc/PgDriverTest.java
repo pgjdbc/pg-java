@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Driver;
@@ -87,6 +88,37 @@ class PgDriverTest {
                     "always overrides the yield");
         } finally {
             DriverManager.deregisterDriver(stub);
+        }
+    }
+
+    @Test
+    void registerAndDeregisterRoundTrip() throws Exception {
+        // Auto-registered at class load; register()/deregister() are idempotent-guarded (pgjdbc parity).
+        assertTrue(PgDriver.isRegistered());
+        PgDriver.deregister();
+        assertFalse(PgDriver.isRegistered());
+        assertThrows(IllegalStateException.class, PgDriver::deregister); // already deregistered
+        PgDriver.register();
+        assertTrue(PgDriver.isRegistered()); // restored for the rest of the suite
+        assertThrows(IllegalStateException.class, PgDriver::register); // already registered
+    }
+
+    @Test
+    void autoRegisterCanBeDisabled() {
+        String saved = System.getProperty("pgjava.jdbc.autoRegister");
+        try {
+            System.setProperty("pgjava.jdbc.autoRegister", "false");
+            assertFalse(PgDriver.autoRegisterEnabled());
+            System.setProperty("pgjava.jdbc.autoRegister", "true");
+            assertTrue(PgDriver.autoRegisterEnabled());
+            System.clearProperty("pgjava.jdbc.autoRegister");
+            assertTrue(PgDriver.autoRegisterEnabled()); // default: enabled
+        } finally {
+            if (saved == null) {
+                System.clearProperty("pgjava.jdbc.autoRegister");
+            } else {
+                System.setProperty("pgjava.jdbc.autoRegister", saved);
+            }
         }
     }
 
