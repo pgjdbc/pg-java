@@ -1,0 +1,150 @@
+package com.jackdb.pgjava.core;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.jackdb.pgjava.core.auth.TrustAuthenticator;
+import com.jackdb.pgjava.core.transport.BackendWire;
+import com.jackdb.pgjava.core.transport.MockServer;
+import com.jackdb.pgjava.protocol.framing.Frame;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Pins the pipelined batch primitive {@link CoreConnection#executeBatch} (N5.2): the statement is
+ * parsed once and Bind/Execute stream in windows terminated by a single Sync (so N items cost
+ * ceil(N/window) round-trips), each window is an implicit transaction whose failure rolls back only
+ * that window, and the returned/thrown update counts cover the fully-committed prior windows. The
+ * mock server records Sync/Parse counts and injects an error at a chosen item, so all of this is
+ * observable without a live server.
+ */
+class CoreConnectionBatchTest {
+
+    /** Scripts pipelined-batch responses per Sync, optionally erroring one item's Execute. */
+    private static final class BatchScript implements MockServer.Reaction {
+        final int errorAtItem; // 0-based item index (across the whole batch) whose Execute errors; -1 = none
+        int syncs;
+        int parses;
+        private int bindsThisWindow;
+        private boolean sawParseThisWindow;
+        private boolean sawCloseThisWindow;
+        private int globalItem;
+
+        BatchScript(int errorAtItem) {
+            this.errorAtItem = errorAtItem;
+        }
+
+        @Override
+        public void react(MockServer server, Frame frame) {
+            switch ((char) frame.type()) {
+                case 'P' -> {
+                    parses++;
+                    sawParseThisWindow = true;
+                }
+                case 'B' -> bindsThisWindow++;
+                case 'C' -> sawCloseThisWindow = true; // frontend Close (the piggybacked deallocate)
+                case 'S' -> {
+                    syncs++;
+                    if (sawParseThisWindow) {
+                        server.send(BackendWire.parseComplete());
+                    }
+                    boolean errored = false;
+                    for (int i = 0; i < bindsThisWindow; i++) {
+                        server.send(BackendWire.bindComplete());
+                        if (globalItem == errorAtItem) {
+                            server.send(BackendWire.errorResponse("ERROR", "23505", "duplicate key value"));
+                            errored = true;
+                            globalItem++;
+                            break; // the real server skips the remaining items to the Sync
+                        }
+                        server.send(BackendWire.commandComplete("INSERT 0 1"));
+                        globalItem++;
+                    }
+                    if (!errored && sawCloseThisWindow) {
+                        server.send(BackendWire.closeComplete());
+                    }
+                    server.send(BackendWire.readyForQuery('I'));
+                    bindsThisWindow = 0;
+                    sawParseThisWindow = false;
+                    sawCloseThisWindow = false;
+                }
+                default -> {
+                    /* Execute ('E') is answered on the terminating Sync */
+                }
+            }
+        }
+    }
+
+    private static CoreConnection connect(MockServer server) {
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .build();
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
+        StartupResult startup = new StartupOrchestrator(
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
+        return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
+    }
+
+    private static List<List<?>> sets(int n) {
+        List<List<?>> out = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            out.add(List.of(i + 1));
+        }
+        return out;
+    }
+
+    @Test
+    void pipelinesAllItemsInOneWindow() {
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 10);
+
+        assertArrayEquals(new long[] {1, 1, 1}, counts);
+        assertEquals(1, script.parses, "the statement is parsed once");
+        assertEquals(1, script.syncs, "one window means one round trip");
+    }
+
+    @Test
+    void chunksIntoWindowsWithOneSyncEach() {
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 2);
+
+        assertArrayEquals(new long[] {1, 1, 1}, counts);
+        assertEquals(1, script.parses, "parsed once, reused across windows");
+        assertEquals(2, script.syncs, "3 items in windows of 2 = 2 round trips");
+    }
+
+    @Test
+    void windowErrorReportsPriorWindowCounts() {
+        // window=1 makes each item its own atomic window; item index 1 fails, so item 0's window
+        // committed and is reported, matching the per-row failure prefix.
+        BatchScript script = new BatchScript(1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        PgBatchException e = assertThrows(
+                PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 1));
+        assertEquals("23505", e.sqlState());
+        assertArrayEquals(new long[] {1}, e.updateCounts());
+    }
+
+    @Test
+    void failedWindowRollsBackItsPartialCounts() {
+        // window covers all 3 items; item 1 fails, so the whole window rolls back and no counts are
+        // reported (chunk-atomic), even though item 0 completed before the error.
+        BatchScript script = new BatchScript(1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        PgBatchException e = assertThrows(
+                PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 10));
+        assertEquals("23505", e.sqlState());
+        assertArrayEquals(new long[] {}, e.updateCounts());
+    }
+}

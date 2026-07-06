@@ -154,6 +154,10 @@ public final class BackendWire {
         return framed(MessageType.Backend.BIND_COMPLETE, new byte[0]);
     }
 
+    public static byte[] closeComplete() {
+        return framed(MessageType.Backend.CLOSE_COMPLETE, new byte[0]);
+    }
+
     public static byte[] noData() {
         return framed(MessageType.Backend.NO_DATA, new byte[0]);
     }
