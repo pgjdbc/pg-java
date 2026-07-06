@@ -1629,8 +1629,12 @@ Measure first, then optimize, then publish. No vanity numbers.
   workload benchmark; `docs/plans/jdbc-bench-module.md`) runs the same ~20 workloads
   against pg-java-native, pg-java-pgjdbc-compat, and real pgjdbc, reporting ops/sec,
   latency percentiles, and bytes/op, with a `--virtual-threads` high-concurrency
-  scenario. Remaining for N5.1: the JMH *micro*-benchmark harness for the per-call hot
-  paths, and a committed comparison report (the latter is the N5 exit criterion).
+  scenario. A first committed comparison report is in
+  `docs/benchmarks/pgjava-vs-pgjdbc-001.md`: pg-java is at parity (within ~1-6%) on
+  single-round-trip paths and copy, but ~11x slower on batch writes (no `executeBatch`
+  pipelining -- N5.2) and allocates 3-7x more bytes/op on point queries/writes (N5.7).
+  Remaining for N5.1: the JMH *micro*-benchmark harness for the per-call hot paths, and a
+  parity-or-better report once N5.2/N5.7 land (the N5 exit criterion).
 - [ ] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
   semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
   `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
