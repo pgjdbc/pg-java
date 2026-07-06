@@ -37,7 +37,9 @@ import java.util.logging.Logger;
  * handling and secret boundary (ADR-0010). URL-supplied values win over {@code Properties} of the
  * same name.
  *
- * <p>The driver auto-registers with the {@link DriverManager} when this class is loaded.
+ * <p>The driver auto-registers with the {@link DriverManager} when this class is loaded, unless
+ * {@code pgjava.jdbc.autoRegister=false}; {@link #register()} / {@link #deregister()} give explicit
+ * control (pgjdbc parity).
  */
 public final class PgDriver implements Driver {
 
@@ -86,12 +88,56 @@ public final class PgDriver implements Driver {
      */
     private static final String REWRITE_BATCH_PROPERTY = "rewriteBatchUsingArrays";
 
+    /** System property; {@code =false} suppresses auto-registration at class load (ADR-0015). */
+    private static final String AUTO_REGISTER_PROPERTY = "pgjava.jdbc.autoRegister";
+
+    /** The instance registered by {@link #register()}, so {@link #deregister()} removes exactly it. */
+    private static volatile PgDriver registeredDriver;
+
     static {
-        try {
-            DriverManager.registerDriver(new PgDriver());
-        } catch (SQLException e) {
-            throw new ExceptionInInitializerError(e);
+        if (autoRegisterEnabled()) {
+            try {
+                register();
+            } catch (SQLException e) {
+                throw new ExceptionInInitializerError(e);
+            }
         }
+    }
+
+    /**
+     * Registers a single {@code PgDriver} instance with the {@link DriverManager} (pgjdbc parity).
+     * Called automatically at class load unless {@code pgjava.jdbc.autoRegister=false}. Throws if a
+     * {@code PgDriver} is already registered.
+     */
+    public static synchronized void register() throws SQLException {
+        if (registeredDriver != null) {
+            throw new IllegalStateException("PgDriver is already registered");
+        }
+        PgDriver driver = new PgDriver();
+        DriverManager.registerDriver(driver);
+        registeredDriver = driver;
+    }
+
+    /**
+     * Deregisters the {@code PgDriver} instance previously registered by {@link #register()} (pgjdbc
+     * parity). Throws if no {@code PgDriver} is registered.
+     */
+    public static synchronized void deregister() throws SQLException {
+        if (registeredDriver == null) {
+            throw new IllegalStateException("PgDriver is not registered");
+        }
+        DriverManager.deregisterDriver(registeredDriver);
+        registeredDriver = null;
+    }
+
+    /** Whether a {@code PgDriver} registered via {@link #register()} is currently registered. */
+    public static boolean isRegistered() {
+        return registeredDriver != null;
+    }
+
+    /** Whether auto-registration is enabled: the default unless {@code pgjava.jdbc.autoRegister=false}. */
+    static boolean autoRegisterEnabled() {
+        return !"false".equalsIgnoreCase(System.getProperty(AUTO_REGISTER_PROPERTY));
     }
 
     @Override
