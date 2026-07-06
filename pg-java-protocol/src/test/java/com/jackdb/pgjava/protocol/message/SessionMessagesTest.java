@@ -50,6 +50,38 @@ class SessionMessagesTest {
     }
 
     @Test
+    void backendKeyDataRejectsSecretShorterThanFourBytes() {
+        // pid + a 2-byte secret: too short to form a valid CancelRequest, so decode must reject it.
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(42);
+        buf.writeBytes(new byte[] {0x01, 0x02});
+        byte[] payload = buf.toByteArray();
+        assertThrows(ProtocolException.class, () -> BackendKeyData.decode(new PgReadBuffer(payload)));
+
+        // The degenerate case of no secret at all is likewise rejected.
+        PgWriteBuffer empty = new PgWriteBuffer();
+        empty.writeInt(42);
+        byte[] noSecret = empty.toByteArray();
+        assertThrows(ProtocolException.class, () -> BackendKeyData.decode(new PgReadBuffer(noSecret)));
+    }
+
+    @Test
+    void backendKeyDataAcceptsOversizedOpaqueSecret() {
+        // An opaque middleware key beyond the spec's 256-byte ceiling must round-trip unchanged.
+        byte[] secret = new byte[300];
+        for (int i = 0; i < secret.length; i++) {
+            secret[i] = (byte) i;
+        }
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(99);
+        buf.writeBytes(secret);
+        BackendKeyData key = BackendKeyData.decode(new PgReadBuffer(buf.toByteArray()));
+        assertEquals(99, key.processId());
+        assertEquals(300, key.secretKeyLength());
+        assertArrayEquals(secret, key.secretKey());
+    }
+
+    @Test
     void readyForQueryDecodesEachStatus() {
         assertEquals(
                 TransactionStatus.IDLE,
