@@ -1030,6 +1030,12 @@ Maven was unavailable in that sandbox, so its build status is "not locally verif
 into **N1.15**, with its F1-F12 prefixed `A8-F*`. Most of its findings were already tracked; the
 genuinely new, actionable ones are the Unix-socket read-timeout gap (A8-F1), an
 unterminated-quote parser bug (A8-F6), and a `BackendKeyData` secret-length hardening (A8-F4).
+The seventh-round audit `docs/analysis-009.md` (static-only; Maven again absent) is folded into
+**N1.16**, prefixed `A9-F*`. It confirmed four new batch/type correctness holes -- two of them
+High and inside the N5.2 batch-pipelining primitive: the pipelined `executeBatch` silently
+discards returned rows (A9-F1) and parses using only the first element's parameter types (A9-F2),
+plus an up-front whole-batch encode (A9-F3) and `setShort`/`setByte` binding as int4 (A9-F4) --
+alongside doc-drift (N3.3 over-claim, compat "drop-in" metadata).
 
 **What "best" means (measurable, not a vibe):**
 
@@ -1413,9 +1419,59 @@ milestone in the plan.
     on public entry points, keeping the single-thread contract; deferred to N6 ergonomics/
     hardening, noted here for traceability only.
 
+- [ ] **N1.16** analysis-009 audit findings: the seventh-round source audit (Maven again absent, so
+  static-only) surfaced four confirmed batch/type correctness holes plus doc-drift. Prefixed
+  `A9-F*`; ordered broken-first. A9-F1/A9-F2 are correctness holes inside the N5.2 batch-pipelining
+  primitive, so they qualify that item's completion.
+  - [ ] **A9-F1** (High, CONFIRMED -- new): the pipelined `executeBatch` silently discards result
+    rows. `CoreConnection.readBatchWindow` treats a `DataRow` as ignorable, so a batched row-returning
+    statement (`SELECT ?`, or `INSERT ... RETURNING` off the generated-keys path) is reported as a
+    row-count batch instead of failing per the JDBC contract (a batch element that returns a ResultSet
+    must raise `BatchUpdateException`). The per-row fallback enforces this; the pipelined path bypasses
+    it. Fix: make the core batch primitive row-count-only -- on `RowDescription`/`DataRow` record an
+    error, drain to `ReadyForQuery`, and throw `PgBatchException`; add ITs for `SELECT ?`,
+    `INSERT ... RETURNING` without generated keys, and multi-statement row-returning batches.
+  - [ ] **A9-F2** (High, CONFIRMED -- new): the pipelined `executeBatch` parses the named statement
+    once using only the first element's declared OIDs (`encoded[0].typeOids()`), then binds every later
+    element through it. A batch whose rows differ in Java parameter type (e.g. `setInt` then `setLong`
+    for a `bigint` column) binds later rows against a statement parsed for the first row's types -- the
+    same defect class A7-F1/F2 fixed on the single-execute path, now in the batch path. Fix: require a
+    uniform declared-OID profile across a pipelined batch (split by profile, or fall back to per-row
+    extended execution when they differ); add ITs for mixed Integer/Long, String/typed-null, and array
+    element-type changes.
+  - [ ] **A9-F3** (Medium, CONFIRMED -- new): the batch byte-window bounds outbound/in-flight bytes,
+    not heap -- `executeBatch` encodes the entire batch into an `Encoded[]` before computing any
+    window, so a very large batch allocates all parameter payloads up front. Fix: encode per window
+    from an iterator over the parameter sets rather than materializing the whole `Encoded[]`. Relates
+    to N5.7; the N5.2 "8 MiB window" text means in-flight bytes, not heap.
+  - [ ] **A9-F4** (Medium, CONFIRMED -- new): `setShort`/`setByte` bind as int4, bypassing `Int2Codec`.
+    `PgPreparedStatement.setShort`/`setByte` cast to `int`, and non-null `setObject(..., Types.SMALLINT)`
+    coerces to `Integer`, so a `smallint` parameter declares int4 -- observable with overloaded
+    `f(smallint)`/`f(integer)`. Fix: bind `Short` for `setShort`; decide and document `setByte`
+    (int2 vs int4); make non-null `setObject(..., Types.SMALLINT)` produce a `Short`/typed value.
+    (unit + it)
+  - [ ] **A9-F5** (Medium -- doc): N3.3 was checked "Full `DatabaseMetaData` catalog queries" while
+    ~11 secondary methods (getProcedureColumns/getFunctionColumns/the *Privileges/
+    getBestRowIdentifier/getAttributes/getPseudoColumns/getClientInfoProperties/super-types+tables)
+    still return shaped-empty results. RESOLVED as a rename: N3.3 is retitled "Primary ..." (the primary
+    queries are done and tested); implementing the secondary methods (or recording them as DEFERRED
+    rows in the conformance matrix, C23.15) remains open.
+  - [ ] **A9-F6** (Medium -- doc/metadata): the compat POM and `module-info` still describe a "drop-in"
+    surface while several `PGConnection` methods throw (`addDataType`, prepare-threshold, default fetch
+    size). Change the POM/`module-info` wording to "migration aid" (the README was already softened
+    under N4.6); implementing the vendor ring is N4.3. Consider a metadata-consistency test so the
+    wording cannot drift back.
+  - [ ] Already tracked / posture (no new N1.16 work): the busy-deallocate leak (A9-F7 = **N1.14**);
+    the opportunistic non-validating `sslmode=prefer` default (A9-F8) is the documented
+    libpq-compatible posture (ADR-0009) -- the actionable half is an opt-in strict verify-full
+    `secure` profile, tracked under **N2**; and `PgPooledConnection` statement-event-listener no-ops
+    (A9-F9 = the A8-F11 conformance-matrix item under N1.15). The ADR-0004 support-floor question
+    (8.4 vs 9.1) is an open decision (below), not a code fix.
+
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
-High/Medium correctness findings (including analysis-006 F1-F7, analysis-007 F1-F5, and the
-analysis-008 Unix-socket-timeout and connection-string-parser findings, N1.15);
+High/Medium correctness findings (including analysis-006 F1-F7, analysis-007 F1-F5, the
+analysis-008 Unix-socket-timeout and connection-string-parser findings (N1.15), and the
+analysis-009 pipelined-batch correctness findings A9-F1..F4 (N1.16));
 coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
@@ -1561,13 +1617,14 @@ unmodified on the JDBC layer.
   parsing for BC/wide years, infinity encode round-trip, column-OID-first decode in
   `get(i,Class)`, and the `\x` hex literal for binary `bytea`. Text-format only (binary temporal
   is still N5.5). (unit: `ScalarCodecsTest`, `SimpleRowBinaryDecodeTest`)
-- [x] **N3.3** Full `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
-  (Done: getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/
-  IndexInfo/TypeInfo/Procedures/Functions/UDTs run real `pg_catalog` queries.
-  Remaining: ~11 secondary methods -- getProcedureColumns, getFunctionColumns, the
-  *Privileges, getBestRowIdentifier, getAttributes, getPseudoColumns,
-  getClientInfoProperties, etc. -- still return shaped-empty results; the class
-  Javadoc is stale.)
+- [x] **N3.3** Primary `DatabaseMetaData` catalog queries (C23.16) replacing the empties.
+  (Renamed from "Full" per analysis-009 A9-F5: the primary queries are done and tested --
+  getTables/Columns/Schemas/Catalogs/PrimaryKeys/Imported+ExportedKeys/IndexInfo/TypeInfo/
+  Procedures/Functions/UDTs run real `pg_catalog` queries -- but ~11 secondary methods
+  (getProcedureColumns, getFunctionColumns, the *Privileges, getBestRowIdentifier,
+  getAttributes, getPseudoColumns, getClientInfoProperties, super-types+tables) still return
+  shaped-empty results, so the "full" claim was too strong. The secondary methods remain open,
+  tracked under N1.16/A9-F5; the class Javadoc was corrected under N1.12 F12.)
 - [ ] **N3.4** JDBC type cluster (M8): propagate type on `setNull`/
   `setObject(targetSqlType)`; multiple result sets; `CALL` procedures
   (`escapeSyntaxCallMode=call`); fix INOUT; generated-keys by column index;
