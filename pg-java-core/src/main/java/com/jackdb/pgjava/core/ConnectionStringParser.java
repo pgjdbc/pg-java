@@ -12,7 +12,8 @@ import java.util.Set;
 /**
  * Parses connection strings into a {@link PgConnectionConfig} (ADR-0004).
  *
- * <p>Accepts the {@code postgresql://} (and {@code postgres://}) URI form and the libpq
+ * <p>Accepts the {@code postgresql://} (and {@code postgres://}) URI form, the native
+ * {@code pg://} scheme (ADR-0015; identical grammar after the scheme), and the libpq
  * key-value form ({@code host=... user=...}). Supports comma-separated multi-host lists
  * with per-host ports, bracketed IPv6 literals, percent-decoding of URI components, and
  * {@code PG*} environment variables as defaults. Precedence: values in the connection
@@ -23,7 +24,7 @@ import java.util.Set;
  */
 public final class ConnectionStringParser {
 
-    private static final Set<String> URI_SCHEMES = Set.of("postgresql://", "postgres://");
+    private static final Set<String> URI_SCHEMES = Set.of("postgresql://", "postgres://", "pg://");
 
     private ConnectionStringParser() {}
 
