@@ -74,6 +74,31 @@ class CommandCompleteTest {
     }
 
     @Test
+    void commonSingleRowTagsParseLikeTheGeneralPath() {
+        // N5.7 P11 fast path: the shared preallocated Parsed for the common completions must yield
+        // exactly what the general parser produces for the same tag.
+        CommandComplete insert = tag("INSERT 0 1");
+        assertEquals("INSERT", insert.command());
+        assertEquals(1, insert.affectedRows());
+        assertEquals(0, insert.insertOid());
+
+        CommandComplete update = tag("UPDATE 1");
+        assertEquals("UPDATE", update.command());
+        assertEquals(1, update.affectedRows());
+        assertEquals(-1, update.insertOid());
+
+        CommandComplete delete = tag("DELETE 1");
+        assertEquals("DELETE", delete.command());
+        assertEquals(1, delete.affectedRows());
+
+        CommandComplete select = tag("SELECT 1");
+        assertEquals("SELECT", select.command());
+        assertEquals(1, select.affectedRows());
+        assertTrue(select.hasAffectedRows());
+        assertEquals(-1, select.insertOid());
+    }
+
+    @Test
     void largeRowCountUsesLong() {
         long big = 5_000_000_000L; // exceeds Integer.MAX_VALUE
         CommandComplete cc = tag("DELETE " + big);
