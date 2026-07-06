@@ -1632,15 +1632,28 @@ Measure first, then optimize, then publish. No vanity numbers.
   scenario. Committed comparison reports are in `docs/benchmarks/` (latest:
   `pgjava-vs-pgjdbc-002.md`): pg-java is at parity (within ~1-7%) on single-round-trip paths
   and COPY, reaches batch parity once the rewrite is enabled (a compat pass-through bug that
-  dropped `reWriteBatchedInserts` is fixed), but is still ~11x slower on *default*
-  (non-rewritten) batches because `executeBatch` is not pipelined (N5.2), and allocates 3-7x
-  more bytes/op on point queries/writes (N5.7). Remaining for N5.1: the JMH *micro*-benchmark
-  harness for the per-call hot paths, and a parity-or-better report once N5.2/N5.7 land (the
+  dropped `reWriteBatchedInserts` is fixed), and after `executeBatch` pipelining (N5.2) is at
+  ~84% of pgjdbc on default (non-rewritten) batches -- up from ~9% (run 003). It still allocates
+  3-7x more bytes/op on point queries/writes (N5.7), the main remaining gap. Remaining for N5.1:
+  the JMH *micro*-benchmark harness for the per-call hot paths, and a parity-or-better report
+  once N5.7 lands and the batch statement is cached across calls (the
   N5 exit criterion).
-- [ ] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
+- [x] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
   semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
-  `executeBatch` is currently one full round-trip per row -- the biggest real-world gap
-  vs pgjdbc; preserve `BatchUpdateException` semantics and bound the in-flight window.)
+  `executeBatch` was one full round-trip per row -- the biggest real-world gap vs pgjdbc.)
+  RESOLVED: `CoreConnection.executeBatch` parses the statement once and streams Bind/Execute
+  in windows terminated by a single Sync (`ceil(N/window)` round-trips), the window bounded by
+  both an item count and an 8 MiB byte budget so wide-parameter batches cannot balloon the
+  buffer or deadlock; `WireChannel` gained `beginSend`/`append`/`flush` for the buffered writes.
+  Each window is an implicit transaction (chunk-atomic): a mid-batch failure rolls back its
+  window and a new `PgBatchException` carries the committed prior-window counts, which
+  `PgPreparedStatement.executeLargeBatch` maps to `BatchUpdateException`. Measured 44K -> 413K
+  ops/sec on default batch-insert against a real server -- ~9.4x, now 84% of pgjdbc
+  (`docs/benchmarks/pgjava-vs-pgjdbc-003.md`). (unit: `CoreConnectionBatchTest`; it:
+  `JdbcBatchIT` window-spanning / cross-window-failure / wide-row-byte-budget cases.) Follow-ups
+  (docs/plans/performance.md): reuse a cached prepared statement across `executeBatch` calls to
+  close the remaining ~16% Parse-per-batch gap; the richer native pipelining ergonomics API is
+  N6.4; the RETURNING/generated-keys batch stays on the per-row path for now.
 - [x] **N5.3** Batch insert rewrite (`reWriteBatchedInserts`-equivalent).
   Status (analysis-006): the opt-in `rewriteBatchUsingArrays` SPI, execution path
   (`PgPreparedStatement.executeArrayBatch`), and `BatchArrayRewriteIT` landed (ADR-0014).
