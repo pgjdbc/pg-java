@@ -51,6 +51,68 @@ class ScalarCodecsTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void primaryOidMatchesFirstDeclaredOid() {
+        // N5.7 P10: AbstractCodec (the hot bind-path codecs) returns the first OID without cloning.
+        for (Object sample : new Object[] {(short) 7, 42, 9001L, true, 1.5d}) {
+            Codec<Object> codec = (Codec<Object>) registry.forType(sample.getClass());
+            assertEquals(
+                    codec.oids()[0], codec.primaryOid(), sample.getClass().getSimpleName() + " primaryOid");
+        }
+        assertEquals(Oids.INT4, registry.forType(Integer.class).primaryOid());
+    }
+
+    @Test
+    void primaryOidDefaultFallsBackToFirstOidOrUnspecified() {
+        // A Codec implemented directly (not via AbstractCodec) uses the interface default.
+        Codec<String> noOids = new Codec<>() {
+            @Override
+            public Class<String> javaType() {
+                return String.class;
+            }
+
+            @Override
+            public int[] oids() {
+                return new int[0];
+            }
+
+            @Override
+            public String decode(ByteSlice value, int formatCode, CodecContext c) {
+                return "";
+            }
+
+            @Override
+            public byte[] encodeText(String value, CodecContext c) {
+                return new byte[0];
+            }
+        };
+        assertEquals(Oids.UNSPECIFIED, noOids.primaryOid(), "no declared OID -> unspecified");
+
+        Codec<String> twoOids = new Codec<>() {
+            @Override
+            public Class<String> javaType() {
+                return String.class;
+            }
+
+            @Override
+            public int[] oids() {
+                return new int[] {Oids.TEXT, Oids.VARCHAR};
+            }
+
+            @Override
+            public String decode(ByteSlice value, int formatCode, CodecContext c) {
+                return "";
+            }
+
+            @Override
+            public byte[] encodeText(String value, CodecContext c) {
+                return new byte[0];
+            }
+        };
+        assertEquals(Oids.TEXT, twoOids.primaryOid(), "first declared OID");
+    }
+
+    @Test
     void decodesOidTextAndBinary() {
         // analysis-004 F9: binary oid is 4 bytes unsigned, not int8's 8.
         assertEquals(42L, decode(Oids.OID, "42"));
