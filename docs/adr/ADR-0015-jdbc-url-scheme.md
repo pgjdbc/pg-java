@@ -1,6 +1,6 @@
 # ADR-0015: JDBC URL scheme ownership and driver arbitration
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 

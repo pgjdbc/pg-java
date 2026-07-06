@@ -412,13 +412,19 @@ rs.close();   // or auto-closed when fully drained
   server supporting multi-argument `unnest`. Non-qualifying batches fall back to the
   per-element path unchanged. Landed under N5.3; see `docs/adr/ADR-0014-batch-array-rewrite.md`.
 
-### ADR-0015: JDBC URL scheme ownership and driver arbitration (Proposed)
+### ADR-0015: JDBC URL scheme ownership and driver arbitration (Accepted)
 
 - The native driver, the `org.postgresql`-shim compat driver, and the real pgjdbc can all
   answer `jdbc:postgresql://`; `DriverManager` then hands the connection to whichever
   registered first (classpath / `ServiceLoader` order), a silent-wrong-driver hazard.
-- Proposes a scheme-ownership and arbitration policy so the intended driver wins
-  deterministically. Status Proposed; see `docs/adr/ADR-0015-jdbc-url-scheme.md`.
+- Resolved by a scheme-ownership and arbitration policy so the intended driver wins
+  deterministically. **Implemented:** the native driver owns the canonical `jdbc:pg:` scheme
+  (accepted unconditionally, parsed by the same grammar) and claims the legacy `jdbc:postgresql:`
+  scheme only via per-connect `claimPostgresqlScheme` arbitration (`auto` default yields to a
+  registered `org.postgresql.Driver`, with a one-shot WARN; `never`/`always` override); `PgDriver`
+  gained `register()`/`deregister()`/`isRegistered()` and a `pgjava.jdbc.autoRegister=false`
+  opt-out; and the compat shim fails fast when a duplicate `org.postgresql.Driver` is co-present.
+  See `docs/adr/ADR-0015-jdbc-url-scheme.md`.
 
 ## Milestones
 
