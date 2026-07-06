@@ -1,12 +1,15 @@
 package com.jackdb.pgjava.core.transport;
 
 import com.jackdb.pgjava.core.PgConnectionException;
+import com.jackdb.pgjava.core.PgTimeoutException;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -18,13 +21,28 @@ import java.util.concurrent.locks.ReentrantLock;
  * ({@link #postgresSocketPath}). Blocking channel I/O is virtual-thread friendly and
  * does not pin (ADR-0001); writes are guarded by a {@link ReentrantLock}.
  *
- * <p>Read timeouts are not applied to Unix sockets (local, low-latency); the socket
- * timeout setting is honored by the TCP transport.
+ * <p><b>Read timeouts.</b> A {@link SocketChannel} has no {@code SO_TIMEOUT}, and a
+ * {@link java.nio.channels.Selector} would pin a virtual thread (its native poll runs inside a
+ * {@code synchronized} block), so this transport implements read timeouts itself. With no timeout
+ * (the default) the channel stays in blocking mode and {@link #read} is a plain blocking read --
+ * immediate and Loom-friendly. When {@link #setReadTimeout} arms a timeout the channel switches to
+ * non-blocking and reads poll to a deadline, parking between attempts with
+ * {@link LockSupport#parkNanos} (which unmounts a virtual thread rather than pinning it). A timeout
+ * is <em>non-destructive</em>: it throws {@link PgTimeoutException} but leaves the channel open and
+ * any not-yet-read bytes buffered in the kernel, matching {@code SO_TIMEOUT} so the NOTIFY listener
+ * poll tick and bounded {@code isValid} resume on the next read.
  */
 public final class UnixSocketTransport implements Transport {
 
+    // Read poll backoff bounds: start tight for low latency on fast local reads, cap the busy-poll
+    // rate for long waits (e.g. an idle NOTIFY listener). Writes rarely block, so a fixed park.
+    private static final long MIN_READ_POLL_NANOS = 100_000L; // 0.1 ms
+    private static final long MAX_READ_POLL_NANOS = 10_000_000L; // 10 ms
+    private static final long WRITE_POLL_NANOS = 200_000L; // 0.2 ms
+
     private final SocketChannel channel;
     private final ReentrantLock writeLock = new ReentrantLock();
+    private volatile long readTimeoutMillis; // 0 = no timeout (channel stays blocking)
 
     private UnixSocketTransport(SocketChannel channel) {
         this.channel = channel;
@@ -48,10 +66,38 @@ public final class UnixSocketTransport implements Transport {
 
     @Override
     public int read(byte[] buffer, int offset, int length) {
+        ByteBuffer buf = ByteBuffer.wrap(buffer, offset, length);
         try {
-            return channel.read(ByteBuffer.wrap(buffer, offset, length));
+            if (channel.isBlocking()) {
+                return channel.read(buf); // no timeout armed: immediate, Loom-friendly blocking read
+            }
+            return timedRead(buf);
         } catch (IOException e) {
             throw new PgConnectionException("unix socket read failed", e);
+        }
+    }
+
+    /**
+     * Non-blocking read bounded by the armed read timeout: retries until data arrives, EOF is seen,
+     * or the deadline passes (then {@link PgTimeoutException}, leaving the channel usable). Parks
+     * between attempts with an exponential backoff so a fast read returns promptly while a long
+     * wait does not busy-spin.
+     */
+    private int timedRead(ByteBuffer buf) throws IOException {
+        long timeoutMillis = readTimeoutMillis;
+        long deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000L;
+        long parkNanos = MIN_READ_POLL_NANOS;
+        while (true) {
+            int n = channel.read(buf);
+            if (n != 0) {
+                return n; // data (>0) or end of stream (-1)
+            }
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0) {
+                throw new PgTimeoutException("unix socket read timed out after " + timeoutMillis + "ms");
+            }
+            LockSupport.parkNanos(Math.min(parkNanos, remainingNanos));
+            parkNanos = Math.min(parkNanos * 2, MAX_READ_POLL_NANOS);
         }
     }
 
@@ -61,7 +107,12 @@ public final class UnixSocketTransport implements Transport {
         try {
             ByteBuffer buffer = ByteBuffer.wrap(data, offset, length);
             while (buffer.hasRemaining()) {
-                channel.write(buffer);
+                // In blocking mode write() returns >0 and never parks. In non-blocking mode (a read
+                // timeout is armed) it can return 0 when the send buffer is full, so park briefly to
+                // avoid a busy-spin under write backpressure.
+                if (channel.write(buffer) == 0) {
+                    LockSupport.parkNanos(WRITE_POLL_NANOS);
+                }
             }
         } catch (IOException e) {
             // A failed write breaks the connection: close the channel so isOpen() reports it and the
@@ -76,6 +127,21 @@ public final class UnixSocketTransport implements Transport {
     @Override
     public void flush() {
         // writes go straight to the channel; nothing is buffered here
+    }
+
+    /**
+     * Arms (or clears) the read timeout. A positive timeout switches the channel to non-blocking so
+     * {@link #read} can bound the wait; {@code null}/zero clears it and restores blocking reads.
+     */
+    @Override
+    public void setReadTimeout(Duration timeout) {
+        long millis = timeout == null || timeout.isZero() || timeout.isNegative() ? 0 : timeout.toMillis();
+        try {
+            readTimeoutMillis = millis;
+            channel.configureBlocking(millis == 0);
+        } catch (IOException e) {
+            throw new PgConnectionException("failed to set unix socket read timeout", e);
+        }
     }
 
     @Override

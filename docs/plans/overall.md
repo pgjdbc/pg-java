@@ -613,10 +613,10 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
   TCP options, `ReentrantLock`-guarded I/O (no pinning). (it)
 - [x] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
   `SocketChannel`); empty/absolute-path host means a local socket. (it)
-  Gap (analysis-008, A8-F1): read/network timeouts are **not** applied on this transport --
-  `UnixSocketTransport` does not override the no-op `Transport.setReadTimeout`
-  (`Transport.java:43`), so `setNetworkTimeout`/bounded `isValid` do not bound a stalled Unix-
-  socket read. See C14.2 and the fix under N1.15.
+  Resolved (analysis-008, A8-F1): read/network timeouts are now applied on this transport --
+  `UnixSocketTransport.setReadTimeout` toggles the channel to non-blocking and bounds the read
+  with a `parkNanos` poll to a deadline (non-destructive, `SO_TIMEOUT`-style; no `Selector`, which
+  would pin). See C14.2 and N1.15.
 
 ## Phase 6 -- Startup, trust auth, and the walking skeleton (pg-java-core)
 
@@ -797,11 +797,10 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C14.2** Client query/statement timeout (distinct from server
   `statement_timeout`); socket read timeouts; clean post-cancel recovery. (unit +
   it)
-  Coverage gap (analysis-008, A8-F1): socket read timeouts are applied on TCP/TLS
-  (`SocketTransport`/`TlsTransport` override `Transport.setReadTimeout`) but **not on Unix-
-  domain sockets** (`UnixSocketTransport` keeps the no-op default, `Transport.java:43`), so a
-  Unix-socket `setNetworkTimeout` / bounded `isValid(timeout)` does not actually bound a stalled
-  read. Pools depend on bounded validation, so this is fixed (not merely rejected) under N1.15.
+  Resolved (analysis-008, A8-F1): socket read timeouts are now applied on all three transports.
+  TCP/TLS use `SO_TIMEOUT`; `UnixSocketTransport` (which has no `SO_TIMEOUT`) bounds the read with
+  a non-blocking `parkNanos` poll to a deadline -- non-destructive, so `setNetworkTimeout` /
+  bounded `isValid(timeout)` and the NOTIFY listener poll tick behave uniformly. See N1.15.
 
 ## Phase 15 -- Resource lifecycle (pg-java-core)
 
@@ -1359,15 +1358,19 @@ milestone in the plan.
   build-environment audit). Its findings are numbered F1-F12 and are **its own** numbering,
   prefixed `A8-F*` here (unrelated to the `A7-F*` numbering in N1.13). Most were already tracked
   elsewhere; only three are new work (A8-F1, A8-F6, A8-F4). Ordered broken-first, then hardening.
-  - [ ] **A8-F1** (High, CONFIRMED -- new): Unix-domain sockets silently ignore read/network
+  - [x] **A8-F1** (High, CONFIRMED -- new): Unix-domain sockets silently ignored read/network
     timeouts. `Transport.setReadTimeout` is a default no-op (`Transport.java:43`) and
-    `UnixSocketTransport` never overrides it, so over a Unix socket JDBC `setNetworkTimeout` and
-    the bounded `isValid(timeout)` do not bound a stalled read (TCP/TLS do). Fix: give
-    `UnixSocketTransport` a real read timeout -- a selectable non-blocking `SocketChannel` +
-    deadline (or a bounded `Selector.select` around each read) -- so network timeout and pool
-    validation are uniform across transports; add an IT that stalls a Unix-socket read and
-    asserts the timeout fires. Do not merely reject timeouts on Unix sockets -- pools depend on
-    bounded validation. Also annotated at C5.7 / C14.2. (unit + it)
+    `UnixSocketTransport` did not override it, so over a Unix socket JDBC `setNetworkTimeout` and
+    the bounded `isValid(timeout)` did not bound a stalled read (TCP/TLS do). RESOLVED:
+    `UnixSocketTransport.setReadTimeout` now switches the `SocketChannel` between blocking (no
+    timeout armed -- the default, an immediate Loom-friendly blocking read) and non-blocking (a
+    deadline-bounded poll that parks between attempts with `LockSupport.parkNanos`, backing off to
+    a 10ms cap). A `Selector` was rejected because its native poll runs inside `synchronized` and
+    would pin a virtual thread (ADR-0001); the poll is **non-destructive** (throws
+    `PgTimeoutException`, leaves the channel open with buffered bytes intact) to match
+    `SO_TIMEOUT`, so the NOTIFY listener poll tick and bounded `isValid` resume on the next read.
+    (unit: `UnixSocketTransportTest.readTimesOutWithoutClosingTheChannel` /
+    `blockingReadHasNoTimeoutByDefault`)
   - [ ] **A8-F6** (Medium, CONFIRMED -- new): `ConnectionStringParser.parseKeyValue` accepts an
     unterminated quoted value. The quote loop exits at end-of-input and then unconditionally
     `i++` past a closing quote that was never found (`ConnectionStringParser.java:170-179`), so
