@@ -20,12 +20,18 @@
 #   URL         JDBC URL of a server you supply (required)
 #   DB_USER     database user (default: bench)
 #   DB_PASSWORD database password (default: bench)
-#   PGJDBC_JAR  path to a pgjdbc jar; if unset, the pgjdbc cell is skipped
+#   PGJDBC_JAR  path to a pgjdbc jar; if unset it is fetched into .drivers/ via
+#               scripts/fetch-driver.sh (so the pgjdbc cell always runs)
+#   PGJDBC_VERSION pgjdbc version to fetch when PGJDBC_JAR is unset (default: 42.7.4)
+#   REWRITE     on|off -- turn on batch rewrite per driver (rewriteBatchUsingArrays
+#               for native, reWriteBatchedInserts for compat/pgjdbc); labels get -rw
 #   WORKLOAD    workload selection (default: all)
 #   DURATION    measured length per workload (default: 20s)
 #   WARMUP      warmup length (default: 5s)
 #   THREADS     worker threads (default: 8)
 #   ROWS        dataset size loaded once up front (default: 100000)
+#   BATCH_SIZE  rows per batched iteration (default: 100)
+#   REPEAT      measured repeats per cell; report aggregates them (default: 1)
 #   OUTPUT      table|json|csv (default: csv)
 #   RESULTS_DIR where result files are written (default: results)
 #
@@ -43,59 +49,105 @@ DURATION="${DURATION:-20s}"
 WARMUP="${WARMUP:-5s}"
 THREADS="${THREADS:-8}"
 ROWS="${ROWS:-100000}"
+BATCH_SIZE="${BATCH_SIZE:-100}"
+REPEAT="${REPEAT:-1}"
+BUILD="${BUILD:-1}"
 OUTPUT="${OUTPUT:-csv}"
 RESULTS_DIR="${RESULTS_DIR:-results}"
+PGJDBC_VERSION="${PGJDBC_VERSION:-42.7.4}"
+# REWRITE=on turns on batch-rewrite per driver: rewriteBatchUsingArrays=on for the
+# native driver, reWriteBatchedInserts=true for compat/pgjdbc (compat maps the latter
+# onto the former). Cells are then labelled with a -rw suffix. Default off.
+REWRITE="${REWRITE:-off}"
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
+ROOT="$(cd "$(dirname "${0}")/.." && pwd)"
 
-ext() { case "$OUTPUT" in json) echo json ;; csv) echo csv ;; *) echo txt ;; esac; }
-stamp="$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$RESULTS_DIR"
+# Narration goes to stderr; the real output of this script is the result files.
+log() { echo "$*" >&2; }
 
-echo ">> building the reactor (bench jar + module jars + dependency classpaths)"
-# Build everything, then materialize each module's runtime classpath to its target/ dir.
-# mdep.outputFile is resolved against each module's basedir, so prefix it with target/ to
-# keep the generated files out of the source tree (target/ is git-ignored).
-mvn -q -DskipTests install
-mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
+ext() { case "${OUTPUT}" in json) echo json ;; csv) echo csv ;; *) echo txt ;; esac; }
 
-BENCH_JAR="pg-java-bench/target/pg-java-bench.jar"
-
-# Native driver classpath: the jdbc module jar + its runtime dependency tree.
-native_jar="$(ls pg-java-jdbc/target/pg-java-jdbc-*.jar | grep -v sources | grep -v javadoc | head -1)"
-NATIVE_CP="${native_jar}:$(cat pg-java-jdbc/target/bench-cp.txt)"
-
-# Compat driver classpath: the compat module jar + its runtime dependency tree (which
-# already pulls in jdbc/core/protocol).
-compat_jar="$(ls pg-java-pgjdbc-compat/target/pg-java-pgjdbc-compat-*.jar | grep -v sources | grep -v javadoc | head -1)"
-COMPAT_CP="${compat_jar}:$(cat pg-java-pgjdbc-compat/target/bench-cp.txt)"
-
+# run_cell <label> <driver-cp> <driver-class> [--prop k=v ...]
 run_cell() {
-    local label="$1" driver_jars="$2" driver_class="$3"
-    local out="${RESULTS_DIR}/${label}_${stamp}.$(ext)"
-    echo ">> ${label}"
+    local label="${1}" driver_jars="${2}" driver_class="${3}"; shift 3
+    local out="${RESULTS_DIR}/${label}_${STAMP}.$(ext)"
+    log "${label}"
     local class_arg=()
-    [ -n "$driver_class" ] && class_arg=(--driver-class "$driver_class")
-    # --setup on the first cell, --cleanup on the last, are handled by the caller order;
-    # here every cell loads --rows into the shared schema idempotently and reuses it.
-    java -jar "$BENCH_JAR" \
-        --driver-jar "$driver_jars" "${class_arg[@]}" \
-        --url "$URL" --user "$DB_USER" --password "$DB_PASSWORD" \
-        --label "$label" --workload "$WORKLOAD" \
-        --threads "$THREADS" --duration "$DURATION" --warmup "$WARMUP" \
-        --rows "$ROWS" --output "$OUTPUT" --output-file "$out" \
+    [ -n "${driver_class}" ] && class_arg=(--driver-class "${driver_class}")
+    # Every cell loads --rows into the shared schema idempotently and reuses it.
+    java -jar "${BENCH_JAR}" \
+        --driver-jar "${driver_jars}" "${class_arg[@]}" "$@" \
+        --url "${URL}" --user "${DB_USER}" --password "${DB_PASSWORD}" \
+        --label "${label}" --workload "${WORKLOAD}" \
+        --threads "${THREADS}" --duration "${DURATION}" --warmup "${WARMUP}" \
+        --rows "${ROWS}" --batch-size "${BATCH_SIZE}" --repeat "${REPEAT}" \
+        --output "${OUTPUT}" --output-file "${out}" \
         --setup \
-        || echo "   (cell ${label} exited nonzero; see ${out})"
-    echo "   -> ${out}"
+        || log "   (cell ${label} exited nonzero; see ${out})"
+    log "   -> ${out}"
 }
 
-run_cell "pg-java-native" "$NATIVE_CP" ""
-run_cell "pg-java-compat" "$COMPAT_CP" "org.postgresql.Driver"
-if [ -n "${PGJDBC_JAR:-}" ]; then
-    run_cell "pgjdbc" "$PGJDBC_JAR" "org.postgresql.Driver"
-else
-    echo ">> pgjdbc cell skipped (set PGJDBC_JAR to include it)"
-fi
+main() {
+    cd "${ROOT}"
 
-echo ">> done. results in ${RESULTS_DIR}/ (stamp ${stamp})"
+    # If no pgjdbc jar was supplied, fetch it into the local .drivers/ cache so the
+    # real-pgjdbc comparison cell always runs. Set PGJDBC_JAR to override, or
+    # PGJDBC_VERSION to pick a different pgjdbc release.
+    if [ -z "${PGJDBC_JAR:-}" ]; then
+        log "resolving pgjdbc ${PGJDBC_VERSION} into .drivers/ (set PGJDBC_JAR to override)"
+        PGJDBC_JAR="$("${ROOT}/scripts/fetch-driver.sh" "org.postgresql:postgresql:${PGJDBC_VERSION}")"
+    fi
+
+    STAMP="$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "${RESULTS_DIR}"
+
+    # Build everything, then materialize each module's runtime classpath to its target/ dir.
+    # mdep.outputFile is resolved against each module's basedir, so prefix it with target/ to
+    # keep the generated files out of the source tree (target/ is git-ignored). BUILD=0 skips
+    # this (the target/ jars + bench-cp.txt from a prior build are reused) -- the batch-size
+    # sweep builds once up front and skips it for every cell after.
+    if [ "${BUILD}" != "0" ]; then
+        log "building the reactor (bench jar + module jars + dependency classpaths)"
+        mvn -q -DskipTests install
+        mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
+    else
+        log "skipping build (BUILD=0); reusing existing target/ artifacts"
+    fi
+
+    BENCH_JAR="pg-java-bench/target/pg-java-bench.jar"
+
+    # Native driver classpath: the jdbc module jar + its runtime dependency tree.
+    local native_jar
+    native_jar="$(ls pg-java-jdbc/target/pg-java-jdbc-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    local NATIVE_CP="${native_jar}:$(cat pg-java-jdbc/target/bench-cp.txt)"
+
+    # Compat driver classpath: the compat module jar + its runtime dependency tree (which
+    # already pulls in jdbc/core/protocol).
+    local compat_jar
+    compat_jar="$(ls pg-java-pgjdbc-compat/target/pg-java-pgjdbc-compat-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    local COMPAT_CP="${compat_jar}:$(cat pg-java-pgjdbc-compat/target/bench-cp.txt)"
+
+    # Per-driver batch-rewrite props and the label suffix, keyed off REWRITE. The
+    # batch size is always part of the label so a batch-size sweep's result files are
+    # self-describing and never collide.
+    local suffix="-b${BATCH_SIZE}" native_prop=() jdbc_prop=()
+    if [ "${REWRITE}" = "on" ] || [ "${REWRITE}" = "true" ]; then
+        suffix="${suffix}-rw"
+        native_prop=(--prop rewriteBatchUsingArrays=on)
+        jdbc_prop=(--prop reWriteBatchedInserts=true)
+        log "batch-rewrite ON (native: rewriteBatchUsingArrays=on, compat/pgjdbc: reWriteBatchedInserts=true)"
+    fi
+    log "batch-size=${BATCH_SIZE} repeat=${REPEAT} duration=${DURATION} warmup=${WARMUP}"
+
+    run_cell "pg-java-native${suffix}" "${NATIVE_CP}" "" "${native_prop[@]}"
+    run_cell "pg-java-compat${suffix}" "${COMPAT_CP}" "org.postgresql.Driver" "${jdbc_prop[@]}"
+    if [ -n "${PGJDBC_JAR:-}" ]; then
+        run_cell "pgjdbc${suffix}" "${PGJDBC_JAR}" "org.postgresql.Driver" "${jdbc_prop[@]}"
+    else
+        log "pgjdbc cell skipped (set PGJDBC_JAR to include it)"
+    fi
+
+    log "done. results in ${RESULTS_DIR}/ (stamp ${STAMP})"
+}
+
+main "$@"

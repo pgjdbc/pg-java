@@ -18,3 +18,9 @@ target/
 
 # Misc
 /scratch
+
+# Benchmark driver cache (pgjdbc jars fetched from Maven on demand)
+/.drivers/
+
+# Benchmark result output (CSV/JSON/logs written by the bench harness)
+/results/
