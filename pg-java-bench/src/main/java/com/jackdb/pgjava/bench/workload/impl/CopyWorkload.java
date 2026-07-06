@@ -49,6 +49,11 @@ public final class CopyWorkload implements Workload {
     }
 
     @Override
+    public boolean isSupportedBy(Connection c) {
+        return PgApi.supportsCopy(c);
+    }
+
+    @Override
     public void setup(Connection c, BenchmarkContext ctx) throws SQLException {
         this.batchSize = ctx.batchSize;
         this.textLength = ctx.textLength;

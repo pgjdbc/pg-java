@@ -281,6 +281,21 @@ public final class BenchCommand implements Callable<Integer> {
                 new DataLoader(factory).load(rows, seed);
             }
 
+            // Probe driver capabilities once, up front, and drop workloads the driver
+            // cannot run (e.g. COPY on a driver that is not an org.postgresql.PGConnection,
+            // like pg-java's native driver) so they are skipped cleanly instead of reported
+            // as failed, zero-op cells.
+            List<String> runnable = new ArrayList<>();
+            try (Connection probeConn = factory.open()) {
+                for (String name : selected) {
+                    if (registry.factory(name).get().isSupportedBy(probeConn)) {
+                        runnable.add(name);
+                    } else {
+                        System.err.println("skipping workload: " + name + " (driver lacks the required API)");
+                    }
+                }
+            }
+
             // Reset shared-table state between workloads so results are independent of
             // the order workloads run in: vacuum the read table after a workload that
             // left dead tuples behind, and -- for writers -- truncate the write table
@@ -289,7 +304,7 @@ public final class BenchCommand implements Callable<Integer> {
             Runner runner = new Runner(ctx);
             List<RunResult> results = new ArrayList<>();
             boolean prevDirtiedReadTable = false;
-            for (String name : selected) {
+            for (String name : runnable) {
                 var workloadFactory = registry.factory(name);
                 com.jackdb.pgjava.bench.workload.Workload probe = workloadFactory.get();
                 if (prevDirtiedReadTable) {

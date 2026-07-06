@@ -30,6 +30,11 @@ public final class CopyOutWorkload implements Workload {
     }
 
     @Override
+    public boolean isSupportedBy(Connection c) {
+        return PgApi.supportsCopy(c);
+    }
+
+    @Override
     public void setup(Connection c, BenchmarkContext ctx) throws SQLException {
         int rows = Math.max(ctx.rows, 1);
         copySql = "COPY (SELECT g, md5(g::text) FROM generate_series(1, " + rows + ") g) TO STDOUT";

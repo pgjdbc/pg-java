@@ -42,6 +42,26 @@ public final class PgApi {
         }
     }
 
+    /**
+     * Whether the driver behind this connection exposes the pgjdbc COPY API
+     * ({@code org.postgresql.PGConnection.getCopyAPI()}). The COPY workloads probe
+     * this up front so they can be skipped on a driver that lacks the interface --
+     * e.g. pg-java's native driver, which is not an {@code org.postgresql.PGConnection}
+     * -- instead of running into a guaranteed failure. Never throws.
+     */
+    public static boolean supportsCopy(Connection c) {
+        try {
+            Class<?> iface = Class.forName(PG_CONNECTION, true, c.getClass().getClassLoader());
+            if (!c.isWrapperFor(iface)) {
+                return false;
+            }
+            Object pgConn = c.unwrap(iface);
+            return iface.getMethod("getCopyAPI").invoke(pgConn) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Build a reusable COPY handle bound to the given connection. */
     public static CopyHandle copyHandle(Connection c) throws SQLException {
         try {

@@ -36,6 +36,17 @@ public interface Workload {
     default void teardown(Connection c) {}
 
     /**
+     * Whether this workload can run against the driver behind the given connection.
+     * Workloads that reach for driver-specific APIs with no JDBC equivalent (COPY)
+     * override this to detect the API, so the runner can skip the workload on a
+     * driver that lacks it rather than report a failed, zero-op cell. Probed once,
+     * before the run, on a throwaway connection.
+     */
+    default boolean isSupportedBy(Connection c) {
+        return true;
+    }
+
+    /**
      * Whether this workload manages its own connections inside {@link #runOnce}
      * (e.g. the connect benchmark opens/closes per iteration). When true the
      * runner passes {@code null} for the connection and does not pre-open one.
