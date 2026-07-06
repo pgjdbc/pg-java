@@ -11,34 +11,50 @@ import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
  * command with no count (for example {@code "CREATE TABLE"}, {@code "BEGIN"}). The
  * affected-row count is parsed as a long because large operations can exceed an int.
  */
-public record CommandComplete(String tag) implements BackendMessage {
+public final class CommandComplete implements BackendMessage {
+
+    private final String tag;
+    // The tag is split once here (it is per-query, not per-row) and reused by every accessor, so a
+    // write/batch path reading several fields does not re-split the command tag each call (N5.7 P11).
+    private final Parsed parsed;
+
+    public CommandComplete(String tag) {
+        this.tag = tag;
+        this.parsed = Parsed.of(tag);
+    }
 
     public static CommandComplete decode(PgReadBuffer payload) {
         return new CommandComplete(payload.readCString());
     }
 
+    /** The raw command tag (for example {@code "INSERT 0 3"}, {@code "CREATE TABLE"}). */
+    public String tag() {
+        return tag;
+    }
+
     /** The command portion of the tag (for example {@code SELECT}, {@code CREATE TABLE}). */
     public String command() {
-        return parse().command;
+        return parsed.command;
     }
 
     /** The affected/returned row count, or -1 if the tag carries no count. */
     public long affectedRows() {
-        return parse().rows;
+        return parsed.rows;
     }
 
     /** Whether the tag carries an affected-row count. */
     public boolean hasAffectedRows() {
-        return parse().rows >= 0;
+        return parsed.rows >= 0;
     }
 
     /** The inserted row's OID for a single-row {@code INSERT} into a table with OIDs, else -1. */
     public long insertOid() {
-        return parse().oid;
+        return parsed.oid;
     }
 
-    private Parsed parse() {
-        return Parsed.of(tag);
+    @Override
+    public String toString() {
+        return "CommandComplete[tag=" + tag + "]";
     }
 
     private record Parsed(String command, long rows, long oid) {
