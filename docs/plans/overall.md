@@ -1754,11 +1754,13 @@ Measure first, then optimize, then publish. No vanity numbers.
   + case-insensitive index map cached per result-set metadata (`SimpleRowMetadata.indexOf`,
   analysis-003 P8 / analysis-005 F6), not an O(cols) scan; **P7** -- the JDBC temporal getters
   decode the column once via `getObject`, with the text form a lazy `Supplier` fallback only
-  invoked for a non-`java.time` codec value (`PgResultSet`, commit `9dfd9c0`). Remaining low-risk
-  pure wins: coalesce COPY-IN `CopyData` and flush on a size threshold instead of a syscall per
-  chunk (P6); cache the prepared-statement cache key instead of rebuilding it per execute (P9);
-  add a non-cloning first-OID accessor for the bind path (P10); memoize `CommandComplete`'s parsed
-  tag (P11). (The synthetic
+  invoked for a non-`java.time` codec value (`PgResultSet`, commit `9dfd9c0`); **P9** -- the
+  prepared-statement cache key is memoized on the connection (`CoreConnection.cacheKeyMemoized`), so
+  a repeated execute of the same statement (same SQL + parameter-type OIDs + search_path) reuses the
+  last key instead of rebuilding the `StringBuilder`/`String` each time. Remaining low-risk pure
+  wins: coalesce COPY-IN `CopyData` and flush on a size threshold instead of a syscall per chunk
+  (P6); add a non-cloning first-OID accessor for the bind path (P10); memoize `CommandComplete`'s
+  parsed tag (P11). (The synthetic
   `DatabaseMetaData` catalog result sets still scan in `ResultSets.Metadata.indexOf`, but those
   are a few columns on a cold path -- a map there would be net-negative churn.)
 

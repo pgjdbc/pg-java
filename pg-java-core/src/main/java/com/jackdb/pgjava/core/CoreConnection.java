@@ -73,6 +73,16 @@ public final class CoreConnection implements PgConnection {
     // Cached decode context, rebuilt only when sessionState (an immutable record) is replaced.
     private SessionState codecContextSource;
     private CodecContext cachedCodecContext;
+    // Single-entry memo for the prepared-statement cache key (N5.7 P9): the same statement executed
+    // repeatedly passes the same SQL reference with the same parameter-type OIDs and search_path, so
+    // this reuses the last key instead of rebuilding it (StringBuilder + toString) on every execute.
+    // Purely a string-building optimization -- the key is only reused when (sql, search_path, OIDs)
+    // all match, so it always equals what cacheKey(...) would build and can never cause a wrong hit.
+    // Single-threaded per connection (ADR-0005), so no synchronization.
+    private String lastCacheKeySql;
+    private String lastCacheKeySearchPath;
+    private int[] lastCacheKeyOids;
+    private String lastCacheKey;
     private TransactionStatus transactionStatus;
     private boolean open = true;
     private boolean busy;
@@ -262,7 +272,7 @@ public final class CoreConnection implements PgConnection {
         // change the query's parameter typing or result column types.
         ParameterEncoder.Encoded encoded = encode(parameters);
         int[] parameterOids = encoded.typeOids();
-        String key = cacheKey(sql, parameterOids);
+        String key = cacheKeyMemoized(sql, parameterOids);
         CorePreparedStatement statement = statementCache.get(key);
         if (statement == null) {
             // Only count uses while un-cached; once promoted, the cache hit above short-circuits and
@@ -300,6 +310,27 @@ public final class CoreConnection implements PgConnection {
             key.append(oid).append(',');
         }
         return key.toString();
+    }
+
+    /**
+     * {@link #cacheKey} with a single-entry memo (N5.7 P9): repeated executes of the same statement
+     * pass the same SQL and OID vector under an unchanged search_path, so the key is rebuilt only
+     * when one of those inputs changes. {@code parameterOids} is a fresh array per {@link #encode}
+     * and is treated as immutable, so it is stored by reference rather than copied.
+     */
+    private String cacheKeyMemoized(String sql, int[] parameterOids) {
+        String searchPath = runtimeParameters.getOrDefault("search_path", "");
+        if (sql.equals(lastCacheKeySql)
+                && searchPath.equals(lastCacheKeySearchPath)
+                && java.util.Arrays.equals(parameterOids, lastCacheKeyOids)) {
+            return lastCacheKey;
+        }
+        String key = cacheKey(sql, parameterOids);
+        lastCacheKeySql = sql;
+        lastCacheKeySearchPath = searchPath;
+        lastCacheKeyOids = parameterOids;
+        lastCacheKey = key;
+        return key;
     }
 
     /**
