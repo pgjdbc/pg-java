@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
 import com.jackdb.pgjava.protocol.framing.Frame;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -158,6 +161,71 @@ class CoreConnectionBatchTest {
                 assertThrows(PgBatchException.class, () -> connection.executeBatch("SELECT $1", sets(2), 10));
         assertEquals("0100E", e.sqlState(), "pgjdbc's TOO_MANY_RESULTS state");
         assertEquals(0, e.updateCounts().length, "the failing window's items are not counted");
+    }
+
+    @Test
+    void heterogeneousBatchParsesPerTypeProfile() {
+        // A9-F2: sets that declare different parameter-type OIDs must not bind through one statement
+        // parsed for the first set's types. Here row 0 binds Integer (int4), row 1 binds Long (int8).
+        OidCapturingBatchScript script = new OidCapturingBatchScript();
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        List<List<?>> mixed = new ArrayList<>();
+        mixed.add(List.of(1)); // Integer -> int4
+        mixed.add(List.of(2L)); // Long -> int8
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", mixed, 10);
+
+        assertArrayEquals(new long[] {1, 1}, counts);
+        assertEquals(2, script.parseOids.size(), "each type profile is parsed separately");
+        assertArrayEquals(new int[] {Oids.INT4}, script.parseOids.get(0), "first run declares int4");
+        assertArrayEquals(new int[] {Oids.INT8}, script.parseOids.get(1), "second run declares int8");
+    }
+
+    /** Records each Parse's declared parameter-type OIDs across a pipelined batch. */
+    private static final class OidCapturingBatchScript implements MockServer.Reaction {
+        final List<int[]> parseOids = new ArrayList<>();
+        private int binds;
+        private boolean sawParse;
+        private boolean sawClose;
+
+        @Override
+        public void react(MockServer server, Frame frame) {
+            switch ((char) frame.type()) {
+                case 'P' -> {
+                    PgReadBuffer reader = frame.payloadReader();
+                    reader.readCString(); // statement name
+                    reader.readCString(); // sql
+                    int count = reader.readUnsignedShort();
+                    int[] oids = new int[count];
+                    for (int i = 0; i < count; i++) {
+                        oids[i] = reader.readInt();
+                    }
+                    parseOids.add(oids);
+                    sawParse = true;
+                }
+                case 'B' -> binds++;
+                case 'C' -> sawClose = true;
+                case 'S' -> {
+                    if (sawParse) {
+                        server.send(BackendWire.parseComplete());
+                    }
+                    for (int i = 0; i < binds; i++) {
+                        server.send(BackendWire.bindComplete());
+                        server.send(BackendWire.commandComplete("INSERT 0 1"));
+                    }
+                    if (sawClose) {
+                        server.send(BackendWire.closeComplete());
+                    }
+                    server.send(BackendWire.readyForQuery('I'));
+                    binds = 0;
+                    sawParse = false;
+                    sawClose = false;
+                }
+                default -> {
+                    /* Execute is answered on the terminating Sync */
+                }
+            }
+        }
     }
 
     /** Scripts a pipelined batch whose every Execute returns one row (a row-returning statement). */
