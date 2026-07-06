@@ -54,9 +54,11 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RESULTS_DIR"
 
 echo ">> building the reactor (bench jar + module jars + dependency classpaths)"
-# Build everything, then materialize each module's runtime classpath to target/bench-cp.txt.
+# Build everything, then materialize each module's runtime classpath to its target/ dir.
+# mdep.outputFile is resolved against each module's basedir, so prefix it with target/ to
+# keep the generated files out of the source tree (target/ is git-ignored).
 mvn -q -DskipTests install
-mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=bench-cp.txt
+mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
 
 BENCH_JAR="pg-java-bench/target/pg-java-bench.jar"
 
