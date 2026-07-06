@@ -64,12 +64,81 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
                 ps.addBatch();
                 ps.setInt(1, 1); // duplicate key
                 ps.addBatch();
+                // Pipelined batches run each window as one implicit transaction (N5.2); both entries
+                // fall in one window, so the duplicate-key failure rolls the whole window back and no
+                // prefix count is reported (chunk-atomic), unlike the old per-row loop.
                 BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
-                assertArrayEquals(new int[] {1}, e.getUpdateCounts());
+                assertArrayEquals(new int[0], e.getUpdateCounts());
+                // The failed batch was cleared: retrying must not re-run the entries.
                 assertArrayEquals(new int[0], ps.executeBatch());
             }
             try (Statement st = conn.createStatement();
                     ResultSet rs = st.executeQuery("select count(*) from b3")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1)); // the whole window rolled back
+            }
+        }
+    }
+
+    @Test
+    void largePipelinedBatchSpansWindowsAndReportsEveryCount() throws Exception {
+        // More entries than one pipeline window, so the batch streams across several windows (N5.2)
+        // and every entry's count must still come back in order.
+        int n = 400;
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table bp1 (id int primary key)");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("insert into bp1 (id) values (?)")) {
+                for (int i = 0; i < n; i++) {
+                    ps.setInt(1, i);
+                    ps.addBatch();
+                }
+                int[] counts = ps.executeBatch();
+                assertEquals(n, counts.length);
+                for (int c : counts) {
+                    assertEquals(1, c);
+                }
+            }
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("select count(*) from bp1")) {
+                assertTrue(rs.next());
+                assertEquals(n, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void pipelinedBatchFailureCommitsPriorWindowsAndLeavesConnectionUsable() throws Exception {
+        // A duplicate key well past the first window fails its (rolled-back) window, but earlier
+        // fully-committed windows persist. The reported prefix counts must match exactly the rows
+        // that committed, and the connection must remain usable afterward.
+        int n = 400;
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("create temporary table bp2 (id int primary key)");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("insert into bp2 (id) values (?)")) {
+                for (int i = 0; i < n; i++) {
+                    ps.setInt(1, i == 300 ? 0 : i); // a duplicate of id 0 at position 300
+                    ps.addBatch();
+                }
+                BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
+                assertEquals("23505", e.getSQLState());
+                int committed = e.getUpdateCounts().length;
+                assertTrue(committed < n, "the failing window must not all commit");
+                try (Statement st = conn.createStatement();
+                        ResultSet rs = st.executeQuery("select count(*) from bp2")) {
+                    assertTrue(rs.next());
+                    // The rows that committed are exactly the reported prefix counts (pipelining
+                    // preserves the count/commit invariant across windows).
+                    assertEquals(committed, rs.getInt(1));
+                }
+                // Batch was cleared and the connection is still usable for a fresh statement.
+                assertArrayEquals(new int[0], ps.executeBatch());
+            }
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("select 1")) {
                 assertTrue(rs.next());
                 assertEquals(1, rs.getInt(1));
             }

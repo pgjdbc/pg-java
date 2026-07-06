@@ -2,6 +2,7 @@ package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.CorePreparedStatement;
 import com.jackdb.pgjava.core.Oids;
+import com.jackdb.pgjava.core.PgBatchException;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.RowMetadata;
 import com.jackdb.pgjava.core.TypedNull;
@@ -675,12 +676,21 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         parameterBatch.clear();
     }
 
+    /** Items per pipelined-batch window: bounds the in-flight/write-buffer size (N5.2). */
+    private static final int BATCH_PIPELINE_WINDOW = 128;
+
     @Override
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
         Optional<long[]> rewritten = tryArrayBatch();
         if (rewritten.isPresent()) {
             return rewritten.get();
+        }
+        // Plain row-count batch (no generated keys): pipeline it -- one Sync per window instead of a
+        // round trip per row (N5.2). The generated-keys path stays on the per-row loop below, which
+        // folds each entry's RETURNING rows into the batch-wide key accumulator.
+        if (!keysRequested && !parameterBatch.isEmpty()) {
+            return executePipelinedBatch();
         }
         long[] counts = new long[parameterBatch.size()];
         generatedKeys = null;
@@ -722,6 +732,32 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             }
         }
         return counts;
+    }
+
+    /**
+     * Runs the batch as one pipelined exchange over the core primitive (N5.2): the statement is
+     * parsed once and Bind/Execute stream in windows terminated by a single Sync. A mid-batch failure
+     * surfaces as a {@code BatchUpdateException} carrying the update counts of the fully-committed
+     * windows before the failing one; the failing window is an implicit transaction and rolls back.
+     * The batch is cleared on every attempt so a caught failure cannot re-run it.
+     */
+    private long[] executePipelinedBatch() throws SQLException {
+        applyQueryTimeout();
+        List<List<?>> sets = new ArrayList<>(parameterBatch.size());
+        for (Object[] snapshot : parameterBatch) {
+            sets.add(Arrays.asList(snapshot));
+        }
+        generatedKeys = null;
+        updateCount = -1;
+        try {
+            return core.executeBatch(nativeSql, sets, BATCH_PIPELINE_WINDOW);
+        } catch (PgBatchException e) {
+            throw PgStatement.batchFailure(e.getMessage(), e.sqlState(), e.updateCounts(), e);
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        } finally {
+            parameterBatch.clear();
+        }
     }
 
     /**
