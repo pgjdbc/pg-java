@@ -1433,14 +1433,16 @@ milestone in the plan.
     `PgBatchException` so the JDBC layer raises `BatchUpdateException`. (unit:
     `CoreConnectionBatchTest.rowReturningBatchElementFails`; live ITs for `SELECT ?` /
     `INSERT ... RETURNING` remain to add.)
-  - [ ] **A9-F2** (High, CONFIRMED -- new): the pipelined `executeBatch` parses the named statement
-    once using only the first element's declared OIDs (`encoded[0].typeOids()`), then binds every later
+  - [x] **A9-F2** (High, CONFIRMED -- new): the pipelined `executeBatch` parsed the named statement
+    once using only the first element's declared OIDs (`encoded[0].typeOids()`), then bound every later
     element through it. A batch whose rows differ in Java parameter type (e.g. `setInt` then `setLong`
-    for a `bigint` column) binds later rows against a statement parsed for the first row's types -- the
-    same defect class A7-F1/F2 fixed on the single-execute path, now in the batch path. Fix: require a
-    uniform declared-OID profile across a pipelined batch (split by profile, or fall back to per-row
-    extended execution when they differ); add ITs for mixed Integer/Long, String/typed-null, and array
-    element-type changes.
+    for a `bigint` column) bound later rows against a statement parsed for the first row's types -- the
+    same defect class A7-F1/F2 fixed on the single-execute path, now in the batch path. RESOLVED:
+    `executeBatch` splits the batch into maximal consecutive runs of identical type-OID profiles and
+    parses each run under its own named statement with that run's OIDs, so a uniform batch stays a
+    single Parse while a heterogeneous one binds every row through a correctly-typed statement. (unit:
+    `CoreConnectionBatchTest.heterogeneousBatchParsesPerTypeProfile`; live ITs for mixed
+    Integer/Long / String/typed-null / array element-type changes remain to add.)
   - [ ] **A9-F3** (Medium, CONFIRMED -- new): the batch byte-window bounds outbound/in-flight bytes,
     not heap -- `executeBatch` encodes the entire batch into an `Encoded[]` before computing any
     window, so a very large batch allocates all parameter payloads up front. Fix: encode per window

@@ -486,8 +486,10 @@ public final class CoreConnection implements PgConnection {
      * Sync, so a failure rolls back only the failing window and the update counts of prior,
      * fully-committed windows are preserved. On failure a {@link PgBatchException} carries those
      * prefix counts and the server error; the connection is drained to ReadyForQuery and left usable.
-     * All parameter sets must share the SQL's parameter types (as a JDBC {@code PreparedStatement}
-     * does); the declared OIDs come from the first set.
+     * Parameter sets that declare different type-OID profiles (e.g. {@code Integer} then {@code Long}
+     * bound to the same column) are split into consecutive runs, each parsed under its own statement
+     * with its own declared OIDs (A9-F2), so a uniform batch stays a single Parse while a
+     * heterogeneous one still binds every row through a correctly-typed statement.
      */
     public long[] executeBatch(String sql, List<? extends List<?>> parameterSets, int window) {
         requireOpen();
@@ -504,45 +506,54 @@ public final class CoreConnection implements PgConnection {
         for (int i = 0; i < n; i++) {
             encoded[i] = encode(parameterSets.get(i));
         }
-        String name = "pgjava_b" + (++statementCounter);
         Runnable disarm = armQueryTimeout();
         busy = true;
         try {
-            boolean parsed = false;
             int done = 0;
+            TransactionStatus lastStatus = null;
             while (done < n) {
-                int chunk = windowItemCount(encoded, done, windowSize, n);
-                boolean lastWindow = done + chunk >= n;
-                channel.beginSend();
-                if (!parsed) {
-                    channel.append(new Parse(name, sql, encoded[0].typeOids()));
-                    parsed = true;
+                // A run is the maximal span of consecutive sets sharing one declared type-OID profile,
+                // parsed under its own named statement so no row binds through another row's types (A9-F2).
+                int[] profile = encoded[done].typeOids();
+                int runEnd = done;
+                while (runEnd < n && Arrays.equals(encoded[runEnd].typeOids(), profile)) {
+                    runEnd++;
                 }
-                for (int j = 0; j < chunk; j++) {
-                    ParameterEncoder.Encoded e = encoded[done + j];
-                    channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
-                    channel.append(Execute.unlimited(""));
+                String name = "pgjava_b" + (++statementCounter);
+                boolean parsed = false;
+                while (done < runEnd) {
+                    int chunk = windowItemCount(encoded, done, windowSize, runEnd);
+                    boolean lastWindowOfRun = done + chunk >= runEnd;
+                    channel.beginSend();
+                    if (!parsed) {
+                        channel.append(new Parse(name, sql, profile));
+                        parsed = true;
+                    }
+                    for (int j = 0; j < chunk; j++) {
+                        ParameterEncoder.Encoded e = encoded[done + j];
+                        channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
+                        channel.append(Execute.unlimited(""));
+                    }
+                    if (lastWindowOfRun) {
+                        // Piggyback the deallocate on the run's last window so a successful run frees its
+                        // named statement without an extra round trip. (A failing window skips it; the
+                        // orphaned statement is released when the connection is reset or closed.)
+                        channel.append(Close.statement(name));
+                    }
+                    channel.append(Sync.instance());
+                    channel.flush();
+                    BatchWindow result = readBatchWindow(counts, done, chunk);
+                    if (result.error() != null) {
+                        onQueryComplete(result.status());
+                        throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
+                    }
+                    done += chunk;
+                    lastStatus = result.status();
+                    // Between windows/runs the connection is ready (Sync returned ReadyForQuery); keep it
+                    // busy so no other query interleaves, and send the next window immediately.
                 }
-                if (lastWindow) {
-                    // Piggyback the deallocate on the last window so a successful batch frees the
-                    // named statement without an extra round trip. (A failing window skips it; the
-                    // orphaned statement is released when the connection is reset or closed.)
-                    channel.append(Close.statement(name));
-                }
-                channel.append(Sync.instance());
-                channel.flush();
-                BatchWindow result = readBatchWindow(counts, done, chunk);
-                if (result.error() != null) {
-                    onQueryComplete(result.status());
-                    throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
-                }
-                done += chunk;
-                if (lastWindow) {
-                    onQueryComplete(result.status());
-                }
-                // Between windows the connection is ready (Sync returned ReadyForQuery); keep it
-                // busy so no other query interleaves, and send the next window immediately.
             }
+            onQueryComplete(lastStatus);
             return counts;
         } finally {
             if (disarm != null) {
