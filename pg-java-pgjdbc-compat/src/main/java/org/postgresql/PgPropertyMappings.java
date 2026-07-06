@@ -118,7 +118,7 @@ final class PgPropertyMappings {
     }
 
     private static String mapReWriteBatchedInserts(String v) {
-        // pgjdbc reWriteBatchedInserts is a boolean; pg-java's rewriteBatchUsingArrays takes on/off.
+        // pgjdbc reWriteBatchedInserts is a boolean; pg-java's rewriteBatchUsingMultipleValues takes on/off.
         if (v == null) {
             return "off";
         }
@@ -200,16 +200,19 @@ final class PgPropertyMappings {
         unsupported("readOnlyMode", "Read-only enforcement mode (transaction/always/ignore).");
         unsupported("tcpKeepAlive", "Enable TCP keepalive on the socket.");
         unsupported("tcpNoDelay", "Disable Nagle's algorithm on the socket.");
-        // pgjdbc rewrites a batched INSERT into one multi-row statement; pg-java's equivalent is the
-        // array-parameter rewrite (ADR-0014), a JDBC-layer knob the native driver reads and strips
-        // before core. Map the pgjdbc boolean onto rewriteBatchUsingArrays=on/off so a drop-in app
-        // that sets reWriteBatchedInserts=true actually gets the batch rewrite (previously dropped).
+        // pgjdbc rewrites a batched INSERT into one multi-row VALUES statement; pg-java's faithful
+        // analogue is the multi-values rewrite (ADR-0016), a JDBC-layer knob the native driver reads and
+        // strips before core. Map the pgjdbc boolean onto rewriteBatchUsingMultipleValues=on/off so a
+        // drop-in app that sets reWriteBatchedInserts=true gets pgjdbc's actual batch path (same SQL
+        // shape and plan-cache profile). pg-java's superior array rewrite is opt-in via the native
+        // rewriteBatchUsingArrays property.
         mapped(
                 "reWriteBatchedInserts",
-                "rewriteBatchUsingArrays",
+                "rewriteBatchUsingMultipleValues",
                 PgPropertyMappings::mapReWriteBatchedInserts,
                 "false",
-                "Rewrite batched INSERTs into one array-parameterized statement (pg-java rewriteBatchUsingArrays).");
+                "Rewrite batched INSERTs into one multi-row VALUES statement "
+                        + "(pg-java rewriteBatchUsingMultipleValues).");
         unsupported("binaryTransfer", "Use binary wire format for transfers.");
         unsupported("binaryTransferEnable", "OIDs to force binary transfer for.");
         unsupported("binaryTransferDisable", "OIDs to force text transfer for.");

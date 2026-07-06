@@ -6,6 +6,7 @@ import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.core.PgNotice;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
+import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -41,13 +42,14 @@ public final class PgConnection implements Connection {
     private final CoreConnection core;
     private final PgConnectionConfig config;
     private final BatchArrayRewriter batchRewriter;
+    private final BatchValuesRewriter batchValuesRewriter;
     private boolean closed;
     private int holdability = ResultSet.HOLD_CURSORS_OVER_COMMIT;
     private Duration networkTimeout = Duration.ZERO;
     private int savepointCounter;
 
     public PgConnection(CoreConnection core, PgConnectionConfig config) {
-        this(core, config, null);
+        this(core, config, null, null);
     }
 
     /**
@@ -55,9 +57,25 @@ public final class PgConnection implements Connection {
      *     {@code null} when batch array-rewriting is disabled
      */
     public PgConnection(CoreConnection core, PgConnectionConfig config, BatchArrayRewriter batchRewriter) {
+        this(core, config, batchRewriter, null);
+    }
+
+    /**
+     * @param batchRewriter the resolved {@code rewriteBatchUsingArrays} rewriter (ADR-0014), or
+     *     {@code null} when batch array-rewriting is disabled
+     * @param batchValuesRewriter the resolved {@code rewriteBatchUsingMultipleValues} rewriter
+     *     (ADR-0016), or {@code null} when multi-values rewriting is disabled (including when it was
+     *     superseded by the array rewriter because both were enabled)
+     */
+    public PgConnection(
+            CoreConnection core,
+            PgConnectionConfig config,
+            BatchArrayRewriter batchRewriter,
+            BatchValuesRewriter batchValuesRewriter) {
         this.core = core;
         this.config = config;
         this.batchRewriter = batchRewriter;
+        this.batchValuesRewriter = batchValuesRewriter;
     }
 
     /** The underlying core connection (package-internal, for the statement adapters). */
@@ -79,6 +97,15 @@ public final class PgConnection implements Connection {
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(batchRewriter);
+    }
+
+    /**
+     * The configured multi-row {@code VALUES} batch-rewriter (ADR-0016), or empty when disabled. Unlike
+     * the array rewriter this needs no server-version gate: a multi-row {@code VALUES} statement is plain
+     * SQL supported by every server pg-java targets.
+     */
+    java.util.Optional<BatchValuesRewriter> batchMultiValuesRewriter() {
+        return java.util.Optional.ofNullable(batchValuesRewriter);
     }
 
     void checkOpen() throws SQLException {

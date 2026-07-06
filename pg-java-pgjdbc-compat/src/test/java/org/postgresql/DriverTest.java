@@ -83,17 +83,19 @@ class DriverTest {
     }
 
     @Test
-    void reWriteBatchedInsertsMapsToRewriteBatchUsingArrays() {
-        // pgjdbc's boolean batch-rewrite knob maps to pg-java's on/off array-rewrite property, so a
-        // drop-in app that sets reWriteBatchedInserts=true actually gets the batch rewrite.
+    void reWriteBatchedInsertsMapsToRewriteBatchUsingMultipleValues() {
+        // pgjdbc's boolean batch-rewrite knob maps to pg-java's faithful multi-values rewrite (ADR-0016),
+        // so a drop-in app that sets reWriteBatchedInserts=true gets pgjdbc's actual batch path.
         Properties on = new Properties();
         on.setProperty("reWriteBatchedInserts", "true");
-        assertEquals("on", Driver.translateProperties(on).getProperty("rewriteBatchUsingArrays"));
+        assertEquals("on", Driver.translateProperties(on).getProperty("rewriteBatchUsingMultipleValues"));
         assertNull(Driver.translateProperties(on).getProperty("reWriteBatchedInserts"));
+        // The array rewrite is opt-in via its native property, not this compat mapping.
+        assertNull(Driver.translateProperties(on).getProperty("rewriteBatchUsingArrays"));
 
         Properties off = new Properties();
         off.setProperty("reWriteBatchedInserts", "false");
-        assertEquals("off", Driver.translateProperties(off).getProperty("rewriteBatchUsingArrays"));
+        assertEquals("off", Driver.translateProperties(off).getProperty("rewriteBatchUsingMultipleValues"));
     }
 
     @Test

@@ -11,6 +11,8 @@ import com.jackdb.pgjava.core.auth.StandardAuthenticator;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriters;
 import com.jackdb.pgjava.jdbc.batch.BatchRewriteSetting;
+import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
+import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriters;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -88,6 +90,17 @@ public final class PgDriver implements Driver {
      * server runtime parameter and fail the connection.
      */
     private static final String REWRITE_BATCH_PROPERTY = "rewriteBatchUsingArrays";
+
+    /**
+     * Opts into batch execution via multi-row {@code VALUES} rewriting (ADR-0016), the faithful analogue
+     * of pgjdbc's {@code reWriteBatchedInserts}. Like {@link #REWRITE_BATCH_PROPERTY} it is a JDBC-only
+     * knob consumed by the JDBC layer and never forwarded to the core parser.
+     */
+    private static final String REWRITE_BATCH_MULTIVALUES_PROPERTY = "rewriteBatchUsingMultipleValues";
+
+    /** Guards the one-time warning emitted when both batch-rewrite properties are enabled at once. */
+    private static final java.util.concurrent.atomic.AtomicBoolean SUPERSEDE_WARNED =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     /** System property; {@code =false} suppresses auto-registration at class load (ADR-0015). */
     private static final String AUTO_REGISTER_PROPERTY = "pgjava.jdbc.autoRegister";
@@ -257,13 +270,25 @@ public final class PgDriver implements Driver {
         Properties props = info == null ? new Properties() : info;
         PgConnectionConfig config = buildConfig(url, props);
         BatchArrayRewriter batchRewriter = resolveBatchRewriter(url, props);
+        BatchValuesRewriter batchValuesRewriter = resolveMultiValuesRewriter(url, props);
+        if (batchRewriter != null && batchValuesRewriter != null) {
+            // Both rewrites requested: the array rewrite is strictly better and never hits the
+            // parameter cap, so it wins and the multi-values rewriter is dropped (ADR-0016). Warn once.
+            if (SUPERSEDE_WARNED.compareAndSet(false, true)) {
+                LOG.warn(
+                        "{0} and {1} are both enabled; the array rewrite takes precedence and the"
+                                + " multi-values setting is ignored.",
+                        REWRITE_BATCH_PROPERTY, REWRITE_BATCH_MULTIVALUES_PROPERTY);
+            }
+            batchValuesRewriter = null;
+        }
         AuthenticationProvider effective =
                 provider != null ? provider : loadAuthenticationProvider(props.getProperty(AUTH_PLUGIN_PROPERTY));
         try {
             CoreConnection core = effective == null
                     ? PgConnections.connect(config)
                     : PgConnections.connect(config, new StandardAuthenticator(effective), PgConnectionListener.NO_OP);
-            return new PgConnection(core, config, batchRewriter);
+            return new PgConnection(core, config, batchRewriter, batchValuesRewriter);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
@@ -318,6 +343,24 @@ public final class PgDriver implements Driver {
         }
     }
 
+    /**
+     * Resolves the {@code rewriteBatchUsingMultipleValues} property (ADR-0016) to a rewriter, or
+     * {@code null} when disabled or unset. A URL-query value takes precedence over the {@link Properties}
+     * of the same name (matching the rest of the driver's precedence).
+     */
+    private static BatchValuesRewriter resolveMultiValuesRewriter(String url, Properties info) throws SQLException {
+        String value = queryParam(url, REWRITE_BATCH_MULTIVALUES_PROPERTY);
+        if (value == null) {
+            value = info.getProperty(REWRITE_BATCH_MULTIVALUES_PROPERTY);
+        }
+        try {
+            return BatchValuesRewriters.resolve(BatchRewriteSetting.fromProperty(value))
+                    .orElse(null);
+        } catch (RuntimeException e) {
+            throw new SQLException(e.getMessage(), e);
+        }
+    }
+
     /** The raw value of the {@code name} query parameter in {@code url}, or {@code null} if absent. */
     private static String queryParam(String url, String name) {
         int q = url.indexOf('?');
@@ -340,6 +383,7 @@ public final class PgDriver implements Driver {
         for (String name : info.stringPropertyNames()) {
             if (name.equals(AUTH_PLUGIN_PROPERTY)
                     || name.equals(REWRITE_BATCH_PROPERTY)
+                    || name.equals(REWRITE_BATCH_MULTIVALUES_PROPERTY)
                     || name.equals(CLAIM_SCHEME_PROPERTY)) {
                 continue; // JDBC-only: consumed by the driver, not a core connection-string key
             }
@@ -354,7 +398,10 @@ public final class PgDriver implements Driver {
         // JDBC-only names may also have arrived in the URL query; drop them so core never sees them.
         try {
             String stripped = stripQueryParam(
-                    stripQueryParam(stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY),
+                    stripQueryParam(
+                            stripQueryParam(
+                                    stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY),
+                            REWRITE_BATCH_MULTIVALUES_PROPERTY),
                     CLAIM_SCHEME_PROPERTY);
             return ConnectionStringParser.parse(stripped);
         } catch (PgException e) {
@@ -419,6 +466,11 @@ public final class PgDriver implements Driver {
                 REWRITE_BATCH_PROPERTY,
                 info,
                 "Rewrite a batched INSERT into one array-parameterized statement (on/off, or a rewriter id/class)."));
+        props.add(property(
+                REWRITE_BATCH_MULTIVALUES_PROPERTY,
+                info,
+                "Rewrite a batched INSERT into a multi-row VALUES statement, pgjdbc-style "
+                        + "(on/off, or a rewriter id/class)."));
         return props.toArray(new DriverPropertyInfo[0]);
     }
 
