@@ -1380,13 +1380,15 @@ milestone in the plan.
     a literal) and throws `PgConfigurationException` naming the key when it was not. (unit:
     `ConnectionStringParserTest.rejectsUnterminatedQuotedValue` /
     `rejectsTrailingBackslashInQuotedValue`)
-  - [ ] **A8-F4** (Medium-Low, CONFIRMED -- new, hardening): `BackendKeyData.decode` accepts any
-    remaining payload length as the secret, including zero (`BackendKeyData.java:18-21`), so a
-    server sending a PID with no secret is accepted and a later `CancelRequest` encodes an empty
-    key rather than failing at decode. Fix: reject a secret shorter than 4 bytes as a protocol
-    error; keep accepting `>256` bytes (the opaque-middleware-key passthrough is deliberate --
-    see `BackendKeyData` javadoc / ADR-0004) but document that the spec's 4..256 range is
-    enforced only at the lower bound. (unit)
+  - [x] **A8-F4** (Medium-Low, CONFIRMED -- new, hardening): `BackendKeyData.decode` accepted any
+    remaining payload length as the secret, including zero, so a server sending a PID with no
+    secret was accepted and a later `CancelRequest` encoded an empty key rather than failing at
+    decode. RESOLVED: `decode` now throws `ProtocolException` when the secret is shorter than 4
+    bytes; the upper bound is intentionally left uncapped so an opaque middleware key longer than
+    256 bytes still round-trips unchanged (`BackendKeyData` javadoc / ADR-0004), i.e. the spec's
+    4..256 range is enforced only at the lower bound. (unit:
+    `SessionMessagesTest.backendKeyDataRejectsSecretShorterThanFourBytes` /
+    `backendKeyDataAcceptsOversizedOpaqueSecret`)
   - [ ] Already tracked elsewhere (no new N1.15 work, listed for traceability): JDBC multiple
     result sets (A8-F2 = **N3.4** / N1.12 F10 / C23.6 correction); busy-deallocate server-side
     leak (A8-F3 = **N1.14**); pgjdbc-compat `PGConnection` methods that throw (A8-F5 =
