@@ -77,15 +77,46 @@ repeats are needed to settle fine rankings.
    28ms (on); pgjdbc: 59ms -> 23ms. Fewer round-trips per `executeBatch` shrink the closed-loop
    tail. (Absolute p99 at batch 500-1000 is tens of ms because 4 threads each hold a large batch.)
 
-## Anomaly to investigate
+## Anomaly -- RESOLVED: it was measurement noise, not a driver difference
 
-**pg-java-compat-rw is consistently *faster* than pg-java-native-rw at batch >= 100** (e.g. batch
-1000: compat 295K vs native 189K), despite compat being a thin wrapper over the native driver and
-both showing identical bytes/op (1,609). Both are supposed to hit the same array-rewrite path
-(compat maps `reWriteBatchedInserts=true` onto `rewriteBatchUsingArrays=on`). Variance is high, so
-part of this is noise -- but compat trends higher in every repeat, so it may indicate the native
-`rewriteBatchUsingArrays=on` config path isn't taking the same fast route the compat mapping does.
-Worth a targeted look before trusting the native-vs-pgjdbc rewrite ranking in finding 4.
+The run-003-era observation that **pg-java-compat-rw appeared faster than pg-java-native-rw at
+batch >= 100** (e.g. batch 1000: compat 295K vs native 189K) was investigated and is **not real**.
+Two independent lines of evidence:
+
+1. **The code paths are provably identical.** The compat driver's `Driver.connect()` delegates
+   straight to the native `PgDriver` and wraps the returned connection in a dynamic proxy
+   (`PgConnections.wrap`). `prepareStatement(...)` falls through that proxy to the *unwrapped*
+   native `PgPreparedStatement`, so the `addBatch`/`executeBatch` hot path is the **same object,
+   same class** for both drivers. `reWriteBatchedInserts=true` is mapped to the exact string
+   `rewriteBatchUsingArrays=on` that the native cell already passes, and every `PgConnectionConfig`
+   default is identical (prepareThreshold=5, preparedStatementCacheQueries=256, extended mode,
+   varchar stringtype, ...). The compat mapping table's default column is used only by
+   `getPropertyInfo`, never injected into a live connection. There is no route by which compat can
+   be architecturally faster -- if anything the proxy makes it marginally slower.
+
+2. **With more repeats the ranking reverses.** A focused re-run at batch 1000, rewrite on,
+   `--repeat 10` gave median throughput **native 241,873 >= pgjdbc 224,915 >= compat 210,157** --
+   the opposite order from the 3-repeat sweep -- with per-cell spreads of **5.8x / 4.3x / 26x**
+   (one pgjdbc repeat stalled to 12,705 ops/sec). The three medians sit well inside each other's
+   noise band. The 3-repeat sweep simply sampled three points off a very noisy, downward-drifting
+   curve and compat happened to land higher.
+
+### Root cause of the noise: the write table is never truncated between repeats
+
+`bench_ingest` (the batch-insert target) is `TRUNCATE`d **once per cell at `--setup`**
+(`BenchCommand.resetWriteTable`), but the runner then executes warmup + all N measured repeats
+**back-to-back with no reset in between** (`Runner.run`). So a single cell inserts on the order of
+~20M rows into one ever-growing table (~240K rows/sec x 8s x 11 phases), and throughput **declines
+within the cell** as it bloats -- native's 10 repeats ran 355K -> ... -> 61K/180K, clearly
+drifting down with autovacuum/checkpoint stall spikes. This inflates variance enormously and
+penalizes later repeats. It does **not** bias native vs compat (each cell truncates once at its own
+setup), but it makes any single `--repeat`/long batch-insert number unreliable.
+
+**Actionable harness fix (separate from the driver):** truncate the write table between measured
+phases for write workloads (`usesWriteTable()`), or run write workloads count-bounded against a
+fixed row budget, so repeated runs measure steady-state insert throughput instead of a bloat
+decay curve. Until then, treat batch-insert/insert/returning/copy absolute numbers as noisy and
+compare only medians across many repeats.
 
 ## Caveats
 
@@ -111,10 +142,14 @@ python3 scripts/aggregate-sweep.py results/sweep-005
 
 ## What is next (from docs/plans/performance.md)
 
-1. **Gate the array rewrite on a minimum batch size** so batch=1 stops regressing (finding 2).
-2. **Investigate native-rw vs compat-rw** (the anomaly) -- if native's rewrite path is leaving
-   throughput on the table, closing it could match pgjdbc on the rewrite path.
+1. **Reset the write table between measured phases** (harness fix from the anomaly root-cause
+   above) so `--repeat`/long batch-insert runs measure steady state, not a bloat decay curve.
+   This is the prerequisite for trusting any future batch throughput ranking.
+2. **Gate the array rewrite on a minimum batch size** so batch=1 stops regressing (finding 2).
 3. **Allocation reduction (N5.7):** still the dominant structural gap (~3-4x bytes/op).
 4. **Mixed-parameter batches:** extend the workload to batches that mix parameter types and values
    (not just uniform single-column inserts) to stress bind/encode paths the current uniform
    batch-insert does not -- the natural next benchmark.
+
+(The run-003 "native-rw vs compat-rw anomaly" is resolved above -- it was measurement noise, not a
+driver-code difference, so it is dropped from this list.)
