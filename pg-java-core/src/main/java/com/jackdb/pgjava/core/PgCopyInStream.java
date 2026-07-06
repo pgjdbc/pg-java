@@ -16,8 +16,18 @@ import com.jackdb.pgjava.protocol.message.ReadyForQuery;
  */
 public final class PgCopyInStream implements AutoCloseable {
 
+    /**
+     * Coalesce written chunks into a buffered CopyData batch and flush once this many payload bytes
+     * have accumulated, instead of one encode+flush syscall per {@link #write} (N5.7 P6). Bounds the
+     * buffered memory while amortizing the flush over many small chunks.
+     */
+    private static final int FLUSH_THRESHOLD_BYTES = 64 * 1024;
+
     private final CoreConnection connection;
     private boolean finished;
+    // A CopyData batch is open in the shared encoder (beginSend'd, chunks appended, not yet flushed).
+    private boolean batchOpen;
+    private int pendingBytes;
 
     PgCopyInStream(CoreConnection connection) {
         this.connection = connection;
@@ -40,17 +50,39 @@ public final class PgCopyInStream implements AutoCloseable {
         }
     }
 
-    /** Sends one chunk of COPY payload to the server. */
+    /**
+     * Buffers one chunk of COPY payload, flushing the accumulated CopyData batch once it crosses
+     * {@link #FLUSH_THRESHOLD_BYTES} (N5.7 P6) rather than one flush per chunk.
+     */
     public void write(byte[] chunk) {
         requireActive();
-        connection.channelForExecutor().send(new CopyData(chunk));
+        WireChannel channel = connection.channelForExecutor();
+        if (!batchOpen) {
+            channel.beginSend();
+            batchOpen = true;
+            pendingBytes = 0;
+        }
+        channel.append(new CopyData(chunk));
+        pendingBytes += chunk.length;
+        if (pendingBytes >= FLUSH_THRESHOLD_BYTES) {
+            channel.flush();
+            batchOpen = false;
+        }
     }
 
     /** Finishes the copy (CopyDone) and returns the number of rows the server reported. */
     public long done() {
         requireActive();
         finished = true;
-        connection.channelForExecutor().send(CopyDone.instance());
+        WireChannel channel = connection.channelForExecutor();
+        if (batchOpen) {
+            // Piggyback CopyDone on the still-open batch so the trailing chunks flush in one write.
+            channel.append(CopyDone.instance());
+            channel.flush();
+            batchOpen = false;
+        } else {
+            channel.send(CopyDone.instance());
+        }
         long affectedRows = 0;
         while (true) {
             BackendMessage message = connection.pullNonAsync();
@@ -71,6 +103,8 @@ public final class PgCopyInStream implements AutoCloseable {
     public void fail(String message) {
         requireActive();
         finished = true;
+        // Discard any un-flushed CopyData: the abort supersedes it, and send() resets the encoder.
+        batchOpen = false;
         connection.channelForExecutor().send(new CopyFail(message));
         while (true) {
             BackendMessage backend = connection.pullNonAsync();

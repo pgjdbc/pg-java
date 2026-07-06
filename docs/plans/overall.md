@@ -1757,10 +1757,12 @@ Measure first, then optimize, then publish. No vanity numbers.
   invoked for a non-`java.time` codec value (`PgResultSet`, commit `9dfd9c0`); **P9** -- the
   prepared-statement cache key is memoized on the connection (`CoreConnection.cacheKeyMemoized`), so
   a repeated execute of the same statement (same SQL + parameter-type OIDs + search_path) reuses the
-  last key instead of rebuilding the `StringBuilder`/`String` each time. Remaining low-risk pure
-  wins: coalesce COPY-IN `CopyData` and flush on a size threshold instead of a syscall per chunk
-  (P6); add a non-cloning first-OID accessor for the bind path (P10); memoize `CommandComplete`'s
-  parsed tag (P11). (The synthetic
+  last key instead of rebuilding the `StringBuilder`/`String` each time; **P6** -- `PgCopyInStream`
+  coalesces written chunks into a buffered CopyData batch and flushes once it crosses a 64 KiB
+  threshold (or piggybacked on `CopyDone` at `done()`), instead of an encode+flush syscall per
+  `write` (`PgCopyInStream.write`/`done`). Remaining low-risk pure wins: add a non-cloning
+  first-OID accessor for the bind path (P10); memoize `CommandComplete`'s parsed tag (P11). (The
+  synthetic
   `DatabaseMetaData` catalog result sets still scan in `ResultSets.Metadata.indexOf`, but those
   are a few columns on a cold path -- a map there would be net-negative churn.)
 
