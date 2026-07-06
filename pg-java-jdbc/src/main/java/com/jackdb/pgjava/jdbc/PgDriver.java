@@ -28,16 +28,22 @@ import java.util.logging.Logger;
 /**
  * The JDBC {@link Driver} for pg-java (C23.3).
  *
- * <p>Accepts {@code jdbc:postgresql:} (and {@code jdbc:postgres:}) URLs. The URL and the supplied
- * {@link Properties} are folded into a single core connection string and handed to
- * {@link ConnectionStringParser}, so the JDBC layer reuses all of core's property handling and
- * secret boundary (ADR-0010). URL-supplied values win over {@code Properties} of the same name.
+ * <p>Accepts the native {@code jdbc:pg:} scheme (ADR-0015; its canonical, unambiguous scheme) and
+ * the legacy {@code jdbc:postgresql:} (and {@code jdbc:postgres:}) scheme shared with pgjdbc. The
+ * URL and the supplied {@link Properties} are folded into a single core connection string and
+ * handed to {@link ConnectionStringParser}, so the JDBC layer reuses all of core's property
+ * handling and secret boundary (ADR-0010). URL-supplied values win over {@code Properties} of the
+ * same name.
  *
  * <p>The driver auto-registers with the {@link DriverManager} when this class is loaded.
  */
 public final class PgDriver implements Driver {
 
-    private static final String[] URL_PREFIXES = {"jdbc:postgresql:", "jdbc:postgres:"};
+    /** The native driver's canonical scheme (ADR-0015): accepted unconditionally, owned by no one else. */
+    private static final String NATIVE_PREFIX = "jdbc:pg:";
+
+    /** The legacy scheme shared with pgjdbc and the compat shim. */
+    private static final String[] LEGACY_PREFIXES = {"jdbc:postgresql:", "jdbc:postgres:"};
 
     /** Property names that need translation to the core connection-string spelling. */
     private static final Map<String, String> PROPERTY_RENAMES = Map.of("ApplicationName", "application_name");
@@ -224,10 +230,10 @@ public final class PgDriver implements Driver {
      */
     private static String normalizeUri(String coreString) {
         String lower = coreString.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("postgresql://") || lower.startsWith("postgres://")) {
+        if (lower.startsWith("postgresql://") || lower.startsWith("postgres://") || lower.startsWith("pg://")) {
             return coreString;
         }
-        int colon = coreString.indexOf(':'); // the scheme colon: postgresql:... / postgres:...
+        int colon = coreString.indexOf(':'); // the scheme colon: postgresql:... / postgres:... / pg:...
         String rest = colon >= 0 ? coreString.substring(colon + 1) : "";
         String db = rest.startsWith("/") ? rest.substring(1) : rest;
         return "postgresql:///" + db;
@@ -291,7 +297,10 @@ public final class PgDriver implements Driver {
             return null;
         }
         String lower = url.toLowerCase(Locale.ROOT);
-        for (String prefix : URL_PREFIXES) {
+        if (lower.startsWith(NATIVE_PREFIX)) {
+            return NATIVE_PREFIX;
+        }
+        for (String prefix : LEGACY_PREFIXES) {
             if (lower.startsWith(prefix)) {
                 return prefix;
             }
