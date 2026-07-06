@@ -33,6 +33,11 @@ public abstract class AbstractCodec<T> implements Codec<T> {
     }
 
     @Override
+    public final int primaryOid() {
+        return oids.length > 0 ? oids[0] : com.jackdb.pgjava.protocol.Oids.UNSPECIFIED;
+    }
+
+    @Override
     public final T decode(ByteSlice value, int formatCode, CodecContext context) {
         if (formatCode == ProtocolConstants.FORMAT_BINARY) {
             return decodeBinary(value, context);

@@ -56,8 +56,7 @@ final class ParameterEncoder {
             CodecRegistry registry, CodecContext context, Object parameter, int i, int[] typeOids, byte[][] values) {
         Codec<Object> codec = (Codec<Object>) registry.forType(parameter.getClass());
         if (codec != null) {
-            int[] oids = codec.oids();
-            typeOids[i] = oids.length > 0 ? oids[0] : ParameterTyping.UNTYPED_NULL_OID;
+            typeOids[i] = codec.primaryOid();
             values[i] = codec.encodeText(parameter, context);
         } else {
             // No codec: send the value's text form and let the server infer the type.
@@ -78,7 +77,7 @@ final class ParameterEncoder {
         Class<?> elementType = boundType(range);
         Codec<Object> codec = elementType == null ? null : (Codec<Object>) registry.rangeForElementType(elementType);
         if (codec != null) {
-            typeOids[i] = codec.oids()[0];
+            typeOids[i] = codec.primaryOid();
             values[i] = codec.encodeText(range, context);
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
@@ -104,7 +103,7 @@ final class ParameterEncoder {
         Codec<Object> codec =
                 elementType == null ? null : (Codec<Object>) registry.multirangeForElementType(elementType);
         if (codec != null) {
-            typeOids[i] = codec.oids()[0];
+            typeOids[i] = codec.primaryOid();
             values[i] = codec.encodeText(multirange, context);
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
@@ -134,7 +133,7 @@ final class ParameterEncoder {
             throw new PgException("cannot bind a List parameter: no array type is registered for element type "
                     + elementType.getName());
         }
-        typeOids[i] = codec.oids()[0];
+        typeOids[i] = codec.primaryOid();
         values[i] = codec.encodeText(list, context);
     }
 

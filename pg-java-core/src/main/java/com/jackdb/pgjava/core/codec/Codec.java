@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core.codec;
 
+import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 
@@ -25,6 +26,17 @@ public interface Codec<T> {
 
     /** The PostgreSQL type OIDs this codec handles. */
     int[] oids();
+
+    /**
+     * The primary type OID this codec declares -- the first of {@link #oids()}, or
+     * {@link Oids#UNSPECIFIED} when it declares none. A non-cloning accessor for the bind path,
+     * which needs only the first OID per parameter (N5.7 P10); the default clones via {@link #oids()},
+     * but {@link AbstractCodec} overrides it to read its array directly.
+     */
+    default int primaryOid() {
+        int[] declared = oids();
+        return declared.length > 0 ? declared[0] : Oids.UNSPECIFIED;
+    }
 
     /** Decodes a non-null wire value in the given format into the Java value. */
     T decode(ByteSlice value, int formatCode, CodecContext context);
