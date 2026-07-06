@@ -71,7 +71,18 @@ def main():
     keys = sorted(cells, key=wl_sort)
 
     def med(rows, col):
-        return statistics.median(float(r[col]) for r in rows) if rows else None
+        # Skip blank/missing/unparseable cells: allocation (bytes_per_op) is not
+        # recorded for every cell, so a column can be empty for some repeats.
+        vals = []
+        for r in rows:
+            raw = r.get(col, "")
+            if raw is None or raw == "":
+                continue
+            try:
+                vals.append(float(raw))
+            except ValueError:
+                continue
+        return statistics.median(vals) if vals else None
 
     print("\n### Throughput by workload (median ops/sec across repeats)\n")
     print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc |")
