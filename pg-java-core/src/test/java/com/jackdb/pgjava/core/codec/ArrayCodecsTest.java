@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +23,34 @@ class ArrayCodecsTest {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         return (List<Object>) registry.forOid(oid)
                 .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Object> decodeBinary(int oid, byte[] bytes) {
+        return (List<Object>) registry.forOid(oid)
+                .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_BINARY, context);
+    }
+
+    /** A 1-D binary int4 array; a {@code null} element is encoded as a -1 length. */
+    private static byte[] int4ArrayBinary(Integer... elems) {
+        boolean hasNull = false;
+        for (Integer e : elems) {
+            hasNull |= e == null;
+        }
+        ByteBuffer buf = ByteBuffer.allocate(20 + elems.length * 8);
+        buf.putInt(1)
+                .putInt(hasNull ? 1 : 0)
+                .putInt(Oids.INT4)
+                .putInt(elems.length)
+                .putInt(1);
+        for (Integer e : elems) {
+            if (e == null) {
+                buf.putInt(-1);
+            } else {
+                buf.putInt(4).putInt(e);
+            }
+        }
+        return Arrays.copyOf(buf.array(), buf.position());
     }
 
     @Test
@@ -54,6 +85,74 @@ class ArrayCodecsTest {
     @Test
     void skipsDimensionPrefix() {
         assertEquals(List.of(7, 8, 9), decode(Oids.INT4_ARRAY, "[-1:1]={7,8,9}"));
+    }
+
+    @Test
+    void decodesIntArrayBinary() {
+        assertEquals(List.of(1, 2, 3), decodeBinary(Oids.INT4_ARRAY, int4ArrayBinary(1, 2, 3)));
+    }
+
+    @Test
+    void decodesArrayWithNullBinary() {
+        List<Object> values = decodeBinary(Oids.INT4_ARRAY, int4ArrayBinary(1, null, 3));
+        assertEquals(1, values.get(0));
+        assertNull(values.get(1));
+        assertEquals(3, values.get(2));
+    }
+
+    @Test
+    void decodesEmptyArrayBinary() {
+        ByteBuffer buf = ByteBuffer.allocate(12);
+        buf.putInt(0).putInt(0).putInt(Oids.INT4); // ndim=0
+        assertEquals(List.of(), decodeBinary(Oids.INT4_ARRAY, buf.array()));
+    }
+
+    @Test
+    void decodesMultiDimensionalArrayBinary() {
+        ByteBuffer buf = ByteBuffer.allocate(12 + 16 + 4 * 8);
+        buf.putInt(2).putInt(0).putInt(Oids.INT4); // ndim=2, hasnull, elemtype
+        buf.putInt(2).putInt(1); // dim0 length=2, lower bound
+        buf.putInt(2).putInt(1); // dim1 length=2, lower bound
+        for (int v : new int[] {1, 2, 3, 4}) {
+            buf.putInt(4).putInt(v);
+        }
+        assertEquals(
+                List.of(List.of(1, 2), List.of(3, 4)),
+                decodeBinary(Oids.INT4_ARRAY, Arrays.copyOf(buf.array(), buf.position())));
+    }
+
+    @Test
+    void decodesNumericArrayBinaryViaElementCodec() {
+        // Variable-length element: the numeric binary decoder runs on each element sub-slice.
+        ByteBuffer buf = ByteBuffer.allocate(12 + 8 + 4 + 12);
+        buf.putInt(1).putInt(0).putInt(Oids.NUMERIC).putInt(1).putInt(1); // header + one dimension
+        buf.putInt(12); // element byte length
+        // binary numeric 1.5: ndigits=2, weight=0, sign=0, dscale=1, digits [1, 5000]
+        buf.putShort((short) 2).putShort((short) 0).putShort((short) 0).putShort((short) 1);
+        buf.putShort((short) 1).putShort((short) 5000);
+        assertEquals(
+                List.of(new BigDecimal("1.5")),
+                decodeBinary(Oids.NUMERIC_ARRAY, Arrays.copyOf(buf.array(), buf.position())));
+    }
+
+    @Test
+    void binaryArrayMatchesTextDecode() {
+        assertEquals(decode(Oids.INT4_ARRAY, "{1,2,3}"), decodeBinary(Oids.INT4_ARRAY, int4ArrayBinary(1, 2, 3)));
+    }
+
+    @Test
+    void arrayFormatPreferenceFollowsElement() {
+        // An array prefers binary iff its element type does.
+        assertEquals(
+                ProtocolConstants.FORMAT_BINARY,
+                registry.forOid(Oids.INT4_ARRAY).preferredFormat());
+        assertEquals(
+                ProtocolConstants.FORMAT_BINARY,
+                registry.forOid(Oids.NUMERIC_ARRAY).preferredFormat());
+        assertEquals(
+                ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.TEXT_ARRAY).preferredFormat());
+        assertEquals(
+                ProtocolConstants.FORMAT_TEXT, registry.forOid(Oids.JSONB_ARRAY).preferredFormat());
     }
 
     @Test
