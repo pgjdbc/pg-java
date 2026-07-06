@@ -1764,7 +1764,9 @@ Measure first, then optimize, then publish. No vanity numbers.
   non-cloning `Codec.primaryOid()` (overridden in `AbstractCodec`) instead of cloning the whole OID
   array per parameter in `ParameterEncoder`; **P11** -- `CommandComplete` splits its command tag
   once at construction and reuses the parsed record across every accessor (`command`/`affectedRows`/
-  `hasAffectedRows`/`insertOid`), instead of re-splitting per call. All of the enumerated allocation
+  `hasAffectedRows`/`insertOid`), instead of re-splitting per call; the common single-row
+  completions (`INSERT 0 1`, `UPDATE 1`, `DELETE 1`, `SELECT 1`) match a shared preallocated `Parsed`
+  and skip the split + substring + boxing entirely. All of the enumerated allocation
   wins (P2, P5, P6-P11) have now landed; what remains for N5.7 is quantifying them via the N5.1 JMH
   harness. (The synthetic `DatabaseMetaData` catalog result sets still scan in
   `ResultSets.Metadata.indexOf`, but those are a few columns on a cold path -- a map there would be

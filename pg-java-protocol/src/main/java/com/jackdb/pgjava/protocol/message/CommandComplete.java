@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.protocol.message;
 
 import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
+import java.util.Map;
 
 /**
  * Backend {@code CommandComplete} ('C'): a command tag reporting the SQL command and,
@@ -59,7 +60,20 @@ public final class CommandComplete implements BackendMessage {
 
     private record Parsed(String command, long rows, long oid) {
 
+        // The overwhelmingly common single-row completions match a fixed tag exactly, so map them to
+        // shared immutable Parsed instances and skip the split + substring + boxing entirely (N5.7).
+        // INSERT always carries the oid field, so a single-row insert is "INSERT 0 1", not "INSERT 1".
+        private static final Map<String, Parsed> COMMON = Map.of(
+                "INSERT 0 1", new Parsed("INSERT", 1, 0),
+                "UPDATE 1", new Parsed("UPDATE", 1, -1),
+                "DELETE 1", new Parsed("DELETE", 1, -1),
+                "SELECT 1", new Parsed("SELECT", 1, -1));
+
         static Parsed of(String tag) {
+            Parsed common = COMMON.get(tag);
+            if (common != null) {
+                return common;
+            }
             String[] parts = tag.split(" ");
             if (parts.length >= 3 && parts[0].equals("INSERT")) {
                 Long oid = tryParseLong(parts[parts.length - 2]);
