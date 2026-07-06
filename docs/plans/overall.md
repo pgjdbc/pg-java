@@ -1750,12 +1750,15 @@ Measure first, then optimize, then publish. No vanity numbers.
   N5.1). Already landed (analysis-006): **P2** -- `CodecContext` is now cached on the
   connection (`CoreConnection.codecContext()`, rebuilt only when session state changes)
   rather than allocated per column access; **P5** -- the per-`WireChannel` encoder reuse
-  + zero-copy drain landed with N5.4. Remaining low-risk pure wins: coalesce COPY-IN `CopyData`
-  and flush on a size threshold instead of a syscall per chunk (P6); decode JDBC temporal
-  getters once instead of codec + string (P7); index columns by name via a lazily-built
-  map instead of an O(cols) scan (P8); cache the prepared-statement cache key instead of
-  rebuilding it per execute (P9); add a non-cloning first-OID accessor for the bind path
-  (P10); memoize `CommandComplete`'s parsed tag (P11).
+  + zero-copy drain landed with N5.4; **P8** -- column-name lookup is a lazily-built exact-case
+  + case-insensitive index map cached per result-set metadata (`SimpleRowMetadata.indexOf`,
+  analysis-003 P8 / analysis-005 F6), not an O(cols) scan. Remaining low-risk pure wins: coalesce
+  COPY-IN `CopyData` and flush on a size threshold instead of a syscall per chunk (P6); decode
+  JDBC temporal getters once instead of codec + string (P7); cache the prepared-statement cache
+  key instead of rebuilding it per execute (P9); add a non-cloning first-OID accessor for the
+  bind path (P10); memoize `CommandComplete`'s parsed tag (P11). (The synthetic
+  `DatabaseMetaData` catalog result sets still scan in `ResultSets.Metadata.indexOf`, but those
+  are a few columns on a cold path -- a map there would be net-negative churn.)
 
 Exit: a committed, reproducible benchmark report shows parity-or-better on every
 measured path and a decisive win under high virtual-thread concurrency.
