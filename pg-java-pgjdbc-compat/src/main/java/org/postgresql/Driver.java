@@ -160,7 +160,14 @@ public final class Driver implements java.sql.Driver {
         // rather than forwarding the name as a connection-string key.
         AuthenticationProvider provider =
                 AuthenticationPlugins.load(rawProperty(url, info, "authenticationPluginClassName"));
-        Connection connection = NATIVE.connect(translateUrl(url), translateProperties(info), provider);
+        Properties nativeProps = translateProperties(info);
+        // We are intentionally delegating to the native driver over the shared jdbc:postgresql: scheme,
+        // so force it to claim that scheme rather than yield to another org.postgresql.Driver -- which,
+        // under the default auto policy, is this very compat driver (ADR-0015). Without this the native
+        // connect() would decline (return null) and we would wrap a null connection. The native driver
+        // strips this JDBC-only key before it reaches core.
+        nativeProps.setProperty("claimPostgresqlScheme", "always");
+        Connection connection = NATIVE.connect(translateUrl(url), nativeProps, provider);
         // readOnly is emulated: applied to the connection after it is established.
         if (isTruthy(rawProperty(url, info, "readOnly"))) {
             connection.setReadOnly(true);
