@@ -117,6 +117,22 @@ final class PgPropertyMappings {
         return "3".equals(v.trim()) ? "3.0" : v;
     }
 
+    private static String mapReWriteBatchedInserts(String v) {
+        // pgjdbc reWriteBatchedInserts is a boolean; pg-java's rewriteBatchUsingArrays takes on/off.
+        if (v == null) {
+            return "off";
+        }
+        switch (v.trim().toLowerCase(Locale.ROOT)) {
+            case "true":
+            case "on":
+            case "yes":
+            case "1":
+                return "on";
+            default:
+                return "off";
+        }
+    }
+
     static {
         // -- Core identity / connection --
         mapped("user", "user", null, "The database user to connect as.");
@@ -184,7 +200,16 @@ final class PgPropertyMappings {
         unsupported("readOnlyMode", "Read-only enforcement mode (transaction/always/ignore).");
         unsupported("tcpKeepAlive", "Enable TCP keepalive on the socket.");
         unsupported("tcpNoDelay", "Disable Nagle's algorithm on the socket.");
-        unsupported("reWriteBatchedInserts", "Rewrite batched INSERTs into a single multi-row statement.");
+        // pgjdbc rewrites a batched INSERT into one multi-row statement; pg-java's equivalent is the
+        // array-parameter rewrite (ADR-0014), a JDBC-layer knob the native driver reads and strips
+        // before core. Map the pgjdbc boolean onto rewriteBatchUsingArrays=on/off so a drop-in app
+        // that sets reWriteBatchedInserts=true actually gets the batch rewrite (previously dropped).
+        mapped(
+                "reWriteBatchedInserts",
+                "rewriteBatchUsingArrays",
+                PgPropertyMappings::mapReWriteBatchedInserts,
+                "false",
+                "Rewrite batched INSERTs into one array-parameterized statement (pg-java rewriteBatchUsingArrays).");
         unsupported("binaryTransfer", "Use binary wire format for transfers.");
         unsupported("binaryTransferEnable", "OIDs to force binary transfer for.");
         unsupported("binaryTransferDisable", "OIDs to force text transfer for.");

@@ -66,6 +66,20 @@ class DriverTest {
     }
 
     @Test
+    void reWriteBatchedInsertsMapsToRewriteBatchUsingArrays() {
+        // pgjdbc's boolean batch-rewrite knob maps to pg-java's on/off array-rewrite property, so a
+        // drop-in app that sets reWriteBatchedInserts=true actually gets the batch rewrite.
+        Properties on = new Properties();
+        on.setProperty("reWriteBatchedInserts", "true");
+        assertEquals("on", Driver.translateProperties(on).getProperty("rewriteBatchUsingArrays"));
+        assertNull(Driver.translateProperties(on).getProperty("reWriteBatchedInserts"));
+
+        Properties off = new Properties();
+        off.setProperty("reWriteBatchedInserts", "false");
+        assertEquals("off", Driver.translateProperties(off).getProperty("rewriteBatchUsingArrays"));
+    }
+
+    @Test
     void currentSchemaFoldsIntoOptions() {
         Properties info = new Properties();
         info.setProperty("currentSchema", "myschema");
