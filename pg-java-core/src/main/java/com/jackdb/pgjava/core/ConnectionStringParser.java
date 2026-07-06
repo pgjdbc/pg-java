@@ -167,8 +167,14 @@ public final class ConnectionStringParser {
             StringBuilder value = new StringBuilder();
             if (i < n && input.charAt(i) == '\'') {
                 i++;
-                while (i < n && input.charAt(i) != '\'') {
+                boolean closed = false;
+                while (i < n) {
                     char c = input.charAt(i);
+                    if (c == '\'') {
+                        closed = true;
+                        i++; // consume the closing quote
+                        break;
+                    }
                     if (c == '\\' && i + 1 < n) {
                         i++;
                         c = input.charAt(i);
@@ -176,7 +182,10 @@ public final class ConnectionStringParser {
                     value.append(c);
                     i++;
                 }
-                i++; // closing quote
+                if (!closed) {
+                    throw new PgConfigurationException(
+                            "malformed key-value connection string: unterminated quoted value for key '" + key + "'");
+                }
             } else {
                 while (i < n && !Character.isWhitespace(input.charAt(i))) {
                     value.append(input.charAt(i));

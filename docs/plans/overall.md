@@ -1371,14 +1371,15 @@ milestone in the plan.
     `SO_TIMEOUT`, so the NOTIFY listener poll tick and bounded `isValid` resume on the next read.
     (unit: `UnixSocketTransportTest.readTimesOutWithoutClosingTheChannel` /
     `blockingReadHasNoTimeoutByDefault`)
-  - [ ] **A8-F6** (Medium, CONFIRMED -- new): `ConnectionStringParser.parseKeyValue` accepts an
-    unterminated quoted value. The quote loop exits at end-of-input and then unconditionally
-    `i++` past a closing quote that was never found (`ConnectionStringParser.java:170-179`), so
-    `host='localhost port=5432 user=x` is swallowed whole as one quoted host value instead of
-    being rejected -- diverging from libpq and hiding a config typo. Fix: track whether the
-    closing quote was seen and throw `PgConfigurationException` (with the offending
-    offset/substring) when it was not; add unit cases for unterminated quotes and a trailing
-    backslash-in-quote. (unit)
+  - [x] **A8-F6** (Medium, CONFIRMED -- new): `ConnectionStringParser.parseKeyValue` accepted an
+    unterminated quoted value. The quote loop exited at end-of-input and then unconditionally
+    `i++` past a closing quote that was never found, so `host='localhost port=5432 user=x` was
+    swallowed whole as one quoted host value instead of being rejected -- diverging from libpq and
+    hiding a config typo. RESOLVED: the loop now tracks whether the closing quote was seen (a
+    trailing `\` before end-of-input therefore also fails, since the escaped quote is consumed as
+    a literal) and throws `PgConfigurationException` naming the key when it was not. (unit:
+    `ConnectionStringParserTest.rejectsUnterminatedQuotedValue` /
+    `rejectsTrailingBackslashInQuotedValue`)
   - [ ] **A8-F4** (Medium-Low, CONFIRMED -- new, hardening): `BackendKeyData.decode` accepts any
     remaining payload length as the secret, including zero (`BackendKeyData.java:18-21`), so a
     server sending a PID with no secret is accepted and a later `CancelRequest` encodes an empty
