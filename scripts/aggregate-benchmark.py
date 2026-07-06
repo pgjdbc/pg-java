@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Aggregate a multi-workload driver benchmark (scripts/benchmark.sh output).
+
+Groups every CSV row by (workload, driver, rewrite) -- driver and rewrite parsed
+from the `# label=` line -- and reports the MEDIAN across repeats for ops/sec and
+bytes/op. batch-insert appears twice (default and rewrite); every other workload
+once. Percentiles are not averaged, so they are omitted here (see the raw CSVs).
+
+Usage: aggregate-benchmark.py <results-dir>
+"""
+import csv
+import glob
+import os
+import re
+import statistics
+import sys
+
+DRIVERS = ["pg-java-native", "pg-java-compat", "pgjdbc"]
+
+# Preferred display order; workloads not listed here sort after, alphabetically.
+ORDER = [
+    "select-1", "select-by-id", "select-rows", "prepared", "insert", "update",
+    "returning", "types", "copy", "copy-out", "mixed", "batch-insert",
+]
+
+
+def parse_label(label):
+    """pg-java-native-b100 -> (pg-java-native, False); ...-b100-rw -> (..., True)."""
+    rewrite = label.endswith("-rw")
+    driver = re.sub(r"-b\d+(-rw)?$", "", label)
+    return driver, rewrite
+
+
+def load(path):
+    with open(path) as f:
+        lines = f.readlines()
+    label = None
+    for ln in lines:
+        if ln.startswith("# label="):
+            label = ln.strip().split("=", 1)[1]
+    rows = list(csv.DictReader(l for l in lines if not l.startswith("#")))
+    return label, rows
+
+
+def display_name(workload, rewrite):
+    if workload == "batch-insert":
+        return "batch-insert (rewrite)" if rewrite else "batch-insert (default)"
+    return workload
+
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else "results/benchmark"
+    # cells[(workload, rewrite)][driver] -> list of per-repeat rows
+    cells = {}
+    for path in glob.glob(os.path.join(d, "*.csv")):
+        label, rows = load(path)
+        if not label:
+            continue
+        driver, rewrite = parse_label(label)
+        for r in rows:
+            wl = r.get("workload")
+            if not wl:
+                continue
+            cells.setdefault((wl, rewrite), {}).setdefault(driver, []).append(r)
+
+    def wl_sort(key):
+        wl, rewrite = key
+        rank = ORDER.index(wl) if wl in ORDER else len(ORDER)
+        return (rank, wl, rewrite)
+
+    keys = sorted(cells, key=wl_sort)
+
+    def med(rows, col):
+        return statistics.median(float(r[col]) for r in rows) if rows else None
+
+    print("\n### Throughput by workload (median ops/sec across repeats)\n")
+    print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc |")
+    print("| --- | --: | --: | --: | --: |")
+    for key in keys:
+        vals = {drv: med(cells[key].get(drv, []), "ops_per_sec") for drv in DRIVERS}
+        cols = [f"{vals[drv]:,.0f}" if vals[drv] is not None else "-" for drv in DRIVERS]
+        ratio = ""
+        if vals["pg-java-native"] and vals["pgjdbc"]:
+            ratio = f"{100 * vals['pg-java-native'] / vals['pgjdbc']:.0f}%"
+        print(f"| {display_name(*key)} | " + " | ".join(cols) + f" | {ratio} |")
+
+    print("\n### Allocation -- bytes/op (median across repeats, lower is better)\n")
+    print("| workload | pg-java-native | pg-java-compat | pgjdbc |")
+    print("| --- | --: | --: | --: |")
+    for key in keys:
+        cols = []
+        for drv in DRIVERS:
+            v = med(cells[key].get(drv, []), "bytes_per_op")
+            cols.append(f"{v:,.0f}" if v is not None else "-")
+        print(f"| {display_name(*key)} | " + " | ".join(cols) + " |")
+
+
+if __name__ == "__main__":
+    main()
