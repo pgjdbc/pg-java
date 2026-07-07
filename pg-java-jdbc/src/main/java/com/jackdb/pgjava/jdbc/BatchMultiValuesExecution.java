@@ -1,6 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
 import com.jackdb.pgjava.jdbc.batch.ValuesTemplate;
 import java.util.ArrayList;
@@ -31,20 +30,14 @@ final class BatchMultiValuesExecution {
     record Plan(List<Chunk> chunks, int totalElements, CountSemantics countSemantics) {}
 
     /**
-     * Plans a multi-values rewrite for {@code batch}, or empty to fall back to the per-element loop.
-     * Declines when the rewriter declines, the batch is empty, a tuple slot maps out of range, or one
-     * row alone would exceed the bind-parameter cap.
+     * Plans a multi-values rewrite for {@code batch} from an already-resolved {@code template} (cached
+     * per prepared statement, task 10), or empty to fall back to the per-element loop. Declines when the
+     * batch is empty, a tuple slot maps out of range, or one row alone would exceed the bind-parameter cap.
      */
-    static Optional<Plan> plan(
-            BatchValuesRewriter rewriter, String placeholderSql, int parameterCount, List<Object[]> batch) {
+    static Optional<Plan> plan(ValuesTemplate template, int parameterCount, List<Object[]> batch) {
         if (batch.isEmpty()) {
             return Optional.empty();
         }
-        Optional<ValuesTemplate> rewrite = rewriter.rewrite(placeholderSql, parameterCount);
-        if (rewrite.isEmpty()) {
-            return Optional.empty();
-        }
-        ValuesTemplate template = rewrite.get();
         int[] sources = template.tupleParameterSources();
         for (int source : sources) {
             if (source >= parameterCount) {

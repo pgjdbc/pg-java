@@ -1,7 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.TypedNull;
-import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
 import com.jackdb.pgjava.jdbc.batch.RewriteResult;
 import java.util.ArrayList;
@@ -25,21 +24,16 @@ final class BatchArrayExecution {
     record Plan(String rewrittenSql, List<Object> arrayParameters, CountSemantics countSemantics) {}
 
     /**
-     * Plans an array rewrite for {@code batch}, or empty to fall back to the per-element loop. Declines
-     * when the rewriter declines, the batch is empty, a rewrite parameter source is out of range, or any
-     * target column is entirely null across the batch -- an all-null column carries no element type, so
-     * the bound array would be untyped and {@code unnest(...)} could not resolve it.
+     * Plans an array rewrite for {@code batch} from an already-resolved {@code result} (cached per
+     * prepared statement, task 10), or empty to fall back to the per-element loop. Declines when the
+     * batch is empty, a rewrite parameter source is out of range, or any target column is entirely null
+     * across the batch -- an all-null column carries no element type, so the bound array would be untyped
+     * and {@code unnest(...)} could not resolve it.
      */
-    static Optional<Plan> plan(
-            BatchArrayRewriter rewriter, String placeholderSql, int parameterCount, List<Object[]> batch) {
+    static Optional<Plan> plan(RewriteResult result, int parameterCount, List<Object[]> batch) {
         if (batch.isEmpty()) {
             return Optional.empty();
         }
-        Optional<RewriteResult> rewrite = rewriter.rewrite(placeholderSql, parameterCount);
-        if (rewrite.isEmpty()) {
-            return Optional.empty();
-        }
-        RewriteResult result = rewrite.get();
         int[] sources = result.arrayParameterSources();
         List<Object> arrays = new ArrayList<>(sources.length);
         for (int source : sources) {

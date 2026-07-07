@@ -9,6 +9,8 @@ import com.jackdb.pgjava.core.TypedNull;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
 import com.jackdb.pgjava.jdbc.batch.CountSemantics;
+import com.jackdb.pgjava.jdbc.batch.RewriteResult;
+import com.jackdb.pgjava.jdbc.batch.ValuesTemplate;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -60,6 +62,14 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     private boolean described;
     private RowMetadata resultMetadata;
     private int[] parameterOids = new int[0];
+
+    // Batch-rewrite plans cached per statement (task 10): the placeholder SQL (SqlParser.parse of the
+    // JDBC SQL) and the array / multi-values rewrite results depend only on the fixed SQL + parameter
+    // count, so re-executing a batch on the same statement re-parses and re-plans nothing. Each Optional
+    // is computed on first use; null means "not computed yet".
+    private String placeholderSql;
+    private Optional<RewriteResult> arrayRewrite;
+    private Optional<ValuesTemplate> multiValuesRewrite;
 
     PgPreparedStatement(
             PgConnection connection,
@@ -789,11 +799,30 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         if (rewriter.isEmpty()) {
             return Optional.empty();
         }
-        // Escape-expand but keep '?' (as the constructor did), so the rewriter sees the placeholder form.
-        String placeholderSql = SqlParser.parse(jdbcSql, true, false).nativeSql();
+        Optional<RewriteResult> rewrite = arrayRewrite(rewriter.get());
+        if (rewrite.isEmpty()) {
+            return Optional.empty();
+        }
         Optional<BatchArrayExecution.Plan> plan =
-                BatchArrayExecution.plan(rewriter.get(), placeholderSql, parameterCount, parameterBatch);
+                BatchArrayExecution.plan(rewrite.get(), parameterCount, parameterBatch);
         return plan.isEmpty() ? Optional.empty() : Optional.of(executeArrayBatch(plan.get()));
+    }
+
+    /** The placeholder SQL (SqlParser output the rewriters see), parsed once and cached (task 10). */
+    private String placeholderSql() {
+        if (placeholderSql == null) {
+            // Escape-expand but keep '?' (as the constructor did), so the rewriter sees the placeholder form.
+            placeholderSql = SqlParser.parse(jdbcSql, true, false).nativeSql();
+        }
+        return placeholderSql;
+    }
+
+    /** The array rewrite for this statement's fixed SQL + parameter count, resolved once and cached. */
+    private Optional<RewriteResult> arrayRewrite(BatchArrayRewriter rewriter) {
+        if (arrayRewrite == null) {
+            arrayRewrite = rewriter.rewrite(placeholderSql(), parameterCount);
+        }
+        return arrayRewrite;
     }
 
     private long[] executeArrayBatch(BatchArrayExecution.Plan plan) throws SQLException {
@@ -834,11 +863,21 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         if (rewriter.isEmpty()) {
             return Optional.empty();
         }
-        // Escape-expand but keep '?' (as the constructor did), so the rewriter sees the placeholder form.
-        String placeholderSql = SqlParser.parse(jdbcSql, true, false).nativeSql();
+        Optional<ValuesTemplate> rewrite = multiValuesRewrite(rewriter.get());
+        if (rewrite.isEmpty()) {
+            return Optional.empty();
+        }
         Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(rewriter.get(), placeholderSql, parameterCount, parameterBatch);
+                BatchMultiValuesExecution.plan(rewrite.get(), parameterCount, parameterBatch);
         return plan.isEmpty() ? Optional.empty() : Optional.of(executeMultiValuesBatch(plan.get()));
+    }
+
+    /** The multi-values rewrite for this statement's fixed SQL + parameter count, resolved once and cached. */
+    private Optional<ValuesTemplate> multiValuesRewrite(BatchValuesRewriter rewriter) {
+        if (multiValuesRewrite == null) {
+            multiValuesRewrite = rewriter.rewrite(placeholderSql(), parameterCount);
+        }
+        return multiValuesRewrite;
     }
 
     /**

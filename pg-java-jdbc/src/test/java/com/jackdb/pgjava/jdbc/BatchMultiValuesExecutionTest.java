@@ -17,33 +17,9 @@ class BatchMultiValuesExecutionTest {
 
     private static final BatchValuesRewriter INSERT = new InsertMultiValuesRewriter();
 
-    /** A rewriter that always returns a fixed template, to drive planner edge cases directly. */
-    private static BatchValuesRewriter fixed(ValuesTemplate template) {
-        return new BatchValuesRewriter() {
-            @Override
-            public String id() {
-                return "test/fixed-values@1";
-            }
-
-            @Override
-            public Optional<ValuesTemplate> rewrite(String sql, int parameterCount) {
-                return Optional.of(template);
-            }
-        };
-    }
-
-    private static BatchValuesRewriter declining() {
-        return new BatchValuesRewriter() {
-            @Override
-            public String id() {
-                return "test/declining-values@1";
-            }
-
-            @Override
-            public Optional<ValuesTemplate> rewrite(String sql, int parameterCount) {
-                return Optional.empty();
-            }
-        };
+    /** The template {@link #INSERT} produces for {@code sql} with {@code parameterCount} placeholders. */
+    private static ValuesTemplate template(String sql, int parameterCount) {
+        return INSERT.rewrite(sql, parameterCount).orElseThrow();
     }
 
     // --- Chunk decomposition (power-of-two, capped) ----------------------------------------------
@@ -71,7 +47,7 @@ class BatchMultiValuesExecutionTest {
     void buildsOneMultiRowStatementForAPowerOfTwoBatch() {
         List<Object[]> batch = List.of(new Object[] {1, "x"}, new Object[] {2, "y"});
         Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(INSERT, "INSERT INTO t (a, b) VALUES (?, ?)", 2, batch);
+                BatchMultiValuesExecution.plan(template("INSERT INTO t (a, b) VALUES (?, ?)", 2), 2, batch);
 
         assertTrue(plan.isPresent());
         assertEquals(CountSemantics.ONE_PER_ELEMENT, plan.get().countSemantics());
@@ -87,7 +63,7 @@ class BatchMultiValuesExecutionTest {
     void splitsANonPowerOfTwoBatchIntoChunks() {
         List<Object[]> batch = List.of(new Object[] {1, "a"}, new Object[] {2, "b"}, new Object[] {3, "c"});
         Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(INSERT, "INSERT INTO t (a, b) VALUES (?, ?)", 2, batch);
+                BatchMultiValuesExecution.plan(template("INSERT INTO t (a, b) VALUES (?, ?)", 2), 2, batch);
 
         assertTrue(plan.isPresent());
         List<BatchMultiValuesExecution.Chunk> chunks = plan.get().chunks();
@@ -106,7 +82,7 @@ class BatchMultiValuesExecutionTest {
         TypedNull typedNull = new TypedNull(0);
         List<Object[]> batch = List.of(new Object[] {1, typedNull}, new Object[] {2, typedNull});
         Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(INSERT, "INSERT INTO t (a, b) VALUES (?, ?)", 2, batch);
+                BatchMultiValuesExecution.plan(template("INSERT INTO t (a, b) VALUES (?, ?)", 2), 2, batch);
 
         assertTrue(plan.isPresent());
         List<Object> params = plan.get().chunks().get(0).parameters();
@@ -117,14 +93,8 @@ class BatchMultiValuesExecutionTest {
     // --- Declines --------------------------------------------------------------------------------
 
     @Test
-    void declinesWhenTheRewriterDeclines() {
-        assertTrue(BatchMultiValuesExecution.plan(declining(), "x", 1, List.<Object[]>of(new Object[] {1}))
-                .isEmpty());
-    }
-
-    @Test
     void declinesAnEmptyBatch() {
-        assertTrue(BatchMultiValuesExecution.plan(INSERT, "INSERT INTO t (a) VALUES (?)", 1, List.of())
+        assertTrue(BatchMultiValuesExecution.plan(template("INSERT INTO t (a) VALUES (?)", 1), 1, List.of())
                 .isEmpty());
     }
 
@@ -132,7 +102,7 @@ class BatchMultiValuesExecutionTest {
     void declinesWhenATupleSourceIsOutOfRange() {
         ValuesTemplate bad =
                 new ValuesTemplate("INSERT INTO t (a) VALUES", new int[] {5}, "", CountSemantics.ONE_PER_ELEMENT);
-        assertTrue(BatchMultiValuesExecution.plan(fixed(bad), "x", 2, List.<Object[]>of(new Object[] {1, 2}))
+        assertTrue(BatchMultiValuesExecution.plan(bad, 2, List.<Object[]>of(new Object[] {1, 2}))
                 .isEmpty());
     }
 
@@ -145,7 +115,7 @@ class BatchMultiValuesExecutionTest {
         ValuesTemplate huge =
                 new ValuesTemplate("INSERT INTO t (a) VALUES", sources, "", CountSemantics.ONE_PER_ELEMENT);
         Object[] wideRow = new Object[sources.length];
-        assertTrue(BatchMultiValuesExecution.plan(fixed(huge), "x", sources.length, List.<Object[]>of(wideRow))
+        assertTrue(BatchMultiValuesExecution.plan(huge, sources.length, List.<Object[]>of(wideRow))
                 .isEmpty());
     }
 }
