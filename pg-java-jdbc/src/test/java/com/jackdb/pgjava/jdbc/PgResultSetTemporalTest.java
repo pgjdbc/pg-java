@@ -77,6 +77,23 @@ class PgResultSetTemporalTest {
     }
 
     @Test
+    void temporalGettersFallBackToTextWhenTheValueIsNotJavaTime() throws SQLException {
+        // Task 17: the (Row, col) readers reach row.getString(col) directly in the switch default,
+        // so a non-java.time natural value (here a String) still parses via the text fallback.
+        PgResultSet date = resultSet(Oids.DATE, "2021-03-14");
+        assertTrue(date.next());
+        assertEquals(Date.valueOf(LocalDate.of(2021, 3, 14)), date.getDate(1));
+
+        PgResultSet time = resultSet(Oids.TIME, "13:45:30");
+        assertTrue(time.next());
+        assertEquals(Time.valueOf(LocalTime.of(13, 45, 30)), time.getTime(1));
+
+        PgResultSet ts = resultSet(Oids.TIMESTAMP, "2026-07-02 13:45:30");
+        assertTrue(ts.next());
+        assertEquals(Timestamp.valueOf(LocalDateTime.of(2026, 7, 2, 13, 45, 30)), ts.getTimestamp(1));
+    }
+
+    @Test
     void nullTemporalReturnsNullAndSetsWasNull() throws SQLException {
         PgResultSet rs = resultSet(Oids.TIMESTAMP, null);
         assertTrue(rs.next());
