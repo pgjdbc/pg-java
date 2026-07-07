@@ -77,6 +77,16 @@ final class ScalarCodecs {
         public void encodeTextTo(PgWriteBuffer buf, Boolean value, CodecContext context) {
             buf.writeByte(value ? 't' : 'f');
         }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Boolean value, CodecContext context) {
+            buf.writeByte(value ? 1 : 0);
+        }
     }
 
     static final class Int2Codec extends AbstractCodec<Short> {
@@ -102,6 +112,16 @@ final class ScalarCodecs {
         @Override
         public void encodeTextTo(PgWriteBuffer buf, Short value, CodecContext context) {
             writeAsciiDecimal(buf, value.longValue());
+        }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Short value, CodecContext context) {
+            writeBinaryInt16(buf, value);
         }
     }
 
@@ -129,6 +149,16 @@ final class ScalarCodecs {
         public void encodeTextTo(PgWriteBuffer buf, Integer value, CodecContext context) {
             writeAsciiDecimal(buf, value.longValue());
         }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Integer value, CodecContext context) {
+            writeBinaryInt32(buf, value);
+        }
     }
 
     static final class Int8Codec extends AbstractCodec<Long> {
@@ -154,6 +184,16 @@ final class ScalarCodecs {
         @Override
         public void encodeTextTo(PgWriteBuffer buf, Long value, CodecContext context) {
             writeAsciiDecimal(buf, value);
+        }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Long value, CodecContext context) {
+            writeBinaryInt64(buf, value);
         }
     }
 
@@ -208,6 +248,16 @@ final class ScalarCodecs {
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
         }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Float value, CodecContext context) {
+            writeBinaryInt32(buf, Float.floatToIntBits(value));
+        }
     }
 
     static final class Float8Codec extends AbstractCodec<Double> {
@@ -228,6 +278,16 @@ final class ScalarCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, Double value, CodecContext context) {
+            writeBinaryInt64(buf, Double.doubleToLongBits(value));
         }
     }
 

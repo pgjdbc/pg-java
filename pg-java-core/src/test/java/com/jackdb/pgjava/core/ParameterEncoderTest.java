@@ -10,6 +10,7 @@ import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.message.BindValues;
 import java.math.BigDecimal;
@@ -48,13 +49,25 @@ class ParameterEncoderTest {
     }
 
     @Test
-    void formatCodesArrayIsSharedAcrossEncodes() {
-        // The "all text" format array is never mutated downstream, so every encode reuses one empty
-        // array rather than allocating a fresh int[0].
-        ParameterEncoder.Encoded a = encode(1);
-        ParameterEncoder.Encoded b = encode("x");
+    void allTextEncodesShareTheEmptyFormatArray() {
+        // The "all text" format array is never mutated downstream, so every text-only encode reuses one
+        // empty array rather than allocating a fresh int[0].
+        ParameterEncoder.Encoded a = encode("x");
+        ParameterEncoder.Encoded b = encode("y");
         assertSame(a.parameterFormatCodes(), b.parameterFormatCodes());
         assertSame(ParameterEncoder.EMPTY.parameterFormatCodes(), a.parameterFormatCodes());
+    }
+
+    @Test
+    void binaryPreferringParameterGetsAPerParameterFormatArray() { // task 10
+        // A stable scalar (int4) binds in binary, so the format array is per-parameter, not the shared
+        // empty "all text"; a text parameter beside it stays text.
+        ParameterEncoder.Encoded encoded = encode(42, "x");
+        assertArrayEquals(
+                new int[] {ProtocolConstants.FORMAT_BINARY, ProtocolConstants.FORMAT_TEXT},
+                encoded.parameterFormatCodes());
+        // The int4 value is now its 4 big-endian bytes, not the ASCII "42".
+        assertArrayEquals(new byte[] {0, 0, 0, 42}, encoded.values()[0]);
     }
 
     @Test

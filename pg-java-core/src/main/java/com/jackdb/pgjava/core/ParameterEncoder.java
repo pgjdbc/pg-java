@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.message.BindValues;
 import java.util.List;
@@ -53,7 +54,7 @@ final class ParameterEncoder {
      * (or {@code null} for SQL NULL) in {@code slots}. When {@code codecs[i]} is non-null the value is
      * {@code slots[i]} encoded via that codec; otherwise {@code slots[i]} is already a {@code byte[]}.
      */
-    private record Resolved(int[] typeOids, Object[] slots, Codec<Object>[] codecs) {}
+    private record Resolved(int[] typeOids, Object[] slots, Codec<Object>[] codecs, int[] parameterFormatCodes) {}
 
     @SuppressWarnings("unchecked")
     private static Resolved resolve(
@@ -81,7 +82,36 @@ final class ParameterEncoder {
                 resolveWithCodec(registry, context, parameter, i, typeOids, slots, codecs);
             }
         }
-        return new Resolved(typeOids, slots, codecs);
+        return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
+    }
+
+    /**
+     * The per-parameter format codes: binary for a codec that prefers it (a stable scalar whose OID is
+     * already declared, so binary changes only the value bytes -- task 10), else text. Stays the shared
+     * empty "all text" array when no parameter is binary, so the common case allocates nothing extra.
+     */
+    private static int[] parameterFormatCodes(Codec<Object>[] codecs, int count) {
+        boolean anyBinary = false;
+        for (int i = 0; i < count; i++) {
+            if (codecs[i] != null && codecs[i].prefersBinaryParameter()) {
+                anyBinary = true;
+                break;
+            }
+        }
+        if (!anyBinary) {
+            return NO_FORMATS;
+        }
+        int[] formats = new int[count];
+        for (int i = 0; i < count; i++) {
+            formats[i] = codecs[i] != null && codecs[i].prefersBinaryParameter()
+                    ? ProtocolConstants.FORMAT_BINARY
+                    : ProtocolConstants.FORMAT_TEXT;
+        }
+        return formats;
+    }
+
+    private static boolean isBinary(int[] formatCodes, int index) {
+        return formatCodes.length > 0 && formatCodes[index] == ProtocolConstants.FORMAT_BINARY;
     }
 
     static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
@@ -93,10 +123,15 @@ final class ParameterEncoder {
         byte[][] values = new byte[count][];
         for (int i = 0; i < count; i++) {
             Codec<Object> codec = resolved.codecs[i];
-            values[i] = codec != null ? codec.encodeText(resolved.slots[i], context) : (byte[]) resolved.slots[i];
+            if (codec == null) {
+                values[i] = (byte[]) resolved.slots[i];
+            } else if (isBinary(resolved.parameterFormatCodes, i)) {
+                values[i] = codec.encodeBinary(resolved.slots[i], context);
+            } else {
+                values[i] = codec.encodeText(resolved.slots[i], context);
+            }
         }
-        // An empty parameter-format array means "all text".
-        return new Encoded(resolved.typeOids, NO_FORMATS, values);
+        return new Encoded(resolved.typeOids, resolved.parameterFormatCodes, values);
     }
 
     static Deferred encodeDeferred(
@@ -105,8 +140,9 @@ final class ParameterEncoder {
             return DEFERRED_EMPTY;
         }
         Resolved resolved = resolve(parameters, registry, context, stringType);
-        BindValues values = new WriteThroughValues(resolved.slots, resolved.codecs, context);
-        return new Deferred(resolved.typeOids, NO_FORMATS, values);
+        BindValues values =
+                new WriteThroughValues(resolved.slots, resolved.codecs, resolved.parameterFormatCodes, context);
+        return new Deferred(resolved.typeOids, resolved.parameterFormatCodes, values);
     }
 
     /**
@@ -114,7 +150,7 @@ final class ParameterEncoder {
      * {@code Bind} is serialized: reserve the 4-byte length, write the value, then back-fill the length.
      * Resolution (and any resolution error) already happened eagerly, so this only formats.
      */
-    private record WriteThroughValues(Object[] slots, Codec<Object>[] codecs, CodecContext context)
+    private record WriteThroughValues(Object[] slots, Codec<Object>[] codecs, int[] formatCodes, CodecContext context)
             implements BindValues {
         @Override
         public int count() {
@@ -126,7 +162,11 @@ final class ParameterEncoder {
             Codec<Object> codec = codecs[index];
             if (codec != null) {
                 int lengthSlot = buf.reserveInt();
-                codec.encodeTextTo(buf, slots[index], context);
+                if (isBinary(formatCodes, index)) {
+                    codec.encodeBinaryTo(buf, slots[index], context);
+                } else {
+                    codec.encodeTextTo(buf, slots[index], context);
+                }
                 buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
                 return;
             }

@@ -143,6 +143,22 @@ public abstract class AbstractCodec<T> implements Codec<T> {
     private static final byte[] MIN_LONG_DIGITS =
             "-9223372036854775808".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
+    /** Writes a big-endian 16-bit value (binary int2 parameter, task 10). */
+    protected static void writeBinaryInt16(PgWriteBuffer buf, short value) {
+        buf.writeShort(value);
+    }
+
+    /** Writes a big-endian 32-bit value (binary int4 parameter, task 10). */
+    protected static void writeBinaryInt32(PgWriteBuffer buf, int value) {
+        buf.writeInt(value);
+    }
+
+    /** Writes a big-endian 64-bit value (binary int8 parameter, task 10). */
+    protected static void writeBinaryInt64(PgWriteBuffer buf, long value) {
+        buf.writeInt((int) (value >>> 32));
+        buf.writeInt((int) value);
+    }
+
     /** Rejects a binary value whose length does not match the fixed-width type's size. */
     protected static void requireBinaryLength(ByteSlice value, int expected) {
         if (value.length() != expected) {

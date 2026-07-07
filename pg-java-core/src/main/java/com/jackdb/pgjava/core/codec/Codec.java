@@ -55,6 +55,32 @@ public interface Codec<T> {
         buf.writeBytes(encodeText(value, context));
     }
 
+    /**
+     * Whether this codec's values should be bound in binary format (task 10). Only stable, fixed-width
+     * scalars whose binary send form is unambiguous return true; the parameter's declared type OID is
+     * the same as for the text path, so binary changes only the value bytes, never the resolved type.
+     * When true, {@link #encodeBinaryTo} must be implemented.
+     */
+    default boolean prefersBinaryParameter() {
+        return false;
+    }
+
+    /**
+     * Encodes a non-null value's binary-format wire bytes straight into {@code buf}. Only meaningful
+     * when {@link #prefersBinaryParameter()} is true; the default throws.
+     */
+    default void encodeBinaryTo(PgWriteBuffer buf, T value, CodecContext context) {
+        throw new UnsupportedOperationException(
+                "binary parameter encoding for " + javaType().getSimpleName() + " is not supported");
+    }
+
+    /** Encodes a non-null value to a fresh binary-format {@code byte[]} (via {@link #encodeBinaryTo}). */
+    default byte[] encodeBinary(T value, CodecContext context) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        encodeBinaryTo(buf, value, context);
+        return buf.toByteArray();
+    }
+
     /** The wire format the driver prefers for this type when it controls the choice. */
     default int preferredFormat() {
         return ProtocolConstants.FORMAT_TEXT;
