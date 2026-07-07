@@ -139,6 +139,24 @@ public final class PgReadBuffer {
         return out;
     }
 
+    /**
+     * If the next NUL-terminated C string equals {@code expected} exactly (comparing raw bytes,
+     * excluding the NUL), consumes it (including the NUL) and returns {@code true}; otherwise
+     * leaves the cursor unchanged and returns {@code false}. Lets hot decoders match common fixed
+     * tags against interned instances without allocating a {@code String} (task 9).
+     */
+    public boolean consumeCStringIfEquals(byte[] expected) {
+        int end = position + expected.length;
+        if (end >= limit || array[end] != 0) {
+            return false;
+        }
+        if (!Arrays.equals(array, position, end, expected, 0, expected.length)) {
+            return false;
+        }
+        position = end + 1;
+        return true;
+    }
+
     /** Reads a NUL-terminated C string, decoded as UTF-8. */
     public String readCString() {
         int nul = indexOfNul();

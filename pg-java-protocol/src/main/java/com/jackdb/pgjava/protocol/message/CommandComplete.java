@@ -1,6 +1,8 @@
 package com.jackdb.pgjava.protocol.message;
 
 import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -14,6 +16,17 @@ import java.util.Map;
  */
 public final class CommandComplete implements BackendMessage {
 
+    // The overwhelmingly common single-statement completions have a fixed tag, so intern one
+    // CommandComplete per tag and match the wire bytes against them before decoding a String. On a
+    // hit decode allocates nothing (no tag String, no record, no Parsed); the fallback below keeps
+    // the full string parser for every other tag (task 9). INSERT always carries the oid field, so a
+    // single-row insert is "INSERT 0 1", not "INSERT 1".
+    private static final String[] COMMON_TAGS = {
+        "SELECT 1", "SELECT 0", "INSERT 0 1", "UPDATE 1", "DELETE 1", "BEGIN", "COMMIT", "ROLLBACK",
+    };
+    private static final byte[][] COMMON_TAG_BYTES = commonTagBytes();
+    private static final List<CommandComplete> COMMON = commonInstancesList();
+
     private final String tag;
     // The tag is split once here (it is per-query, not per-row) and reused by every accessor, so a
     // write/batch path reading several fields does not re-split the command tag each call (N5.7 P11).
@@ -25,7 +38,35 @@ public final class CommandComplete implements BackendMessage {
     }
 
     public static CommandComplete decode(PgReadBuffer payload) {
+        // The interned tags are ASCII, so a byte-exact match against the wire bytes is a safe
+        // equality test; only fall back to allocating a String when none match.
+        for (int i = 0; i < COMMON_TAG_BYTES.length; i++) {
+            if (payload.consumeCStringIfEquals(COMMON_TAG_BYTES[i])) {
+                return COMMON.get(i);
+            }
+        }
         return new CommandComplete(payload.readCString());
+    }
+
+    /** The interned {@link CommandComplete} instances for the common fixed tags. */
+    public static List<CommandComplete> commonInstances() {
+        return COMMON;
+    }
+
+    private static byte[][] commonTagBytes() {
+        byte[][] bytes = new byte[COMMON_TAGS.length][];
+        for (int i = 0; i < COMMON_TAGS.length; i++) {
+            bytes[i] = COMMON_TAGS[i].getBytes(StandardCharsets.UTF_8);
+        }
+        return bytes;
+    }
+
+    private static List<CommandComplete> commonInstancesList() {
+        CommandComplete[] instances = new CommandComplete[COMMON_TAGS.length];
+        for (int i = 0; i < COMMON_TAGS.length; i++) {
+            instances[i] = new CommandComplete(COMMON_TAGS[i]);
+        }
+        return List.of(instances);
     }
 
     /** The raw command tag (for example {@code "INSERT 0 3"}, {@code "CREATE TABLE"}). */

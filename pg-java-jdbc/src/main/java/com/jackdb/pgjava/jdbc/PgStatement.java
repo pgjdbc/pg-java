@@ -146,7 +146,7 @@ public class PgStatement implements Statement {
             return true;
         }
         ResultSummary summary = stream.summary();
-        updateCount = summary != null ? summary.affectedRows().orElse(0L) : 0L;
+        updateCount = summary != null ? summary.affectedRowsOrElse(0L) : 0L;
         stream.close();
         currentResultSet = null;
         return false;
@@ -166,7 +166,7 @@ public class PgStatement implements Statement {
             rows.add(values);
         }
         ResultSummary summary = stream.summary();
-        updateCount = summary != null ? summary.affectedRows().orElse(rows.size()) : rows.size();
+        updateCount = summary != null ? summary.affectedRowsOrElse(rows.size()) : rows.size();
         stream.close();
         currentResultSet = null;
         return new PgResultSet(this, new MaterializedResultStream(metadata, rows));
