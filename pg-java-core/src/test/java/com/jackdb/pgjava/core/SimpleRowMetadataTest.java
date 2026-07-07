@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.protocol.Oids;
@@ -84,6 +85,36 @@ class SimpleRowMetadataTest {
     @Test
     void indexOfOnEmptyMetadataReportsNotFound() {
         assertEquals(-1, SimpleRowMetadata.EMPTY.indexOf("anything"));
+    }
+
+    @Test
+    void directAccessorsReadFormatAndTypeOidFromTheArrays() {
+        // Task 15: the hot row path reads format/type OID without materializing a ColumnMetadata.
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("id", 0, 0, Oids.INT4, 4, -1, ProtocolConstants.FORMAT_BINARY),
+                new FieldDescription("label", 0, 0, Oids.TEXT, -1, -1, ProtocolConstants.FORMAT_TEXT)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        assertEquals(ProtocolConstants.FORMAT_BINARY, metadata.columnFormat(1));
+        assertEquals(Oids.INT4, metadata.columnTypeOid(1));
+        assertEquals(ProtocolConstants.FORMAT_TEXT, metadata.columnFormat(2));
+        assertEquals(Oids.TEXT, metadata.columnTypeOid(2));
+    }
+
+    @Test
+    void columnsAreMaterializedLazilyAndCached() {
+        // Task 15: the ColumnMetadata list is built only when columns() is asked for, then reused.
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("a", 0, 0, Oids.INT4, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("b", 0, 0, Oids.TEXT, -1, -1, ProtocolConstants.FORMAT_TEXT)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        List<ColumnMetadata> first = metadata.columns();
+        assertSame(first, metadata.columns(), "columns() is cached after first materialization");
+        assertSame(first.get(0), metadata.column(1), "column() reads the same cached objects");
+        assertEquals(Oids.INT4, metadata.column(1).typeOid());
     }
 
     @Test
