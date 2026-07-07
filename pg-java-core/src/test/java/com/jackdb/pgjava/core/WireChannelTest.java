@@ -37,6 +37,23 @@ class WireChannelTest {
     }
 
     @Test
+    void fixedAritySendOverloadsMatchVarargsBytes() {
+        // The 3- and 4-arg overloads avoid allocating a varargs array on the execute hot path; they
+        // must still produce byte-for-byte the same frames as the varargs send.
+        ScriptedTransport transport = new ScriptedTransport();
+        WireChannel channel = new WireChannel(transport, SizeLimits.defaults());
+
+        channel.send(Sync.instance(), Flush.instance(), Sync.instance());
+        assertArrayEquals(encoded(Sync.instance(), Flush.instance(), Sync.instance()), transport.writtenBytes());
+
+        transport.clearWritten();
+        channel.send(Sync.instance(), Flush.instance(), Sync.instance(), Flush.instance());
+        assertArrayEquals(
+                encoded(Sync.instance(), Flush.instance(), Sync.instance(), Flush.instance()),
+                transport.writtenBytes());
+    }
+
+    @Test
     void reusedEncoderDoesNotLeakBytesAcrossSends() {
         ScriptedTransport transport = new ScriptedTransport();
         WireChannel channel = new WireChannel(transport, SizeLimits.defaults());

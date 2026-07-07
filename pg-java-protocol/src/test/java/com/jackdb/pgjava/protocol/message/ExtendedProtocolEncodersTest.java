@@ -3,6 +3,8 @@ package com.jackdb.pgjava.protocol.message;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.jackdb.pgjava.protocol.MessageType;
 import com.jackdb.pgjava.protocol.Oids;
@@ -80,6 +82,26 @@ class ExtendedProtocolEncodersTest {
         PgReadBuffer unlimited = readTyped(Execute.unlimited("").toByteArray()).payloadReader();
         assertEquals("", unlimited.readCString());
         assertEquals(0, unlimited.readInt());
+    }
+
+    @Test
+    void unnamedPortalFactoriesReturnCachedSingletons() {
+        // The empty-name (unnamed-portal) case is the hot path and must reuse the cached record;
+        // non-empty names still allocate a fresh, equal record.
+        assertSame(Describe.UNNAMED_PORTAL, Describe.portal(""));
+        assertNotSame(Describe.UNNAMED_PORTAL, Describe.portal("p"));
+        assertEquals(new Describe(StatementOrPortal.PORTAL, "p"), Describe.portal("p"));
+
+        assertSame(Execute.UNNAMED_UNLIMITED, Execute.unlimited(""));
+        assertNotSame(Execute.UNNAMED_UNLIMITED, Execute.unlimited("p"));
+        assertEquals(new Execute("p", 0), Execute.unlimited("p"));
+    }
+
+    @Test
+    void cachedSingletonsEncodeLikeTheirRecords() {
+        assertArrayEquals(
+                new Describe(StatementOrPortal.PORTAL, "").toByteArray(), Describe.UNNAMED_PORTAL.toByteArray());
+        assertArrayEquals(new Execute("", 0).toByteArray(), Execute.UNNAMED_UNLIMITED.toByteArray());
     }
 
     @Test
