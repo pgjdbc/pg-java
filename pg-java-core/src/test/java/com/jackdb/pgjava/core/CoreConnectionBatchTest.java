@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
@@ -123,6 +124,23 @@ class CoreConnectionBatchTest {
         assertArrayEquals(new long[] {1, 1, 1}, counts);
         assertEquals(1, script.parses, "parsed once, reused across windows");
         assertEquals(2, script.syncs, "3 items in windows of 2 = 2 round trips");
+    }
+
+    @Test
+    void byteBudgetSplitsWindowsEvenWithAHugeWindowCount() {
+        // Task 10: the write-through windowing closes a window when the outbound buffer reaches the
+        // byte budget (8 MB), not only on the item count. Three ~5 MB values push the buffer past the
+        // budget after the second item, so the batch splits into more than one window despite window=1000.
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        String big = "x".repeat(5 * 1024 * 1024);
+        List<List<?>> sets = List.of(List.of(big), List.of(big), List.of(big));
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets, 1000);
+
+        assertArrayEquals(new long[] {1, 1, 1}, counts);
+        assertEquals(1, script.parses, "parsed once, reused across windows");
+        assertTrue(script.syncs >= 2, "the byte budget must split the batch despite the large window count");
     }
 
     @Test
