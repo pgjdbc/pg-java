@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.FieldDescription;
 import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.HashMap;
@@ -40,6 +41,34 @@ final class SimpleRowMetadata implements RowMetadata {
                     field.tableOid(),
                     field.columnAttributeNumber(),
                     field.formatCode());
+        }
+        return new SimpleRowMetadata(List.of(columns));
+    }
+
+    /**
+     * A copy of {@code base} with each column's wire format replaced by {@code resultFormatCodes} (the
+     * formats this statement's {@code Bind} actually requests). The named prepared path skips the
+     * portal {@code Describe} (task 1), so it seeds the execute-time metadata from the prepare-time
+     * statement Describe -- which always reports text -- adjusted to the Bind's chosen formats so
+     * binary columns decode correctly. An empty {@code resultFormatCodes} (the compact all-text case)
+     * leaves every column text.
+     */
+    static RowMetadata withResultFormats(RowMetadata base, int[] resultFormatCodes) {
+        int count = base.columnCount();
+        if (count == 0) {
+            return EMPTY;
+        }
+        ColumnMetadata[] columns = new ColumnMetadata[count];
+        for (int i = 0; i < count; i++) {
+            ColumnMetadata column = base.column(i + 1);
+            int format = resultFormatCodes.length == 0 ? ProtocolConstants.FORMAT_TEXT : resultFormatCodes[i];
+            columns[i] = new SimpleColumnMetadata(
+                    column.name(),
+                    column.typeOid(),
+                    column.typeModifier(),
+                    column.tableOid(),
+                    column.columnAttributeNumber(),
+                    format);
         }
         return new SimpleRowMetadata(List.of(columns));
     }

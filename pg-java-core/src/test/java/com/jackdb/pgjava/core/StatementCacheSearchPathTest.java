@@ -50,13 +50,18 @@ class StatementCacheSearchPathTest {
                                 BackendWire.rowDescription("c"),
                                 BackendWire.readyForQuery('I'));
                     } else if (sawBind) {
-                        // bind/execute; the unnamed path also parses in the same batch
+                        // bind/execute. The unnamed path parses and describes the portal in the same
+                        // batch, so it gets a ParseComplete and a RowDescription; the named prepared
+                        // path skips the portal Describe (task 1), so no RowDescription arrives.
                         if (sawParse) {
-                            server.send(BackendWire.parseComplete());
+                            server.send(
+                                    BackendWire.parseComplete(),
+                                    BackendWire.bindComplete(),
+                                    BackendWire.rowDescription("c"));
+                        } else {
+                            server.send(BackendWire.bindComplete());
                         }
                         server.send(
-                                BackendWire.bindComplete(),
-                                BackendWire.rowDescription("c"),
                                 BackendWire.dataRow("1"),
                                 BackendWire.commandComplete("SELECT 1"),
                                 BackendWire.readyForQuery('I'));

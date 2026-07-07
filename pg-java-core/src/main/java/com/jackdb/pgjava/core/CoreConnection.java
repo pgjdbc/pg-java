@@ -434,13 +434,16 @@ public final class CoreConnection implements PgConnection {
                 "", statement.name(), encoded.parameterFormatCodes(), encoded.values(), statement.resultFormatCodes());
         Runnable disarm = armQueryTimeout();
         try {
+            // The statement was already described at prepare time, so skip the portal Describe and send
+            // only Bind + Execute + Sync (task 1). The server no longer replies with a RowDescription;
+            // the stream is seeded with the statement's execute-time metadata instead.
             if (fetchSize > 0) {
-                channel.send(bind, Describe.UNNAMED_PORTAL, new Execute("", fetchSize), Flush.instance());
+                channel.send(bind, new Execute("", fetchSize), Flush.instance());
             } else {
-                channel.send(bind, Describe.UNNAMED_PORTAL, Execute.UNNAMED_UNLIMITED, Sync.instance());
+                channel.send(bind, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
             busy = true;
-            return new ExtendedQueryResultStream(this, fetchSize, disarm);
+            return new ExtendedQueryResultStream(this, fetchSize, disarm, statement.executeMetadata());
         } catch (RuntimeException e) {
             busy = false;
             if (disarm != null) {

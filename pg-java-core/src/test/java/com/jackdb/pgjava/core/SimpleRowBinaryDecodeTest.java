@@ -40,7 +40,11 @@ class SimpleRowBinaryDecodeTest {
         return new CoreConnection(channel, config(), startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
     }
 
-    /** Replies to prepare()'s Sync (int4, text describe), then to executePrepared()'s Sync with binary rows. */
+    /**
+     * Replies to prepare()'s Sync (int4, text describe), then to executePrepared()'s Sync with binary
+     * rows. The named execute skips the portal Describe (task 1), so no RowDescription is sent; the
+     * client decodes using the format vector cached at prepare time (binary for int4).
+     */
     private static MockServer binaryInt4Server(byte[] binaryValue) {
         AtomicInteger syncs = new AtomicInteger();
         return new MockServer().onMessage((s, f) -> {
@@ -56,7 +60,6 @@ class SimpleRowBinaryDecodeTest {
             } else {
                 s.send(
                         BackendWire.bindComplete(),
-                        BackendWire.rowDescription1("n", Oids.INT4, ProtocolConstants.FORMAT_BINARY),
                         BackendWire.dataRowBinary(binaryValue),
                         BackendWire.commandComplete("SELECT 1"),
                         BackendWire.readyForQuery('I'));
@@ -64,8 +67,13 @@ class SimpleRowBinaryDecodeTest {
         });
     }
 
-    /** Prepares a single column of the given OID (text describe), then serves one scripted row. */
-    private static MockServer columnServer(int typeOid, int rowFormat, byte[] dataRow) {
+    /**
+     * Prepares a single column of the given OID (text describe), then serves one scripted row on the
+     * named execute. No portal Describe is sent on the execute (task 1), so {@code dataRow} must be in
+     * the format the column's codec prefers (binary for stable scalars, text otherwise), which is what
+     * the client decodes with.
+     */
+    private static MockServer columnServer(int typeOid, byte[] dataRow) {
         AtomicInteger syncs = new AtomicInteger();
         return new MockServer().onMessage((s, f) -> {
             if (f.type() != MessageType.Frontend.SYNC) {
@@ -80,7 +88,6 @@ class SimpleRowBinaryDecodeTest {
             } else {
                 s.send(
                         BackendWire.bindComplete(),
-                        BackendWire.rowDescription1("c", typeOid, rowFormat),
                         dataRow,
                         BackendWire.commandComplete("SELECT 1"),
                         BackendWire.readyForQuery('I'));
@@ -88,10 +95,45 @@ class SimpleRowBinaryDecodeTest {
         });
     }
 
+    /**
+     * The unnamed fast path (single Sync): Parse + Bind + portal Describe + Execute in one batch, so a
+     * RowDescription in {@code rowFormat} does arrive and drives decoding. Used to reach the text
+     * decode path for a stable scalar (whose named-path Bind would otherwise request binary).
+     */
+    private static MockServer unnamedColumnServer(int typeOid, int rowFormat, byte[] dataRow) {
+        return new MockServer().onMessage((s, f) -> {
+            if (f.type() != MessageType.Frontend.SYNC) {
+                return;
+            }
+            s.send(
+                    BackendWire.parseComplete(),
+                    BackendWire.bindComplete(),
+                    BackendWire.rowDescription1("c", typeOid, rowFormat),
+                    dataRow,
+                    BackendWire.commandComplete("SELECT 1"),
+                    BackendWire.readyForQuery('I'));
+        });
+    }
+
+    /** Connects with the prepared-statement cache disabled, so every execute uses the unnamed path. */
+    private static CoreConnection connectUnnamed(MockServer server) {
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .preparedStatementCacheQueries(0)
+                .build();
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
+        StartupResult startup = new StartupOrchestrator(
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
+        return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
+    }
+
     @Test
     void getByTypeUsesColumnOidNotRequestedType() { // analysis-004 F14(d)
-        MockServer server =
-                columnServer(Oids.TEXT_ARRAY, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("{a,b,c}"));
+        MockServer server = columnServer(Oids.TEXT_ARRAY, BackendWire.dataRow("{a,b,c}"));
         try (CoreConnection conn = connect(server)) {
             CorePreparedStatement ps = conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
@@ -104,10 +146,8 @@ class SimpleRowBinaryDecodeTest {
 
     @Test
     void getStringOnBinaryByteaReturnsHexLiteral() { // analysis-004 F14(e)
-        MockServer server =
-                columnServer(Oids.BYTEA, ProtocolConstants.FORMAT_BINARY, BackendWire.dataRowBinary(new byte[] {
-                    (byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF
-                }));
+        MockServer server = columnServer(
+                Oids.BYTEA, BackendWire.dataRowBinary(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}));
         try (CoreConnection conn = connect(server)) {
             CorePreparedStatement ps = conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
@@ -119,7 +159,7 @@ class SimpleRowBinaryDecodeTest {
 
     @Test
     void cachesBinaryResultFormatVectorAtPrepare() { // task 7
-        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("42"));
+        MockServer server = columnServer(Oids.INT4, BackendWire.dataRow("42"));
         try (CoreConnection conn = connect(server)) {
             CorePreparedStatement ps = conn.prepare("select 1");
             // The vector is computed once at prepare from the described int4 column, which uses binary.
@@ -131,7 +171,7 @@ class SimpleRowBinaryDecodeTest {
 
     @Test
     void cachesCompactAllTextVectorForTextColumn() { // task 7
-        MockServer server = columnServer(Oids.TEXT, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("x"));
+        MockServer server = columnServer(Oids.TEXT, BackendWire.dataRow("x"));
         try (CoreConnection conn = connect(server)) {
             CorePreparedStatement ps = conn.prepare("select 1");
             // A text column needs no binary, so the result-format array stays empty ("all text").
@@ -167,10 +207,12 @@ class SimpleRowBinaryDecodeTest {
             new Case("-2147483648", Integer.MIN_VALUE),
             new Case("0", 0)
         }) {
-            MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow(c.wire()));
-            try (CoreConnection conn = connect(server)) {
-                CorePreparedStatement ps = conn.prepare("select 1");
-                try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+            // Text int4 is only reachable on the unnamed path: the named path would request binary for
+            // an int4 column, so the text decode path is exercised through the unnamed fast path here.
+            MockServer server =
+                    unnamedColumnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow(c.wire()));
+            try (CoreConnection conn = connectUnnamed(server)) {
+                try (PgResultStream rs = conn.execute("select 1", List.of())) {
                     assertTrue(rs.next());
                     Row row = rs.currentRow();
                     assertEquals(c.expected(), row.getInt(1), c.wire());
@@ -182,10 +224,10 @@ class SimpleRowBinaryDecodeTest {
 
     @Test
     void textIntOverflowThrowsPgExceptionWithColumnMessage() { // misc-improvements Finding 3
-        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("99999999999"));
-        try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
-            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+        MockServer server =
+                unnamedColumnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("99999999999"));
+        try (CoreConnection conn = connectUnnamed(server)) {
+            try (PgResultStream rs = conn.execute("select 1", List.of())) {
                 assertTrue(rs.next());
                 Row row = rs.currentRow();
                 PgException e = assertThrows(PgException.class, () -> row.getInt(1));
@@ -198,10 +240,10 @@ class SimpleRowBinaryDecodeTest {
 
     @Test
     void textNullIntColumnReturnsNull() { // misc-improvements Finding 3
-        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow((String) null));
-        try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
-            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+        MockServer server =
+                unnamedColumnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow((String) null));
+        try (CoreConnection conn = connectUnnamed(server)) {
+            try (PgResultStream rs = conn.execute("select 1", List.of())) {
                 assertTrue(rs.next());
                 Row row = rs.currentRow();
                 assertNull(row.getInt(1));

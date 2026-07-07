@@ -17,6 +17,7 @@ public final class CorePreparedStatement implements AutoCloseable {
     private final String sql;
     private final int[] parameterTypeOids;
     private final RowMetadata resultMetadata;
+    private final RowMetadata executeMetadata;
     private final int[] resultFormatCodes;
     private boolean closed;
 
@@ -33,6 +34,10 @@ public final class CorePreparedStatement implements AutoCloseable {
         this.parameterTypeOids = parameterTypeOids;
         this.resultMetadata = resultMetadata;
         this.resultFormatCodes = resultFormatCodes;
+        // The execute path skips the portal Describe (task 1), so precompute the metadata a Bind with
+        // these result formats would yield: the prepare-time (statement Describe) columns adjusted to
+        // the formats actually requested, so binary columns decode correctly without a RowDescription.
+        this.executeMetadata = SimpleRowMetadata.withResultFormats(resultMetadata, resultFormatCodes);
     }
 
     /** The SQL text this statement was prepared from. */
@@ -48,6 +53,15 @@ public final class CorePreparedStatement implements AutoCloseable {
     /** The result column metadata (ResultSetMetaData), available before execution. */
     public RowMetadata resultMetadata() {
         return resultMetadata;
+    }
+
+    /**
+     * The metadata to seed an execute with when the portal {@code Describe} is skipped (task 1):
+     * {@link #resultMetadata()} adjusted to the result formats this statement's {@code Bind} requests.
+     * Returned by reference for the hot path; it is immutable and never mutated.
+     */
+    RowMetadata executeMetadata() {
+        return executeMetadata;
     }
 
     /**
