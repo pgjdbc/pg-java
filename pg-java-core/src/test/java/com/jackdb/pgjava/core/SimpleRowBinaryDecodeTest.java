@@ -1,7 +1,9 @@
 package com.jackdb.pgjava.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -112,6 +114,28 @@ class SimpleRowBinaryDecodeTest {
                 assertTrue(rs.next());
                 assertEquals("\\xdeadbeef", rs.currentRow().getString(1));
             }
+        }
+    }
+
+    @Test
+    void cachesBinaryResultFormatVectorAtPrepare() { // task 7
+        MockServer server = columnServer(Oids.INT4, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("42"));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            // The vector is computed once at prepare from the described int4 column, which uses binary.
+            assertArrayEquals(new int[] {ProtocolConstants.FORMAT_BINARY}, ps.resultFormatCodes());
+            // Cached by reference, so every execute reuses the same array.
+            assertSame(ps.resultFormatCodes(), ps.resultFormatCodes());
+        }
+    }
+
+    @Test
+    void cachesCompactAllTextVectorForTextColumn() { // task 7
+        MockServer server = columnServer(Oids.TEXT, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("x"));
+        try (CoreConnection conn = connect(server)) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            // A text column needs no binary, so the result-format array stays empty ("all text").
+            assertEquals(0, ps.resultFormatCodes().length);
         }
     }
 
