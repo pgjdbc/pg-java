@@ -13,7 +13,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | # | Task | Complexity | Impact | Status / wave |
 | ---: | --- | ---: | --- | --- |
 | 5 | Message singletons, fixed-arity send | Low | Medium | **DONE** |
-| 6a/6b | `Encoded.EMPTY`, shared `int[0]`, `Object[]` overloads | Low | Medium | **DONE** (6c deferred to task 10 wave) |
+| 6a/6b | `Encoded.EMPTY`, shared `int[0]`, `Object[]` overloads | Low | Medium | **DONE** |
 | 7 | Cache result-format vector per prepared statement | Low | Low-Med | **DONE** |
 | 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | **DONE** |
 | 12 | Micro-fixes bundle | Low | Low | **DONE** |
@@ -26,7 +26,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 3 | Reusable `DataRow` arrays | Medium | Med-High (rows) | Wave 4 |
 | 8 | Pool per-connection stream/row objects | Medium | Medium | Wave 4 |
 | 15 | Flatten `SimpleRowMetadata` to arrays | Medium | Medium | Wave 4 |
-| 6c | Write-through codec API (direct-to-buffer params) | Large | High | Wave 5 |
+| 6c | Write-through codec API (direct-to-buffer params) | Large | High | **DONE** |
 | 10 | Stream batch Binds; cached rewrite templates | High | Med-High (batch) | Wave 5 |
 | 16 | COPY: slice writes, direct COPY OUT streaming | S/M | Low/Med | Wave 6 |
 | 4 | Outbound string-encoding caches (SQL bytes, parser LRU) | Low-Med | Medium | Opportunistic |
@@ -48,8 +48,8 @@ Rows are already transient (ADR-0005: valid only until the next `next()`), yet e
 **5. Eliminate frontend message-record + varargs churn per execute. (Medium impact; Low complexity) -- DONE**
 Cached `Describe.UNNAMED_PORTAL` / `Execute.UNNAMED_UNLIMITED` singletons (factories return them for the empty-name case) and added fixed-arity `send`/`append` overloads to `WireChannel` so the Bind/Describe/Execute/Sync sequence encodes without a varargs array. Cached statement-name bytes and the `writeCString("")` special case landed here too. The "encode Bind directly into the FrameWriter" piece was deliberately left for the 6c/10 wave. Follow-up when task 1 lands: cache the bounded-fetch `Execute("", fetchSize)` instance in the result stream rather than allocating one per `PortalSuspended` resumption.
 
-**6. Trim `ParameterEncoder` and JDBC parameter plumbing. (Medium impact; Low complexity) -- 6a/6b DONE; 6c deferred to task 10 wave**
-(a) DONE: shared empty format-code constant; `Encoded.EMPTY` for zero-parameter executes. (b) DONE: `Object[]`-taking core overloads replacing `boundParameters()`'s `new ArrayList<>(Arrays.asList(parameters))` (array not mutated during the synchronous `send`; parameter-missing validation stays in the JDBC layer). (c) Deferred: `Codec.encodeTextTo(PgWriteBuffer)` write-through API so values go straight into the wire buffer, removing the per-parameter `byte[]` and the `byte[][]` holder -- the batch/insert win; see tasks 10 and the binary-parameter option there. (d) Remaining here: the batch plumbing still wraps each set (`List<List<?>>`, `Arrays.asList` per set in `addBatch`/`executeBatch`) -- switch to `List<Object[]>` / `Object[][]` end to end; the per-set `Arrays.copyOf` snapshot is required for correctness, the list wrappers are not.
+**6. Trim `ParameterEncoder` and JDBC parameter plumbing. (Medium impact; Low complexity) -- 6a/6b/6c DONE; 6d open**
+(a) DONE: shared empty format-code constant; `Encoded.EMPTY` for zero-parameter executes. (b) DONE: `Object[]`-taking core overloads replacing `boundParameters()`'s `new ArrayList<>(Arrays.asList(parameters))` (array not mutated during the synchronous `send`; parameter-missing validation stays in the JDBC layer). (c) DONE: `Codec.encodeTextTo(PgWriteBuffer)` write-through API (the integer family and bool override it to write ASCII digits directly; everything else keeps the default `writeBytes(encodeText(...))`). `Bind` holds a `BindValues` that writes each value into the wire buffer; `ParameterEncoder.encodeDeferred` keeps the resolved codec + raw value and the single-execute paths encode straight into the buffer at `Bind` time, so a steady execute allocates no per-parameter `byte[]` for codec-encoded values (nor the `byte[][]` holder). The batch path keeps the eager `byte[][]` (it needs the sizes for windowing) via the `BindValues.ofByteArrays` adapter. Binary parameter encoding is still deferred to task 10. (d) Remaining here: the batch plumbing still wraps each set (`List<List<?>>`, `Arrays.asList` per set in `addBatch`/`executeBatch`) -- switch to `List<Object[]>` / `Object[][]` end to end; the per-set `Arrays.copyOf` snapshot is required for correctness, the list wrappers are not.
 
 **7. Cache the result-format vector per prepared statement. (Low-Medium impact; Low complexity) -- DONE**
 `executePreparedInternal` recomputed `columnTypeOids(statement.resultMetadata())` (fresh `int[]`) and `resultFormatPolicy.forColumns(...)` (another `int[]` + registry lookups) on every execute, though both are pure functions of the statement's metadata and the fixed registry. Computed once when the `CorePreparedStatement` is created and stored as `resultFormatCodes`; `executePreparedInternal` now reads the cached array when building the `Bind`. The format-adjusted metadata variant stays with task 1.
@@ -88,7 +88,7 @@ The temporal getters no longer build a capturing `() -> row.getString(col)` supp
 
 ## Sequencing (updated)
 
-**Done:** 5, 6a/6b, 7, 9, 12, 13(a), 1, 11, 14, 17. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, the per-row/per-execute micro-allocations, the transient row on command-only results, the per-execute `RowDescription` on named prepared statements, and the wrapper boxing + binary stringify-reparse on the value-getter surface; re-baseline the bench so wave 4's estimates are honest.)
+**Done:** 5, 6a/6b, 7, 9, 12, 13(a), 1, 11, 14, 17, 6c. (Waves 1-3 complete; wave 5's 6c landed ahead of wave 4. Covers the frontend-record + parameter-glue buckets, the per-execute result-format vector, the command-tail small objects, the per-row/per-execute micro-allocations, the transient row on command-only results, the per-execute `RowDescription` on named prepared statements, the wrapper boxing + binary stringify-reparse on the value-getter surface, and the per-parameter `byte[]`/`byte[][]` on the single-execute bind path; re-baseline the bench before wave 4.)
 
 **Wave 1 -- finish the quick fixed-overhead wins: COMPLETE (9, 12, 13(a)).** Each was a small, low-risk diff. `update` is the canary for this wave and the next.
 
@@ -98,7 +98,7 @@ The temporal getters no longer build a capturing `() -> row.getString(col)` supp
 
 **Wave 4 -- flyweight decode path:** 2, 3, 8, 15, one at a time with the allocation benchmarks re-run per step (they share the transient-lifetime contract). This is where select-rows closes.
 
-**Wave 5 -- parameters and batch:** 6c then 10 (6c gates the biggest part of 10, including binary parameters and the incremental windowing). Plus 6(d)'s batch plumbing and the cached rewrite templates.
+**Wave 5 -- parameters and batch:** 6c DONE (the write-through codec API + single-execute Bind path; validated against a real server). Next: 10 (stream batch Binds, binary parameters, incremental windowing -- 6c gates its biggest part) plus 6(d)'s batch plumbing and the cached rewrite templates.
 
 **Wave 6 -- polish:** 16 (COPY), 4 (outbound string caches -- can also be slotted opportunistically anytime).
 
