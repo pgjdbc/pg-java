@@ -6,7 +6,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 - **~300-400 B: per-message `Frame` + `PgReadBuffer` records.** Every backend message (5+ per query, 1-2 per row) allocates both. -> task 2
 - **~70 B/row: `DataRow` record + two `int[]`.** -> task 3
 - **~150-250 B: frontend message records + encoding scratch.** `Bind`/`Describe`/`Execute` records, the `send(...)` varargs array, `getBytes()` inside `writeCString`, format vector recomputed per execute. -> tasks 4, 5 (done), 7 (done)
-- **~150 B: JDBC/encoder glue.** `boundParameters()` list copies, `Encoded` + `new int[0]`, per-stream `ExtendedQueryResultStream` + `SimpleRow`, `CommandComplete` tag `String` + `OptionalLong` boxes, getter boxing. -> tasks 6 (a/b done), 8, 9, 11, 13
+- **~150 B: JDBC/encoder glue.** `boundParameters()` list copies, `Encoded` + `new int[0]`, per-stream `ExtendedQueryResultStream` + `SimpleRow`, `CommandComplete` tag `String` + `OptionalLong` boxes, getter boxing. -> tasks 6 (a/b done), 8, 9 (done), 11, 13
 
 ## Status and priority at a glance
 
@@ -15,8 +15,8 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 5 | Message singletons, fixed-arity send | Low | Medium | **DONE** |
 | 6a/6b | `Encoded.EMPTY`, shared `int[0]`, `Object[]` overloads | Low | Medium | **DONE** (6c deferred to task 10 wave) |
 | 7 | Cache result-format vector per prepared statement | Low | Low-Med | **DONE** |
-| 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | Wave 1 (next) |
-| 12 | Micro-fixes bundle | Low | Low | Wave 1 |
+| 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | **DONE** |
+| 12 | Micro-fixes bundle | Low | Low | Wave 1 (next) |
 | 13 | Command-only fast path (no `SimpleRow`/stream machinery) | S/M | Med/High | Wave 1 -- `update` canary |
 | 1 | Skip `Describe` on named prepared executes | Medium | **High** | Wave 2 -- single biggest win |
 | 11 | Primitive row accessors (no boxing) | Medium | High | Wave 3 |
@@ -57,8 +57,8 @@ Cached `Describe.UNNAMED_PORTAL` / `Execute.UNNAMED_UNLIMITED` singletons (facto
 **8. Reuse the per-connection stream/row objects. (Medium impact; Medium complexity)**
 Each execute allocates an `ExtendedQueryResultStream` (~10 fields of state) plus a `SimpleRow`. The connection-busy contract means at most one live stream per connection, so both can be pooled on `CoreConnection`: `reset(metadata, fetchSize, disarm)` on a reusable stream, a long-lived `SimpleRow` re-pointed per stream. Guard use-after-close (mostly present via `closed`); add tests. Optionally reuse `PgResultSet` per `PgStatement` -- pgjdbc allocates one per execute too, so that part is parity-plus; do last.
 
-**9. Reduce decode-side small objects for the command tail. (Low-Medium impact; Low complexity)**
-Compare the payload bytes against the common tags (`SELECT n`, `INSERT 0 n`, `UPDATE n`, `DELETE n`, `BEGIN`, `COMMIT`, `ROLLBACK`) before calling `readCString`, returning cached immutable `CommandComplete` instances on exact match, with lazy `tag()` materialization for the uncommon case (keep the existing string parser as fallback until byte-level parsing covers the historical tag edge cases). Represent summary state internally as primitives (`boolean hasAffectedRows; long affectedRows; boolean hasInsertOid; long insertOid`), materializing `OptionalLong` only at the public API boundary, and pair the cached tags with cached `SimpleResultSummary` instances; make the JDBC update-count path read the primitive count directly. `ReadyForQuery` has three valid states -- cache three instances keyed on the status byte (moot if task 2 removes the record entirely).
+**9. Reduce decode-side small objects for the command tail. (Low-Medium impact; Low complexity) -- DONE**
+`CommandComplete.decode` matches the wire bytes against a set of interned common tags (`SELECT 0`/`SELECT 1`, `INSERT 0 1`, `UPDATE 1`, `DELETE 1`, `BEGIN`, `COMMIT`, `ROLLBACK`) via a new `PgReadBuffer.consumeCStringIfEquals`, returning the interned instance with no tag `String`, record, or `Parsed` allocation; the existing string parser stays the fallback for every other tag. (The uncommon case still reads the tag `String` eagerly -- deferring it would mean retaining the payload bytes, which the transient-frame contract makes a copy anyway; the byte-level fast path covers the allocation-sensitive common tags.) `SimpleResultSummary` now stores the affected-row/insert-oid state as primitives (`boolean hasAffectedRows; long affectedRows; boolean hasInsertOid; long insertOid`) and materializes `OptionalLong` only in the public accessors; it caches one summary per interned `CommandComplete`, `ResultSummary.affectedRowsOrElse(long)` was added, and the JDBC update-count path reads the primitive count through it. `ReadyForQuery.decode` returns one of three interned instances keyed on the status byte (an unknown byte still allocates; moot if task 2 removes the record entirely).
 
 **10. Stream batch Binds instead of materializing `Encoded[]` up front. (Medium-high impact for batches; High complexity)**
 `executeBatch` encodes *all* parameter sets into `Encoded` records (each `int[]` + `byte[][]` + per-value `byte[]`) before sending anything, then allocates a `Bind` + `Execute` record per item and a `"pgjava_b" + counter` name string per run. With the write-through codec API from 6c, encode each set directly into the wire buffer as its window is appended, keeping only the type-OID profile per run for the `Arrays.equals` grouping (needs a cheap OID-only pre-pass -- feasible since resolution is class-based). Reuse the run's statement-name bytes. The byte-budget windowing currently needs `boundByteSize(encoded)` before sending -- restructure to check wire-buffer length as items append. Two additions: (a) **binary parameter encoding** for known prepared parameter OIDs (`int2/int4/int8/float4/float8/bool`, possibly `uuid/date/timestamp`) skips decimal formatting entirely and shrinks wire bytes -- keep the declared OIDs consistent with the statement-cache key; (b) **rewrite mode**: cache the rewrite plan / `ValuesTemplate` (and its `SqlParser.parse` output) per prepared statement instead of rebuilding during execution. Targets batch-insert (1,546 vs 574) and, once 6c lands, insert/update/returning too. Keep protocol-sequencing tests around partial failure (`PgBatchException` counts), generated keys, and update counts.
@@ -88,9 +88,9 @@ Some getters use capturing lambdas (the temporal getters' `() -> row.getString(c
 
 ## Sequencing (updated)
 
-**Done:** 5, 6a/6b, 7. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector; re-baseline the bench before the rest of wave 1 so remaining estimates are honest.)
+**Done:** 5, 6a/6b, 7, 9. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector and the command-tail small objects; re-baseline the bench before the rest of wave 1 so remaining estimates are honest.)
 
-**Wave 1 -- finish the quick fixed-overhead wins:** 9, 12, 13(a). Each a small, low-risk diff. `update` is the canary for this wave and the next.
+**Wave 1 -- finish the quick fixed-overhead wins:** 12, 13(a). Each a small, low-risk diff. `update` is the canary for this wave and the next.
 
 **Wave 2 -- the big one:** 1, with 13(b) riding along (task 1 makes command-only statements knowable at execute time). Own integration tests including PgBouncer transaction mode. Expect the largest single drop on select-1/select-by-id/prepared/mixed.
 
