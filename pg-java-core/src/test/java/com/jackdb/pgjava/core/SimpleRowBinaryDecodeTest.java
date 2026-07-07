@@ -189,10 +189,75 @@ class SimpleRowBinaryDecodeTest {
                         ProtocolConstants.FORMAT_BINARY, rs.metadata().column(1).format());
                 Row row = rs.currentRow();
                 assertEquals(42, row.getObject(1)); // getObject binary path
-                assertEquals(42, row.getInt(1)); // getInt routes through the binary getString branch
+                assertEquals(42, row.getInt(1)); // getInt reads the binary int4 directly (task 14)
                 assertEquals("42", row.getString(1)); // getString binary branch stringifies the value
             }
         }
+    }
+
+    @Test
+    void binaryIntegerTypesDecodeDirectly() { // task 14
+        // int2/int4/int8/oid decode straight from the payload bytes, no codec/stringify round-trip.
+        assertBinaryColumn(Oids.INT2, shortBytes((short) -5), row -> {
+            assertEquals(-5, row.getIntPrimitive(1));
+            assertEquals(-5L, row.getLongPrimitive(1));
+            assertEquals(-5, row.getInt(1));
+        });
+        assertBinaryColumn(Oids.INT8, longBytes(5_000_000_000L), row -> {
+            assertEquals(5_000_000_000L, row.getLongPrimitive(1));
+            assertEquals(5_000_000_000L, row.getLong(1));
+        });
+        // oid is an unsigned 32-bit value: 0xFFFFFFFF is 4294967295, not -1.
+        assertBinaryColumn(Oids.OID, intBytes(-1), row -> assertEquals(4_294_967_295L, row.getLongPrimitive(1)));
+    }
+
+    @Test
+    void binaryFloatTypesDecodeDirectly() { // task 14
+        assertBinaryColumn(Oids.FLOAT8, doubleBytes(3.5), row -> assertEquals(3.5, row.getDoublePrimitive(1)));
+        assertBinaryColumn(Oids.FLOAT4, floatBytes(3.5f), row -> assertEquals(3.5, row.getDoublePrimitive(1)));
+    }
+
+    @Test
+    void binaryInt8OverflowingIntThrowsWithTheValue() { // task 14
+        assertBinaryColumn(Oids.INT8, longBytes(5_000_000_000L), row -> {
+            PgException e = assertThrows(PgException.class, () -> row.getInt(1));
+            assertEquals("cannot convert column 1 to int: 5000000000", e.getMessage());
+            // The same value fits in a long, so getLong must not overflow.
+            assertEquals(5_000_000_000L, row.getLong(1));
+        });
+    }
+
+    /** Runs {@code assertion} over one binary column of the given OID served on the named path. */
+    private static void assertBinaryColumn(int typeOid, byte[] binary, java.util.function.Consumer<Row> assertion) {
+        try (CoreConnection conn = connect(columnServer(typeOid, BackendWire.dataRowBinary(binary)))) {
+            CorePreparedStatement ps = conn.prepare("select 1");
+            try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
+                assertTrue(rs.next());
+                assertEquals(
+                        ProtocolConstants.FORMAT_BINARY, rs.metadata().column(1).format());
+                assertion.accept(rs.currentRow());
+            }
+        }
+    }
+
+    private static byte[] shortBytes(short v) {
+        return java.nio.ByteBuffer.allocate(2).putShort(v).array();
+    }
+
+    private static byte[] intBytes(int v) {
+        return java.nio.ByteBuffer.allocate(4).putInt(v).array();
+    }
+
+    private static byte[] longBytes(long v) {
+        return java.nio.ByteBuffer.allocate(8).putLong(v).array();
+    }
+
+    private static byte[] floatBytes(float v) {
+        return java.nio.ByteBuffer.allocate(4).putFloat(v).array();
+    }
+
+    private static byte[] doubleBytes(double v) {
+        return java.nio.ByteBuffer.allocate(8).putDouble(v).array();
     }
 
     @Test
