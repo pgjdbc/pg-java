@@ -38,6 +38,11 @@ public final class ProtocolEncoder {
         return writer.toByteArray();
     }
 
+    /** The number of bytes accumulated so far (before the next {@link #reset()}/flush). */
+    public int pendingBytes() {
+        return writer.buffer().length();
+    }
+
     /**
      * Drains the accumulated bytes to {@code sink} without the {@link #toByteArray()} copy; the
      * sink must consume them before the next {@link #write} or {@link #reset()}. Lets a connection

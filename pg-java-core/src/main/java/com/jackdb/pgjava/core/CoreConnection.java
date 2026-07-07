@@ -225,12 +225,7 @@ public final class CoreConnection implements PgConnection {
                 : executeUnnamed(sql, parameters, fetchSize);
     }
 
-    /** Encodes bind parameters to a materialized {@code byte[][]} (the batch path needs the sizes). */
-    private ParameterEncoder.Encoded encode(List<?> parameters) {
-        return ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
-    }
-
-    /** Resolves bind parameters for the write-through single-execute path (values encoded at Bind time). */
+    /** Resolves bind parameters for the write-through path (values encoded straight into the buffer). */
     private ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
         return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
     }
@@ -510,9 +505,13 @@ public final class CoreConnection implements PgConnection {
             return counts;
         }
         int windowSize = Math.max(window, 1);
-        ParameterEncoder.Encoded[] encoded = new ParameterEncoder.Encoded[n];
+        // Resolve every set up front (codec + declared type OIDs) so any resolution error surfaces
+        // before we send and mark the connection busy; the value bytes are then written straight into
+        // the outbound buffer as each Bind is appended (write-through, task 10), so no per-set byte[][]
+        // is materialized.
+        ParameterEncoder.Deferred[] encoded = new ParameterEncoder.Deferred[n];
         for (int i = 0; i < n; i++) {
-            encoded[i] = encode(parameterSets.get(i));
+            encoded[i] = encodeDeferred(parameterSets.get(i));
         }
         Runnable disarm = armQueryTimeout();
         busy = true;
@@ -530,18 +529,26 @@ public final class CoreConnection implements PgConnection {
                 String name = "pgjava_b" + (++statementCounter);
                 boolean parsed = false;
                 while (done < runEnd) {
-                    int chunk = windowItemCount(encoded, done, windowSize, runEnd);
-                    boolean lastWindowOfRun = done + chunk >= runEnd;
                     channel.beginSend();
                     if (!parsed) {
                         channel.append(new Parse(name, sql, profile));
                         parsed = true;
                     }
-                    for (int j = 0; j < chunk; j++) {
-                        ParameterEncoder.Encoded e = encoded[done + j];
+                    // Append Bind+Execute per item, encoding its parameters straight into the buffer,
+                    // until the window is full or the outbound buffer reaches the byte budget. Always at
+                    // least one item, so a single oversized set still makes progress; the budget now
+                    // bounds the whole encoded window (framing included), not just the value bytes.
+                    int chunk = 0;
+                    while (done + chunk < runEnd) {
+                        ParameterEncoder.Deferred e = encoded[done + chunk];
                         channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
                         channel.append(Execute.UNNAMED_UNLIMITED);
+                        chunk++;
+                        if (chunk >= windowSize || channel.pendingBytes() >= BATCH_WINDOW_BYTE_BUDGET) {
+                            break;
+                        }
                     }
+                    boolean lastWindowOfRun = done + chunk >= runEnd;
                     if (lastWindowOfRun) {
                         // Piggyback the deallocate on the run's last window so a successful run frees its
                         // named statement without an extra round trip. (A failing window skips it; the
@@ -568,36 +575,6 @@ public final class CoreConnection implements PgConnection {
                 disarm.run();
             }
         }
-    }
-
-    /**
-     * The number of items in the next pipelined window starting at {@code done}: up to
-     * {@code windowSize}, but fewer if their bound bytes would exceed {@link #BATCH_WINDOW_BYTE_BUDGET}
-     * (always at least one, even if a single item is larger than the budget).
-     */
-    private static int windowItemCount(ParameterEncoder.Encoded[] encoded, int done, int windowSize, int n) {
-        int chunk = 0;
-        long bytes = 0;
-        while (done + chunk < n && chunk < windowSize) {
-            long itemBytes = boundByteSize(encoded[done + chunk]);
-            if (chunk > 0 && bytes + itemBytes > BATCH_WINDOW_BYTE_BUDGET) {
-                break;
-            }
-            bytes += itemBytes;
-            chunk++;
-        }
-        return chunk;
-    }
-
-    /** The total bound-parameter byte size of one encoded parameter set (nulls count as zero). */
-    private static long boundByteSize(ParameterEncoder.Encoded encoded) {
-        long total = 0;
-        for (byte[] value : encoded.values()) {
-            if (value != null) {
-                total += value.length;
-            }
-        }
-        return total;
     }
 
     /**

@@ -96,6 +96,11 @@ public final class WireChannel implements AutoCloseable {
         encoder.write(message);
     }
 
+    /** The number of bytes buffered in the current outbound batch (since {@link #beginSend}). */
+    public int pendingBytes() {
+        return encoder.pendingBytes();
+    }
+
     /** Drains the current outbound batch to the transport in a single write and flushes it. */
     public void flush() {
         encoder.drainTo(transport::write);
