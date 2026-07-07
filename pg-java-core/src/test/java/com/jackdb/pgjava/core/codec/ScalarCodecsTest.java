@@ -2,7 +2,9 @@ package com.jackdb.pgjava.core.codec;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgInterval;
@@ -82,6 +84,43 @@ class ScalarCodecsTest {
         Codec<?> bool = registry.forType(Boolean.class);
         assertWriteThroughMatchesEncodeText(bool, Boolean.TRUE, "t");
         assertWriteThroughMatchesEncodeText(bool, Boolean.FALSE, "f");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertBinaryRoundTrip(int oid, Object value) {
+        // Task 10: encode a value in binary and decode it back through the codec's own binary decoder;
+        // a faithful round-trip proves encodeBinaryTo writes the exact PostgreSQL binary send form.
+        Codec<Object> codec = (Codec<Object>) registry.forOid(oid);
+        assertTrue(codec.prefersBinaryParameter(), oid + " should prefer a binary parameter");
+        byte[] bytes = codec.encodeBinary(value, context);
+        assertEquals(value, decodeBinary(oid, bytes), "binary round trip for " + value);
+    }
+
+    @Test
+    void binaryParameterEncodingRoundTripsThroughDecode() { // task 10
+        assertBinaryRoundTrip(Oids.INT2, (short) -12345);
+        assertBinaryRoundTrip(Oids.INT2, Short.MIN_VALUE);
+        assertBinaryRoundTrip(Oids.INT2, Short.MAX_VALUE);
+        assertBinaryRoundTrip(Oids.INT4, 0);
+        assertBinaryRoundTrip(Oids.INT4, Integer.MIN_VALUE);
+        assertBinaryRoundTrip(Oids.INT4, Integer.MAX_VALUE);
+        assertBinaryRoundTrip(Oids.INT8, 9_000_000_000L);
+        assertBinaryRoundTrip(Oids.INT8, Long.MIN_VALUE);
+        assertBinaryRoundTrip(Oids.INT8, Long.MAX_VALUE);
+        assertBinaryRoundTrip(Oids.FLOAT4, 3.14f);
+        assertBinaryRoundTrip(Oids.FLOAT4, -0.0f);
+        assertBinaryRoundTrip(Oids.FLOAT8, Math.PI);
+        assertBinaryRoundTrip(Oids.FLOAT8, -1.5d);
+        assertBinaryRoundTrip(Oids.BOOL, true);
+        assertBinaryRoundTrip(Oids.BOOL, false);
+    }
+
+    @Test
+    void complexTypesDoNotPreferBinaryParameters() { // task 10
+        // Only the stable fixed-width scalars bind in binary; everything else stays text.
+        assertFalse(registry.forType(String.class).prefersBinaryParameter());
+        assertFalse(registry.forType(java.math.BigDecimal.class).prefersBinaryParameter());
+        assertFalse(registry.forType(byte[].class).prefersBinaryParameter());
     }
 
     @Test
