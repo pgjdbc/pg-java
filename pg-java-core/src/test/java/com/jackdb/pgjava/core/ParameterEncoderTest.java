@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.core.codec.CodecContext;
@@ -29,6 +30,27 @@ class ParameterEncoderTest {
 
     private static String text(byte[] value) {
         return new String(value, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void parameterlessEncodeReturnsSharedEmpty() {
+        // A parameterless execute (e.g. SELECT 1) must not allocate: it returns the shared instance
+        // whose arrays are all empty.
+        ParameterEncoder.Encoded encoded = encode();
+        assertSame(ParameterEncoder.EMPTY, encoded);
+        assertEquals(0, encoded.typeOids().length);
+        assertEquals(0, encoded.parameterFormatCodes().length);
+        assertEquals(0, encoded.values().length);
+    }
+
+    @Test
+    void formatCodesArrayIsSharedAcrossEncodes() {
+        // The "all text" format array is never mutated downstream, so every encode reuses one empty
+        // array rather than allocating a fresh int[0].
+        ParameterEncoder.Encoded a = encode(1);
+        ParameterEncoder.Encoded b = encode("x");
+        assertSame(a.parameterFormatCodes(), b.parameterFormatCodes());
+        assertSame(ParameterEncoder.EMPTY.parameterFormatCodes(), a.parameterFormatCodes());
     }
 
     @Test
