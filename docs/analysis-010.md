@@ -2,7 +2,7 @@
 
 Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConnection.executeCached/executePreparedInternal` -> `ParameterEncoder` -> `ProtocolEncoder`/`FrameWriter` on the way out, and `WireChannel.next()` -> `FrameReader`/`ProtocolDecoder` -> `PullResultStream`/`SimpleRow` -> `PgResultSet` on the way back. The big-ticket items (framing buffer reuse, zero-copy `DataRow` views, encoder reuse, `fillFrom` direct reads) are already done. What remains is a long tail of small per-query allocations. Where a steady-state `select-1` op's ~1,560 B went at baseline:
 
-- **~350-800 B: RowDescription decoded on every execute.** Even on the named prepared-statement path, `executePreparedInternal` sends `Describe.portal("")` per execute, so the server sends `RowDescription` every time: a `String` per column name, a `FieldDescription` per column, the array + `List.of` wrapper, the `RowDescription` record, then `SimpleRowMetadata.of`'s `ArrayList`, N `SimpleColumnMetadata`, `List.copyOf`, and the metadata object. ~350 B for 1 column, ~800 B for 4 (most of the select-by-id gap). -> tasks 1, 7 (done), 15
+- **~350-800 B: RowDescription decoded on every execute.** Even on the named prepared-statement path, `executePreparedInternal` sends `Describe.portal("")` per execute, so the server sends `RowDescription` every time: a `String` per column name, a `FieldDescription` per column, the array + `List.of` wrapper, the `RowDescription` record, then `SimpleRowMetadata.of`'s `ArrayList`, N `SimpleColumnMetadata`, `List.copyOf`, and the metadata object. ~350 B for 1 column, ~800 B for 4 (most of the select-by-id gap). -> tasks 1 (done), 7 (done), 15
 - **~300-400 B: per-message `Frame` + `PgReadBuffer` records.** Every backend message (5+ per query, 1-2 per row) allocates both. -> task 2
 - **~70 B/row: `DataRow` record + two `int[]`.** -> task 3
 - **~150-250 B: frontend message records + encoding scratch.** `Bind`/`Describe`/`Execute` records, the `send(...)` varargs array, `getBytes()` inside `writeCString`, format vector recomputed per execute. -> tasks 4, 5 (done), 7 (done)
@@ -18,7 +18,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | **DONE** |
 | 12 | Micro-fixes bundle | Low | Low | **DONE** |
 | 13 | Command-only fast path (no `SimpleRow`/stream machinery) | S/M | Med/High | **13a DONE**; 13b Wave 2 (with 1) |
-| 1 | Skip `Describe` on named prepared executes | Medium | **High** | Wave 2 -- single biggest win |
+| 1 | Skip `Describe` on named prepared executes | Medium | **High** | **DONE** |
 | 11 | Primitive row accessors (no boxing) | Medium | High | Wave 3 |
 | 14 | Binary decode paths + direct `BigDecimal` | M/L | High | Wave 3 (with 11) |
 | 17 | JDBC getter lambda cleanup, direct temporal getters | Small | Low/Med | Wave 3 (with 11) |
@@ -33,8 +33,8 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 
 ---
 
-**1. Skip `Describe` on named prepared-statement executes; reuse the prepare-time metadata. (High impact; Medium complexity)**
-`CorePreparedStatement` already captures `resultMetadata` at `prepare()`. Change `executePreparedInternal` to send only `Bind + Execute + Sync` and seed `ExtendedQueryResultStream` with the statement's metadata instead of waiting for a `RowDescription` (which the server will no longer send). Wrinkles: (a) the metadata's per-column `formatCode` must reflect the formats chosen by *this* Bind, not the statement Describe's all-text codes -- build and cache (task 7) a metadata variant with the bind's result formats; (b) stale plans are already handled by the `0A000` re-prepare path, and search_path is already in the cache key, so correctness risk is contained; (c) command-only prepared statements should route through the task 13 no-row path. Keep the Describe path for unnamed execution and ambiguous cases. This is exactly what pgjdbc does. Needs its own integration tests, including PgBouncer transaction mode (the statement cache interacts with it). Biggest single win on select-1/select-by-id/prepared/mixed.
+**1. Skip `Describe` on named prepared-statement executes; reuse the prepare-time metadata. (High impact; Medium complexity) -- DONE**
+`executePreparedInternal` now sends only `Bind + Execute + Sync` (no portal `Describe`), so the server returns no per-execute `RowDescription`; `ExtendedQueryResultStream` gains a describe-skipped prime path seeded with the statement's execute-time metadata that stops at `BindComplete` for a row result or reads on to `CommandComplete` for a command-only one. Wrinkles handled: (a) the skipped Describe was a *portal* Describe, whose `RowDescription` reflected the Bind's chosen formats, so the seeded metadata is the prepare-time statement metadata adjusted to this Bind's result formats (`SimpleRowMetadata.withResultFormats`, cached on `CorePreparedStatement` as `executeMetadata`) -- binary columns still decode correctly; (b) the `0A000` stale-plan re-prepare still fires because the error surfaces during priming and propagates to `executeCached`; search_path stays in the cache key. Command-only statements route through the task 13a no-row path (no transient row allocated). The unnamed fast path keeps its portal Describe (columns unknown at Bind time). Validated end to end including PgBouncer transaction mode (`PgBouncerPreparedStatementIT`, `StatementCachingIT`, `PreparedStatementLifecycleIT`, `OidBinaryDecodeIT`). Note: task 13b (a dedicated no-row execution helper that skips the stream object entirely) is still open. Biggest single win on select-1/select-by-id/prepared/mixed.
 
 **2. Make `Frame`/`PgReadBuffer` flyweights in the decode path. (High impact; Medium complexity)**
 `FrameReader.nextTypedFrame()` allocates a `Frame` record and `Frame.payloadReader()` a `PgReadBuffer` for every message. Both are strictly transient (the transient-frame contract is already documented), so the reader can own one mutable frame-cursor object re-pointed per message (fields: type, buf, offset, length, position) and hand that to `decodeBody`. For the hottest messages (`DataRow`, `CommandComplete`, `ReadyForQuery`, `BindComplete`, `ParseComplete`, `RowDescription`) decode directly from the cursor with no intermediate. Saves ~2 objects x 5+ messages per query and 1-2 per row (helps select-rows most). Touches the protocol module's public seam; single-threaded-per-connection makes it safe. Audit that no decoder retains the cursor.
@@ -88,11 +88,11 @@ Some getters use capturing lambdas (the temporal getters' `() -> row.getString(c
 
 ## Sequencing (updated)
 
-**Done:** 5, 6a/6b, 7, 9, 12, 13(a). (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, the per-row/per-execute micro-allocations, and the transient row on command-only results; re-baseline the bench now that wave 1 is complete so wave 2's estimates are honest.)
+**Done:** 5, 6a/6b, 7, 9, 12, 13(a), 1. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, the per-row/per-execute micro-allocations, the transient row on command-only results, and -- the big one -- the per-execute `RowDescription` on named prepared statements; re-baseline the bench so wave 3's estimates are honest.)
 
 **Wave 1 -- finish the quick fixed-overhead wins: COMPLETE (9, 12, 13(a)).** Each was a small, low-risk diff. `update` is the canary for this wave and the next.
 
-**Wave 2 -- the big one:** 1, with 13(b) riding along (task 1 makes command-only statements knowable at execute time). Own integration tests including PgBouncer transaction mode. Expect the largest single drop on select-1/select-by-id/prepared/mixed.
+**Wave 2 -- the big one: task 1 DONE.** 13(b) (a dedicated no-row execution helper that skips the stream object entirely, now that task 1 makes command-only statements knowable at execute time) remains open and can ride into a later wave. Task 1 shipped with its own integration tests including PgBouncer transaction mode; expect the largest single drop on select-1/select-by-id/prepared/mixed.
 
 **Wave 3 -- value decoding:** 11 + 14 + 17 together (they touch the same getter surface). Improves select-by-id, returning, types, mixed, and the read side of select-rows.
 
