@@ -85,15 +85,18 @@ def main():
         return statistics.median(vals) if vals else None
 
     print("\n### Throughput by workload (median ops/sec across repeats)\n")
-    print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc |")
-    print("| --- | --: | --: | --: | --: |")
+    print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc | compat/pgjdbc |")
+    print("| --- | --: | --: | --: | --: | --: |")
     for key in keys:
         vals = {drv: med(cells[key].get(drv, []), "ops_per_sec") for drv in DRIVERS}
         cols = [f"{vals[drv]:,.0f}" if vals[drv] is not None else "-" for drv in DRIVERS]
-        ratio = ""
+        native_ratio = ""
         if vals["pg-java-native"] and vals["pgjdbc"]:
-            ratio = f"{100 * vals['pg-java-native'] / vals['pgjdbc']:.0f}%"
-        print(f"| {display_name(*key)} | " + " | ".join(cols) + f" | {ratio} |")
+            native_ratio = f"{100 * vals['pg-java-native'] / vals['pgjdbc']:.0f}%"
+        compat_ratio = ""
+        if vals["pg-java-compat"] and vals["pgjdbc"]:
+            compat_ratio = f"{100 * vals['pg-java-compat'] / vals['pgjdbc']:.0f}%"
+        print(f"| {display_name(*key)} | " + " | ".join(cols) + f" | {native_ratio} | {compat_ratio} |")
 
     print("\n### Allocation -- bytes/op (median across repeats, lower is better)\n")
     print("| workload | pg-java-native | pg-java-compat | pgjdbc |")
