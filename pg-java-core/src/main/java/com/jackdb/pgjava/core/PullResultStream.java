@@ -52,7 +52,13 @@ abstract class PullResultStream implements PgResultStream {
     /** Subclasses call this once, after the request has been sent, to read up to the first row. */
     protected final void start() {
         prime();
-        this.row = new SimpleRow(metadata, connection);
+        // A command-only result (no columns) or one that already ended during priming (a zero-row or
+        // empty query) never yields a DataRow, so it never needs the transient row: only allocate it
+        // when the result has columns and is still open (task 13a). next() dereferences row solely
+        // after a DataRow, which cannot arrive in either skipped case, so leaving it null is safe.
+        if (metadata.columnCount() > 0 && !resultEnded) {
+            this.row = new SimpleRow(metadata, connection);
+        }
         if (resultEnded) {
             // A zero-row, command, or empty-query result completes during priming; release the
             // connection now so the caller need not close() a stream that yielded no rows (ADR-0005).
