@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.FieldDescription;
@@ -82,6 +83,26 @@ class SimpleRowMetadataTest {
     @Test
     void indexOfOnEmptyMetadataReportsNotFound() {
         assertEquals(-1, SimpleRowMetadata.EMPTY.indexOf("anything"));
+    }
+
+    @Test
+    void columnsPreserveOrderAndStayImmutable() {
+        // Task 12: of() now fills an exact-sized array and wraps it once; the wrapped list must keep
+        // the RowDescription order and stay unmodifiable, exactly as the prior List.copyOf did.
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("a", 0, 0, 23, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("b", 0, 0, 25, -1, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("c", 0, 0, 20, 8, -1, ProtocolConstants.FORMAT_BINARY)));
+
+        SimpleRowMetadata metadata = SimpleRowMetadata.of(description);
+
+        List<ColumnMetadata> columns = metadata.columns();
+        assertEquals(3, metadata.columnCount());
+        assertEquals(3, columns.size());
+        assertEquals("a", columns.get(0).name());
+        assertEquals("b", columns.get(1).name());
+        assertEquals("c", columns.get(2).name());
+        assertThrows(UnsupportedOperationException.class, () -> columns.set(0, columns.get(1)));
     }
 
     @Test
