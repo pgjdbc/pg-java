@@ -17,15 +17,22 @@ public final class CorePreparedStatement implements AutoCloseable {
     private final String sql;
     private final int[] parameterTypeOids;
     private final RowMetadata resultMetadata;
+    private final int[] resultFormatCodes;
     private boolean closed;
 
     CorePreparedStatement(
-            CoreConnection connection, String name, String sql, int[] parameterTypeOids, RowMetadata resultMetadata) {
+            CoreConnection connection,
+            String name,
+            String sql,
+            int[] parameterTypeOids,
+            RowMetadata resultMetadata,
+            int[] resultFormatCodes) {
         this.connection = connection;
         this.name = name;
         this.sql = sql;
         this.parameterTypeOids = parameterTypeOids;
         this.resultMetadata = resultMetadata;
+        this.resultFormatCodes = resultFormatCodes;
     }
 
     /** The SQL text this statement was prepared from. */
@@ -41,6 +48,15 @@ public final class CorePreparedStatement implements AutoCloseable {
     /** The result column metadata (ResultSetMetaData), available before execution. */
     public RowMetadata resultMetadata() {
         return resultMetadata;
+    }
+
+    /**
+     * The {@code Bind} result-format codes for this statement, computed once at prepare time from the
+     * (fixed) result column type OIDs and codec policy. Returned by reference for the execute hot
+     * path; it is only read (never mutated) when encoding the {@code Bind}.
+     */
+    int[] resultFormatCodes() {
+        return resultFormatCodes;
     }
 
     /** Binds parameters and runs the statement, fetching the whole result at once. */

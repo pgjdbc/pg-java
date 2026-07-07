@@ -403,7 +403,11 @@ public final class CoreConnection implements PgConnection {
                 case ErrorResponse error -> throw failSynchronousExchange(error);
                 case ReadyForQuery ready -> {
                     onQueryComplete(ready.status());
-                    return new CorePreparedStatement(this, name, sql, parameterOids, resultMetadata);
+                    // Compute the Bind result-format vector once here: it is a pure function of the
+                    // (now fixed) result column type OIDs and the connection's codec policy, so every
+                    // execute of this statement reuses it instead of recomputing two int[] per op.
+                    int[] resultFormats = resultFormatPolicy.forColumns(columnTypeOids(resultMetadata), codecs);
+                    return new CorePreparedStatement(this, name, sql, parameterOids, resultMetadata, resultFormats);
                 }
                 default -> throw unexpectedSynchronous(message);
             }
@@ -427,11 +431,7 @@ public final class CoreConnection implements PgConnection {
     private PgResultStream executePreparedInternal(
             CorePreparedStatement statement, ParameterEncoder.Encoded encoded, int fetchSize) {
         Bind bind = new Bind(
-                "",
-                statement.name(),
-                encoded.parameterFormatCodes(),
-                encoded.values(),
-                resultFormatPolicy.forColumns(columnTypeOids(statement.resultMetadata()), codecs));
+                "", statement.name(), encoded.parameterFormatCodes(), encoded.values(), statement.resultFormatCodes());
         Runnable disarm = armQueryTimeout();
         try {
             if (fetchSize > 0) {
