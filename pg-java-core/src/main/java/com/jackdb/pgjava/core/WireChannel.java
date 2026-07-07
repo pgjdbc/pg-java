@@ -38,6 +38,45 @@ public final class WireChannel implements AutoCloseable {
         flush();
     }
 
+    // Fixed-arity send overloads for the hot paths: the classic Parse/Bind/Describe/Execute/Sync
+    // sequence and its subsets are sent per execute, and the varargs form allocates an array each
+    // call. These append each message directly, so a steady-state execute allocates no send array.
+
+    /** Encodes and flushes a single frontend message. */
+    public void send(FrontendMessage a) {
+        beginSend();
+        encoder.write(a);
+        flush();
+    }
+
+    /** Encodes and flushes two frontend messages in a single write. */
+    public void send(FrontendMessage a, FrontendMessage b) {
+        beginSend();
+        encoder.write(a).write(b);
+        flush();
+    }
+
+    /** Encodes and flushes three frontend messages in a single write. */
+    public void send(FrontendMessage a, FrontendMessage b, FrontendMessage c) {
+        beginSend();
+        encoder.write(a).write(b).write(c);
+        flush();
+    }
+
+    /** Encodes and flushes four frontend messages in a single write. */
+    public void send(FrontendMessage a, FrontendMessage b, FrontendMessage c, FrontendMessage d) {
+        beginSend();
+        encoder.write(a).write(b).write(c).write(d);
+        flush();
+    }
+
+    /** Encodes and flushes five frontend messages in a single write. */
+    public void send(FrontendMessage a, FrontendMessage b, FrontendMessage c, FrontendMessage d, FrontendMessage e) {
+        beginSend();
+        encoder.write(a).write(b).write(c).write(d).write(e);
+        flush();
+    }
+
     /**
      * Starts a fresh outbound batch, discarding any bytes appended but not yet flushed. Pair with
      * {@link #append} and {@link #flush} to pipeline many messages into bounded writes (N5.2); a
@@ -50,6 +89,11 @@ public final class WireChannel implements AutoCloseable {
     /** Appends frontend messages to the current outbound batch without flushing. */
     public void append(FrontendMessage... messages) {
         encoder.writeAll(messages);
+    }
+
+    /** Appends a single frontend message to the current outbound batch without flushing. */
+    public void append(FrontendMessage message) {
+        encoder.write(message);
     }
 
     /** Drains the current outbound batch to the transport in a single write and flushes it. */

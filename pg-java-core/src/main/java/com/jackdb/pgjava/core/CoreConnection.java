@@ -244,9 +244,9 @@ public final class CoreConnection implements PgConnection {
         try {
             if (fetchSize > 0) {
                 // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
-                channel.send(parse, bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+                channel.send(parse, bind, Describe.UNNAMED_PORTAL, new Execute("", fetchSize), Flush.instance());
             } else {
-                channel.send(parse, bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+                channel.send(parse, bind, Describe.UNNAMED_PORTAL, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
             busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm);
@@ -435,9 +435,9 @@ public final class CoreConnection implements PgConnection {
         Runnable disarm = armQueryTimeout();
         try {
             if (fetchSize > 0) {
-                channel.send(bind, Describe.portal(""), new Execute("", fetchSize), Flush.instance());
+                channel.send(bind, Describe.UNNAMED_PORTAL, new Execute("", fetchSize), Flush.instance());
             } else {
-                channel.send(bind, Describe.portal(""), Execute.unlimited(""), Sync.instance());
+                channel.send(bind, Describe.UNNAMED_PORTAL, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
             busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm);
@@ -532,7 +532,7 @@ public final class CoreConnection implements PgConnection {
                     for (int j = 0; j < chunk; j++) {
                         ParameterEncoder.Encoded e = encoded[done + j];
                         channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
-                        channel.append(Execute.unlimited(""));
+                        channel.append(Execute.UNNAMED_UNLIMITED);
                     }
                     if (lastWindowOfRun) {
                         // Piggyback the deallocate on the run's last window so a successful run frees its

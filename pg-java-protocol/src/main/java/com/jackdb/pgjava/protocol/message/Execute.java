@@ -11,9 +11,16 @@ import com.jackdb.pgjava.protocol.framing.FrameWriter;
  */
 public record Execute(String portalName, int maxRows) implements FrontendMessage {
 
+    /**
+     * The {@code Execute} for the unnamed portal with no row limit, sent on every unbounded
+     * extended-query execute. Cached because the message is immutable and this is the hottest
+     * shape, so the hot path references this instead of allocating a record per execute.
+     */
+    public static final Execute UNNAMED_UNLIMITED = new Execute("", 0);
+
     /** Executes the named portal with no row limit. */
     public static Execute unlimited(String portalName) {
-        return new Execute(portalName, 0);
+        return portalName.isEmpty() ? UNNAMED_UNLIMITED : new Execute(portalName, 0);
     }
 
     @Override
