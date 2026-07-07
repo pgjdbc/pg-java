@@ -17,7 +17,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 7 | Cache result-format vector per prepared statement | Low | Low-Med | **DONE** |
 | 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | **DONE** |
 | 12 | Micro-fixes bundle | Low | Low | **DONE** |
-| 13 | Command-only fast path (no `SimpleRow`/stream machinery) | S/M | Med/High | Wave 1 -- `update` canary |
+| 13 | Command-only fast path (no `SimpleRow`/stream machinery) | S/M | Med/High | **13a DONE**; 13b Wave 2 (with 1) |
 | 1 | Skip `Describe` on named prepared executes | Medium | **High** | Wave 2 -- single biggest win |
 | 11 | Primitive row accessors (no boxing) | Medium | High | Wave 3 |
 | 14 | Binary decode paths + direct `BigDecimal` | M/L | High | Wave 3 (with 11) |
@@ -69,8 +69,8 @@ Each execute allocates an `ExtendedQueryResultStream` (~10 fields of state) plus
 **12. Micro-fixes, opportunistic. (Low impact; Low complexity) -- DONE**
 (a) DONE: `PullResultStream.checkValueLengths` reads `dataRow.columnLength(i)` directly and skips NULLs by length instead of allocating a `ByteSlice` per non-null column per row, and resolves the connection's `SizeLimits` once into a field instead of per row. (b) DONE: `PgStatement` caches the query-timeout `Duration`, rebuilding it only when `setQueryTimeout` changes the seconds, so `applyQueryTimeout` stops calling `Duration.ofSeconds(...)` every execute (`armQueryTimeout`'s per-query lambda + `ScheduledFuture` remains the unavoidable cost of `setQueryTimeout`; pgjdbc pays similarly). (c) DONE: `SimpleRowMetadata.of` fills an exact-sized array once and wraps it with `List.of(array)` instead of growing an `ArrayList` then `List.copyOf`-ing it (superseded by task 15 when it lands; moot on the named path after task 1).
 
-**13. Command-only execution fast path. (Medium/High impact; S/M complexity)**
-`update` at 1,248 vs pgjdbc's 216 B/op is almost entirely fixed overhead: a command-only statement should need no row or metadata machinery. Two parts: (a) reorder `PullResultStream.start()` so the `SimpleRow` is only constructed when metadata has columns and the result did not already end during `prime()` (today every no-RETURNING INSERT/UPDATE/DELETE allocates one for nothing) -- small, low-risk, land in wave 1; (b) add a dedicated core no-row execution helper that drains straight to `CommandComplete` + `ReadyForQuery` and returns the update count, skipping the stream object entirely, used from `executeUpdate()` paths where the statement is known command-only (knowable from prepare-time metadata once task 1 lands). Keep the generic stream path for `execute()`, which must handle either shape; JDBC `execute()`/`executeUpdate()` semantics must stay exact.
+**13. Command-only execution fast path. (Medium/High impact; S/M complexity) -- 13a DONE; 13b Wave 2**
+`update` at 1,248 vs pgjdbc's 216 B/op is almost entirely fixed overhead: a command-only statement should need no row or metadata machinery. Two parts: (a) DONE: `PullResultStream.start()` now constructs the `SimpleRow` only when the result has columns and did not already end during `prime()`, so no-RETURNING INSERT/UPDATE/DELETE and empty queries no longer allocate one for nothing; `next()` dereferences the row solely after a DataRow, which cannot arrive in either skipped case, so leaving it null is safe. (b) add a dedicated core no-row execution helper that drains straight to `CommandComplete` + `ReadyForQuery` and returns the update count, skipping the stream object entirely, used from `executeUpdate()` paths where the statement is known command-only (knowable from prepare-time metadata once task 1 lands). Keep the generic stream path for `execute()`, which must handle either shape; JDBC `execute()`/`executeUpdate()` semantics must stay exact.
 
 **14. Binary decode paths and a direct `BigDecimal` path. (High impact; M/L complexity -- lands with task 11)**
 `SimpleRow`'s binary path for numerics decodes through the codec to an object, stringifies it, then re-parses (`getInt` on a binary column goes value -> `String` -> `Integer.valueOf`). Read binary `int2/int4/int8/float4/float8/bool/oid` directly from the payload at `columnOffset/columnLength` -- no codec object, no stringify-reparse. `getBigDecimal` always routes through text (`getString` + `trim()` + `new BigDecimal(String)`) even when the wire value is binary numeric: add a direct path (text without the intermediate trim copy where possible; binary numeric decoded digit-by-digit). This matters most in exactly the workloads the driver should win: prepared statements returning typed binary columns (`select-by-id`, `types`, `returning`). Preserve JDBC overflow/null/coercion semantics; implement narrowly for exact-type matches first, generic path as fallback.
@@ -88,9 +88,9 @@ Some getters use capturing lambdas (the temporal getters' `() -> row.getString(c
 
 ## Sequencing (updated)
 
-**Done:** 5, 6a/6b, 7, 9, 12. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, and the per-row/per-execute micro-allocations; re-baseline the bench before the rest of wave 1 so remaining estimates are honest.)
+**Done:** 5, 6a/6b, 7, 9, 12, 13(a). (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, the per-row/per-execute micro-allocations, and the transient row on command-only results; re-baseline the bench now that wave 1 is complete so wave 2's estimates are honest.)
 
-**Wave 1 -- finish the quick fixed-overhead wins:** 13(a). A small, low-risk diff. `update` is the canary for this wave and the next.
+**Wave 1 -- finish the quick fixed-overhead wins: COMPLETE (9, 12, 13(a)).** Each was a small, low-risk diff. `update` is the canary for this wave and the next.
 
 **Wave 2 -- the big one:** 1, with 13(b) riding along (task 1 makes command-only statements knowable at execute time). Own integration tests including PgBouncer transaction mode. Expect the largest single drop on select-1/select-by-id/prepared/mixed.
 
