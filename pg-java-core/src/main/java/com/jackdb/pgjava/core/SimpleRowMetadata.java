@@ -8,41 +8,64 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** A {@link RowMetadata} backed by a RowDescription; column indices are 1-based. */
+/**
+ * A {@link RowMetadata} backed by a RowDescription; column indices are 1-based. Stored as parallel
+ * arrays rather than a list of per-column objects (task 15): the hot row-access path reads a column's
+ * format and type OID straight from the arrays, and the {@link ColumnMetadata} objects (and their
+ * list) are materialized lazily only when the public {@link #columns()}/{@link #column(int)} API is
+ * called, so a result whose caller never inspects the metadata allocates none of them.
+ */
 final class SimpleRowMetadata implements RowMetadata {
 
-    static final SimpleRowMetadata EMPTY = new SimpleRowMetadata(List.of());
+    static final SimpleRowMetadata EMPTY =
+            new SimpleRowMetadata(new String[0], new int[0], new int[0], new int[0], new int[0], new int[0]);
 
-    private final List<ColumnMetadata> columns;
+    private final String[] names;
+    private final int[] typeOids;
+    private final int[] typeModifiers;
+    private final int[] tableOids;
+    private final int[] attnums;
+    private final int[] formats;
 
-    // Lazily built label -> 1-based index maps, first match wins in each: an exact-case map
-    // consulted first, then a case-insensitive (Locale.ROOT) fallback -- so a label differing from
-    // another column's only by case resolves to its own column (pgjdbc's precedence). Built once
-    // per result set on the first label lookup; the metadata is shared across all rows (rows are
-    // transient, ADR-0005), so this amortizes the O(columns) scan across the whole result set. The
-    // driver is single-threaded per connection, so no synchronization is needed.
+    // Lazily materialized column objects (only when columns()/column() is asked for) and label maps.
+    // The metadata is shared across a result's rows (rows are transient, ADR-0005) and the driver is
+    // single-threaded per connection, so no synchronization is needed.
+    private List<ColumnMetadata> columns;
     private Map<String, Integer> exactNameIndex;
     private Map<String, Integer> lowerNameIndex;
 
-    private SimpleRowMetadata(List<ColumnMetadata> columns) {
-        this.columns = columns;
+    private SimpleRowMetadata(
+            String[] names, int[] typeOids, int[] typeModifiers, int[] tableOids, int[] attnums, int[] formats) {
+        this.names = names;
+        this.typeOids = typeOids;
+        this.typeModifiers = typeModifiers;
+        this.tableOids = tableOids;
+        this.attnums = attnums;
+        this.formats = formats;
     }
 
     static SimpleRowMetadata of(RowDescription description) {
-        // Fill the exact-sized array once and wrap it, instead of growing an ArrayList and then
-        // List.copyOf-ing it into a second backing array (task 12).
-        ColumnMetadata[] columns = new ColumnMetadata[description.fieldCount()];
+        int n = description.fieldCount();
+        if (n == 0) {
+            return EMPTY;
+        }
+        String[] names = new String[n];
+        int[] typeOids = new int[n];
+        int[] typeModifiers = new int[n];
+        int[] tableOids = new int[n];
+        int[] attnums = new int[n];
+        int[] formats = new int[n];
         int i = 0;
         for (FieldDescription field : description.fields()) {
-            columns[i++] = new SimpleColumnMetadata(
-                    field.name(),
-                    field.typeOid(),
-                    field.typeModifier(),
-                    field.tableOid(),
-                    field.columnAttributeNumber(),
-                    field.formatCode());
+            names[i] = field.name();
+            typeOids[i] = field.typeOid();
+            typeModifiers[i] = field.typeModifier();
+            tableOids[i] = field.tableOid();
+            attnums[i] = field.columnAttributeNumber();
+            formats[i] = field.formatCode();
+            i++;
         }
-        return new SimpleRowMetadata(List.of(columns));
+        return new SimpleRowMetadata(names, typeOids, typeModifiers, tableOids, attnums, formats);
     }
 
     /**
@@ -58,46 +81,72 @@ final class SimpleRowMetadata implements RowMetadata {
         if (count == 0) {
             return EMPTY;
         }
-        ColumnMetadata[] columns = new ColumnMetadata[count];
+        int[] formats = new int[count];
+        for (int i = 0; i < count; i++) {
+            formats[i] = resultFormatCodes.length == 0 ? ProtocolConstants.FORMAT_TEXT : resultFormatCodes[i];
+        }
+        if (base instanceof SimpleRowMetadata m) {
+            // Reuse the source arrays (immutable, shared) and swap only the formats.
+            return new SimpleRowMetadata(m.names, m.typeOids, m.typeModifiers, m.tableOids, m.attnums, formats);
+        }
+        String[] names = new String[count];
+        int[] typeOids = new int[count];
+        int[] typeModifiers = new int[count];
+        int[] tableOids = new int[count];
+        int[] attnums = new int[count];
         for (int i = 0; i < count; i++) {
             ColumnMetadata column = base.column(i + 1);
-            int format = resultFormatCodes.length == 0 ? ProtocolConstants.FORMAT_TEXT : resultFormatCodes[i];
-            columns[i] = new SimpleColumnMetadata(
-                    column.name(),
-                    column.typeOid(),
-                    column.typeModifier(),
-                    column.tableOid(),
-                    column.columnAttributeNumber(),
-                    format);
+            names[i] = column.name();
+            typeOids[i] = column.typeOid();
+            typeModifiers[i] = column.typeModifier();
+            tableOids[i] = column.tableOid();
+            attnums[i] = column.columnAttributeNumber();
         }
-        return new SimpleRowMetadata(List.of(columns));
+        return new SimpleRowMetadata(names, typeOids, typeModifiers, tableOids, attnums, formats);
     }
 
     @Override
     public int columnCount() {
-        return columns.size();
+        return names.length;
     }
 
     @Override
     public ColumnMetadata column(int columnIndex) {
-        return columns.get(columnIndex - 1);
+        return columns().get(columnIndex - 1);
     }
 
     @Override
     public List<ColumnMetadata> columns() {
+        if (columns == null) {
+            ColumnMetadata[] cols = new ColumnMetadata[names.length];
+            for (int i = 0; i < cols.length; i++) {
+                cols[i] = new SimpleColumnMetadata(
+                        names[i], typeOids[i], typeModifiers[i], tableOids[i], attnums[i], formats[i]);
+            }
+            columns = List.of(cols);
+        }
         return columns;
+    }
+
+    @Override
+    public int columnFormat(int columnIndex) {
+        return formats[columnIndex - 1];
+    }
+
+    @Override
+    public int columnTypeOid(int columnIndex) {
+        return typeOids[columnIndex - 1];
     }
 
     @Override
     public int indexOf(String columnName) {
         if (exactNameIndex == null) {
-            Map<String, Integer> exact = new HashMap<>(Math.max(1, columns.size() * 2));
-            Map<String, Integer> lower = new HashMap<>(Math.max(1, columns.size() * 2));
+            Map<String, Integer> exact = new HashMap<>(Math.max(1, names.length * 2));
+            Map<String, Integer> lower = new HashMap<>(Math.max(1, names.length * 2));
             // First match wins for duplicate labels: only the first (lowest) index is kept.
-            for (int i = 0; i < columns.size(); i++) {
-                String name = columns.get(i).name();
-                exact.putIfAbsent(name, i + 1);
-                lower.putIfAbsent(name.toLowerCase(Locale.ROOT), i + 1);
+            for (int i = 0; i < names.length; i++) {
+                exact.putIfAbsent(names[i], i + 1);
+                lower.putIfAbsent(names[i].toLowerCase(Locale.ROOT), i + 1);
             }
             exactNameIndex = exact;
             lowerNameIndex = lower;

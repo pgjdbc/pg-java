@@ -51,18 +51,18 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return null;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        if (column.format() == ProtocolConstants.FORMAT_BINARY) {
+        if (metadata.columnFormat(columnIndex) == ProtocolConstants.FORMAT_BINARY) {
             // A binary column's bytes are not text; decode via its codec, then render as a string.
             // This keeps the numeric getters (which route through getString) correct on binary rows.
+            int typeOid = metadata.columnTypeOid(columnIndex);
             Object value = connection
                     .codecs()
-                    .forOid(column.typeOid())
-                    .decode(dataRow.column(idx), column.format(), connection.codecContext());
+                    .forOid(typeOid)
+                    .decode(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
             if (value instanceof byte[] bytes) {
                 // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
                 // text-format wire form, not the raw bytes reinterpreted as characters.
-                return column.typeOid() == Oids.BYTEA
+                return typeOid == Oids.BYTEA
                         ? toHexLiteral(bytes)
                         : new String(bytes, connection.codecContext().encoding());
             }
@@ -101,10 +101,9 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return false;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+        if (metadata.columnFormat(columnIndex) != ProtocolConstants.FORMAT_TEXT) {
             // Binary bool is a single 0/1 byte; read it directly, no codec or stringify (task 14).
-            if (column.typeOid() == Oids.BOOL) {
+            if (metadata.columnTypeOid(columnIndex) == Oids.BOOL) {
                 return dataRow.payload()[dataRow.columnOffset(idx)] != 0;
             }
         } else if (dataRow.columnLength(idx) == 1) {
@@ -137,12 +136,12 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return 0;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+        if (metadata.columnFormat(columnIndex) != ProtocolConstants.FORMAT_TEXT) {
             // Binary integer types decode straight from the payload -- no codec object, no
             // stringify-reparse (task 14). Other binary types fall back to the codec/getString path.
-            if (isBinaryInteger(column.typeOid())) {
-                long value = binaryIntegerValue(idx, column.typeOid());
+            int typeOid = metadata.columnTypeOid(columnIndex);
+            if (isBinaryInteger(typeOid)) {
+                long value = binaryIntegerValue(idx, typeOid);
                 if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
                     throw new PgException("cannot convert column " + columnIndex + " to int: " + value);
                 }
@@ -170,10 +169,10 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return 0L;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
-            if (isBinaryInteger(column.typeOid())) {
-                return binaryIntegerValue(idx, column.typeOid());
+        if (metadata.columnFormat(columnIndex) != ProtocolConstants.FORMAT_TEXT) {
+            int typeOid = metadata.columnTypeOid(columnIndex);
+            if (isBinaryInteger(typeOid)) {
+                return binaryIntegerValue(idx, typeOid);
             }
             return parseLongFromText(columnIndex, getString(columnIndex));
         }
@@ -195,11 +194,10 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return 0d;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+        if (metadata.columnFormat(columnIndex) != ProtocolConstants.FORMAT_TEXT) {
             // Binary float/double read straight from the IEEE bytes; binary integers widen to double
             // (task 14). Other binary types fall back to the codec/getString path.
-            int typeOid = column.typeOid();
+            int typeOid = metadata.columnTypeOid(columnIndex);
             if (typeOid == Oids.FLOAT4 || typeOid == Oids.FLOAT8) {
                 return binaryFloatValue(idx, typeOid);
             }
@@ -225,9 +223,8 @@ final class SimpleRow implements Row {
         if (slice == null) {
             return null;
         }
-        ColumnMetadata column = metadata.column(columnIndex);
-        Codec<?> codec = connection.codecs().forOid(column.typeOid());
-        return codec.decode(slice, column.format(), connection.codecContext());
+        Codec<?> codec = connection.codecs().forOid(metadata.columnTypeOid(columnIndex));
+        return codec.decode(slice, metadata.columnFormat(columnIndex), connection.codecContext());
     }
 
     @Override
@@ -239,9 +236,10 @@ final class SimpleRow implements Row {
         // Decode through the column's own codec (resolved by type OID + wire format), then convert
         // to the requested Java type. Resolving by the requested type alone ignores the column's
         // actual type -- e.g. get(i, List.class) on a text[] column must not pick the bool[] codec.
-        ColumnMetadata column = metadata.column(columnIndex);
-        Object value =
-                connection.codecs().forOid(column.typeOid()).decode(slice, column.format(), connection.codecContext());
+        Object value = connection
+                .codecs()
+                .forOid(metadata.columnTypeOid(columnIndex))
+                .decode(slice, metadata.columnFormat(columnIndex), connection.codecContext());
         if (type.isInstance(value)) {
             return type.cast(value);
         }
@@ -261,8 +259,8 @@ final class SimpleRow implements Row {
         } else if (type == Boolean.class) {
             converted = getBoolean(columnIndex);
         } else {
-            throw new PgException(
-                    "cannot convert column " + columnIndex + " (oid " + column.typeOid() + ") to " + type.getName());
+            throw new PgException("cannot convert column " + columnIndex + " (oid "
+                    + metadata.columnTypeOid(columnIndex) + ") to " + type.getName());
         }
         return type.cast(converted);
     }
