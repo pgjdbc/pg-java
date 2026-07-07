@@ -119,6 +119,26 @@ class PgResultSetMaxFieldSizeTest {
         }
 
         @Override
+        public int getIntPrimitive(int columnIndex) {
+            return 0;
+        }
+
+        @Override
+        public long getLongPrimitive(int columnIndex) {
+            return 0L;
+        }
+
+        @Override
+        public double getDoublePrimitive(int columnIndex) {
+            return 0d;
+        }
+
+        @Override
+        public boolean getBooleanPrimitive(int columnIndex) {
+            return false;
+        }
+
+        @Override
         public byte[] getBytes(int columnIndex) {
             byte[] bytes = new byte[10];
             for (int i = 0; i < bytes.length; i++) {

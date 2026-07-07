@@ -214,7 +214,7 @@ final class PgResultSet implements ResultSet {
 
     // -- Column access plumbing. --
 
-    private <T> T read(int column, RowReader<T> reader) throws SQLException {
+    private void checkRow(int column) throws SQLException {
         if (closed) {
             throw new SQLException("result set is closed");
         }
@@ -224,9 +224,60 @@ final class PgResultSet implements ResultSet {
         if (column < 1 || column > metadata.columnCount()) {
             throw new SQLException("column index out of range: " + column);
         }
+    }
+
+    private <T> T read(int column, RowReader<T> reader) throws SQLException {
+        checkRow(column);
         try {
             T value = reader.read(currentRow, column);
             lastWasNull = value == null;
+            return value;
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    // Primitive readers: return the value without boxing and track wasNull() via isNull(), so the
+    // JDBC getInt/getLong/getDouble/getBoolean path allocates no Integer/Long/Double/Boolean (task 11).
+
+    private int readInt(int column) throws SQLException {
+        checkRow(column);
+        try {
+            int value = currentRow.getIntPrimitive(column);
+            lastWasNull = currentRow.isNull(column);
+            return value;
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    private long readLong(int column) throws SQLException {
+        checkRow(column);
+        try {
+            long value = currentRow.getLongPrimitive(column);
+            lastWasNull = currentRow.isNull(column);
+            return value;
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    private double readDouble(int column) throws SQLException {
+        checkRow(column);
+        try {
+            double value = currentRow.getDoublePrimitive(column);
+            lastWasNull = currentRow.isNull(column);
+            return value;
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    private boolean readBoolean(int column) throws SQLException {
+        checkRow(column);
+        try {
+            boolean value = currentRow.getBooleanPrimitive(column);
+            lastWasNull = currentRow.isNull(column);
             return value;
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
@@ -255,56 +306,45 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public boolean getBoolean(int columnIndex) throws SQLException {
-        Boolean value = read(columnIndex, Row::getBoolean);
-        return value != null && value;
+        return readBoolean(columnIndex);
     }
 
     @Override
     public byte getByte(int columnIndex) throws SQLException {
-        Long value = read(columnIndex, Row::getLong);
-        if (value == null) {
-            return 0;
-        }
+        long value = readLong(columnIndex);
         if (value < Byte.MIN_VALUE || value > Byte.MAX_VALUE) {
             throw new SQLException("value out of range for byte in column " + columnIndex + ": " + value);
         }
-        return value.byteValue();
+        return (byte) value;
     }
 
     @Override
     public short getShort(int columnIndex) throws SQLException {
-        Long value = read(columnIndex, Row::getLong);
-        if (value == null) {
-            return 0;
-        }
+        long value = readLong(columnIndex);
         if (value < Short.MIN_VALUE || value > Short.MAX_VALUE) {
             throw new SQLException("value out of range for short in column " + columnIndex + ": " + value);
         }
-        return value.shortValue();
+        return (short) value;
     }
 
     @Override
     public int getInt(int columnIndex) throws SQLException {
-        Integer value = read(columnIndex, Row::getInt);
-        return value == null ? 0 : value;
+        return readInt(columnIndex);
     }
 
     @Override
     public long getLong(int columnIndex) throws SQLException {
-        Long value = read(columnIndex, Row::getLong);
-        return value == null ? 0L : value;
+        return readLong(columnIndex);
     }
 
     @Override
     public float getFloat(int columnIndex) throws SQLException {
-        Double value = read(columnIndex, Row::getDouble);
-        return value == null ? 0f : value.floatValue();
+        return (float) readDouble(columnIndex);
     }
 
     @Override
     public double getDouble(int columnIndex) throws SQLException {
-        Double value = read(columnIndex, Row::getDouble);
-        return value == null ? 0d : value;
+        return readDouble(columnIndex);
     }
 
     @Override

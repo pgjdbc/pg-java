@@ -32,6 +32,23 @@ public interface Row {
 
     Double getDouble(int columnIndex);
 
+    /**
+     * The column value as a primitive {@code int}, returning {@code 0} for SQL NULL. Pair with
+     * {@link #isNull(int)} to distinguish NULL from a real zero. Unlike {@link #getInt(int)} this
+     * never boxes, so a caller reading many integer columns (such as the JDBC {@code getInt}) avoids
+     * an {@link Integer} allocation per value.
+     */
+    int getIntPrimitive(int columnIndex);
+
+    /** The column value as a primitive {@code long}, returning {@code 0} for SQL NULL (see {@link #getIntPrimitive}). */
+    long getLongPrimitive(int columnIndex);
+
+    /** The column value as a primitive {@code double}, returning {@code 0} for SQL NULL (see {@link #getIntPrimitive}). */
+    double getDoublePrimitive(int columnIndex);
+
+    /** The column value as a primitive {@code boolean}, returning {@code false} for SQL NULL (see {@link #getIntPrimitive}). */
+    boolean getBooleanPrimitive(int columnIndex);
+
     byte[] getBytes(int columnIndex);
 
     /** The column value as the driver's natural Java type for its PostgreSQL type. */

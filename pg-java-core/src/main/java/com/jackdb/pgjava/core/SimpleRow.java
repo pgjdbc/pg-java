@@ -96,14 +96,46 @@ final class SimpleRow implements Row {
     }
 
     @Override
-    public Integer getInt(int columnIndex) {
+    public boolean getBooleanPrimitive(int columnIndex) {
         int idx = columnIndex - 1;
         if (dataRow.isNull(idx)) {
-            return null;
+            return false;
+        }
+        // The canonical text bool is the single byte 't'/'f' (also accept '1'/'0'); decode it without
+        // materializing a String. Looser text spellings (true/yes/on/...) and binary fall back to
+        // getBoolean (task 14 adds a direct binary bool read).
+        if (metadata.column(columnIndex).format() == ProtocolConstants.FORMAT_TEXT && dataRow.columnLength(idx) == 1) {
+            switch (dataRow.payload()[dataRow.columnOffset(idx)]) {
+                case 't', '1' -> {
+                    return true;
+                }
+                case 'f', '0' -> {
+                    return false;
+                }
+                default -> {
+                    /* fall through to the full string parse */
+                }
+            }
+        }
+        Boolean value = getBoolean(columnIndex);
+        return value != null && value;
+    }
+
+    @Override
+    public Integer getInt(int columnIndex) {
+        return dataRow.isNull(columnIndex - 1) ? null : getIntPrimitive(columnIndex);
+    }
+
+    @Override
+    public int getIntPrimitive(int columnIndex) {
+        int idx = columnIndex - 1;
+        if (dataRow.isNull(idx)) {
+            return 0;
         }
         if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
             // Binary column: decode through the codec (getString stringifies), then parse as before.
-            return parse(columnIndex, getString(columnIndex), "int", Integer::valueOf);
+            // Task 14 replaces this with a direct binary read.
+            return parseIntFromText(columnIndex, getString(columnIndex));
         }
         // Text column: parse the ASCII digits straight from the shared row payload, no allocation.
         try {
@@ -116,12 +148,17 @@ final class SimpleRow implements Row {
 
     @Override
     public Long getLong(int columnIndex) {
+        return dataRow.isNull(columnIndex - 1) ? null : getLongPrimitive(columnIndex);
+    }
+
+    @Override
+    public long getLongPrimitive(int columnIndex) {
         int idx = columnIndex - 1;
         if (dataRow.isNull(idx)) {
-            return null;
+            return 0L;
         }
         if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
-            return parse(columnIndex, getString(columnIndex), "long", Long::valueOf);
+            return parseLongFromText(columnIndex, getString(columnIndex));
         }
         try {
             return AsciiNumbers.parseLong(dataRow.payload(), dataRow.columnOffset(idx), dataRow.columnLength(idx));
@@ -132,8 +169,18 @@ final class SimpleRow implements Row {
 
     @Override
     public Double getDouble(int columnIndex) {
-        String value = getString(columnIndex);
-        return value == null ? null : parse(columnIndex, value, "double", Double::valueOf);
+        return dataRow.isNull(columnIndex - 1) ? null : getDoublePrimitive(columnIndex);
+    }
+
+    @Override
+    public double getDoublePrimitive(int columnIndex) {
+        if (dataRow.isNull(columnIndex - 1)) {
+            return 0d;
+        }
+        // Double has no byte-range parser, so text materializes the ASCII value as a String (the direct
+        // payload String, no ByteSlice); binary stringifies via the codec (task 14 adds a direct binary
+        // float read). Either way the primitive avoids boxing a Double at the JDBC boundary.
+        return parseDoubleFromText(columnIndex, getString(columnIndex));
     }
 
     @Override
@@ -207,12 +254,27 @@ final class SimpleRow implements Row {
         return index;
     }
 
-    private static <T> T parse(
-            int columnIndex, String value, String target, java.util.function.Function<String, T> fn) {
+    private static int parseIntFromText(int columnIndex, String value) {
         try {
-            return fn.apply(value.trim());
+            return Integer.parseInt(value.trim());
         } catch (NumberFormatException e) {
-            throw new PgException("cannot convert column " + columnIndex + " to " + target + ": " + value, e);
+            throw new PgException("cannot convert column " + columnIndex + " to int: " + value, e);
+        }
+    }
+
+    private static long parseLongFromText(int columnIndex, String value) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            throw new PgException("cannot convert column " + columnIndex + " to long: " + value, e);
+        }
+    }
+
+    private static double parseDoubleFromText(int columnIndex, String value) {
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException e) {
+            throw new PgException("cannot convert column " + columnIndex + " to double: " + value, e);
         }
     }
 }

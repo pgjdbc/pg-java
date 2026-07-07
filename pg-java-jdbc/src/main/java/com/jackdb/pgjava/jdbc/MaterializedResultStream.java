@@ -286,6 +286,32 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
             };
         }
 
+        // The buffered row holds pre-decoded objects, so the primitive accessors just unbox the boxed
+        // getters (mapping SQL NULL to 0/false); the boxing win is on the live SimpleRow path (task 11).
+        @Override
+        public int getIntPrimitive(int columnIndex) {
+            Integer value = getInt(columnIndex);
+            return value == null ? 0 : value;
+        }
+
+        @Override
+        public long getLongPrimitive(int columnIndex) {
+            Long value = getLong(columnIndex);
+            return value == null ? 0L : value;
+        }
+
+        @Override
+        public double getDoublePrimitive(int columnIndex) {
+            Double value = getDouble(columnIndex);
+            return value == null ? 0d : value;
+        }
+
+        @Override
+        public boolean getBooleanPrimitive(int columnIndex) {
+            Boolean value = getBoolean(columnIndex);
+            return value != null && value;
+        }
+
         @Override
         public byte[] getBytes(int columnIndex) {
             Object value = values[columnIndex - 1];
