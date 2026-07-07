@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.sql.Array;
@@ -349,10 +350,32 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public BigDecimal getBigDecimal(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> {
-            String text = row.getString(col);
-            return text == null ? null : new BigDecimal(text.trim());
-        });
+        return read(columnIndex, PgResultSet::toBigDecimal);
+    }
+
+    /**
+     * Converts a column to {@link BigDecimal} without the text round-trip a binary numeric column
+     * used to pay: its codec already decodes to {@link BigDecimal}, so getObject returns it directly
+     * (task 14). Exact-integer natural types convert without a String too; anything else (float/double,
+     * or a value delivered only as text) keeps the {@code new BigDecimal(getString().trim())} path so
+     * the decimal-string semantics are unchanged.
+     */
+    private static BigDecimal toBigDecimal(Row row, int col) {
+        Object value = row.getObject(col);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (value instanceof BigInteger bi) {
+            return new BigDecimal(bi);
+        }
+        if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+            return BigDecimal.valueOf(((Number) value).longValue());
+        }
+        String text = row.getString(col);
+        return text == null ? null : new BigDecimal(text.trim());
     }
 
     @Override

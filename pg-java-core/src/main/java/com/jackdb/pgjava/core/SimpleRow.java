@@ -101,10 +101,15 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return false;
         }
-        // The canonical text bool is the single byte 't'/'f' (also accept '1'/'0'); decode it without
-        // materializing a String. Looser text spellings (true/yes/on/...) and binary fall back to
-        // getBoolean (task 14 adds a direct binary bool read).
-        if (metadata.column(columnIndex).format() == ProtocolConstants.FORMAT_TEXT && dataRow.columnLength(idx) == 1) {
+        ColumnMetadata column = metadata.column(columnIndex);
+        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+            // Binary bool is a single 0/1 byte; read it directly, no codec or stringify (task 14).
+            if (column.typeOid() == Oids.BOOL) {
+                return dataRow.payload()[dataRow.columnOffset(idx)] != 0;
+            }
+        } else if (dataRow.columnLength(idx) == 1) {
+            // The canonical text bool is the single byte 't'/'f' (also accept '1'/'0'); decode it
+            // without materializing a String. Looser text spellings fall back to getBoolean.
             switch (dataRow.payload()[dataRow.columnOffset(idx)]) {
                 case 't', '1' -> {
                     return true;
@@ -132,9 +137,17 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return 0;
         }
-        if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
-            // Binary column: decode through the codec (getString stringifies), then parse as before.
-            // Task 14 replaces this with a direct binary read.
+        ColumnMetadata column = metadata.column(columnIndex);
+        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+            // Binary integer types decode straight from the payload -- no codec object, no
+            // stringify-reparse (task 14). Other binary types fall back to the codec/getString path.
+            if (isBinaryInteger(column.typeOid())) {
+                long value = binaryIntegerValue(idx, column.typeOid());
+                if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+                    throw new PgException("cannot convert column " + columnIndex + " to int: " + value);
+                }
+                return (int) value;
+            }
             return parseIntFromText(columnIndex, getString(columnIndex));
         }
         // Text column: parse the ASCII digits straight from the shared row payload, no allocation.
@@ -157,7 +170,11 @@ final class SimpleRow implements Row {
         if (dataRow.isNull(idx)) {
             return 0L;
         }
-        if (metadata.column(columnIndex).format() != ProtocolConstants.FORMAT_TEXT) {
+        ColumnMetadata column = metadata.column(columnIndex);
+        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+            if (isBinaryInteger(column.typeOid())) {
+                return binaryIntegerValue(idx, column.typeOid());
+            }
             return parseLongFromText(columnIndex, getString(columnIndex));
         }
         try {
@@ -174,12 +191,25 @@ final class SimpleRow implements Row {
 
     @Override
     public double getDoublePrimitive(int columnIndex) {
-        if (dataRow.isNull(columnIndex - 1)) {
+        int idx = columnIndex - 1;
+        if (dataRow.isNull(idx)) {
             return 0d;
         }
-        // Double has no byte-range parser, so text materializes the ASCII value as a String (the direct
-        // payload String, no ByteSlice); binary stringifies via the codec (task 14 adds a direct binary
-        // float read). Either way the primitive avoids boxing a Double at the JDBC boundary.
+        ColumnMetadata column = metadata.column(columnIndex);
+        if (column.format() != ProtocolConstants.FORMAT_TEXT) {
+            // Binary float/double read straight from the IEEE bytes; binary integers widen to double
+            // (task 14). Other binary types fall back to the codec/getString path.
+            int typeOid = column.typeOid();
+            if (typeOid == Oids.FLOAT4 || typeOid == Oids.FLOAT8) {
+                return binaryFloatValue(idx, typeOid);
+            }
+            if (isBinaryInteger(typeOid)) {
+                return (double) binaryIntegerValue(idx, typeOid);
+            }
+            return parseDoubleFromText(columnIndex, getString(columnIndex));
+        }
+        // Text: Double has no byte-range parser, so materialize the direct-payload ASCII value as a
+        // String and parse it; the primitive still avoids boxing a Double at the JDBC boundary.
         return parseDoubleFromText(columnIndex, getString(columnIndex));
     }
 
@@ -252,6 +282,46 @@ final class SimpleRow implements Row {
             throw new PgException("no such column: " + columnName);
         }
         return index;
+    }
+
+    private static boolean isBinaryInteger(int typeOid) {
+        return typeOid == Oids.INT2 || typeOid == Oids.INT4 || typeOid == Oids.INT8 || typeOid == Oids.OID;
+    }
+
+    /** Reads a binary integer column (int2/int4/int8/oid) as a long, straight from the payload. */
+    private long binaryIntegerValue(int idx, int typeOid) {
+        byte[] p = dataRow.payload();
+        int o = dataRow.columnOffset(idx);
+        return switch (typeOid) {
+            case Oids.INT2 -> (short) (((p[o] & 0xFF) << 8) | (p[o + 1] & 0xFF));
+            case Oids.INT4 -> readInt32(p, o);
+            case Oids.OID -> readInt32(p, o) & 0xFFFF_FFFFL; // oid is an unsigned 32-bit value
+            default -> readInt64(p, o); // INT8
+        };
+    }
+
+    /** Reads a binary float column (float4/float8) as a double, straight from the IEEE payload bytes. */
+    private double binaryFloatValue(int idx, int typeOid) {
+        byte[] p = dataRow.payload();
+        int o = dataRow.columnOffset(idx);
+        return typeOid == Oids.FLOAT4
+                ? Float.intBitsToFloat(readInt32(p, o))
+                : Double.longBitsToDouble(readInt64(p, o));
+    }
+
+    private static int readInt32(byte[] p, int o) {
+        return ((p[o] & 0xFF) << 24) | ((p[o + 1] & 0xFF) << 16) | ((p[o + 2] & 0xFF) << 8) | (p[o + 3] & 0xFF);
+    }
+
+    private static long readInt64(byte[] p, int o) {
+        return ((long) (p[o] & 0xFF) << 56)
+                | ((long) (p[o + 1] & 0xFF) << 48)
+                | ((long) (p[o + 2] & 0xFF) << 40)
+                | ((long) (p[o + 3] & 0xFF) << 32)
+                | ((long) (p[o + 4] & 0xFF) << 24)
+                | ((long) (p[o + 5] & 0xFF) << 16)
+                | ((long) (p[o + 6] & 0xFF) << 8)
+                | (p[o + 7] & 0xFF);
     }
 
     private static int parseIntFromText(int columnIndex, String value) {
