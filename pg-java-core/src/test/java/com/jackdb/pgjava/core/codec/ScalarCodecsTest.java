@@ -9,6 +9,7 @@ import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -41,6 +42,46 @@ class ScalarCodecsTest {
     private Object decodeBinary(int oid, byte[] bytes) {
         return registry.forOid(oid)
                 .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_BINARY, context);
+    }
+
+    @SuppressWarnings("unchecked")
+    private byte[] encodeTextTo(Codec<?> codec, Object value) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        ((Codec<Object>) codec).encodeTextTo(buf, value, context);
+        return buf.toByteArray();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertWriteThroughMatchesEncodeText(Codec<?> codec, Object value, String expected) {
+        // Task 6c: the write-through path must produce exactly the encodeText bytes.
+        byte[] viaEncodeText = ((Codec<Object>) codec).encodeText(value, context);
+        byte[] viaWriteThrough = encodeTextTo(codec, value);
+        assertArrayEquals(expected.getBytes(StandardCharsets.US_ASCII), viaEncodeText, "encodeText " + value);
+        assertArrayEquals(viaEncodeText, viaWriteThrough, "encodeTextTo " + value);
+    }
+
+    @Test
+    void integerAndBoolWriteThroughMatchesEncodeText() { // task 6c
+        Codec<?> int2 = registry.forType(Short.class);
+        for (short v : new short[] {0, 7, -1, Short.MIN_VALUE, Short.MAX_VALUE}) {
+            assertWriteThroughMatchesEncodeText(int2, v, Short.toString(v));
+        }
+        Codec<?> int4 = registry.forType(Integer.class);
+        for (int v : new int[] {0, 42, -42, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+            assertWriteThroughMatchesEncodeText(int4, v, Integer.toString(v));
+        }
+        Codec<?> int8 = registry.forType(Long.class);
+        for (long v : new long[] {0L, 9001L, -9001L, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            assertWriteThroughMatchesEncodeText(int8, v, Long.toString(v));
+        }
+        // oid is decoded to Long but resolved by OID, and covers the full unsigned 32-bit range.
+        Codec<?> oid = registry.forOid(Oids.OID);
+        for (long v : new long[] {0L, 1L, 4_294_967_295L}) {
+            assertWriteThroughMatchesEncodeText(oid, v, Long.toString(v));
+        }
+        Codec<?> bool = registry.forType(Boolean.class);
+        assertWriteThroughMatchesEncodeText(bool, Boolean.TRUE, "t");
+        assertWriteThroughMatchesEncodeText(bool, Boolean.FALSE, "f");
     }
 
     @Test

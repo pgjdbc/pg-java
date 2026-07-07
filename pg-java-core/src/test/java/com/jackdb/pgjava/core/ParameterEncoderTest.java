@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -9,6 +10,9 @@ import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import com.jackdb.pgjava.protocol.message.BindValues;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -155,5 +159,46 @@ class ParameterEncoderTest {
     @Test
     void listOfUnmappedElementTypeIsRejected() {
         assertThrows(PgException.class, () -> encode(List.of(new Object())));
+    }
+
+    /** Writes every value of a {@link BindValues} into a buffer in the Bind wire form. */
+    private static byte[] writeAll(BindValues values) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        for (int i = 0; i < values.count(); i++) {
+            values.writeValue(i, buf);
+        }
+        return buf.toByteArray();
+    }
+
+    @Test
+    void deferredWriteThroughMatchesEagerAcrossParameterKinds() { // task 6c
+        // The write-through (single-execute) path must produce exactly the same declared OIDs and the
+        // same length-prefixed value bytes as the eager byte[][] (batch) path across every kind: scalar
+        // codecs (int/long/short/bool/double/numeric/bytea), String, SQL NULL, a typed NULL, an array,
+        // and a range.
+        Object[] parameters = {
+            42,
+            9_000_000_000L,
+            (short) -7,
+            Boolean.TRUE,
+            3.5d,
+            new BigDecimal("12.340"),
+            new byte[] {(byte) 0xDE, (byte) 0xAD},
+            "hello",
+            null,
+            new TypedNull(Oids.INT4),
+            List.of(1, 2, 3),
+            new PgRange<>(1, true, 10, false),
+        };
+        List<Object> params = Arrays.asList(parameters);
+        ParameterEncoder.Encoded eager = ParameterEncoder.encode(params, registry, context, StringType.VARCHAR);
+        ParameterEncoder.Deferred deferred =
+                ParameterEncoder.encodeDeferred(params, registry, context, StringType.VARCHAR);
+
+        assertArrayEquals(eager.typeOids(), deferred.typeOids(), "declared type OIDs");
+        assertArrayEquals(
+                writeAll(BindValues.ofByteArrays(eager.values())),
+                writeAll(deferred.values()),
+                "length-prefixed value bytes");
     }
 }
