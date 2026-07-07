@@ -97,6 +97,28 @@ class CoreConnectionExecuteTest {
             assertEquals(0, rs.metadata().columnCount());
             assertEquals("INSERT", rs.summary().command());
             assertEquals(1, rs.summary().affectedRows().orElseThrow());
+            // Task 13a: the transient row is no longer pre-allocated for a command-only result, but
+            // currentRow() must still fail cleanly (IllegalStateException, not NPE) rather than expose it.
+            assertThrows(IllegalStateException.class, rs::currentRow);
+        }
+    }
+
+    @Test
+    void zeroRowSelectYieldsNoRowsButKeepsColumnsAndSummary() {
+        // Task 13a: a result with columns but zero rows ends during priming, so no transient row is
+        // allocated; the metadata and summary stay intact and currentRow() fails cleanly.
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.rowDescription("id"),
+                        BackendWire.commandComplete("SELECT 0"),
+                        BackendWire.readyForQuery('I')));
+        CoreConnection connection = connect(server);
+
+        try (PgResultStream rs = connection.execute("SELECT id FROM t WHERE false")) {
+            assertEquals(1, rs.metadata().columnCount());
+            assertFalse(rs.next());
+            assertThrows(IllegalStateException.class, rs::currentRow);
+            assertEquals("SELECT", rs.summary().command());
         }
     }
 
