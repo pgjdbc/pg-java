@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.message.FieldDescription;
 import com.jackdb.pgjava.protocol.message.RowDescription;
@@ -83,6 +84,49 @@ class SimpleRowMetadataTest {
     @Test
     void indexOfOnEmptyMetadataReportsNotFound() {
         assertEquals(-1, SimpleRowMetadata.EMPTY.indexOf("anything"));
+    }
+
+    @Test
+    void withResultFormatsOverridesPerColumnFormatKeepingEverythingElse() {
+        // Task 1: the named execute skips the portal Describe, so it seeds metadata from the
+        // (all-text) statement Describe adjusted to the Bind's per-column result formats.
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("id", 1234, 2, Oids.INT4, 4, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("label", 0, 0, Oids.TEXT, -1, -1, ProtocolConstants.FORMAT_TEXT)));
+        RowMetadata base = SimpleRowMetadata.of(description);
+
+        RowMetadata adjusted = SimpleRowMetadata.withResultFormats(
+                base, new int[] {ProtocolConstants.FORMAT_BINARY, ProtocolConstants.FORMAT_TEXT});
+
+        assertEquals(ProtocolConstants.FORMAT_BINARY, adjusted.column(1).format());
+        assertEquals(ProtocolConstants.FORMAT_TEXT, adjusted.column(2).format());
+        // Everything other than the format is carried through unchanged.
+        assertEquals("id", adjusted.column(1).name());
+        assertEquals(Oids.INT4, adjusted.column(1).typeOid());
+        assertEquals(1234, adjusted.column(1).tableOid());
+        assertEquals(2, adjusted.column(1).columnAttributeNumber());
+    }
+
+    @Test
+    void withResultFormatsLeavesEveryColumnTextForTheCompactAllTextVector() {
+        RowDescription description = new RowDescription(List.of(
+                new FieldDescription("a", 0, 0, Oids.TEXT, -1, -1, ProtocolConstants.FORMAT_TEXT),
+                new FieldDescription("b", 0, 0, Oids.TEXT, -1, -1, ProtocolConstants.FORMAT_TEXT)));
+        RowMetadata base = SimpleRowMetadata.of(description);
+
+        // An empty result-format vector is the "all text" wire form.
+        RowMetadata adjusted = SimpleRowMetadata.withResultFormats(base, new int[0]);
+
+        assertEquals(ProtocolConstants.FORMAT_TEXT, adjusted.column(1).format());
+        assertEquals(ProtocolConstants.FORMAT_TEXT, adjusted.column(2).format());
+    }
+
+    @Test
+    void withResultFormatsOnZeroColumnsIsEmpty() {
+        assertEquals(
+                0,
+                SimpleRowMetadata.withResultFormats(SimpleRowMetadata.EMPTY, new int[0])
+                        .columnCount());
     }
 
     @Test
