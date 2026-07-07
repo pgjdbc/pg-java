@@ -39,6 +39,9 @@ public class PgStatement implements Statement {
     private int maxRows;
     private int maxFieldSize;
     private int queryTimeoutSeconds;
+    // Cached Duration for the current timeout so an execute in a tight loop does not rebuild it every
+    // call; recomputed only when setQueryTimeout changes the seconds (null means no per-statement limit).
+    private java.time.Duration queryTimeout;
     private int fetchDirection = ResultSet.FETCH_FORWARD;
 
     PgResultSet currentResultSet;
@@ -119,7 +122,7 @@ public class PgStatement implements Statement {
 
     /** Applies this statement's query timeout to core before an execute (0 = no per-statement limit). */
     protected void applyQueryTimeout() {
-        core.setQueryTimeout(queryTimeoutSeconds > 0 ? java.time.Duration.ofSeconds(queryTimeoutSeconds) : null);
+        core.setQueryTimeout(queryTimeout);
     }
 
     /** Inspects a freshly opened stream: a row result becomes the current ResultSet, else an update. */
@@ -447,6 +450,7 @@ public class PgStatement implements Statement {
             throw new SQLException("query timeout must be >= 0");
         }
         this.queryTimeoutSeconds = seconds;
+        this.queryTimeout = seconds > 0 ? java.time.Duration.ofSeconds(seconds) : null;
     }
 
     @Override

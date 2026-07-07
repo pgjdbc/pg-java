@@ -1,6 +1,5 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.BackendMessage;
 import com.jackdb.pgjava.protocol.message.CommandComplete;
 import com.jackdb.pgjava.protocol.message.DataRow;
@@ -23,6 +22,8 @@ abstract class PullResultStream implements PgResultStream {
 
     protected final CoreConnection connection;
     protected final WireChannel channel;
+    // The value-size limits are fixed for the connection, so resolve them once instead of per row.
+    private final SizeLimits sizeLimits;
 
     protected SimpleRow row;
     protected RowMetadata metadata = SimpleRowMetadata.EMPTY;
@@ -44,6 +45,7 @@ abstract class PullResultStream implements PgResultStream {
     protected PullResultStream(CoreConnection connection, Runnable onCloseHook) {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
+        this.sizeLimits = connection.config().sizeLimits();
         this.onCloseHook = onCloseHook;
     }
 
@@ -185,17 +187,16 @@ abstract class PullResultStream implements PgResultStream {
      * to ReadyForQuery first, so the connection is released clean and stays usable.
      */
     private void checkValueLengths(DataRow dataRow) {
-        SizeLimits limits = connection.config().sizeLimits();
-        if (!limits.limitsValues()) {
+        if (!sizeLimits.limitsValues()) {
             return;
         }
         for (int i = 0; i < dataRow.columnCount(); i++) {
-            ByteSlice column = dataRow.column(i);
-            if (column == null) {
-                continue;
+            int length = dataRow.columnLength(i);
+            if (length < 0) {
+                continue; // SQL NULL
             }
             try {
-                limits.checkValueLength(column.length());
+                sizeLimits.checkValueLength(length);
             } catch (PgException tooLarge) {
                 resultEnded = true;
                 rowAvailable = false;

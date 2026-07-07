@@ -2,7 +2,6 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.protocol.message.FieldDescription;
 import com.jackdb.pgjava.protocol.message.RowDescription;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -29,17 +28,20 @@ final class SimpleRowMetadata implements RowMetadata {
     }
 
     static SimpleRowMetadata of(RowDescription description) {
-        List<ColumnMetadata> columns = new ArrayList<>(description.fieldCount());
+        // Fill the exact-sized array once and wrap it, instead of growing an ArrayList and then
+        // List.copyOf-ing it into a second backing array (task 12).
+        ColumnMetadata[] columns = new ColumnMetadata[description.fieldCount()];
+        int i = 0;
         for (FieldDescription field : description.fields()) {
-            columns.add(new SimpleColumnMetadata(
+            columns[i++] = new SimpleColumnMetadata(
                     field.name(),
                     field.typeOid(),
                     field.typeModifier(),
                     field.tableOid(),
                     field.columnAttributeNumber(),
-                    field.formatCode()));
+                    field.formatCode());
         }
-        return new SimpleRowMetadata(List.copyOf(columns));
+        return new SimpleRowMetadata(List.of(columns));
     }
 
     @Override
