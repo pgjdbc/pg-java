@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.function.Function;
@@ -71,6 +72,11 @@ final class ScalarCodecs {
         protected String encodeAsText(Boolean value, CodecContext context) {
             return value ? "t" : "f";
         }
+
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, Boolean value, CodecContext context) {
+            buf.writeByte(value ? 't' : 'f');
+        }
     }
 
     static final class Int2Codec extends AbstractCodec<Short> {
@@ -91,6 +97,11 @@ final class ScalarCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, Short value, CodecContext context) {
+            writeAsciiDecimal(buf, value.longValue());
         }
     }
 
@@ -113,6 +124,11 @@ final class ScalarCodecs {
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
         }
+
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, Integer value, CodecContext context) {
+            writeAsciiDecimal(buf, value.longValue());
+        }
     }
 
     static final class Int8Codec extends AbstractCodec<Long> {
@@ -133,6 +149,11 @@ final class ScalarCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, Long value, CodecContext context) {
+            writeAsciiDecimal(buf, value);
         }
     }
 
@@ -159,6 +180,11 @@ final class ScalarCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, Long value, CodecContext context) {
+            writeAsciiDecimal(buf, value);
         }
     }
 

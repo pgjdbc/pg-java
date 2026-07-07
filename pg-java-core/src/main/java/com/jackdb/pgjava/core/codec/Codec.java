@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core.codec;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 
 /**
  * Decodes a PostgreSQL wire value into a Java value and encodes a Java value back to the wire
@@ -43,6 +44,16 @@ public interface Codec<T> {
 
     /** Encodes a non-null value to its text-format wire bytes (for query parameters, Phase 11). */
     byte[] encodeText(T value, CodecContext context);
+
+    /**
+     * Encodes a non-null value's text-format wire bytes straight into {@code buf} (write-through,
+     * task 6c). The default delegates to {@link #encodeText}; codecs whose text form is pure ASCII
+     * (the integer family, bool) override this to write into the buffer without allocating an
+     * intermediate {@code byte[]}, which is the batch/insert win.
+     */
+    default void encodeTextTo(PgWriteBuffer buf, T value, CodecContext context) {
+        buf.writeBytes(encodeText(value, context));
+    }
 
     /** The wire format the driver prefers for this type when it controls the choice. */
     default int preferredFormat() {

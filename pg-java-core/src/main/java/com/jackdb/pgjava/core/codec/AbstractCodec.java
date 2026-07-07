@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core.codec;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 
 /**
  * A base {@link Codec} for the common text-first case: it converts the wire slice to a String in
@@ -111,6 +112,36 @@ public abstract class AbstractCodec<T> implements Codec<T> {
         }
         return result;
     }
+
+    /**
+     * Writes {@code value} as its base-10 ASCII digits straight into {@code buf}, no intermediate
+     * {@code String} or {@code byte[]} (the write-through path for the integer codecs, task 6c). Digits
+     * are emitted most-significant first by dividing down from the highest power of ten.
+     */
+    protected static void writeAsciiDecimal(PgWriteBuffer buf, long value) {
+        if (value == Long.MIN_VALUE) {
+            // Long.MIN_VALUE cannot be negated; write its fixed digit string.
+            for (int i = 0; i < MIN_LONG_DIGITS.length; i++) {
+                buf.writeByte(MIN_LONG_DIGITS[i]);
+            }
+            return;
+        }
+        if (value < 0) {
+            buf.writeByte('-');
+            value = -value;
+        }
+        long divisor = 1;
+        while (value / divisor >= 10) {
+            divisor *= 10;
+        }
+        while (divisor > 0) {
+            buf.writeByte('0' + (int) ((value / divisor) % 10));
+            divisor /= 10;
+        }
+    }
+
+    private static final byte[] MIN_LONG_DIGITS =
+            "-9223372036854775808".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
     /** Rejects a binary value whose length does not match the fixed-width type's size. */
     protected static void requireBinaryLength(ByteSlice value, int expected) {

@@ -17,9 +17,24 @@ public record Bind(
         String portalName,
         String statementName,
         int[] parameterFormatCodes,
-        byte[][] parameterValues,
+        BindValues parameterValues,
         int[] resultFormatCodes)
         implements FrontendMessage {
+
+    /** Convenience overload for pre-encoded parameter values (a {@code null} element is SQL NULL). */
+    public Bind(
+            String portalName,
+            String statementName,
+            int[] parameterFormatCodes,
+            byte[][] parameterValues,
+            int[] resultFormatCodes) {
+        this(
+                portalName,
+                statementName,
+                parameterFormatCodes,
+                BindValues.ofByteArrays(parameterValues),
+                resultFormatCodes);
+    }
 
     @Override
     public void encode(FrameWriter writer) {
@@ -33,14 +48,10 @@ public record Bind(
             buf.writeShort(format);
         }
 
-        buf.writeShort(FrontendMessage.requireShortCount(parameterValues.length, "Bind parameter"));
-        for (byte[] value : parameterValues) {
-            if (value == null) {
-                buf.writeInt(-1);
-            } else {
-                buf.writeInt(value.length);
-                buf.writeBytes(value);
-            }
+        int count = parameterValues.count();
+        buf.writeShort(FrontendMessage.requireShortCount(count, "Bind parameter"));
+        for (int i = 0; i < count; i++) {
+            parameterValues.writeValue(i, buf);
         }
 
         buf.writeShort(FrontendMessage.requireShortCount(resultFormatCodes.length, "Bind result format code"));

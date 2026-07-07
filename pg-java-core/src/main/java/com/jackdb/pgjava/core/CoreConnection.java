@@ -225,17 +225,22 @@ public final class CoreConnection implements PgConnection {
                 : executeUnnamed(sql, parameters, fetchSize);
     }
 
-    /** Encodes bind parameters under the current codec context and string-type policy. */
+    /** Encodes bind parameters to a materialized {@code byte[][]} (the batch path needs the sizes). */
     private ParameterEncoder.Encoded encode(List<?> parameters) {
         return ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType());
     }
 
-    /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
-    private PgResultStream executeUnnamed(String sql, List<?> parameters, int fetchSize) {
-        return executeUnnamed(sql, encode(parameters), fetchSize);
+    /** Resolves bind parameters for the write-through single-execute path (values encoded at Bind time). */
+    private ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
+        return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
     }
 
-    private PgResultStream executeUnnamed(String sql, ParameterEncoder.Encoded encoded, int fetchSize) {
+    /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
+    private PgResultStream executeUnnamed(String sql, List<?> parameters, int fetchSize) {
+        return executeUnnamed(sql, encodeDeferred(parameters), fetchSize);
+    }
+
+    private PgResultStream executeUnnamed(String sql, ParameterEncoder.Deferred encoded, int fetchSize) {
         Parse parse = new Parse("", sql, encoded.typeOids());
         // Unnamed fast path: result columns are not known until Describe, so use the uniform format.
         int[] resultFormats = resultFormatPolicy.forUnknownColumns();
@@ -270,7 +275,7 @@ public final class CoreConnection implements PgConnection {
         // parameter types + search_path) and the Parse when this statement is promoted (A7-F1/F2):
         // the same encoded OIDs are declared below and above the threshold, so promotion cannot
         // change the query's parameter typing or result column types.
-        ParameterEncoder.Encoded encoded = encode(parameters);
+        ParameterEncoder.Deferred encoded = encodeDeferred(parameters);
         int[] parameterOids = encoded.typeOids();
         String key = cacheKeyMemoized(sql, parameterOids);
         CorePreparedStatement statement = statementCache.get(key);
@@ -425,11 +430,11 @@ public final class CoreConnection implements PgConnection {
 
     /** Binds and runs a prepared statement without re-parsing it (ADR-0012). No timeout wrapping. */
     private PgResultStream executePreparedInternal(CorePreparedStatement statement, List<?> parameters, int fetchSize) {
-        return executePreparedInternal(statement, encode(parameters), fetchSize);
+        return executePreparedInternal(statement, encodeDeferred(parameters), fetchSize);
     }
 
     private PgResultStream executePreparedInternal(
-            CorePreparedStatement statement, ParameterEncoder.Encoded encoded, int fetchSize) {
+            CorePreparedStatement statement, ParameterEncoder.Deferred encoded, int fetchSize) {
         Bind bind = new Bind(
                 "", statement.name(), encoded.parameterFormatCodes(), encoded.values(), statement.resultFormatCodes());
         Runnable disarm = armQueryTimeout();

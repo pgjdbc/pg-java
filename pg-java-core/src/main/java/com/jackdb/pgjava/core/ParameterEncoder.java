@@ -3,6 +3,8 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import com.jackdb.pgjava.protocol.message.BindValues;
 import java.util.List;
 
 /**
@@ -14,6 +16,12 @@ import java.util.List;
  *
  * <p>All parameters are sent in text format for now (an empty Bind parameter-format array means
  * "all text"); binary parameter encoding is a later refinement.
+ *
+ * <p>Two shapes are produced from the same per-parameter resolution: {@link #encode} materializes a
+ * {@code byte[][]} up front (the batch path needs each value's size for its byte-budget windowing),
+ * while {@link #encodeDeferred} keeps the resolved codec + value and writes each straight into the
+ * wire buffer at {@code Bind} time (write-through, task 6c), so a single execute allocates no
+ * per-parameter {@code byte[]} for the codec-encoded values.
  */
 final class ParameterEncoder {
 
@@ -33,80 +41,162 @@ final class ParameterEncoder {
     /** Shared encoding for a parameterless execute (e.g. {@code SELECT 1}); all fields are empty. */
     static final Encoded EMPTY = new Encoded(NO_FORMATS, NO_FORMATS, NO_VALUES);
 
-    static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+    /** The write-through form: declared type OIDs plus a {@link BindValues} that encodes on demand. */
+    record Deferred(int[] typeOids, int[] parameterFormatCodes, BindValues values) {}
+
+    private static final Deferred DEFERRED_EMPTY =
+            new Deferred(NO_FORMATS, NO_FORMATS, BindValues.ofByteArrays(NO_VALUES));
+
+    /**
+     * The per-parameter resolution shared by both shapes: the declared type OIDs, and for each
+     * parameter either a resolved codec + raw value (encoded on demand) or a pre-encoded {@code byte[]}
+     * (or {@code null} for SQL NULL) in {@code slots}. When {@code codecs[i]} is non-null the value is
+     * {@code slots[i]} encoded via that codec; otherwise {@code slots[i]} is already a {@code byte[]}.
+     */
+    private record Resolved(int[] typeOids, Object[] slots, Codec<Object>[] codecs) {}
+
+    @SuppressWarnings("unchecked")
+    private static Resolved resolve(
+            List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
         int count = parameters.size();
-        if (count == 0) {
-            return EMPTY;
-        }
         int[] typeOids = new int[count];
-        byte[][] values = new byte[count][];
+        Object[] slots = new Object[count];
+        Codec<Object>[] codecs = new Codec[count];
         for (int i = 0; i < count; i++) {
             Object parameter = parameters.get(i);
             if (parameter == null) {
                 typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-                values[i] = null;
             } else if (parameter instanceof TypedNull typedNull) {
                 typeOids[i] = typedNull.typeOid();
-                values[i] = null;
             } else if (parameter instanceof String string) {
                 typeOids[i] = ParameterTyping.stringParameterOid(stringType);
-                values[i] = string.getBytes(context.encoding());
+                slots[i] = string.getBytes(context.encoding());
             } else if (parameter instanceof PgRange<?> range) {
-                encodeRange(registry, context, range, i, typeOids, values);
+                resolveRange(registry, context, range, i, typeOids, slots, codecs);
             } else if (parameter instanceof PgMultirange<?> multirange) {
-                encodeMultirange(registry, context, multirange, i, typeOids, values);
+                resolveMultirange(registry, context, multirange, i, typeOids, slots, codecs);
             } else if (parameter instanceof List<?> list) {
-                encodeArray(registry, context, list, i, typeOids, values);
+                resolveArray(registry, context, list, i, typeOids, slots, codecs);
             } else {
-                encodeWithCodec(registry, context, parameter, i, typeOids, values);
+                resolveWithCodec(registry, context, parameter, i, typeOids, slots, codecs);
             }
         }
+        return new Resolved(typeOids, slots, codecs);
+    }
+
+    static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        if (parameters.isEmpty()) {
+            return EMPTY;
+        }
+        Resolved resolved = resolve(parameters, registry, context, stringType);
+        int count = resolved.slots.length;
+        byte[][] values = new byte[count][];
+        for (int i = 0; i < count; i++) {
+            Codec<Object> codec = resolved.codecs[i];
+            values[i] = codec != null ? codec.encodeText(resolved.slots[i], context) : (byte[]) resolved.slots[i];
+        }
         // An empty parameter-format array means "all text".
-        return new Encoded(typeOids, NO_FORMATS, values);
+        return new Encoded(resolved.typeOids, NO_FORMATS, values);
+    }
+
+    static Deferred encodeDeferred(
+            List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        if (parameters.isEmpty()) {
+            return DEFERRED_EMPTY;
+        }
+        Resolved resolved = resolve(parameters, registry, context, stringType);
+        BindValues values = new WriteThroughValues(resolved.slots, resolved.codecs, context);
+        return new Deferred(resolved.typeOids, NO_FORMATS, values);
+    }
+
+    /**
+     * A {@link BindValues} that encodes each codec-backed parameter straight into the wire buffer when
+     * {@code Bind} is serialized: reserve the 4-byte length, write the value, then back-fill the length.
+     * Resolution (and any resolution error) already happened eagerly, so this only formats.
+     */
+    private record WriteThroughValues(Object[] slots, Codec<Object>[] codecs, CodecContext context)
+            implements BindValues {
+        @Override
+        public int count() {
+            return slots.length;
+        }
+
+        @Override
+        public void writeValue(int index, PgWriteBuffer buf) {
+            Codec<Object> codec = codecs[index];
+            if (codec != null) {
+                int lengthSlot = buf.reserveInt();
+                codec.encodeTextTo(buf, slots[index], context);
+                buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
+                return;
+            }
+            byte[] bytes = (byte[]) slots[index];
+            if (bytes == null) {
+                buf.writeInt(-1);
+            } else {
+                buf.writeInt(bytes.length);
+                buf.writeBytes(bytes);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
-    private static void encodeWithCodec(
-            CodecRegistry registry, CodecContext context, Object parameter, int i, int[] typeOids, byte[][] values) {
+    private static void resolveWithCodec(
+            CodecRegistry registry,
+            CodecContext context,
+            Object parameter,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs) {
         Codec<Object> codec = (Codec<Object>) registry.forType(parameter.getClass());
         if (codec != null) {
             typeOids[i] = codec.primaryOid();
-            values[i] = codec.encodeText(parameter, context);
+            slots[i] = parameter;
+            codecs[i] = codec;
         } else {
             // No codec: send the value's text form and let the server infer the type.
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            values[i] = parameter.toString().getBytes(context.encoding());
+            slots[i] = parameter.toString().getBytes(context.encoding());
         }
     }
 
     /**
-     * Encodes a range. The element type is erased, so the range codec (and thus the range OID) is
+     * Resolves a range. The element type is erased, so the range codec (and thus the range OID) is
      * resolved from the runtime class of a bound value. When no bound is available (an empty or
      * fully unbounded range) or no range codec matches the element type, the range is sent with the
      * unspecified OID and its text form for the server to infer from context.
      */
     @SuppressWarnings("unchecked")
-    private static void encodeRange(
-            CodecRegistry registry, CodecContext context, PgRange<?> range, int i, int[] typeOids, byte[][] values) {
+    private static void resolveRange(
+            CodecRegistry registry,
+            CodecContext context,
+            PgRange<?> range,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs) {
         Class<?> elementType = boundType(range);
         Codec<Object> codec = elementType == null ? null : (Codec<Object>) registry.rangeForElementType(elementType);
         if (codec != null) {
             typeOids[i] = codec.primaryOid();
-            values[i] = codec.encodeText(range, context);
+            slots[i] = range;
+            codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            values[i] = range.toString().getBytes(context.encoding());
+            slots[i] = range.toString().getBytes(context.encoding());
         }
     }
 
     @SuppressWarnings("unchecked")
-    private static void encodeMultirange(
+    private static void resolveMultirange(
             CodecRegistry registry,
             CodecContext context,
             PgMultirange<?> multirange,
             int i,
             int[] typeOids,
-            byte[][] values) {
+            Object[] slots,
+            Codec<Object>[] codecs) {
         Class<?> elementType = null;
         for (PgRange<?> range : multirange.ranges()) {
             elementType = boundType(range);
@@ -118,15 +208,16 @@ final class ParameterEncoder {
                 elementType == null ? null : (Codec<Object>) registry.multirangeForElementType(elementType);
         if (codec != null) {
             typeOids[i] = codec.primaryOid();
-            values[i] = codec.encodeText(multirange, context);
+            slots[i] = multirange;
+            codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            values[i] = multirangeText(multirange).getBytes(context.encoding());
+            slots[i] = multirangeText(multirange).getBytes(context.encoding());
         }
     }
 
     /**
-     * Encodes a {@code List} as a PostgreSQL array. The element type is erased, so the array codec
+     * Resolves a {@code List} as a PostgreSQL array. The element type is erased, so the array codec
      * (and thus the array OID) is resolved from the runtime class of the first non-null scalar
      * element, recursing into nested lists for multi-dimensional arrays. An empty or all-null list
      * carries no element type, so it is sent with the unspecified OID and a literal of nulls for the
@@ -134,12 +225,18 @@ final class ParameterEncoder {
      * rejected with a clear error rather than sent with a guessed type.
      */
     @SuppressWarnings("unchecked")
-    private static void encodeArray(
-            CodecRegistry registry, CodecContext context, List<?> list, int i, int[] typeOids, byte[][] values) {
+    private static void resolveArray(
+            CodecRegistry registry,
+            CodecContext context,
+            List<?> list,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs) {
         Class<?> elementType = arrayElementType(list);
         if (elementType == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            values[i] = nullArrayText(list).getBytes(context.encoding());
+            slots[i] = nullArrayText(list).getBytes(context.encoding());
             return;
         }
         Codec<Object> codec = (Codec<Object>) registry.arrayForElementType(elementType);
@@ -148,7 +245,8 @@ final class ParameterEncoder {
                     + elementType.getName());
         }
         typeOids[i] = codec.primaryOid();
-        values[i] = codec.encodeText(list, context);
+        slots[i] = list;
+        codecs[i] = codec;
     }
 
     /** The runtime class of the first non-null scalar (leaf) element of a possibly nested list. */
