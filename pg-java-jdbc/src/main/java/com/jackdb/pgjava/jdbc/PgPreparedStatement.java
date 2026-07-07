@@ -767,14 +767,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
      */
     private long[] executePipelinedBatch() throws SQLException {
         applyQueryTimeout();
-        List<List<?>> sets = new ArrayList<>(parameterBatch.size());
-        for (Object[] snapshot : parameterBatch) {
-            sets.add(Arrays.asList(snapshot));
-        }
+        // parameterBatch already holds an Object[] snapshot per set, so pass it straight through -- no
+        // per-set Arrays.asList wrapper (task 6d).
         generatedKeys = null;
         updateCount = -1;
         try {
-            return core.executeBatch(nativeSql, sets, BATCH_PIPELINE_WINDOW);
+            return core.executeBatch(nativeSql, parameterBatch, BATCH_PIPELINE_WINDOW);
         } catch (PgBatchException e) {
             throw PgStatement.batchFailure(e.getMessage(), e.sqlState(), e.updateCounts(), e);
         } catch (RuntimeException e) {

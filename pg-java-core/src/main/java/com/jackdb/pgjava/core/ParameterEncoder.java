@@ -64,25 +64,50 @@ final class ParameterEncoder {
         Object[] slots = new Object[count];
         Codec<Object>[] codecs = new Codec[count];
         for (int i = 0; i < count; i++) {
-            Object parameter = parameters.get(i);
-            if (parameter == null) {
-                typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            } else if (parameter instanceof TypedNull typedNull) {
-                typeOids[i] = typedNull.typeOid();
-            } else if (parameter instanceof String string) {
-                typeOids[i] = ParameterTyping.stringParameterOid(stringType);
-                slots[i] = string.getBytes(context.encoding());
-            } else if (parameter instanceof PgRange<?> range) {
-                resolveRange(registry, context, range, i, typeOids, slots, codecs);
-            } else if (parameter instanceof PgMultirange<?> multirange) {
-                resolveMultirange(registry, context, multirange, i, typeOids, slots, codecs);
-            } else if (parameter instanceof List<?> list) {
-                resolveArray(registry, context, list, i, typeOids, slots, codecs);
-            } else {
-                resolveWithCodec(registry, context, parameter, i, typeOids, slots, codecs);
-            }
+            resolveOne(parameters.get(i), i, typeOids, slots, codecs, registry, context, stringType);
         }
         return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Resolved resolve(
+            Object[] parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        int count = parameters.length;
+        int[] typeOids = new int[count];
+        Object[] slots = new Object[count];
+        Codec<Object>[] codecs = new Codec[count];
+        for (int i = 0; i < count; i++) {
+            resolveOne(parameters[i], i, typeOids, slots, codecs, registry, context, stringType);
+        }
+        return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
+    }
+
+    /** Resolves one parameter into {@code typeOids[i]} and {@code slots[i]}/{@code codecs[i]}. */
+    private static void resolveOne(
+            Object parameter,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType) {
+        if (parameter == null) {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+        } else if (parameter instanceof TypedNull typedNull) {
+            typeOids[i] = typedNull.typeOid();
+        } else if (parameter instanceof String string) {
+            typeOids[i] = ParameterTyping.stringParameterOid(stringType);
+            slots[i] = string.getBytes(context.encoding());
+        } else if (parameter instanceof PgRange<?> range) {
+            resolveRange(registry, context, range, i, typeOids, slots, codecs);
+        } else if (parameter instanceof PgMultirange<?> multirange) {
+            resolveMultirange(registry, context, multirange, i, typeOids, slots, codecs);
+        } else if (parameter instanceof List<?> list) {
+            resolveArray(registry, context, list, i, typeOids, slots, codecs);
+        } else {
+            resolveWithCodec(registry, context, parameter, i, typeOids, slots, codecs);
+        }
     }
 
     /**
@@ -139,7 +164,19 @@ final class ParameterEncoder {
         if (parameters.isEmpty()) {
             return DEFERRED_EMPTY;
         }
-        Resolved resolved = resolve(parameters, registry, context, stringType);
+        return deferred(resolve(parameters, registry, context, stringType), context);
+    }
+
+    /** Write-through resolution over a parameter array (the batch path, no per-set list wrapper -- task 10/6d). */
+    static Deferred encodeDeferred(
+            Object[] parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        if (parameters.length == 0) {
+            return DEFERRED_EMPTY;
+        }
+        return deferred(resolve(parameters, registry, context, stringType), context);
+    }
+
+    private static Deferred deferred(Resolved resolved, CodecContext context) {
         BindValues values =
                 new WriteThroughValues(resolved.slots, resolved.codecs, resolved.parameterFormatCodes, context);
         return new Deferred(resolved.typeOids, resolved.parameterFormatCodes, values);

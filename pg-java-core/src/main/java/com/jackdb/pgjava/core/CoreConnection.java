@@ -230,6 +230,11 @@ public final class CoreConnection implements PgConnection {
         return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
     }
 
+    /** Write-through resolution over a batch set's parameter array (no per-set list wrapper -- task 6d). */
+    private ParameterEncoder.Deferred encodeDeferred(Object[] parameters) {
+        return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
+    }
+
     /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
     private PgResultStream executeUnnamed(String sql, List<?> parameters, int fetchSize) {
         return executeUnnamed(sql, encodeDeferred(parameters), fetchSize);
@@ -494,7 +499,7 @@ public final class CoreConnection implements PgConnection {
      * with its own declared OIDs (A9-F2), so a uniform batch stays a single Parse while a
      * heterogeneous one still binds every row through a correctly-typed statement.
      */
-    public long[] executeBatch(String sql, List<? extends List<?>> parameterSets, int window) {
+    public long[] executeBatch(String sql, List<Object[]> parameterSets, int window) {
         requireOpen();
         requireIdle();
         requireUsableTransaction();

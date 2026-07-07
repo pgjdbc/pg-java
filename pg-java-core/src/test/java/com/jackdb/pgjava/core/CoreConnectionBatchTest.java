@@ -94,10 +94,10 @@ class CoreConnectionBatchTest {
         return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
     }
 
-    private static List<List<?>> sets(int n) {
-        List<List<?>> out = new java.util.ArrayList<>();
+    private static List<Object[]> sets(int n) {
+        List<Object[]> out = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
-            out.add(List.of(i + 1));
+            out.add(new Object[] {i + 1});
         }
         return out;
     }
@@ -135,7 +135,7 @@ class CoreConnectionBatchTest {
         CoreConnection connection = connect(new MockServer().onMessage(script));
 
         String big = "x".repeat(5 * 1024 * 1024);
-        List<List<?>> sets = List.of(List.of(big), List.of(big), List.of(big));
+        List<Object[]> sets = List.of(new Object[] {big}, new Object[] {big}, new Object[] {big});
         long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets, 1000);
 
         assertArrayEquals(new long[] {1, 1, 1}, counts);
@@ -188,9 +188,9 @@ class CoreConnectionBatchTest {
         OidCapturingBatchScript script = new OidCapturingBatchScript();
         CoreConnection connection = connect(new MockServer().onMessage(script));
 
-        List<List<?>> mixed = new ArrayList<>();
-        mixed.add(List.of(1)); // Integer -> int4
-        mixed.add(List.of(2L)); // Long -> int8
+        List<Object[]> mixed = new ArrayList<>();
+        mixed.add(new Object[] {1}); // Integer -> int4
+        mixed.add(new Object[] {2L}); // Long -> int8
         long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", mixed, 10);
 
         assertArrayEquals(new long[] {1, 1}, counts);
