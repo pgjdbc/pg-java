@@ -16,7 +16,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 6a/6b | `Encoded.EMPTY`, shared `int[0]`, `Object[]` overloads | Low | Medium | **DONE** (6c deferred to task 10 wave) |
 | 7 | Cache result-format vector per prepared statement | Low | Low-Med | **DONE** |
 | 9 | `CommandComplete`/summary/`ReadyForQuery` reductions | Low | Low-Med | **DONE** |
-| 12 | Micro-fixes bundle | Low | Low | Wave 1 (next) |
+| 12 | Micro-fixes bundle | Low | Low | **DONE** |
 | 13 | Command-only fast path (no `SimpleRow`/stream machinery) | S/M | Med/High | Wave 1 -- `update` canary |
 | 1 | Skip `Describe` on named prepared executes | Medium | **High** | Wave 2 -- single biggest win |
 | 11 | Primitive row accessors (no boxing) | Medium | High | Wave 3 |
@@ -66,8 +66,8 @@ Each execute allocates an `ExtendedQueryResultStream` (~10 fields of state) plus
 **11. Add primitive-returning row accessors to avoid boxing. (High impact with task 14; Medium complexity -- API design)**
 `Row.getInt/getLong` return boxed wrappers; `PgResultSet.getInt` unboxes. Values outside the small-value cache allocate 16 B per column read (select-by-id reads a random int + long per row). Add internal primitives -- `getIntPrimitive`, `getLongPrimitive`, `getDoublePrimitive`, `getBooleanPrimitive` -- paired with `isNull(col)` (or a `wasLastColumnNull()` flag) for JDBC `wasNull()` tracking, and route `PgResultSet.getInt/getLong/getShort/getByte/getFloat/getDouble/getBoolean` through them. Keep the boxed variants on the public convenience API. For text format keep the direct ASCII parsing (`AsciiNumbers`), extended to double/boolean so they stop materializing a `String`.
 
-**12. Micro-fixes, opportunistic. (Low impact; Low complexity)**
-(a) `PullResultStream.checkValueLengths` allocates a `ByteSlice` per non-null column per row when value limits are enabled -- use `columnLength(i)` directly; hoist `connection.config().sizeLimits()` out of the per-row call. (b) `PgStatement.applyQueryTimeout` calls `Duration.ofSeconds(...)` per execute when a timeout is set -- cache the `Duration` until the seconds value changes (`armQueryTimeout`'s per-query lambda + `ScheduledFuture` is the unavoidable cost of `setQueryTimeout`; pgjdbc pays similarly). (c) `SimpleRowMetadata.of` builds an `ArrayList` then `List.copyOf` -- build the array and wrap once (superseded by task 15 when it lands; moot on the named path after task 1).
+**12. Micro-fixes, opportunistic. (Low impact; Low complexity) -- DONE**
+(a) DONE: `PullResultStream.checkValueLengths` reads `dataRow.columnLength(i)` directly and skips NULLs by length instead of allocating a `ByteSlice` per non-null column per row, and resolves the connection's `SizeLimits` once into a field instead of per row. (b) DONE: `PgStatement` caches the query-timeout `Duration`, rebuilding it only when `setQueryTimeout` changes the seconds, so `applyQueryTimeout` stops calling `Duration.ofSeconds(...)` every execute (`armQueryTimeout`'s per-query lambda + `ScheduledFuture` remains the unavoidable cost of `setQueryTimeout`; pgjdbc pays similarly). (c) DONE: `SimpleRowMetadata.of` fills an exact-sized array once and wraps it with `List.of(array)` instead of growing an `ArrayList` then `List.copyOf`-ing it (superseded by task 15 when it lands; moot on the named path after task 1).
 
 **13. Command-only execution fast path. (Medium/High impact; S/M complexity)**
 `update` at 1,248 vs pgjdbc's 216 B/op is almost entirely fixed overhead: a command-only statement should need no row or metadata machinery. Two parts: (a) reorder `PullResultStream.start()` so the `SimpleRow` is only constructed when metadata has columns and the result did not already end during `prime()` (today every no-RETURNING INSERT/UPDATE/DELETE allocates one for nothing) -- small, low-risk, land in wave 1; (b) add a dedicated core no-row execution helper that drains straight to `CommandComplete` + `ReadyForQuery` and returns the update count, skipping the stream object entirely, used from `executeUpdate()` paths where the statement is known command-only (knowable from prepare-time metadata once task 1 lands). Keep the generic stream path for `execute()`, which must handle either shape; JDBC `execute()`/`executeUpdate()` semantics must stay exact.
@@ -88,9 +88,9 @@ Some getters use capturing lambdas (the temporal getters' `() -> row.getString(c
 
 ## Sequencing (updated)
 
-**Done:** 5, 6a/6b, 7, 9. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector and the command-tail small objects; re-baseline the bench before the rest of wave 1 so remaining estimates are honest.)
+**Done:** 5, 6a/6b, 7, 9, 12. (~150-250 B/op of the frontend-record + parameter-glue buckets, plus the per-execute result-format vector, the command-tail small objects, and the per-row/per-execute micro-allocations; re-baseline the bench before the rest of wave 1 so remaining estimates are honest.)
 
-**Wave 1 -- finish the quick fixed-overhead wins:** 12, 13(a). Each a small, low-risk diff. `update` is the canary for this wave and the next.
+**Wave 1 -- finish the quick fixed-overhead wins:** 13(a). A small, low-risk diff. `update` is the canary for this wave and the next.
 
 **Wave 2 -- the big one:** 1, with 13(b) riding along (task 1 makes command-only statements knowable at execute time). Own integration tests including PgBouncer transaction mode. Expect the largest single drop on select-1/select-by-id/prepared/mixed.
 
