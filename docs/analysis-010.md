@@ -96,7 +96,7 @@ The temporal getters no longer build a capturing `() -> row.getString(col)` supp
 
 **Wave 3 -- value decoding: COMPLETE (11 + 14 + 17).** Landed together on the shared getter surface; validated end to end including the pgjdbc-compat suite. Improves select-by-id, returning, types, mixed, and the read side of select-rows.
 
-**Wave 4 -- flyweight decode path:** 2, 3, 8, 15, one at a time with the allocation benchmarks re-run per step (they share the transient-lifetime contract). This is where select-rows closes.
+**Wave 4 -- flyweight decode path: 15 DONE; 2, 3, 8 DEFERRED.** Task 15 (flatten metadata) landed. Tasks 2 (flyweight `Frame`/`PgReadBuffer`), 3 (reusable `DataRow`), and 8 (pool the per-connection stream/row) are deferred to a dedicated later effort: each trades a fresh-object-per-message/row/execute for a reused mutable object, which changes the driver's misuse behavior (a retained closed stream or a row/frame used past its lifetime would silently see new data instead of failing) and 2+3 make the decoder stateful, churning the public protocol types (`Frame`, `ProtocolDecoder`) and every consumer. They want the per-step allocation benchmarks the doc calls for before accepting that risk. This is where select-rows closes.
 
 **Wave 5 -- parameters and batch: COMPLETE (6c, 10, 6d).** The write-through codec API, single-execute + batch Bind write-through with buffer-length windowing, binary scalar parameters, cached batch rewrite plans, and the `Object[]` batch plumbing all landed and were validated against a real server (type ITs, batch ITs, and the pgjdbc-compat suite).
 
