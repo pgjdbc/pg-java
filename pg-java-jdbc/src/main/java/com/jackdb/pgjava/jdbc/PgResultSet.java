@@ -45,7 +45,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * A forward-only, read-only JDBC {@link ResultSet} over a core pull {@link PgResultStream} (C23.7).
@@ -406,19 +405,25 @@ final class PgResultSet implements ResultSet {
         return value;
     }
 
+    // Non-capturing reader constants: a plain method reference allocates nothing per call, unlike the
+    // former inner () -> row.getString(col) supplier the temporal conversions captured (task 17).
+    private static final RowReader<Date> DATE_READER = PgResultSet::toDate;
+    private static final RowReader<Time> TIME_READER = PgResultSet::toTime;
+    private static final RowReader<Timestamp> TIMESTAMP_READER = PgResultSet::toTimestamp;
+
     @Override
     public Date getDate(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toDate(row.getObject(col), () -> row.getString(col)));
+        return read(columnIndex, DATE_READER);
     }
 
     @Override
     public Time getTime(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toTime(row.getObject(col), () -> row.getString(col)));
+        return read(columnIndex, TIME_READER);
     }
 
     @Override
     public Timestamp getTimestamp(int columnIndex) throws SQLException {
-        return read(columnIndex, (row, col) -> toTimestamp(row.getObject(col), () -> row.getString(col)));
+        return read(columnIndex, TIMESTAMP_READER);
     }
 
     // -- Temporal conversions from the core's natural java.time objects. The text form is a lazy
@@ -434,7 +439,8 @@ final class PgResultSet implements ResultSet {
             .appendValue(ChronoField.DAY_OF_MONTH, 2)
             .toFormatter();
 
-    private static Date toDate(Object value, Supplier<String> text) {
+    private static Date toDate(Row row, int col) {
+        Object value = row.getObject(col);
         if (value == null) {
             return null;
         }
@@ -443,7 +449,7 @@ final class PgResultSet implements ResultSet {
                     case LocalDate d -> d;
                     case LocalDateTime dt -> dt.toLocalDate();
                     case OffsetDateTime dt -> dt.toLocalDate();
-                    default -> parsePgDate(text.get());
+                    default -> parsePgDate(row.getString(col));
                 };
         return Date.valueOf(date);
     }
@@ -465,7 +471,8 @@ final class PgResultSet implements ResultSet {
         return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
     }
 
-    private static Time toTime(Object value, Supplier<String> text) {
+    private static Time toTime(Row row, int col) {
+        Object value = row.getObject(col);
         if (value == null) {
             return null;
         }
@@ -475,12 +482,13 @@ final class PgResultSet implements ResultSet {
                     case OffsetTime t -> t.toLocalTime();
                     case LocalDateTime dt -> dt.toLocalTime();
                     case OffsetDateTime dt -> dt.toLocalTime();
-                    default -> LocalTime.parse(text.get().trim());
+                    default -> LocalTime.parse(row.getString(col).trim());
                 };
         return Time.valueOf(time);
     }
 
-    private static Timestamp toTimestamp(Object value, Supplier<String> text) {
+    private static Timestamp toTimestamp(Row row, int col) {
+        Object value = row.getObject(col);
         if (value == null) {
             return null;
         }
@@ -489,7 +497,7 @@ final class PgResultSet implements ResultSet {
             case OffsetDateTime dt -> Timestamp.from(dt.toInstant());
             case LocalDate d -> Timestamp.valueOf(d.atStartOfDay());
             case java.time.Instant i -> Timestamp.from(i);
-            default -> Timestamp.valueOf(text.get().trim());
+            default -> Timestamp.valueOf(row.getString(col).trim());
         };
     }
 
