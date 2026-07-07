@@ -63,6 +63,9 @@ public final class WorkerLoop implements Runnable {
         } catch (Exception e) {
             // Could not even prepare: signal ready (so the runner does not hang)
             // and bail. The error count stays zero; absence of ops flags trouble.
+            // setup() may have thrown after the connection was already opened, so
+            // clean up to avoid leaking it.
+            cleanup();
             readyLatch.countDown();
             System.err.println("worker " + workerId + " [" + workload.name() + "] setup failed: "
                     + e.getClass().getName() + ": " + e.getMessage());
