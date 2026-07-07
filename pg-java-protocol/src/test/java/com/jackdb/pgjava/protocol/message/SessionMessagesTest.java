@@ -2,6 +2,8 @@ package com.jackdb.pgjava.protocol.message;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.protocol.ProtocolException;
@@ -100,6 +102,20 @@ class SessionMessagesTest {
         assertEquals((byte) 'X', rfq.transactionStatusCode());
         // Decoding succeeds; only interpreting an unknown status fails.
         assertThrows(ProtocolException.class, rfq::status);
+    }
+
+    @Test
+    void readyForQueryInternsKnownStatusesButNotUnknown() {
+        // Task 9: every query ends with a ReadyForQuery, so decode returns one interned instance per
+        // valid status byte rather than allocating a record each time. An unknown byte still allocates.
+        for (byte code : new byte[] {'I', 'T', 'E'}) {
+            assertSame(
+                    ReadyForQuery.decode(new PgReadBuffer(new byte[] {code})),
+                    ReadyForQuery.decode(new PgReadBuffer(new byte[] {code})));
+        }
+        assertNotSame(
+                ReadyForQuery.decode(new PgReadBuffer(new byte[] {'X'})),
+                ReadyForQuery.decode(new PgReadBuffer(new byte[] {'X'})));
     }
 
     @Test

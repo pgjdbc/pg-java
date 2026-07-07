@@ -2,6 +2,8 @@ package com.jackdb.pgjava.protocol.message;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
@@ -103,6 +105,33 @@ class CommandCompleteTest {
         long big = 5_000_000_000L; // exceeds Integer.MAX_VALUE
         CommandComplete cc = tag("DELETE " + big);
         assertEquals(big, cc.affectedRows());
+    }
+
+    @Test
+    void commonTagsDecodeToInternedInstances() {
+        // Task 9: the common fixed tags decode to shared interned instances (matched on the wire
+        // bytes, no tag String allocated), so repeated decodes of the same tag return the same object.
+        for (String t : new String[] {
+            "SELECT 1", "SELECT 0", "INSERT 0 1", "UPDATE 1", "DELETE 1", "BEGIN", "COMMIT", "ROLLBACK"
+        }) {
+            assertSame(tag(t), tag(t), t);
+            assertEquals(t, tag(t).tag());
+        }
+    }
+
+    @Test
+    void uncommonTagsAllocateFreshInstances() {
+        assertNotSame(tag("SELECT 5"), tag("SELECT 5"));
+    }
+
+    @Test
+    void tagThatSharesAPrefixWithACommonTagDoesNotMatch() {
+        // "SELECT 10" starts with the interned "SELECT 1" bytes; the trailing '0' (not a NUL) must
+        // defeat the match so it falls through to the general parser rather than mis-reading as SELECT 1.
+        CommandComplete cc = tag("SELECT 10");
+        assertEquals("SELECT 10", cc.tag());
+        assertEquals(10, cc.affectedRows());
+        assertNotSame(cc, tag("SELECT 1"));
     }
 
     @Test

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.protocol.ProtocolException;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 class PgReadBufferTest {
@@ -75,6 +76,31 @@ class PgReadBufferTest {
     void emptyCStringIsAllowed() {
         PgReadBuffer buf = new PgReadBuffer(new byte[] {0, 'z'});
         assertEquals("", buf.readCString());
+        assertEquals('z', buf.readByte());
+    }
+
+    @Test
+    void consumeCStringIfEqualsConsumesOnExactMatch() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {'a', 'b', 'c', 0, 'd'});
+        assertTrue(buf.consumeCStringIfEquals("abc".getBytes(StandardCharsets.UTF_8)));
+        assertEquals('d', buf.readByte());
+    }
+
+    @Test
+    void consumeCStringIfEqualsLeavesCursorOnMismatch() {
+        // A shorter expected value whose bytes are a prefix must not match (the following byte is not
+        // the NUL), and the cursor must not move so the caller can try another candidate or readCString.
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {'a', 'b', 'c', 0});
+        assertFalse(buf.consumeCStringIfEquals("ab".getBytes(StandardCharsets.UTF_8)));
+        assertFalse(buf.consumeCStringIfEquals("abcd".getBytes(StandardCharsets.UTF_8)));
+        assertFalse(buf.consumeCStringIfEquals("xyz".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("abc", buf.readCString());
+    }
+
+    @Test
+    void consumeCStringIfEqualsMatchesEmptyString() {
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {0, 'z'});
+        assertTrue(buf.consumeCStringIfEquals(new byte[0]));
         assertEquals('z', buf.readByte());
     }
 
