@@ -19,11 +19,25 @@ final class ParameterEncoder {
 
     private ParameterEncoder() {}
 
+    /**
+     * An empty {@code int[]} shared for the "all text" parameter-format array (never mutated
+     * downstream: {@code Bind} only reads it), so every execute does not allocate a fresh one.
+     */
+    private static final int[] NO_FORMATS = new int[0];
+
+    private static final byte[][] NO_VALUES = new byte[0][];
+
     /** The encoded parameters: declared type OIDs and text-format value bytes (null = SQL NULL). */
     record Encoded(int[] typeOids, int[] parameterFormatCodes, byte[][] values) {}
 
+    /** Shared encoding for a parameterless execute (e.g. {@code SELECT 1}); all fields are empty. */
+    static final Encoded EMPTY = new Encoded(NO_FORMATS, NO_FORMATS, NO_VALUES);
+
     static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
         int count = parameters.size();
+        if (count == 0) {
+            return EMPTY;
+        }
         int[] typeOids = new int[count];
         byte[][] values = new byte[count][];
         for (int i = 0; i < count; i++) {
@@ -48,7 +62,7 @@ final class ParameterEncoder {
             }
         }
         // An empty parameter-format array means "all text".
-        return new Encoded(typeOids, new int[0], values);
+        return new Encoded(typeOids, NO_FORMATS, values);
     }
 
     @SuppressWarnings("unchecked")

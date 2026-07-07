@@ -129,7 +129,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 throw new SQLException("parameter " + (i + 1) + " is not set");
             }
         }
-        return new ArrayList<>(Arrays.asList(parameters));
+        if (parameterCount == 0) {
+            return List.of();
+        }
+        // The core executor only iterates this list, synchronously, during the send, so a fixed-size
+        // view over the live parameters array suffices -- no defensive ArrayList copy per execute.
+        // (The batch path calls toArray() on the result, which copies out, so it is unaffected.)
+        return Arrays.asList(parameters);
     }
 
     // A PreparedStatement rejects the inherited SQL-bearing execution methods (JDBC contract).
