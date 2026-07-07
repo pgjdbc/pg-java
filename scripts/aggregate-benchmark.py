@@ -84,33 +84,49 @@ def main():
                 continue
         return statistics.median(vals) if vals else None
 
-    print("\n### Throughput by workload (median ops/sec across repeats)\n")
-    print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc | compat/pgjdbc |")
-    print("| --- | --: | --: | --: | --: | --: |")
-    for key in keys:
-        vals = {drv: med(cells[key].get(drv, []), "ops_per_sec") for drv in DRIVERS}
-        cols = [f"{vals[drv]:,.0f}" if vals[drv] is not None else "-" for drv in DRIVERS]
-        native_ratio = ""
-        if vals["pg-java-native"] and vals["pgjdbc"]:
-            native_ratio = f"{100 * vals['pg-java-native'] / vals['pgjdbc']:.0f}%"
-        compat_ratio = ""
-        if vals["pg-java-compat"] and vals["pgjdbc"]:
-            compat_ratio = f"{100 * vals['pg-java-compat'] / vals['pgjdbc']:.0f}%"
-        print(f"| {display_name(*key)} | " + " | ".join(cols) + f" | {native_ratio} | {compat_ratio} |")
+    # workload col is left-aligned; every numeric/ratio col is right-aligned.
+    headers = ["workload", "pg-java-native", "pg-java-compat", "pgjdbc",
+               "native/pgjdbc", "compat/pgjdbc"]
+    aligns = ["l", "r", "r", "r", "r", "r"]
 
-    print("\n### Allocation -- bytes/op (median across repeats, lower is better)\n")
-    print("| workload | pg-java-native | pg-java-compat | pgjdbc | native/pgjdbc | compat/pgjdbc |")
-    print("| --- | --: | --: | --: | --: | --: |")
-    for key in keys:
-        vals = {drv: med(cells[key].get(drv, []), "bytes_per_op") for drv in DRIVERS}
-        cols = [f"{vals[drv]:,.0f}" if vals[drv] is not None else "-" for drv in DRIVERS]
-        native_ratio = ""
-        if vals["pg-java-native"] and vals["pgjdbc"]:
-            native_ratio = f"{100 * vals['pg-java-native'] / vals['pgjdbc']:.0f}%"
-        compat_ratio = ""
-        if vals["pg-java-compat"] and vals["pgjdbc"]:
-            compat_ratio = f"{100 * vals['pg-java-compat'] / vals['pgjdbc']:.0f}%"
-        print(f"| {display_name(*key)} | " + " | ".join(cols) + f" | {native_ratio} | {compat_ratio} |")
+    def build_rows(metric):
+        rows = []
+        for key in keys:
+            vals = {drv: med(cells[key].get(drv, []), metric) for drv in DRIVERS}
+            cols = [f"{vals[drv]:,.0f}" if vals[drv] is not None else "-" for drv in DRIVERS]
+
+            def ratio(drv):
+                if vals[drv] and vals["pgjdbc"]:
+                    return f"{100 * vals[drv] / vals['pgjdbc']:.0f}%"
+                return ""
+
+            rows.append([display_name(*key)] + cols +
+                        [ratio("pg-java-native"), ratio("pg-java-compat")])
+        return rows
+
+    def print_table(title, rows):
+        widths = [len(h) for h in headers]
+        for row in rows:
+            for i, cell in enumerate(row):
+                widths[i] = max(widths[i], len(cell))
+
+        def fmt(cells):
+            out = [c.rjust(widths[i]) if aligns[i] == "r" else c.ljust(widths[i])
+                   for i, c in enumerate(cells)]
+            return "| " + " | ".join(out) + " |"
+
+        sep = ["-" * (widths[i] - 1) + ":" if aligns[i] == "r" else "-" * widths[i]
+               for i in range(len(headers))]
+        print(f"\n{title}\n")
+        print(fmt(headers))
+        print("| " + " | ".join(sep) + " |")
+        for row in rows:
+            print(fmt(row))
+
+    print_table("### Throughput by workload (median ops/sec across repeats)",
+                build_rows("ops_per_sec"))
+    print_table("### Allocation -- bytes/op (median across repeats, lower is better)",
+                build_rows("bytes_per_op"))
 
 
 if __name__ == "__main__":
