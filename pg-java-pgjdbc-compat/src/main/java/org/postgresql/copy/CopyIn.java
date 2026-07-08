@@ -3,7 +3,6 @@ package org.postgresql.copy;
 import com.jackdb.pgjava.core.PgCopyInStream;
 import com.jackdb.pgjava.core.PgException;
 import java.sql.SQLException;
-import java.util.Arrays;
 import org.postgresql.util.PSQLException;
 
 /** pgjdbc-compatible {@code COPY ... FROM STDIN} handle (N4.3), over the core {@link PgCopyInStream}. */
@@ -20,7 +19,9 @@ public class CopyIn {
     /** Sends {@code len} bytes of {@code data} starting at {@code off} to the server. */
     public void writeToCopy(byte[] data, int off, int len) throws SQLException {
         try {
-            stream.write(Arrays.copyOfRange(data, off, off + len));
+            // The core copies the slice out before returning (task 16), so this need not copy first;
+            // the caller may reuse {@code data} once writeToCopy returns, as pgjdbc guarantees.
+            stream.write(data, off, len);
         } catch (PgException e) {
             active = false;
             throw PSQLException.from(e);

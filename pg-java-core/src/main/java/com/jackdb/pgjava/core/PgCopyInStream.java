@@ -56,6 +56,25 @@ public final class PgCopyInStream implements AutoCloseable {
      */
     public void write(byte[] chunk) {
         requireActive();
+        appendChunk(chunk);
+    }
+
+    /**
+     * Buffers {@code length} bytes of COPY payload starting at {@code offset}. The bytes are copied
+     * out before this returns, so the caller may reuse {@code chunk} immediately (unlike {@link
+     * #write(byte[])}, which retains the array until the batch flushes). Lets a caller streaming from a
+     * reused transfer buffer hand a slice directly, without copying it itself first (task 16).
+     */
+    public void write(byte[] chunk, int offset, int length) {
+        if (offset < 0 || length < 0 || offset > chunk.length - length) {
+            throw new IndexOutOfBoundsException(
+                    "offset=" + offset + " length=" + length + " chunkLength=" + chunk.length);
+        }
+        requireActive();
+        appendChunk(java.util.Arrays.copyOfRange(chunk, offset, offset + length));
+    }
+
+    private void appendChunk(byte[] chunk) {
         WireChannel channel = connection.channelForExecutor();
         if (!batchOpen) {
             channel.beginSend();
