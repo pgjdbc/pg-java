@@ -53,4 +53,75 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <!--
+            compat-uber: build a single shaded drop-in driver jar that carries the whole
+            pg-java stack (compat + jdbc + core + protocol) under one artifact, so a client
+            can replace pgjdbc's postgresql-*.jar with one file. This is also the canonical
+            input artifact consumed by the external test harnesses in docs/plans/test-vs-*.md.
+
+            Gated behind a profile so a plain `mvn` build never runs it. Build with:
+              mvn -pl pg-java-pgjdbc-compat -am -Pcompat-uber package
+            Output: target/pg-java-pgjdbc-compat-<version>-uber.jar
+
+            Deliberate choices:
+              - org.postgresql is NOT relocated. That namespace is the whole point of a
+                drop-in, so it must stay put.
+              - ServicesResourceTransformer merges META-INF/services, so the
+                java.sql.Driver service file survives and DriverManager auto-loads our Driver.
+              - slf4j-api is excluded from the shaded jar; the driver only depends on the
+                slf4j API and the host (test harness or application) supplies its own binding.
+                Bundling slf4j-api into a drop-in jar would collide with a host's own slf4j.
+        -->
+        <profile>
+            <id>compat-uber</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-shade-plugin</artifactId>
+                        <version>3.6.0</version>
+                        <executions>
+                            <execution>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>shade</goal>
+                                </goals>
+                                <configuration>
+                                    <createDependencyReducedPom>false</createDependencyReducedPom>
+                                    <!-- Attach as a classifier so the normal jar is untouched. -->
+                                    <shadedArtifactAttached>true</shadedArtifactAttached>
+                                    <shadedClassifierName>uber</shadedClassifierName>
+                                    <artifactSet>
+                                        <excludes>
+                                            <!-- Host supplies the slf4j binding; do not bundle the API. -->
+                                            <exclude>org.slf4j:*</exclude>
+                                        </excludes>
+                                    </artifactSet>
+                                    <transformers>
+                                        <!-- Merge META-INF/services so java.sql.Driver survives shading. -->
+                                        <transformer
+                                            implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                    </transformers>
+                                    <filters>
+                                        <filter>
+                                            <artifact>*:*</artifact>
+                                            <excludes>
+                                                <exclude>META-INF/*.SF</exclude>
+                                                <exclude>META-INF/*.DSA</exclude>
+                                                <exclude>META-INF/*.RSA</exclude>
+                                                <exclude>module-info.class</exclude>
+                                                <exclude>META-INF/versions/*/module-info.class</exclude>
+                                            </excludes>
+                                        </filter>
+                                    </filters>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

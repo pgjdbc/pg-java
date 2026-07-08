@@ -44,16 +44,41 @@ An external, ephemeral harness. Zero code copied, zero source edits in the
 pgjdbc tree, works against any ref including historical ones.
 
 ```
-inputs: (pgjdbc git ref, compat jars, target PG version)
+inputs: (pgjdbc git ref, compat uber-jar, target PG version)
   1. clone pgjdbc @ ref
   2. start a pgjdbc-prepared Postgres (reuse THEIR provisioning)
   3. classify test files: portable vs internal-referencing
   4. run pgjdbc's Gradle test task via an --init-script that:
        - removes the pgjdbc :pgjdbc main output from the test classpath
-       - puts OUR compat jars there instead (they own org.postgresql.*)
+       - puts OUR compat uber-jar there instead (it owns org.postgresql.*)
        - excludes the internal-referencing files from the test source set
   5. aggregate JUnit results -> one categorized, baselined report
 ```
+
+### The compat driver artifact: a single shaded uber-jar
+
+The harness consumes the compat driver as one shaded uber-jar
+(`org.postgresql:postgresql:<version>` coordinates), not the loose multi-module
+classpath. Rationale:
+
+- A pgjdbc drop-in ships as a single jar in practice (users swap one file), so
+  the uber-jar is what we actually publish -- testing it is testing what we ship.
+- It is the same artifact the Hibernate, jOOQ, and Spring harnesses need for
+  GAV-shadow substitution, so all four harnesses take one identical input built
+  once.
+- One jar means no dependency resolution at harness time and no risk of a
+  transitive version drifting between test and ship.
+
+Build caveats, all one-time setup: do not relocate `org.postgresql` (that
+namespace is the point); merge `META-INF/services/java.sql.Driver` so
+`DriverManager` auto-loads our `Driver`; scope `slf4j-api` as `provided` so it
+does not collide with a host framework's slf4j (the harness supplies a binding
+on the test classpath); and gate the shade behind a Maven profile so a plain
+`mvn` build stays untouched.
+
+The init script itself is written in Kotlin DSL (`.gradle.kts`) to match
+pgjdbc's own build idiom. It lives only in the ephemeral harness and never
+enters our Maven build, so the repo's no-Kotlin-in-our-build rule is preserved.
 
 ### Why the compat driver makes the swap clean
 
@@ -156,15 +181,18 @@ dependency.
 - [ ] T1. Harness skeleton: a script taking (pgjdbc ref, compat jars, PG
   version) that shallow-clones pgjdbc at the ref into a work dir and validates
   inputs.
-- [ ] T2. Compat jar build hook: build/locate the three compat jars from this
-  repo and expose their paths to the harness.
-- [ ] T3. Exported-symbol extractor: walk the compat jars and emit the set of
-  public `org.postgresql.*` types they provide.
+- [ ] T2. Compat uber-jar build hook: build the shaded compat uber-jar
+  (`org.postgresql:postgresql:<version>`, `slf4j-api` provided, service file
+  merged, no `org.postgresql` relocation) behind a Maven profile, and expose its
+  path to the harness.
+- [ ] T3. Exported-symbol extractor: walk the compat uber-jar and emit the set
+  of public `org.postgresql.*` types it provides.
 - [ ] T4. Static import scanner: parse every `src/test/**/*.java`, classify
   portable vs internal against T3's set, and emit an exclude list with a reason
   per excluded file.
-- [ ] T5. Gradle init script: remove `:pgjdbc` main from the test classpath, add
-  the compat jars, and apply `sourceSets.test.java.exclude(...)` from T4.
+- [ ] T5. Gradle init script (Kotlin DSL): remove `:pgjdbc` main from the test
+  classpath, add the compat uber-jar (plus an slf4j binding), and apply
+  `sourceSets.test.java.exclude(...)` from T4.
 - [ ] T6. Iterative compile-and-exclude loop: compile, parse errors, extend the
   exclude set, repeat to convergence; merge into the T4 list.
 - [ ] T7. Test-support floor check: confirm `TestUtil` and shared helpers
