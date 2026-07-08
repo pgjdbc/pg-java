@@ -15,8 +15,10 @@ import java.util.List;
  * value with no registered codec are sent as the unspecified OID for server inference, and a
  * String follows the configured {@link StringType}.
  *
- * <p>All parameters are sent in text format for now (an empty Bind parameter-format array means
- * "all text"); binary parameter encoding is a later refinement.
+ * <p>Each parameter's Bind format is chosen per value: a codec that {@code prefersBinaryParameter()}
+ * (a stable scalar whose type OID is already declared) is sent in binary, everything else in text.
+ * When no parameter is binary the format array stays the shared empty "all text" array (an empty
+ * Bind parameter-format array means "all text"), so the common case allocates nothing extra.
  *
  * <p>Two shapes are produced from the same per-parameter resolution: {@link #encode} materializes a
  * {@code byte[][]} up front (the batch path needs each value's size for its byte-budget windowing),
