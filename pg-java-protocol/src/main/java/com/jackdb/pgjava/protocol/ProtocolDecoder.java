@@ -48,6 +48,10 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
 public final class ProtocolDecoder {
 
     private final FrameReader frameReader;
+    // One reused DataRow re-filled per row on the decode hot path (task 3): a steady-state result
+    // stream allocates no DataRow (nor its index array) per row. Per-decoder (per-connection) state,
+    // so it is not shared across connections; the static decode() path still returns a fresh row.
+    private final DataRow reusableDataRow = new DataRow();
 
     public ProtocolDecoder() {
         this(FrameReader.DEFAULT_MAX_MESSAGE_LENGTH);
@@ -79,7 +83,16 @@ public final class ProtocolDecoder {
         // out what it retains (DataRow follows the transient-row contract), so nothing outlives this call
         // and a steady-state connection allocates no Frame/PgReadBuffer per message (task 2).
         Frame frame = frameReader.nextTypedFrameReused();
-        return frame == null ? null : decode(frame);
+        if (frame == null) {
+            return null;
+        }
+        // DataRow is the per-row hot path: re-fill one reused row rather than allocating per row (task 3).
+        // It carries no fixed-shape trailing-byte check (it is variable-length), so decode it directly.
+        if (frame.type() == MessageType.Backend.DATA_ROW) {
+            reusableDataRow.readFrom(frame.payloadReader());
+            return reusableDataRow;
+        }
+        return decode(frame);
     }
 
     /** Releases an oversized framing buffer once idle; see {@link FrameReader#shrinkIfIdle()}. */

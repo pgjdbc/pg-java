@@ -50,10 +50,24 @@ class MockServerTest {
             decoder.feed(buffer, 0, n);
             BackendMessage message;
             while ((message = decoder.next()) != null) {
-                messages.add(message);
+                // decoder.next() reuses one DataRow instance per row (task 3), so snapshot each into an
+                // independent copy before collecting -- this test keeps rows in a list and reads them later.
+                messages.add(message instanceof DataRow row ? snapshot(row) : message);
             }
         }
         return messages;
+    }
+
+    /** An independent copy of a transient DataRow (its own payload), safe to retain past the next read. */
+    private static DataRow snapshot(DataRow row) {
+        int columns = row.columnCount();
+        int[] offsets = new int[columns];
+        int[] lengths = new int[columns];
+        for (int i = 0; i < columns; i++) {
+            offsets[i] = row.columnOffset(i);
+            lengths[i] = row.columnLength(i);
+        }
+        return new DataRow(row.payload().clone(), offsets, lengths);
     }
 
     @Test
