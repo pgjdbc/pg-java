@@ -3,7 +3,6 @@ package com.jackdb.pgjava.core.transport;
 import com.jackdb.pgjava.core.HostAndPort;
 import com.jackdb.pgjava.core.PgConnectionException;
 import com.jackdb.pgjava.core.PgTimeoutException;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -37,7 +36,10 @@ public final class SocketTransport implements Transport {
     private SocketTransport(Socket socket) throws IOException {
         this.socket = socket;
         this.in = socket.getInputStream();
-        this.out = new BufferedOutputStream(socket.getOutputStream());
+        // The driver batches frontend messages into its own reusable buffer and drains a whole batch per
+        // flush, so wrapping in a BufferedOutputStream only adds a copy and a synchronized (pinning)
+        // write/flush; write straight to the raw socket stream under the write lock instead.
+        this.out = socket.getOutputStream();
     }
 
     /** Connects to {@code hostAndPort}, applying timeouts and TCP options. */
@@ -100,6 +102,20 @@ public final class SocketTransport implements Transport {
         } catch (IOException e) {
             closeOnFailure();
             throw new PgConnectionException("socket flush failed", e);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    @Override
+    public void writeAndFlush(byte[] data, int offset, int length) {
+        writeLock.lock();
+        try {
+            out.write(data, offset, length);
+            out.flush();
+        } catch (IOException e) {
+            closeOnFailure();
+            throw new PgConnectionException("socket write failed", e);
         } finally {
             writeLock.unlock();
         }

@@ -101,10 +101,12 @@ public final class WireChannel implements AutoCloseable {
         return encoder.pendingBytes();
     }
 
-    /** Drains the current outbound batch to the transport in a single write and flushes it. */
+    /** Drains the current outbound batch to the transport in a single write-and-flush. */
     public void flush() {
-        encoder.drainTo(transport::write);
-        transport.flush();
+        // The encoder drains the whole batch in one Sink.write call, so writeAndFlush sends and flushes
+        // it under a single transport lock (the socket transports override it to skip the extra copy and
+        // the second lock).
+        encoder.drainTo(transport::writeAndFlush);
     }
 
     /** Blocks until the next backend message is available, or fails if the server closes. */

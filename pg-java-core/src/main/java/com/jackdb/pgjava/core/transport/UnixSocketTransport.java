@@ -129,6 +129,13 @@ public final class UnixSocketTransport implements Transport {
         // writes go straight to the channel; nothing is buffered here
     }
 
+    @Override
+    public void writeAndFlush(byte[] data, int offset, int length) {
+        // No buffering: the write already reaches the channel, and flush() is a no-op, so this is just
+        // the locked write (mirrors the socket transports' single-lock combined path).
+        write(data, offset, length);
+    }
+
     /**
      * Arms (or clears) the read timeout. A positive timeout switches the channel to non-blocking so
      * {@link #read} can bound the wait; {@code null}/zero clears it and restores blocking reads.

@@ -3,7 +3,6 @@ package com.jackdb.pgjava.core.transport;
 import com.jackdb.pgjava.core.PgConnectionException;
 import com.jackdb.pgjava.core.PgTimeoutException;
 import com.jackdb.pgjava.core.PgTlsException;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,7 +38,10 @@ public final class TlsTransport implements Transport {
     private TlsTransport(SSLSocket socket) throws IOException {
         this.socket = socket;
         this.in = socket.getInputStream();
-        this.out = new BufferedOutputStream(socket.getOutputStream());
+        // The driver batches a whole frame batch per flush, so a BufferedOutputStream only adds a copy
+        // and a synchronized (pinning) write/flush; write straight to the SSLSocket stream (which frames
+        // TLS records itself) under the write lock instead.
+        this.out = socket.getOutputStream();
     }
 
     /**
@@ -125,6 +127,20 @@ public final class TlsTransport implements Transport {
         } catch (IOException e) {
             closeOnFailure();
             throw new PgConnectionException("socket flush failed", e);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    @Override
+    public void writeAndFlush(byte[] data, int offset, int length) {
+        writeLock.lock();
+        try {
+            out.write(data, offset, length);
+            out.flush();
+        } catch (IOException e) {
+            closeOnFailure();
+            throw new PgConnectionException("socket write failed", e);
         } finally {
             writeLock.unlock();
         }
