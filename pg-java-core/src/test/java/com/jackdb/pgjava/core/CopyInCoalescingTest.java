@@ -107,4 +107,34 @@ class CopyInCoalescingTest {
         assertArrayEquals("2\n".getBytes(StandardCharsets.UTF_8), received.get(1));
         assertArrayEquals("3\n".getBytes(StandardCharsets.UTF_8), received.get(2));
     }
+
+    @Test
+    void writeWithOffsetSendsTheSliceAndCopiesItSoTheBufferCanBeReused() {
+        // Task 16: write(byte[], off, len) sends exactly the slice, and copies it out before returning,
+        // so mutating the caller's buffer immediately afterwards must not change what was sent.
+        List<byte[]> received = new ArrayList<>();
+        MockServer server = new MockServer();
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        server.onMessage((s, f) -> {
+            switch ((char) f.type()) {
+                case 'Q' -> s.send(BackendWire.copyInResponse(1));
+                case 'd' -> received.add(f.payload());
+                case 'c' -> s.send(BackendWire.commandComplete("COPY 1"), BackendWire.readyForQuery('I'));
+                default -> {
+                    /* other frames need no response */
+                }
+            }
+        });
+        CoreConnection connection = connect(new CountingTransport(server));
+
+        try (PgCopyInStream in = connection.copyIn("COPY t FROM STDIN")) {
+            byte[] buffer = "XXhelloXX".getBytes(StandardCharsets.US_ASCII);
+            in.write(buffer, 2, 5); // "hello"
+            java.util.Arrays.fill(buffer, (byte) 'Z'); // clobber the source before the batch flushes
+            in.done();
+        }
+
+        assertEquals(1, received.size());
+        assertArrayEquals("hello".getBytes(StandardCharsets.US_ASCII), received.get(0));
+    }
 }
