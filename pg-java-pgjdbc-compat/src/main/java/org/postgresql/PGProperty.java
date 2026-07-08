@@ -150,8 +150,19 @@ public enum PGProperty {
     }
 
     /** Returns the value from {@code properties}, or the default if absent. */
-    public String get(Properties properties) {
+    public String getOrDefault(Properties properties) {
         return properties.getProperty(name, defaultValue);
+    }
+
+    /**
+     * Returns the value from {@code properties}, or the default if absent.
+     *
+     * @deprecated use {@link #getOrDefault(Properties)}; retained for source compatibility with
+     *     pgjdbc, which deprecated this in favor of {@code getOrDefault}.
+     */
+    @Deprecated
+    public String get(Properties properties) {
+        return getOrDefault(properties);
     }
 
     /** Returns the value explicitly set in {@code properties}, or {@code null} if absent. */
