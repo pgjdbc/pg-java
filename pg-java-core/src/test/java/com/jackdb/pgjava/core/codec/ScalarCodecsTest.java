@@ -278,6 +278,24 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void decodesByteaEscape() {
+        // Legacy bytea_output=escape format: printable bytes pass through literally,
+        // "\\" is an escaped backslash, and "\nnn" is an octal-escaped byte.
+        assertArrayEquals(new byte[0], (byte[]) decode(Oids.BYTEA, ""));
+        assertArrayEquals("abc".getBytes(StandardCharsets.US_ASCII), (byte[]) decode(Oids.BYTEA, "abc"));
+        assertArrayEquals(new byte[] {'\\'}, (byte[]) decode(Oids.BYTEA, "\\\\"));
+        // \000 and \377 span the full octal byte range (0x00 and 0xFF).
+        assertArrayEquals(new byte[] {0x00, (byte) 0xFF}, (byte[]) decode(Oids.BYTEA, "\\000\\377"));
+        // Postgres escapes a NUL, backslash, and high byte while leaving printable ASCII alone.
+        assertArrayEquals(
+                new byte[] {'a', 0x00, '\\', (byte) 0x80, 'z'}, (byte[]) decode(Oids.BYTEA, "a\\000\\\\\\200z"));
+        // A backslash not followed by another backslash or an octal digit is kept literally.
+        assertArrayEquals(new byte[] {'\\', 'n'}, (byte[]) decode(Oids.BYTEA, "\\n"));
+        // A trailing backslash with no following character is emitted as-is.
+        assertArrayEquals(new byte[] {'x', '\\'}, (byte[]) decode(Oids.BYTEA, "x\\"));
+    }
+
+    @Test
     void unknownOidFallsBackToText() {
         assertEquals("hello", decode(9999, "hello"));
     }
