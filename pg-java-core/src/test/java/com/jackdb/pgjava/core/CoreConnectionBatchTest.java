@@ -30,6 +30,7 @@ class CoreConnectionBatchTest {
         final int errorAtItem; // 0-based item index (across the whole batch) whose Execute errors; -1 = none
         int syncs;
         int parses;
+        int closes; // total frontend Close frames seen (piggybacked deallocate + F3 best-effort close)
         private int bindsThisWindow;
         private boolean sawParseThisWindow;
         private boolean sawCloseThisWindow;
@@ -47,7 +48,10 @@ class CoreConnectionBatchTest {
                     sawParseThisWindow = true;
                 }
                 case 'B' -> bindsThisWindow++;
-                case 'C' -> sawCloseThisWindow = true; // frontend Close (the piggybacked deallocate)
+                case 'C' -> {
+                    sawCloseThisWindow = true; // frontend Close (the piggybacked deallocate)
+                    closes++;
+                }
                 case 'S' -> {
                     syncs++;
                     if (sawParseThisWindow) {
@@ -167,6 +171,20 @@ class CoreConnectionBatchTest {
                 PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 10));
         assertEquals("23505", e.sqlState());
         assertArrayEquals(new long[] {}, e.updateCounts());
+    }
+
+    @Test
+    void failedWindowClosesItsRunStatement() {
+        // analysis-011 F3: a window that fails before its run's Close is piggybacked must still free the
+        // run's named statement with a best-effort Close, so it does not orphan server-side. window=1 and
+        // an error on item 0 means the failing window is not the run's last, so no piggyback ran -- the
+        // only Close observed here is the F3 best-effort one.
+        BatchScript script = new BatchScript(0);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        assertThrows(
+                PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 1));
+        assertEquals(1, script.closes, "the failed run's named statement must be closed best-effort");
     }
 
     @Test

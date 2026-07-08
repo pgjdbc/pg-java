@@ -564,7 +564,16 @@ public final class CoreConnection implements PgConnection {
                     channel.flush();
                     BatchWindow result = readBatchWindow(counts, done, chunk);
                     if (result.error() != null) {
-                        onQueryComplete(result.status());
+                        // The failing window skipped its Close (piggybacked or not: the server discards
+                        // everything after the error until Sync), so free the run's named statement with
+                        // a best-effort Close now (analysis-011 F3). Skip it when the transaction is FAILED
+                        // -- an aborted explicit transaction rejects everything until rollback, which frees
+                        // the statement anyway.
+                        TransactionStatus status = result.status();
+                        if (status != TransactionStatus.FAILED) {
+                            status = closeBatchStatement(name, status);
+                        }
+                        onQueryComplete(status);
                         throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
                     }
                     done += chunk;
@@ -638,6 +647,22 @@ public final class CoreConnection implements PgConnection {
         return existing != null
                 ? existing
                 : ServerErrors.client("0100E", "A result was returned when none was expected.");
+    }
+
+    /**
+     * Frees a failed batch run's named statement with a best-effort Close + Sync (analysis-011 F3),
+     * returning the transaction status afterward. Closing a nonexistent statement is not an error (so
+     * a first-window Parse failure is harmless), and any I/O failure marks the connection broken and
+     * falls back to the pre-close status.
+     */
+    private TransactionStatus closeBatchStatement(String name, TransactionStatus fallback) {
+        try {
+            channel.send(Close.statement(name), Sync.instance());
+            return drainSynchronous();
+        } catch (RuntimeException e) {
+            markBroken();
+            return fallback;
+        }
     }
 
     /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */
