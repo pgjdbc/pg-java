@@ -59,6 +59,24 @@ class PgWriteBufferTest {
     }
 
     @Test
+    void writeCStringNonAsciiFallbackDoesNotCorruptPrecedingContent() {
+        // Task 4a: a mixed string writes its ASCII prefix on the fast path, then hits a non-ASCII char
+        // (U+20AC, euro sign) and must rewind that prefix and re-encode the whole string as UTF-8 --
+        // without disturbing bytes already in the buffer before this writeCString call.
+        String mixed = "ab" + (char) 0x20AC + "cd";
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte('X');
+        buf.writeCString(mixed);
+
+        byte[] body = mixed.getBytes(StandardCharsets.UTF_8);
+        byte[] expected = new byte[1 + body.length + 1];
+        expected[0] = 'X';
+        System.arraycopy(body, 0, expected, 1, body.length);
+        // last byte stays 0 (the NUL terminator)
+        assertArrayEquals(expected, buf.toByteArray());
+    }
+
+    @Test
     void writeStringHasNoTerminator() {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeString("hi");
