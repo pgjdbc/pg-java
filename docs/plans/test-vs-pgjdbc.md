@@ -328,8 +328,15 @@ pgjdbc's, unmodified.
     testcases -> 3821 passed, 0 failed, 44 skipped.
 - T11 (baseline + CI gate) is done: the REL42.7.13/PG16 baseline is committed and
   `gate.py` exits nonzero on any regression (new failure or newly-excluded file).
-- Next: T12 (ephemeral container) and T13 (docs) -- the finishing touches; the
-  analytical + run + gate core is complete.
+- A preflight step connects to the server with the compat driver itself before the
+  run, so a down/misconfigured server fails fast instead of turning every test into
+  a connection error that reads as a compat regression.
+- T12 (ephemeral container) and T13 (docs) are done: `run-in-container.sh` + the
+  runner `Dockerfile` run the whole flow in a throwaway container (inputs: just the
+  ref and the uber-jar), reusing pgjdbc's compose provisioning through the host
+  Docker socket; the README documents usage, the report, and the baseline workflow.
+- All tasks T1-T13 complete. The natural next step is breadth: run the ref x
+  PG-version matrix and baseline each cell (the harness was built for exactly this).
 
 ## Tasks
 
@@ -374,7 +381,7 @@ pgjdbc's, unmodified.
   compat version.
 - [x] T11. Baseline + CI gate: store a baseline, diff against it, and exit
   nonzero on new failures.
-- [ ] T12. Ephemeral container packaging: run the whole flow in a throwaway
+- [x] T12. Ephemeral container packaging: run the whole flow in a throwaway
   container so inputs are just the ref and the jars.
 - [x] T13. Documentation: usage, how to read the report, and how to update the
   baseline.

@@ -25,6 +25,28 @@ compat-suites/pgjdbc/run.sh REL42.7.13 --uber-jar path/to/postgresql-<ver>-uber.
 
 The first argument is any pgjdbc ref -- a branch, tag, or commit hash.
 
+### In a throwaway container
+
+`run-in-container.sh` runs the whole flow in an ephemeral container, so the only
+inputs are the ref and the uber-jar (built here if omitted). The runner image
+carries the JDK, git, python, and the Docker CLI; the harness scripts; and it
+reuses pgjdbc's own compose stack for the database via the mounted host Docker
+socket.
+
+```bash
+# Builds the runner image, provisions Postgres, runs, and reports -- all throwaway:
+compat-suites/pgjdbc/run-in-container.sh REL42.7.13 --pg 16
+
+# Extra options pass straight through to run.sh:
+compat-suites/pgjdbc/run-in-container.sh REL42.7.13 --uber-jar /path/to/uber.jar --update-baseline
+```
+
+The work dir is mounted at an identical path inside and outside the container so
+pgjdbc's compose bind-mounts (resolved by the host daemon) point at real host
+paths, and the run shares the host network to reach the provisioned server.
+Provisioning publishes Postgres on host port 5432, so stop any server already
+bound there first -- or target an existing one with `--external-db --pg-host <host>`.
+
 ### Requirements
 
 - JDK 17+ and `python3` on the host (the pgjdbc build uses its own `./gradlew`).
@@ -130,3 +152,5 @@ Run `run.sh` with no arguments for the full list. The common ones:
 | `report.py`                 | T10: the four-bucket report                              |
 | `gate.py`                   | T11: baseline diff + CI gate                             |
 | `baselines/<ref>.json`      | committed expectation per ref                            |
+| `Dockerfile`                | T12: the ephemeral runner image                          |
+| `run-in-container.sh`       | T12: run the whole flow in a throwaway container         |
