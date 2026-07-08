@@ -266,9 +266,10 @@ rs.close();   // or auto-closed when fully drained
   guard: a `DataRow`'s columns are zero-copy slices of the already-message-capped
   frame, so `maxSingleValueLength` is checked as each column is exposed (N2.11),
   rejecting an over-large value without ever having allocated beyond the message cap.
-- **Defaults are unlimited.** Applications expecting hostile/buggy servers, or
-  wanting fail-fast on unexpectedly large rows, set a max-message and/or
-  max-single-value limit.
+- **Defaults: the message cap is 1 GiB (N2.2); the per-value cap is unlimited.**
+  Applications expecting hostile/buggy servers, or wanting fail-fast on
+  unexpectedly large rows, tighten either limit; `UNLIMITED` remains an explicit
+  opt-in for the message cap.
 - Buffers are reused across messages where clarity allows; big transient
   allocations are released promptly.
 - **Status note (analysis-006, F7 -- RESOLVED):** the *message-length* cap is enforced
@@ -327,6 +328,10 @@ rs.close();   // or auto-closed when fully drained
   `String`; password-bearing URLs are redacted in logs and `toString`.
 - We make no promise that the Java heap never transiently holds a password; we
   minimize lifetime and exposure.
+- **Status note (analysis-012, A12-M6):** the "clear outbound auth buffers after
+  flush" clause is not yet implemented -- `PgWriteBuffer.reset()` discards without
+  zeroing, so password-bearing auth payloads persist in the reusable per-connection
+  encoder buffer until overwritten. Fix tracked in N1.17.
 
 ### ADR-0011: Type-system strategy
 
@@ -390,6 +395,13 @@ rs.close();   // or auto-closed when fully drained
   (`prepare(sql, declaredParameterOids)`), so parameter typing is identical below and above
   the threshold and same-SQL-different-types re-prepares under a distinct key. The ADR's
   "keyed by SQL + parameter types and search_path" contract now holds.
+- **Status note (analysis-012):** the shipped cache budget is an entry-count LRU
+  (`preparedStatementCacheQueries`, default 256), not the byte-size "memory budget by
+  SQL text + metadata size" described above -- a deliberate simplification, kept as a
+  wording deviation. Two behavioral gaps in this ADR's contract are tracked in N1.17:
+  the 0A000 transparent re-prepare retries inside an already-failed transaction and
+  masks the original error with 25P02 (A12-M9), and an app-issued `DEALLOCATE ALL` is
+  not detected by the cache, so the next execute fails with 26000 (A12-M10).
 
 ### ADR-0013: Pooler and proxy compatibility
 
@@ -494,6 +506,74 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 `ConnectionPoolDataSource`, scrollable/updatable result sets, and full
 `DatabaseMetaData` catalog queries.
 
+Status (analysis-012): every in-scope bullet above is implemented and verified end to
+end except two verification gaps -- the simple `DataSource` has no functional test, and
+`DatabaseMetaData` beyond the version methods has never run against a server. Both are
+tracked in N1.18. The MVP is code-complete; what remains is verification.
+
+---
+
+## Current state and priority queue (2026-07-08, analysis-012)
+
+Snapshot after the tenth-round comprehensive audit (`docs/analysis-012.md`: full
+`mvn clean install` plus the `-Pintegration-tests` profile, both green, ~1,469 tests,
+0 failures/errors/skipped, plus eleven deep-read audit passes). Where this section and
+an older phase annotation disagree, this section is newer.
+
+**Where we are:**
+
+- Phases 0-24: code-complete through the MVP cut line and well beyond (COPY,
+  LISTEN/NOTIFY, large objects, multi-host, XA, scrollable/updatable result sets,
+  PgBouncer query modes). Open phase items: C0.9 (CI green run), C11.4 (general
+  pipelining API; the batch half landed under N5.2), C17.3, C21.x, C23.15, the
+  C23.16 residuals, and C24.1/C24.3/C24.5-C24.8.
+- N1 (correct and trustworthy): done except the CI keystone (N1.6), A9-F4,
+  A8-F11/A8-F12, and the new N1.17/N1.18 items from analysis-012.
+- N2 (secure by default): done in code and unit tests; its "runs in CI" exit
+  criterion rides on N1.6. N3 (feature-complete): done as scoped.
+- N4 (pgjdbc drop-in): exception parity, driver name, layering, auth provider, and
+  scope docs are done; the vendor ring (N4.3) and the pgjdbc-suite exclusion
+  burn-down (N4.7, the real parity metric: 178 test classes currently never compile
+  against the compat surface) are the remaining work.
+- N5 (faster): pipelined batch, both batch rewrites, zero-copy framing, and the
+  binary decoders all landed; the JMH micro-harness and quantification remain.
+  Benchmarks (`scratch/benchmarks-20260708.txt`): native throughput is 99-128% of
+  pgjdbc, read-side allocation already lower (69-75% bytes/op), write-side allocation
+  ~2-2.8x pgjdbc with candidate sites identified under N5.7.
+- N6 (observability/resilience), N7 (release), N8 (advanced): not started, by design.
+
+**Priority queue (work top to bottom):**
+
+1. **P0 -- restore automated trust.** N1.6/C0.9: push to a hosted remote and get one
+   green CI run (unit + IT matrix + PgBouncer). Every other claim in this plan gains a
+   safety net; until then "tested" means "tested when someone remembers to run it".
+2. **P0 -- High-severity fixes (small, high blast radius).** N1.17 A12-H2 (the shared
+   timer thread performs blocking cancel I/O), A12-H3 (JDBC `getObject` temporal
+   mapping), A12-H4 (`IllegalArgumentException` escapes the JDBC boundary).
+3. **P1 -- Medium correctness/security fixes.** N1.17 A12-M6..A12-M17 (auth-buffer
+   zeroing, numeric NaN via getString, UTF-8 fail-loudly, 0A000-in-failed-txn,
+   DEALLOCATE ALL detection, executeBatch busy-flag leak, cancel-disarm race, the
+   JVM-global PSQLException factory, Calendar variants, scrollable maxRows,
+   listener-thread shared state), plus N1.16 A9-F4 (setShort/setByte as int4) and the
+   A12-LOW sweep.
+4. **P1 -- verify what we ship.** N1.18: DatabaseMetaData catalog ITs,
+   PgSimpleDataSource functional test, targetServerType selection tests, XA/pooled
+   DataSource tests, the TLS negative matrix (expired cert, mTLS, CRL, SNI, min/max,
+   custom context), 0A000/DEALLOCATE tests, unix-socket and trust-auth ITs.
+5. **P2 -- pgjdbc drop-in (N4).** N4.7 exclusion burn-down as the tracked metric;
+   N4.3 vendor-ring completion; A9-F6 compat metadata wording.
+6. **P3 -- performance (N5).** N5.7 encode-side allocation (statement-held parameter
+   arrays, write-through temporal encoders, per-execute churn, cached rewrite
+   templates; details in analysis-010 and analysis-012 section 4d) -> N5.1 JMH
+   micro-harness and a refreshed report -> N5.5 quantification -> N5.6 differential
+   harness (wiring in compat-suites/pgjdbc).
+7. **P3 -- pre-1.0 API lockdown (feeds N7).** Promote a real interface over
+   `CoreConnection` (or bless the class and split it internally); unweld protocol
+   types from the public surface (the ADR-0002/ADR-0006 AT RISK notes in
+   analysis-012); add a debug-mode epoch check to the transient Row/ByteSlice
+   contract; grow the wire corpus with real libpq/Wireshark captures.
+8. **P4 -- N6 observability and resilience, then N7 release engineering, then N8.**
+
 ---
 
 ## Phase 0 -- Foundations and decisions
@@ -535,7 +615,7 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C1.3** Frame reader (incremental, sans-I/O): emit `(type, payload)`
   frames, partial/fragmented input, typeless startup-phase messages; check the
   length prefix against the optional max-message limit **before** reading the
-  body (default unlimited). (unit)
+  body (default: 1 GiB cap since N2.2; `UNLIMITED` opt-in). (unit)
 - [x] **C1.4** Frame writer: typed messages and untyped startup-phase messages.
   (unit)
 
@@ -598,7 +678,8 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C4.4** Capability/compatibility model (ADR-0004): capabilities from a
   server version + protocol-version policy. (unit)
 - [x] **C4.5** Buffer/memory management (ADR-0008): reusable buffers, optional
-  pre-read message/value limits (default unlimited). (unit)
+  pre-read message/value limits (message cap defaults to 1 GiB since N2.2; value cap
+  defaults to unlimited). (unit)
 - [x] **C4.6** Secret-handling utilities (ADR-0010): clearable holders,
   redaction. (unit)
 
@@ -618,7 +699,10 @@ failover, COPY format helpers, pipelining, `CallableStatement`, `XADataSource`,
 - [x] **C5.6** Blocking socket transport (`java.net.Socket`): connect timeout,
   TCP options, `ReentrantLock`-guarded I/O (no pinning). (it)
 - [x] **C5.7** Unix-domain socket transport (Java 21 `UnixDomainSocketAddress` /
-  `SocketChannel`); empty/absolute-path host means a local socket. (it)
+  `SocketChannel`); empty/absolute-path host means a local socket. (unit)
+  Label corrected (analysis-012): the only test is `UnixSocketTransportTest` against a
+  local AF_UNIX echo server (no Docker, no PostgreSQL); an IT against a real server over
+  a unix socket is tracked in N1.18.
   Resolved (analysis-008, A8-F1): read/network timeouts are now applied on this transport --
   `UnixSocketTransport.setReadTimeout` toggles the channel to non-blocking and bounds the read
   with a `parkNanos` poll to a deadline (non-destructive, `SO_TIMEOUT`-style; no `Selector`, which
@@ -636,7 +720,11 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
   Record the negotiated protocol version for later cancellation. Tested via
   `ScriptedTransport`/mock server. (unit)
 - [x] **C6.2** Trust / `AuthenticationOk` end-to-end over the blocking transport.
-  (it)
+  (unit)
+  Label corrected (analysis-012): no IT provisions trust auth (every IT authenticates
+  with password/SCRAM); the trust path is covered by the mock-server
+  `StartupOrchestratorTest`, and every successful IT traverses `AuthenticationOk`, so
+  the real risk is low. A trust-auth IT is tracked in N1.18.
 - [x] **C6.3** Minimal pull-cursor simple-query executor: send `Query`, drive a
   `PgResultStream` over the message stream to `ReadyForQuery`, exposing text/raw
   column values; multi-statement; clean close/drain. **Milestone M1: SELECT 1
@@ -648,12 +736,14 @@ Earliest end-to-end path, over plaintext, before TLS/SCRAM.
   closed on rejection when required; prefer/allow reconnect dance. (it)
 - [x] **C7.2** `sslmode` spectrum + `ssl=true` = verify cert+hostname (ADR-0009);
   negative cases as tests (hostname mismatch, expired/untrusted cert). (it)
+  Coverage gap (analysis-012): the promised expired-certificate negative test does not
+  exist -- `TlsIT` covers untrusted-CA and hostname-mismatch only. Tracked in N1.18.
 - [x] **C7.3** Trust material: system store vs CA file, mutual TLS, CRL, SNI, TLS
   min/max version, custom `SSLContext`/`SSLSocketFactory`. (unit + it)
   Coverage gap (analysis-004): the code is complete, but mutual TLS, CRL, SNI
   toggling, TLS min/max pinning, and the custom-context hook currently have **no
   automated tests of either kind** -- only CA-file trust and hostname verification are
-  exercised. Tests pending.
+  exercised. Tests pending; tracked in N1.18 (still true at analysis-012).
 - [x] **C7.4** Direct TLS (`sslnegotiation=direct`, PG17+), gated to require+.
   (it)
 - [x] **C7.5** Capture `tls-server-end-point` channel-binding data. (unit + it)
@@ -741,6 +831,10 @@ driver exists after the first few items; later slices are post-MVP.
 - [x] **C11.3** Result format policy (binary vs text per type/column). (unit + it)
 - [ ] **C11.4** Pipelining / batched extended messages with error-boundary
   semantics. (epic) (unit + it)
+  Status (analysis-012): roughly half implemented -- the windowed pipelined batch path
+  with error-boundary semantics landed under N5.2 (`CoreConnection.executeBatch`); the
+  open remainder is the general user-facing pipelining API (queueing arbitrary
+  statements outside a batch), with its ergonomics under N6.4.
 - [x] **C11.5** API-review checkpoint (ADR-0006). (no tests)
 
 ## Phase 12 -- Prepared statements and cache (pg-java-core)
@@ -915,7 +1009,8 @@ production features; advanced items are explicitly later.
   `ConnectionPoolDataSource`/`XADataSource` stay later (C23.16). [MVP] (unit + it)
   Coverage gap (analysis-004): `PgSimpleDataSource` exists but **no test ever obtains a
   connection from it** (only the connection-free conformance matrix references it). A
-  functional test is pending.
+  functional test is pending. Still true at analysis-012 -- the only MVP bullet with no
+  end-to-end proof; tracked in N1.18.
 - [x] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, update counts, fetch
   size, max rows, escape processing. (unit + it)
   Correction (analysis-004): **multiple result sets are NOT implemented** --
@@ -946,17 +1041,24 @@ production features; advanced items are explicitly later.
   `containsKeyword`, reusing the parser's literal/quote/dollar-quote/comment skipping)
   rather than raw-string regex + `startsWith`, so a `returning` inside a literal, a leading
   block comment, or a DML keyword hidden in a comment no longer mis-triggers the append.
-  Follow-up: a trailing comment after a real DML statement could still receive `RETURNING`
-  inside it (needs a lexer-based end-of-first-statement locator). (unit:
-  `PgGeneratedKeysRewriteTest`)
+  Follow-up RESOLVED (N1.12 F2, verified analysis-012): `SqlParser.endOfFirstStatement`
+  is the lexer-based end-of-first-statement locator and `PgStatement` appends `RETURNING`
+  there. (unit: `PgGeneratedKeysRewriteTest`, `SqlParserEndOfStatementTest`)
 - [x] **C23.12** `DatabaseMetaData` basics (identifiers, capabilities, type
   info). (unit + it)
+  Coverage gap (analysis-012): the basics are unit-tested and every IT fetches the
+  server version, but the seven hand-written catalog queries added later under N3.3
+  (getTables/getColumns/getPrimaryKeys/getImported-/getExportedKeys/getProcedures/
+  getFunctions/getUDTs) have no test against a real server, and the
+  `PgDatabaseMetaDataTest` javadoc incorrectly claims the ITs exercise them. Tracked
+  in N1.18.
 - [x] **C23.13** Batch execution (non-pipelined acceptable initially; pipelined
   once C11.4 lands). (unit + it)
   Coverage update (analysis-006): the analysis-004 "no automated tests" note is now
   **stale** -- `JdbcBatchIT` covers ordinary batch counts, failure clearing, and
-  generated keys. Still open: the array-rewrite failure path does **not** clear
-  `parameterBatch` (analysis-006 F1, tracked in N1.12); pipelined rewrite is N5.2.
+  generated keys. Update (analysis-012): the "still open" array-rewrite failure path has
+  since been fixed under N1.12 F1 (`executeArrayBatch` clears `parameterBatch` in a
+  `finally`) and batch pipelining landed under N5.2 -- nothing remains open on this item.
 - [x] **C23.14** `module-info.java` (requires `java.sql`). (unit)
 - [ ] **C23.15** JDBC compliance / conformance suite **with a triage matrix**
   classifying every feature as: fully supported / supported-with-limitation /
@@ -971,9 +1073,11 @@ production features; advanced items are explicitly later.
   `PgXAResource` (real 2PC over `PREPARE TRANSACTION`), `PgConnectionPoolDataSource`/
   `PgPooledConnection`, scroll-insensitive/updatable `PgResultSet`
   (`MaterializedResultStream` + `UpdatableResultSetSupport`), and read-side
-  `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`. **Remaining:** `setArray`/`createArrayOf`
-  write-side (N3.1), `CALL`-procedure + INOUT semantics (N3.4), the residual empty
-  catalog methods (N3.3), and the conformance/triage matrix (C23.15).
+  `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`. **Remaining** (corrected by analysis-012:
+  the `setArray`/`createArrayOf` write side has since landed, with `PgArrayTest`):
+  `CALL`-procedure + INOUT semantics (N3.4), the residual shaped-empty catalog methods
+  (N3.3/A9-F5), large-object-backed `Blob`/`Clob` for pgjdbc parity (N4.7), and the
+  conformance/triage matrix (C23.15).
 
 ## Phase 24 -- Quality, packaging, release
 
@@ -1036,6 +1140,19 @@ High and inside the N5.2 batch-pipelining primitive: the pipelined `executeBatch
 discards returned rows (A9-F1) and parses using only the first element's parameter types (A9-F2),
 plus an up-front whole-batch encode (A9-F3) and `setShort`/`setByte` binding as int4 (A9-F4) --
 alongside doc-drift (N3.3 over-claim, compat "drop-in" metadata).
+The eighth round, `docs/analysis-010.md`, is the hot-path allocation-reduction task list
+executed in waves under **N5.7** (its own file tracks per-task status). The ninth round,
+`docs/analysis-011.md` (code-level triage of an external due-diligence report), scheduled
+six fixes that have ALL landed: F1 incremental batch encode (closes A9-F3, commit cac907c),
+F2 the deferred-deallocation queue (closes N1.14, commit daccd44), F3 best-effort close of
+a failed batch run's named statement (39f7c83), F4 `reset()` dropping the stale tracked
+search_path (1522fb6), F8 compat `cancelQuery` (8ce9b87), and F11 a doc correction
+(ffeb3ab).
+The tenth-round comprehensive audit `docs/analysis-012.md` (full build + integration run,
+both green, plus eleven deep-read passes) is folded into **N1.17** and **N1.18** below,
+prefixed `A12-*`: zero Critical findings, four High (one of them the still-open CI
+keystone, N1.6), a Medium correctness/security cluster, and a set of shipped-but-untested
+surfaces. It also drives the "Current state and priority queue" section above.
 
 **What "best" means (measurable, not a vibe):**
 
@@ -1348,11 +1465,11 @@ milestone in the plan.
     not retried; and `deallocate` no-ops while the connection is busy, leaking the
     server-side statement for the connection's life. All are in docs/follow-up.md. RESOLVED:
     the busy-deallocate server-side statement leak is promoted from the `docs/follow-up.md`
-    paragraph to a numbered milestone item, **N1.14** above (still deferred there -- it needs
-    a deferred-deallocation queue and a live-server test -- but now tracked as a plan item,
-    not a loose follow-up). The 25P02 and 26000-retry residuals remain in `docs/follow-up.md`.
+    paragraph to a numbered milestone item, **N1.14** above (since FIXED there via the
+    deferred-deallocation queue, analysis-011 F2). The 25P02 and 26000-retry residuals are
+    now promoted to N1.17 (A12-M9/A12-M10).
 
-- [ ] **N1.14** Prepared-statement deallocate leaks a server-side statement when the
+- [x] **N1.14** Prepared-statement deallocate leaks a server-side statement when the
   connection is busy (promoted from `docs/follow-up.md` per analysis-007/A7-F11, originally
   analysis-004 Medium/Low). `CoreConnection.deallocate(...)` early-returns while the
   connection is `busy` (mid-stream), so a prepared statement evicted from the cache -- or
@@ -1363,8 +1480,12 @@ milestone in the plan.
   extended-protocol exchange, and a mock or live-server test proving the deferred `Close`
   reaches the wire. The adjacent cache items (byte-budget vs entry-count LRU; the eviction
   `Close`+`Sync` on the idle cache-miss path) are intentional/tracked under the C12.2
-  correction, not part of this item. Deferred (needs a live-server test); tracked here rather
-  than fixed under the loop.
+  correction, not part of this item. RESOLVED (analysis-011 F2, commit daccd44):
+  `CoreConnection.deallocate` queues the statement name into `pendingDeallocations` when
+  the connection is busy or listening, and `flushPendingDeallocations` drains the queue
+  (Close + Sync) at the next idle boundary; a drain failure marks the connection broken,
+  and `reset()`/DISCARD clear the queue. (unit: `DeferredDeallocationTest`; it:
+  `PreparedStatementLifecycleIT`)
 
 - [ ] **N1.15** analysis-008 audit findings: the sixth-round review (a full static read plus a
   build-environment audit). Its findings are numbered F1-F12 and are **its own** numbering,
@@ -1443,11 +1564,13 @@ milestone in the plan.
     single Parse while a heterogeneous one binds every row through a correctly-typed statement. (unit:
     `CoreConnectionBatchTest.heterogeneousBatchParsesPerTypeProfile`; live ITs for mixed
     Integer/Long / String/typed-null / array element-type changes remain to add.)
-  - [ ] **A9-F3** (Medium, CONFIRMED -- new): the batch byte-window bounds outbound/in-flight bytes,
-    not heap -- `executeBatch` encodes the entire batch into an `Encoded[]` before computing any
-    window, so a very large batch allocates all parameter payloads up front. Fix: encode per window
-    from an iterator over the parameter sets rather than materializing the whole `Encoded[]`. Relates
-    to N5.7; the N5.2 "8 MiB window" text means in-flight bytes, not heap.
+  - [x] **A9-F3** (Medium, CONFIRMED -- new): the batch byte-window bounded outbound/in-flight bytes,
+    not heap -- `executeBatch` encoded the entire batch into an `Encoded[]` before computing any
+    window, so a very large batch allocated all parameter payloads up front. RESOLVED
+    (analysis-011 F1, commit cac907c): `executeBatch` now resolves and encodes one parameter set
+    at a time, write-through into the wire buffer as each window is built, so no whole-batch
+    `Encoded[]` is materialized and the byte budget bounds heap as well as in-flight bytes.
+    (unit: `CoreConnectionBatchTest`)
   - [ ] **A9-F4** (Medium, CONFIRMED -- new): `setShort`/`setByte` bind as int4, bypassing `Int2Codec`.
     `PgPreparedStatement.setShort`/`setByte` cast to `int`, and non-null `setObject(..., Types.SMALLINT)`
     coerces to `Integer`, so a `smallint` parameter declares int4 -- observable with overloaded
@@ -1472,10 +1595,125 @@ milestone in the plan.
     (A9-F9 = the A8-F11 conformance-matrix item under N1.15). The ADR-0004 support-floor question
     (8.4 vs 9.1) is an open decision (below), not a code fix.
 
+- [ ] **N1.17** analysis-012 audit findings: the tenth-round comprehensive audit (full
+  build + `-Pintegration-tests` run, both green, plus eleven deep-read passes;
+  `docs/analysis-012.md` carries file:line evidence for every item). Zero Critical.
+  Prefixed `A12-*`, numbered to match the report's findings list; ordered by severity.
+  A12-H1 (CI never executed) is N1.6 itself; A12-M5/A12-M16 route to **N4.7**; A12-M18
+  (untested shipped surfaces) is **N1.18** below.
+  - [ ] **A12-H2** (High, CONFIRMED): the shared `QueryTimers` scheduler is a single
+    thread and the cancel action it runs performs blocking network I/O (TCP/TLS connect +
+    write); the Unix-socket cancel connect has no timeout at all. One hung cancel target
+    delays or permanently disables every query timeout and login deadline JVM-wide. Fix:
+    the timer task only spawns a virtual thread that runs the cancel; bound the
+    Unix-socket cancel connect. (unit + it)
+  - [ ] **A12-H3** (High, CONFIRMED): JDBC `getObject` returns java.time types
+    (`LocalDateTime`/`OffsetDateTime`/`LocalDate`/`LocalTime`) for date/time/timestamp(tz)
+    columns where JDBC Appendix B and pgjdbc return `java.sql.Timestamp`/`Date`/`Time`
+    (`PgResultSet.getObject`), so ported apps that cast throw `ClassCastException`. Fix:
+    remap by column OID in `getObject(int)`; java.time stays reachable via
+    `getObject(col, Class)`. (unit + it)
+  - [ ] **A12-H4** (High, CONFIRMED): `SqlParser.expandEscape` throws
+    `IllegalArgumentException` for an unrecognized JDBC escape and neither
+    `PgConnection.nativeSQL` nor the `PgPreparedStatement` constructor path wraps it, so
+    `prepareStatement("{limit 10}")` crashes with an unchecked exception instead of
+    `SQLException`. Fix: wrap as `SQLSyntaxErrorException`; decide whether `{limit}`
+    passes through as `LIMIT`. (unit)
+  - [ ] **A12-M6** (Medium, CONFIRMED): ADR-0010's "clear outbound auth buffers after
+    flush" clause is violated -- `PgWriteBuffer.reset()` only resets the length, so
+    cleartext/MD5 password bytes persist in the reusable per-connection encoder array.
+    Fix: zero the buffer after auth-phase flushes. (unit)
+  - [ ] **A12-M7** (Medium, CONFIRMED): binary-format numeric NaN/+-Infinity throws from
+    `getString` on the prepared/binary path while simple-query text mode returns "NaN"
+    (NumericCodec sign words 0xC000/0xD000/0xF000 + `SimpleRow.getString` routing through
+    the codec). Fix: special-case the non-finite sign words for the string path; the
+    `BigDecimal` path keeps throwing. (unit + it)
+  - [ ] **A12-M8** (Medium, CONFIRMED): invalid server bytes silently decode to U+FFFD
+    (`new String(bytes, charset)` in `AbstractCodec.asText`/`SimpleRow.getString`;
+    `PgEncodings` falls back to UTF-8 for unknown names), contradicting the fail-loudly
+    principle -- SQL_ASCII databases silently corrupt. Fix: `CharsetDecoder` with
+    `CodingErrorAction.REPORT` wrapped in `PgException`; warn or fail on a `SQL_ASCII`
+    server encoding at bootstrap. (unit + it)
+  - [ ] **A12-M9** (Medium, CONFIRMED; promotes the A7-F11 25P02 residual): the 0A000
+    transparent re-prepare retries inside an already-FAILED explicit transaction, so the
+    retry's Parse fails 25P02 and masks the original error. Fix: retry only when
+    `transactionStatus != FAILED`; add the currently-missing 0A000 test. (unit + it)
+  - [ ] **A12-M10** (Medium, CONFIRMED; promotes the A7-F11 26000 residual): app-issued
+    `DEALLOCATE ALL` is not detected (`SessionCommands.invalidatesStatementCache` matches
+    only DISCARD/SET/RESET), so a promoted statement then fails with 26000, unrecovered.
+    Fix: match `deallocate`, or also treat 26000 as re-preparable. (unit + it)
+  - [ ] **A12-M11** (Medium, CONFIRMED): `executeBatch` lacks the unbusy-on-encode-failure
+    guard the single-statement paths have; a codec throwing during write-through append
+    leaves an actually-idle connection permanently busy. Fix: mirror the
+    `catch (RuntimeException)` guard (unbusy if nothing flushed, broken if mid-window).
+    (unit)
+  - [ ] **A12-M12** (Medium, CONFIRMED): query-timeout disarm uses `future.cancel(false)`,
+    so an already-running cancel task can deliver its `CancelRequest` after the connection
+    moved on and kill the next query with 57014 (`LoginDeadline.finish` already solves this
+    exact race with `future.get()`). Fix: wait for the in-flight task on disarm, or check a
+    per-query epoch inside the timer action. (unit)
+  - [ ] **A12-M13** (Medium, CONFIRMED): the compat module's JVM-global exception factory
+    (`PgExceptionFactories.install(PSQLException::from)` in the compat `Driver` static
+    block) flattens every native-driver `SQLException` subtype in the same JVM --
+    `catch (SQLTimeoutException)` and `catch (SQLIntegrityConstraintViolationException)`
+    stop matching once anything touches `org.postgresql.Driver`. Fix: SQLSTATE-class-
+    appropriate `PSQLException` subtypes, or scope the factory per connection. (unit)
+  - [ ] **A12-M14** (Medium, CONFIRMED): the Calendar-parameterized temporal getters and
+    setters ignore the Calendar (`PgResultSet.getDate/getTime/getTimestamp(col, cal)`,
+    `PgPreparedStatement.setDate/setTime/setTimestamp(idx, x, cal)`), shifting values by
+    the JVM zone vs pgjdbc. Fix: honor the Calendar zone in the conversion. (unit + it)
+  - [ ] **A12-M15** (Medium, CONFIRMED): maxRows/fetchSize are not applied on the
+    scrollable/materialized branch (`PgStatement.consume`), so `TYPE_SCROLL_INSENSITIVE`
+    plus `setMaxRows(10)` drains the entire result into memory. Fix: cap during the
+    materializing drain. (unit + it)
+  - [ ] **A12-M17** (Medium, PLAUSIBLE): while the background notification listener runs,
+    it mutates `warnings` (plain `ArrayList`) and `runtimeParameters` (plain
+    `LinkedHashMap`) that the owner thread may concurrently read -- `warnings()` can throw
+    `ConcurrentModificationException`, map reads can tear. Fix: concurrent collections for
+    those two; volatile `sessionState`. (unit)
+  - [ ] **A12-LOW** (Low cluster, one sweep; details at analysis-012 findings 19-25):
+    SNI suppressed for hostnames starting with a digit (`TlsContexts.isLiteralAddress`
+    first-char heuristic); BC/year-0 `LocalDate` text-encodes to forms PostgreSQL rejects
+    (needs era-aware " BC" formatting -- decode already handles BC); int-overflow
+    wrong-exception paths in the `FrameReader.ensureWritable` fast path and the
+    `PgWriteBuffer.writeBytes` bounds check (compute in long); `PasswordMessage` skips the
+    embedded-NUL check other C-string writers enforce; `getString` differs between text
+    and binary wire formats for the same value (bool "t" vs "true", timestamp space vs
+    'T', date infinity spelling); money decode silently wrong under non-C `lc_monetary`;
+    interval ISO parse overflows int on huge hour counts; `SimpleRow` binary fast paths
+    skip length validation; binary array decode lacks an ndim/dims sanity cap;
+    `PgDriverTest` missing `@Isolated` (AGENTS.md violation); stale `PgResultSet` class
+    javadoc ("never updatable"); `refreshRow` silently no-ops; `setClientInfo` ignores
+    unsupported properties instead of raising `SQLClientInfoException`; statement
+    warnings are connection-scoped rather than per statement; the query timeout has no
+    second stage (socket close after a grace) if the cancel never lands.
+
+- [ ] **N1.18** Close the shipped-but-untested surfaces (analysis-012 A12-M18 plus the
+  corrected test-kind labels). Each sub-item is test work only -- the code exists; the
+  risk is that a regression in any of them ships with no signal.
+  - [ ] `DatabaseMetaData` catalog ITs: exercise the seven hand-written pg_catalog
+    queries (getTables/getColumns/getPrimaryKeys/getImported-/getExportedKeys/
+    getProcedures/getFunctions/getUDTs) against a real server; fix the false
+    `PgDatabaseMetaDataTest` javadoc. (it)
+  - [ ] `PgSimpleDataSource` functional test: obtain a connection and cover the
+    property-to-config mapping (host/port/db/ssl). (unit + it)
+  - [ ] `targetServerType`/`loadBalanceHosts` selection: mock-server unit tests for the
+    primary/secondary probe and preference order at minimum; an IT if feasible. (unit)
+  - [ ] XA/pooling DataSource ring: `PgXADataSource`, `PgConnectionPoolDataSource`,
+    `PgPooledConnection` currently have no test obtaining a connection. (unit + it)
+  - [ ] TLS negative matrix (carries the C7.2/C7.3 gaps): expired certificate, mutual
+    TLS (client cert/key incl. encrypted key), CRL, SNI assertion, TLS min/max pinning,
+    custom `SSLContext`/`SSLSocketFactory` hook. (it)
+  - [ ] The 0A000 re-prepare path (with A12-M9) and a DEALLOCATE-ALL-then-execute case
+    (with A12-M10). (it)
+  - [ ] A unix-socket IT against real PostgreSQL and a trust-auth IT (fixing the
+    C5.7/C6.2 label corrections for real). (it)
+
 Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing; zero known
 High/Medium correctness findings (including analysis-006 F1-F7, analysis-007 F1-F5, the
-analysis-008 Unix-socket-timeout and connection-string-parser findings (N1.15), and the
-analysis-009 pipelined-batch correctness findings A9-F1..F4 (N1.16));
+analysis-008 Unix-socket-timeout and connection-string-parser findings (N1.15), the
+analysis-009 pipelined-batch correctness findings A9-F1..F4 (N1.16), and the analysis-012
+findings A12-H2..A12-M17 (N1.17)); the shipped-but-untested surfaces closed (N1.18);
 coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
@@ -1715,7 +1953,10 @@ Make migration a non-event.
   `UnsupportedOperationException` where the pgjdbc signature declares no checked exception). Proxy
   wiring, `unwrap`, `createArrayOf` widening, the escaping helpers, and the stub surface are
   unit-tested (`PgConnectionCompatTest`, connection-free).
-  Remaining: the automatic `getObject`->`PGobject` read path and the COPY/LO/PID functional
+  Landed since (analysis-011 F8, commit 8ce9b87): `cancelQuery` over the native
+  out-of-band cancel -- remove it from any remaining to-do reading of this item.
+  Remaining: the throwing stubs (`addDataType`, prepare-threshold, default fetch size),
+  the automatic `getObject`->`PGobject` read path, and the COPY/LO/PID functional
   round-trips need a live server -> deferred to docs/follow-up.md (N4.3 section).
 - [x] **N4.4** Resolve the layering deviation (Cleaner): core owns/re-exports the
   transaction-status and OID abstractions so jdbc need not `requires` the protocol
@@ -1749,9 +1990,30 @@ Make migration a non-event.
   and what still gates a true drop-in (stubbed `PGConnection` methods and the live-server
   functional paths tracked in docs/follow-up.md N4.3). The unqualified "drop-in shim"
   wording is removed.
+- [ ] **N4.7** pgjdbc-suite exclusion burn-down (analysis-012 A12-M5): the committed
+  baseline (`compat-suites/pgjdbc/baselines/REL42.7.13.json`) shows 3821/3865 test cases
+  passing with 0 failures and 44 skips -- but **178 pgjdbc test classes never compile**
+  against the compat surface (they reference non-shipped `org.postgresql` internals),
+  including nearly all the deep behavioral suites: `StatementTest`,
+  `PreparedStatementTest`, `ResultSetTest`, `BatchExecuteTest`, `ConnectionTest`,
+  `DatabaseMetaDataTest`, `UpdateableResultTest`, `TimestampTest`, `GetObject310Test`,
+  `ArrayTest`, `GeneratedKeysTest`. "0 failures" therefore measures only the shallow
+  portable subset; **the N4 parity metric is the exclusion count, not the failure
+  count**. Work the clusters largest-first (test/jdbc2: 51 classes,
+  org/postgresql/jdbc: 22, test/jdbc3: 14, util: 13, test/jdbc4: 11); annotate each
+  excluded class as in-scope vs deliberately-deferred (ssl/replication/xa) so the metric
+  counts only in-scope classes. Behavior-parity items feeding this: A12-H3 (getObject
+  temporal mapping), A12-M14 (Calendar variants), large-object-backed `Blob`/`Clob`
+  (A12-M16: pgjdbc's are LO/oid-backed, ours wrap bytea/text in memory -- silently wrong
+  data for ported LO apps), multi-result `getMoreResults` (N3.4), statement-scoped
+  warnings (A12-LOW), `escapeSyntaxCallMode` (N3.6), and the remaining `PGConnection`
+  stubs (N4.3). The compat-suites harness and its regression gate
+  (`docs/plans/test-vs-pgjdbc.md`) are the mechanism; refresh the baseline as exclusions
+  close so wins are locked in. (it)
 
 Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the driver
-coordinate changed; every claimed compat behavior is real and tested.
+coordinate changed; every claimed compat behavior is real and tested; the pgjdbc-suite
+exclusion count (N4.7) is driven down to the annotated deliberate-deferral floor.
 
 ### N5 -- Faster than pgjdbc
 
@@ -1764,14 +2026,17 @@ Measure first, then optimize, then publish. No vanity numbers.
   against pg-java-native, pg-java-pgjdbc-compat, and real pgjdbc, reporting ops/sec,
   latency percentiles, and bytes/op, with a `--virtual-threads` high-concurrency
   scenario. Committed comparison reports are in `docs/benchmarks/` (latest:
-  `pgjava-vs-pgjdbc-002.md`): pg-java is at parity (within ~1-7%) on single-round-trip paths
-  and COPY, reaches batch parity once the rewrite is enabled (a compat pass-through bug that
-  dropped `reWriteBatchedInserts` is fixed), and after `executeBatch` pipelining (N5.2) is at
-  ~84% of pgjdbc on default (non-rewritten) batches -- up from ~9% (run 003). It still allocates
-  3-7x more bytes/op on point queries/writes (N5.7), the main remaining gap. Remaining for N5.1:
-  the JMH *micro*-benchmark harness for the per-call hot paths, and a parity-or-better report
-  once N5.7 lands and the batch statement is cached across calls (the
-  N5 exit criterion).
+  `pgjava-vs-pgjdbc-006.md`; freshest raw run: `scratch/benchmarks-20260708.txt`).
+  Current picture (analysis-012 refresh -- the older 002/003 numbers cited here
+  previously are stale): native throughput is 99-128% of pgjdbc across the workloads
+  (select-rows +28%, single-round-trip paths +2-6%, types/mixed ~parity, batch-insert
+  92-94%); read-side allocation is already *lower* than pgjdbc (69-75% bytes/op on
+  selects) while write-side allocation is ~2-2.8x pgjdbc (insert/update/types/batch --
+  the N5.7 gap, with candidate sites named in analysis-012 section 4d and the
+  analysis-010 task list). Remaining for N5.1: the JMH *micro*-benchmark harness for the
+  per-call hot paths (zero JMH anywhere in the repo today), and a parity-or-better
+  report once N5.7 lands and the batch statement is cached across calls (the N5 exit
+  criterion).
 - [x] **N5.2** Pipelining / batched extended-protocol messages with error-boundary
   semantics (C11.4), as both a native API and JDBC batch. (analysis-003 P1: JDBC
   `executeBatch` was one full round-trip per row -- the biggest real-world gap vs pgjdbc.)
@@ -1820,6 +2085,11 @@ Measure first, then optimize, then publish. No vanity numbers.
   session-tz text offset). The binary decoders are complete; what remains for N5.5 is quantifying
   the win via the N5.1 harness.
 - [ ] **N5.6** Differential test harness vs libpq/pgjdbc (C24.3).
+  Note (analysis-012): the `compat-suites/pgjdbc` harness (pgjdbc's own unmodified test
+  suite run against the compat driver, with a committed baseline and regression gate;
+  `docs/plans/test-vs-pgjdbc.md`) already delivers much of the differential intent for
+  the JDBC surface and is the N4.7 mechanism. N5.6 proper remains the value-level
+  libpq/pgjdbc diff harness (identical queries, diff the decoded values/types).
 - [ ] **N5.7** Hot-path allocation/copy cleanup (analysis-003 P2/P6-P11; measure with
   N5.1). Already landed (analysis-006): **P2** -- `CodecContext` is now cached on the
   connection (`CoreConnection.codecContext()`, rebuilt only when session state changes)
