@@ -303,20 +303,20 @@ pgjdbc's, unmodified.
 - Done: T1-T4 (skeleton, uber-jar profile, symbol extractor, classifier), T4a
   (testkit/testFixtures autodetection), T5a (slim-support.py), T5
   (harness.init.gradle.kts), T6 (compile-and-exclude loop, parse-compile-errors.py),
-  T7 (floor check).
-- The compile-time crux is solved end-to-end against REL42.7.13. Chain: 248 test
-  files -> 100 static-portable -> the slimmed support compiles against the compat
-  uber-jar (floor 11 -> 0) -> the init script swaps the uber-jar for `:pgjdbc`
-  main and the slim support for `testkit` -> the compile loop excludes 37 more
-  files the static scan missed (FQ/method-level internal refs + a few missing
-  public methods) over 4 passes -> 63 test files compile clean and are ready to
-  run (185 excluded, each annotated with its reason). Verified: `compileTestJava`
-  exits 0, 81 test `.class` files produced.
+  T7 (floor check), T8 (DB provisioning, reusing pgjdbc's compose stack, with an
+  `--external-db` path), T9 (run under the init script), T10 (report.py aggregator).
+- The full pipeline runs end-to-end against REL42.7.13 + PostgreSQL 16. Chain:
+  248 test files -> 100 static-portable -> slimmed support compiles against the
+  compat uber-jar (floor 11 -> 0) -> init script swaps the uber-jar for `:pgjdbc`
+  main and the slim support for `testkit` -> compile loop excludes 37 more files
+  over 4 passes -> 63 test files run -> **3609 testcases: 3565 passed, 0 failed,
+  44 skipped**. Zero runtime failures: compat gaps surface as missing methods
+  (compile-excluded), so the runnable set is naturally where compat's behavior
+  holds. Each of the 185 excluded files is annotated with its reason.
 - One genuine compat gap surfaced and was fixed on its merits: public
   `PGProperty.getOrDefault(Properties)` (pgjdbc's current API; `get` is its
   deprecated alias). No other compat change was needed.
-- Next: T8-T11 (DB provisioning, run the 63 through JUnit, aggregate the
-  four-bucket report, baseline + gate), then T12/T13 (container, docs).
+- Next: T11 (baseline + CI gate), then T12/T13 (container, docs).
 
 ## Tasks
 
@@ -351,12 +351,12 @@ pgjdbc's, unmodified.
   exclude set, repeat to convergence; merge into the T4 list.
 - [x] T7. Test-support floor check: confirm the (slimmed) shared support compiles
   against compat; report any remaining missing public symbol as a blocking gap.
-- [ ] T8. Database provisioning: start a pgjdbc-prepared Postgres for the target
+- [x] T8. Database provisioning: start a pgjdbc-prepared Postgres for the target
   version by reusing the checkout's own provisioning; wire connection env into
   the run.
-- [ ] T9. Test run: execute pgjdbc's Gradle test task under the init script and
+- [x] T9. Test run: execute pgjdbc's Gradle test task under the init script and
   capture JUnit XML plus the exclude list.
-- [ ] T10. Report aggregator: post-process results into the four buckets
+- [x] T10. Report aggregator: post-process results into the four buckets
   (passed / failed / skipped / excluded), stamped with ref + PG version +
   compat version.
 - [ ] T11. Baseline + CI gate: store a baseline, diff against it, and exit
