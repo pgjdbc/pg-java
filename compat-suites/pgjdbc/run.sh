@@ -31,6 +31,9 @@
 #   --pg-host HOST         server host for the run (default: localhost)
 #   --pg-port PORT         server port for the run (default: 5432)
 #   --skip-run             stop after the test set compiles (no DB, no run/report)
+#   --baseline PATH        baseline report to gate against
+#                          (default: baselines/<ref>.json next to this script)
+#   --update-baseline      write the baseline from this run instead of gating
 #
 # Currently implemented steps: 1 resolve uber-jar, 2 clone, 3 extract symbols,
 # 4 classify. Steps 5+ (DB provisioning, Gradle run, report) are wired in by
@@ -55,6 +58,8 @@ EXTERNAL_DB=0
 PG_HOST="localhost"
 PG_PORT="5432"
 SKIP_RUN=0
+BASELINE=""
+UPDATE_BASELINE=0
 
 # --- args ---------------------------------------------------------------------
 [ $# -ge 1 ] || die "missing <pgjdbc-ref>; see header for usage"
@@ -70,6 +75,8 @@ while [ $# -gt 0 ]; do
         --pg-host)   PG_HOST="$2"; shift 2 ;;
         --pg-port)   PG_PORT="$2"; shift 2 ;;
         --skip-run)  SKIP_RUN=1; shift ;;
+        --baseline)  BASELINE="$2"; shift 2 ;;
+        --update-baseline) UPDATE_BASELINE=1; shift ;;
         *)           die "unknown option: $1" ;;
     esac
 done
@@ -345,6 +352,28 @@ aggregate_report() {
         || die "report aggregation failed"
 }
 
+# --- step 11: baseline diff + CI gate -----------------------------------------
+gate() {
+    if [ -z "$BASELINE" ]; then
+        local safe_ref; safe_ref="$(printf '%s' "$REF" | tr '/ ' '__')"
+        BASELINE="$HERE/baselines/$safe_ref.json"
+    fi
+    if [ "$UPDATE_BASELINE" -eq 1 ]; then
+        log "step 11: updating baseline $BASELINE"
+        python3 "$HERE/gate.py" --report "$REPORT_JSON" --baseline "$BASELINE" --update \
+            || die "baseline update failed"
+        return 0
+    fi
+    log "step 11: gating against baseline $BASELINE"
+    # Propagate the gate's verdict: nonzero on regression so this can gate CI.
+    # Guard with `if` so `set -e` does not abort before we capture the code.
+    if python3 "$HERE/gate.py" --report "$REPORT_JSON" --baseline "$BASELINE"; then
+        GATE_RC=0
+    else
+        GATE_RC=$?
+    fi
+}
+
 main() {
     log "=== pgjdbc compat suite: ref=$REF pg=$PG_VERSION ==="
     resolve_uber_jar
@@ -362,8 +391,11 @@ main() {
     write_db_overrides
     run_tests
     aggregate_report
+    GATE_RC=0
+    gate
     log ""
     log "=== done; report at $REPORT_JSON, artifacts under $WORK_DIR ==="
+    return "$GATE_RC"
 }
 
 main
