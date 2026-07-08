@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
@@ -144,6 +145,20 @@ class StatementCacheSearchPathTest {
         connection.execute("DISCARD ALL").close();
         runSelect(connection);
         assertEquals(2, parsesOf(script, SELECT), "DISCARD must invalidate the cache");
+    }
+
+    @Test
+    void resetClearsClientTrackedSearchPath() {
+        ExtendedProtocolScript script = new ExtendedProtocolScript();
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        connection.setSearchPath("tenant_a");
+        assertEquals("tenant_a", connection.parameters().get("search_path"));
+
+        // DISCARD ALL resets search_path server-side; since PostgreSQL does not report it via
+        // ParameterStatus, reset() must drop the stale client-tracked copy (analysis-011 F4).
+        connection.reset();
+        assertNull(connection.parameters().get("search_path"), "reset must drop the stale client-tracked search_path");
     }
 
     @Test

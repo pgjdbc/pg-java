@@ -859,6 +859,11 @@ public final class CoreConnection implements PgConnection {
         }
         typeCache.clear();
         clearWarnings();
+        // DISCARD ALL reset search_path on the server, but the server does not report it via
+        // ParameterStatus, so nothing repopulates our client-tracked copy (set by setSearchPath).
+        // Drop it so parameters()/getParameterStatus and the prepared-cache key (cacheKey) do not
+        // report a stale pre-reset value; server-reported params keep flowing via ParameterStatus.
+        runtimeParameters.remove("search_path");
     }
 
     // -- Large objects (lo_* fastpath, Phase 19). --
