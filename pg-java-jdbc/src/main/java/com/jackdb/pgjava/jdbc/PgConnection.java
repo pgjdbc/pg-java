@@ -43,6 +43,21 @@ public final class PgConnection implements Connection {
     private final PgConnectionConfig config;
     private final BatchArrayRewriter batchRewriter;
     private final BatchValuesRewriter batchValuesRewriter;
+
+    /** Largest number of distinct JDBC SQL strings whose parse is cached per connection (task 4). */
+    private static final int PARSED_SQL_CACHE_MAX = 256;
+
+    // A bounded LRU of JDBC SQL -> its ParsedSql, so an app that re-prepareStatements the same SQL
+    // (without reusing the PreparedStatement) does not re-parse it each time (task 4c). ParsedSql is
+    // immutable and the parse is pure given the fixed (escapeProcessing, replacePlaceholders) flags the
+    // PreparedStatement constructor uses, so sharing an entry is safe. Single-threaded per use (ADR-0005).
+    private final Map<String, ParsedSql> parsedSqlCache = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, ParsedSql> eldest) {
+            return size() > PARSED_SQL_CACHE_MAX;
+        }
+    };
+
     private boolean closed;
     private int holdability = ResultSet.HOLD_CURSORS_OVER_COMMIT;
     private Duration networkTimeout = Duration.ZERO;
@@ -196,6 +211,21 @@ public final class PgConnection implements Connection {
     @Override
     public String nativeSQL(String sql) throws SQLException {
         return SqlParser.parse(sql, true).nativeSql();
+    }
+
+    /**
+     * Parses JDBC SQL for a {@link PgPreparedStatement} (escape processing on, placeholders rewritten),
+     * caching the result per connection so a caller that re-prepares the same SQL without reusing the
+     * statement does not re-parse it (task 4c).
+     */
+    ParsedSql parsePreparedSql(String sql) {
+        ParsedSql cached = parsedSqlCache.get(sql);
+        if (cached != null) {
+            return cached;
+        }
+        ParsedSql parsed = SqlParser.parse(sql, true, true);
+        parsedSqlCache.put(sql, parsed);
+        return parsed;
     }
 
     // -- Transactions. --

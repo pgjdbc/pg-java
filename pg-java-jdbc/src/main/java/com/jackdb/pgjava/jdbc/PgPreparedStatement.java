@@ -80,7 +80,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             String[] columnNames) {
         super(connection, resultSetType, resultSetConcurrency);
         this.jdbcSql = sql;
-        ParsedSql parsed = SqlParser.parse(sql, true, true);
+        ParsedSql parsed = connection.parsePreparedSql(sql);
         this.parameterCount = parsed.parameterCount();
         this.parameters = new Object[parameterCount];
         this.bound = new boolean[parameterCount];
