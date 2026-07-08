@@ -28,7 +28,7 @@ Hot paths reviewed end to end: JDBC `PgPreparedStatement.execute()` -> `CoreConn
 | 15 | Flatten `SimpleRowMetadata` to arrays | Medium | Medium | **DONE** |
 | 6c | Write-through codec API (direct-to-buffer params) | Large | High | **DONE** |
 | 10 | Stream batch Binds; cached rewrite templates | High | Med-High (batch) | **DONE** |
-| 16 | COPY: slice writes, direct COPY OUT streaming | S/M | Low/Med | Wave 6 |
+| 16 | COPY: slice writes, direct COPY OUT streaming | S/M | Low/Med | **DONE** (16a/16b; 16c deferred) |
 | 4 | Outbound string-encoding caches (SQL bytes, parser LRU) | Low-Med | Medium | **DONE** (4a/4c; 4b subsumed) |
 
 ---
@@ -78,8 +78,8 @@ Each execute allocates an `ExtendedQueryResultStream` (~10 fields of state) plus
 **15. Flatten `SimpleRowMetadata` to parallel arrays. (Medium impact; Medium complexity) -- DONE**
 `SimpleRowMetadata` now stores parallel arrays (`String[] names; int[] typeOids; int[] typeModifiers; int[] tableOids; int[] attnums; int[] formats`) and materializes the `SimpleColumnMetadata` objects (and their list) lazily, only when the public `columns()`/`column()` API is called. `RowMetadata` gained `columnFormat(i)`/`columnTypeOid(i)` (default via `column(i)`); `SimpleRowMetadata` overrides them to read the arrays, and `SimpleRow` reads a column's format/type OID through them, so decoding a row materializes no `ColumnMetadata`. `indexOf` builds its label maps from the name array, and `withResultFormats` reuses the source arrays and swaps only the formats. Name lookup stays lazy; the flattening is internal (no public API change beyond the two additive `RowMetadata` default methods).
 
-**16. COPY: avoid slice copies, direct COPY OUT streaming. (Low/Medium impact; S/M complexity)**
-Already near pgjdbc (935 vs 867; 128 vs 56), but: compat `CopyIn.writeToCopy(byte[], off, len)` copies the slice with `Arrays.copyOfRange` before writing -- add `PgCopyInStream.write(byte[], int, int)` and route through it; `CopyManager.copyIn(sql, InputStream, int)` allocates a transfer buffer per operation -- reuse when the manager object is reused; for COPY OUT, `CopyData.decode` copies the payload into a retained `byte[]`, which `readFromCopy()`'s pgjdbc contract requires but `copyOut(sql, OutputStream)` does not -- add a direct-to-`OutputStream` path writing from the transient protocol payload. Preserve pgjdbc compatibility for APIs that return owned `byte[]`.
+**16. COPY: avoid slice copies, direct COPY OUT streaming. (Low/Medium impact; S/M complexity) -- 16a/16b DONE; 16c deferred**
+(a) DONE: `PgCopyInStream.write(byte[], int, int)` copies the slice out before returning (so the caller may reuse its buffer immediately, unlike `write(byte[])` which retains the array until flush), and the compat `CopyIn.writeToCopy` routes through it instead of doing its own `Arrays.copyOfRange` -- the slice is copied once, in the core. (b) DONE: `CopyManager` reuses its transfer buffer across `copyIn(sql, InputStream, ...)` calls (COPY is serial on a connection, so sharing the field is safe) instead of allocating one per bulk copy. (c) deferred: the direct-to-`OutputStream` COPY OUT path (avoiding the per-chunk `byte[]` that `CopyData.decode` allocates) needs a raw copy-out read primitive that bypasses the normal message decode -- the read-path work deferred with wave 4's task 2 -- so it rides with that effort. pgjdbc compatibility for APIs that return owned `byte[]` (`readFromCopy`) is preserved.
 
 **17. Clean up JDBC getter lambdas; direct temporal getters. (Low/Medium impact; Small complexity) -- DONE**
 The temporal getters no longer build a capturing `() -> row.getString(col)` supplier per call: `toDate/toTime/toTimestamp` take `(Row, col)` and call `row.getString(col)` directly in the fallback branch, and `getDate/getTime/getTimestamp` use static non-capturing `RowReader` constants (`DATE_READER`/`TIME_READER`/`TIMESTAMP_READER`), so a temporal read allocates no lambda; the text form stays a lazy fallback decoded only when the codec yields a non-`java.time` value. (The deeper "add direct `getDate/getTime/getTimestamp` row methods that skip `Object` conversion" is left out: `getObject` already returns the natural `java.time` value, so the remaining cost is a cheap `switch`, not an allocation.)
@@ -100,7 +100,7 @@ The temporal getters no longer build a capturing `() -> row.getString(col)` supp
 
 **Wave 5 -- parameters and batch: COMPLETE (6c, 10, 6d).** The write-through codec API, single-execute + batch Bind write-through with buffer-length windowing, binary scalar parameters, cached batch rewrite plans, and the `Object[]` batch plumbing all landed and were validated against a real server (type ITs, batch ITs, and the pgjdbc-compat suite).
 
-**Wave 6 -- polish:** 16 (COPY), 4 (outbound string caches -- can also be slotted opportunistically anytime).
+**Wave 6 -- polish: DONE.** Task 4 (4a `writeCString` ASCII fast path + 4c per-connection parse cache; 4b subsumed by 4a) and task 16 (16a slice-copy write + 16b transfer-buffer reuse; 16c deferred with the read-path work) landed and were validated against a real server (`CopyIT` and the compat COPY/type suites).
 
 ## Measurement and definition of done
 
