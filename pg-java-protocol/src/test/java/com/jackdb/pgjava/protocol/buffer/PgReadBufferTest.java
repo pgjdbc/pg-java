@@ -80,6 +80,21 @@ class PgReadBufferTest {
     }
 
     @Test
+    void resetRepointsAtANewRegionAndRewinds() {
+        // Task 2: one cursor is reused across messages by re-pointing it, rather than allocating a fresh
+        // PgReadBuffer each time.
+        PgReadBuffer buf = new PgReadBuffer(new byte[] {9, 9, 9, 9});
+        buf.readShort(); // advance the position
+
+        byte[] backing = {0, 0, 1, 2, 3, 0};
+        buf.reset(backing, 2, 3);
+        assertEquals(3, buf.remaining());
+        assertEquals(0x0102, buf.readShort());
+        assertEquals(3, buf.readByte());
+        assertFalse(buf.hasRemaining());
+    }
+
+    @Test
     void consumeCStringIfEqualsConsumesOnExactMatch() {
         PgReadBuffer buf = new PgReadBuffer(new byte[] {'a', 'b', 'c', 0, 'd'});
         assertTrue(buf.consumeCStringIfEquals("abc".getBytes(StandardCharsets.UTF_8)));

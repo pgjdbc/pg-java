@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -90,6 +92,49 @@ class FrameReaderTest {
         assertEquals((byte) 'B', second.type());
         assertArrayEquals(new byte[] {2, 2}, second.payload());
         assertNull(reader.nextTypedFrame());
+    }
+
+    @Test
+    void nextTypedFrameReusedReturnsOneInstanceRepointedPerMessage() {
+        // Task 2: the reused pull hands back the same Frame re-pointed to each message; a caller reads it
+        // (and its payloadReader) before the next pull, which the decode hot path does.
+        FrameReader reader = new FrameReader();
+        byte[] a = typedFrame('A', new byte[] {1, 1});
+        byte[] b = typedFrame('B', new byte[] {2, 2, 2});
+        byte[] both = new byte[a.length + b.length];
+        System.arraycopy(a, 0, both, 0, a.length);
+        System.arraycopy(b, 0, both, a.length, b.length);
+        reader.feed(both);
+
+        Frame first = reader.nextTypedFrameReused();
+        assertEquals((byte) 'A', first.type());
+        assertArrayEquals(new byte[] {1, 1}, first.payloadReader().readBytes(2));
+
+        Frame second = reader.nextTypedFrameReused();
+        assertSame(first, second, "the reused pull returns one instance");
+        assertEquals((byte) 'B', second.type());
+        assertArrayEquals(new byte[] {2, 2, 2}, second.payloadReader().readBytes(3));
+
+        assertNull(reader.nextTypedFrameReused());
+    }
+
+    @Test
+    void freshFramesAreDistinctInstances() {
+        // Task 2: the allocating pull still returns an independent Frame each call, so a caller may hold
+        // two at once (the reused pull does not).
+        FrameReader reader = new FrameReader();
+        byte[] a = typedFrame('A', new byte[] {1});
+        byte[] b = typedFrame('B', new byte[] {2});
+        byte[] both = new byte[a.length + b.length];
+        System.arraycopy(a, 0, both, 0, a.length);
+        System.arraycopy(b, 0, both, a.length, b.length);
+        reader.feed(both);
+
+        Frame first = reader.nextTypedFrame();
+        Frame second = reader.nextTypedFrame();
+        assertNotSame(first, second);
+        assertEquals((byte) 'A', first.type());
+        assertEquals((byte) 'B', second.type());
     }
 
     @Test
