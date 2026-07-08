@@ -24,6 +24,9 @@
 #   --work-dir DIR         scratch dir (default: target/pgjdbc-suite)
 #   --test-root REL        test srcDir under the checkout
 #                          (default: autodetect pgjdbc/src/test/java)
+#   --fixtures-root REL    shared test-support srcDir under the checkout
+#                          (default: autodetect testkit/src/main/java, else
+#                          pgjdbc/src/testFixtures/java)
 #
 # Currently implemented steps: 1 resolve uber-jar, 2 clone, 3 extract symbols,
 # 4 classify. Steps 5+ (DB provisioning, Gradle run, report) are wired in by
@@ -43,6 +46,7 @@ UBER_JAR=""
 PG_VERSION="16"
 WORK_DIR="$REPO_ROOT/target/pgjdbc-suite"
 TEST_ROOT=""
+FIXTURES_ROOT=""
 
 # --- args ---------------------------------------------------------------------
 [ $# -ge 1 ] || die "missing <pgjdbc-ref>; see header for usage"
@@ -53,6 +57,7 @@ while [ $# -gt 0 ]; do
         --pg)        PG_VERSION="$2"; shift 2 ;;
         --work-dir)  WORK_DIR="$2"; shift 2 ;;
         --test-root) TEST_ROOT="$2"; shift 2 ;;
+        --fixtures-root) FIXTURES_ROOT="$2"; shift 2 ;;
         *)           die "unknown option: $1" ;;
     esac
 done
@@ -121,16 +126,39 @@ detect_test_root() {
     die "could not find a test source root under $CHECKOUT (pass --test-root)"
 }
 
+# T4a: locate the shared test-support (fixtures) root for this ref.
+#
+# pgjdbc keeps its shared test support (TestUtil, BaseTest4, annotations, tags)
+# in a source set the `test` set depends on -- and it is the compile floor for
+# the whole suite. Its layout moved across refs:
+#   - >= REL42.7.13: a dedicated `testkit` module (testkit/src/main/java)
+#   - earlier lines: a `pgjdbc/src/testFixtures/java` source set
+# Autodetect the right one so the classifier counts its types as available and
+# reports its non-shipped org.postgresql types as the floor.
+detect_fixtures_root() {
+    if [ -n "${FIXTURES_ROOT:-}" ]; then
+        echo "$CHECKOUT/$FIXTURES_ROOT"; return
+    fi
+    for cand in testkit/src/main/java pgjdbc/src/testFixtures/java src/testFixtures/java; do
+        [ -d "$CHECKOUT/$cand" ] && { echo "$CHECKOUT/$cand"; return; }
+    done
+    # No shared support source set (very old refs put TestUtil in the test tree
+    # itself); the classifier still works, it just has no separate floor to check.
+    echo ""
+}
+
 classify() {
     local root; root="$(detect_test_root)"
     CLASSIFY_DIR="$WORK_DIR/classify"
     log "step 4: classifying test files under ${root#$CHECKOUT/}"
     local args=(--symbols "$SYMBOLS" --root "$root" --out-dir "$CLASSIFY_DIR")
-    # pgjdbc keeps its shared test support (TestUtil, annotations, tags) in a
-    # testFixtures source set that the test set depends on. Its types must count
-    # as available, and it is itself the compile floor for the whole suite.
-    local fixtures="$CHECKOUT/pgjdbc/src/testFixtures/java"
-    [ -d "$fixtures" ] && args+=(--fixtures-root "$fixtures")
+    FIXTURES_DIR="$(detect_fixtures_root)"
+    if [ -n "$FIXTURES_DIR" ]; then
+        log "        shared test-support root: ${FIXTURES_DIR#$CHECKOUT/}"
+        args+=(--fixtures-root "$FIXTURES_DIR")
+    else
+        log "        no separate test-support root found (support lives in the test tree)"
+    fi
     python3 "$HERE/classify.py" "${args[@]}" || die "classification failed"
     log "        exclude list: $CLASSIFY_DIR/exclude.txt"
 }

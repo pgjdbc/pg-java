@@ -301,11 +301,12 @@ pgjdbc's, unmodified.
 ### Status against the task list
 
 - Done: T1 (skeleton), T2 (uber-jar profile), T3 (symbol extractor), T4
-  (classifier). T7's floor detection and blocking-gap report are implemented.
-- Next: T4a (point classifier at the `testkit` module and treat its non-shipped
-  support types as the floor), then T5/T5a (init script + inject the slimmed
-  test-support and neutralization; no compat change needed), then T6 (compile
-  loop), then T8-T11 (DB, run, report, gate).
+  (classifier), T4a (testkit/testFixtures support-root autodetection). T7's floor
+  detection and blocking-gap report are implemented. Verified end-to-end against
+  REL42.7.13: 248 test files, 100 portable, the exact 11-type floor, 162 if filled.
+- Next: T5/T5a (init script + inject the slimmed test-support and
+  neutralization; no compat change needed), then T6 (compile loop), then T8-T11
+  (DB, run, report, gate).
 
 ## Tasks
 
@@ -321,7 +322,7 @@ pgjdbc's, unmodified.
 - [x] T4. Static import scanner: parse every `src/test/**/*.java`, classify
   portable vs internal against T3's set, and emit an exclude list with a reason
   per excluded file.
-- [ ] T4a. Support-root detection: locate the shared test-support set for the ref
+- [x] T4a. Support-root detection: locate the shared test-support set for the ref
   (`testkit/src/main/java` on >= 42.7.13, else `pgjdbc/src/testFixtures/java`) and
   feed it to the classifier as the fixtures/support root so its non-shipped
   `org.postgresql` types are reported as the floor.
