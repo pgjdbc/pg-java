@@ -102,12 +102,18 @@ infrastructure work, not code changes.
   built rather than all `n` up front, keeping a bounded look-ahead. Constraint to
   preserve: the type-OID *run* grouping (`:528-533`) needs to know where the current
   profile run ends, but that only requires looking ahead within the current run, not
-  resolving the whole batch. Preserve the current guarantee that a *resolution* error
-  surfaces before the connection is marked busy for the rows already sent (document
-  the behavior change: a resolution error on a later row now surfaces mid-batch, as a
-  `PgBatchException` with prefix counts, rather than before any send).
-- Risk: medium/highest of this set -- touches the batch state machine, error timing,
-  and the run/window boundaries. Do last, with the batch tests green before and after.
+  resolving the whole batch.
+- DONE. Implementation: one-set look-ahead (`carried`). Set 0 is resolved *before*
+  `busy = true`, so a homogeneous batch (the common case, where every set resolves the
+  same way) still fails fast before any send. Only the current window's parameters are
+  live; each set is dropped once its Bind is written (write-through). Behavior change,
+  now covered by tests: a resolution error on a *later, differently-typed* set surfaces
+  mid-batch -- as the original error when nothing committed yet, or as a
+  `PgBatchException` carrying the committed prefix counts when earlier windows already
+  committed (mirrors a mid-batch server failure). The elaborate capped-run-buffer
+  fallback the report floated is intentionally not implemented (see "Not doing").
+- Risk: medium/highest of this set -- touched the batch state machine, error timing,
+  and the run/window boundaries. Batch tests green before and after.
 
 ---
 

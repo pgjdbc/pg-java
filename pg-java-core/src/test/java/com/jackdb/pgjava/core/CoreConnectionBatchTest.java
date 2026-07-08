@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -197,6 +198,42 @@ class CoreConnectionBatchTest {
                 assertThrows(PgBatchException.class, () -> connection.executeBatch("SELECT $1", sets(2), 10));
         assertEquals("0100E", e.sqlState(), "pgjdbc's TOO_MANY_RESULTS state");
         assertEquals(0, e.updateCounts().length, "the failing window's items are not counted");
+    }
+
+    @Test
+    void unresolvableFirstSetFailsFastBeforeAnySend() {
+        // analysis-011 F1: sets are resolved lazily one at a time, but set 0 is resolved before the
+        // connection is marked busy, so a bad first set (here a List with no registered array codec)
+        // still fails clean -- the original error, nothing sent, no committed prefix.
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        List<Object[]> sets = List.<Object[]>of(new Object[] {List.of(new Object())});
+        PgException e = assertThrows(
+                PgException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets, 10));
+        assertFalse(e instanceof PgBatchException, "nothing committed, so it is not a batch (prefix) failure");
+        assertEquals(0, script.syncs, "a first-set resolution error must surface before any window is sent");
+    }
+
+    @Test
+    void unresolvableLaterSetReportsCommittedPrefix() {
+        // analysis-011 F1: a resolution error on a later, differently-typed set surfaces mid-batch (after
+        // earlier windows committed) rather than before any send. window=1 commits set 0 in its own
+        // window; set 1's window is still being built when set 2 fails to resolve, so only set 0 counts.
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        List<Object[]> mixed = new ArrayList<>();
+        mixed.add(new Object[] {10}); // int4, committed in window 0
+        mixed.add(new Object[] {20}); // int4, window 1 built but not flushed when the next set fails
+        mixed.add(new Object[] {List.of(new Object())}); // no registered array codec -> resolution error
+        PgBatchException e = assertThrows(
+                PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", mixed, 1));
+        assertArrayEquals(new long[] {1}, e.updateCounts(), "only the fully-committed prefix is counted");
+
+        // The connection was released cleanly, so it is usable for the next batch.
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(1), 10);
+        assertArrayEquals(new long[] {1}, counts);
     }
 
     @Test

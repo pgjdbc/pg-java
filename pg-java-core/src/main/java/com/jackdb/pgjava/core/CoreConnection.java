@@ -513,14 +513,14 @@ public final class CoreConnection implements PgConnection {
             return counts;
         }
         int windowSize = Math.max(window, 1);
-        // Resolve every set up front (codec + declared type OIDs) so any resolution error surfaces
-        // before we send and mark the connection busy; the value bytes are then written straight into
-        // the outbound buffer as each Bind is appended (write-through, task 10), so no per-set byte[][]
-        // is materialized.
-        ParameterEncoder.Deferred[] encoded = new ParameterEncoder.Deferred[n];
-        for (int i = 0; i < n; i++) {
-            encoded[i] = encodeDeferred(parameterSets.get(i));
-        }
+        // Resolve one set at a time, keeping only the current window's parameters live rather than the
+        // whole batch (analysis-011 F1): the value bytes are written straight into the outbound buffer
+        // as each Bind is appended (write-through, task 10), so a resolved set is dropped as soon as it
+        // is bound. Set 0 is resolved before the connection is marked busy, so a homogeneous batch (the
+        // common case, where every set resolves the same way) still surfaces a resolution error cleanly
+        // before any send. A resolution error on a later, differently-typed set surfaces mid-batch with
+        // the committed prefix counts instead -- consistent with a server error in a later window.
+        ParameterEncoder.Deferred carried = encodeDeferred(parameterSets.get(0));
         Runnable disarm = armQueryTimeout();
         busy = true;
         try {
@@ -529,38 +529,62 @@ public final class CoreConnection implements PgConnection {
             while (done < n) {
                 // A run is the maximal span of consecutive sets sharing one declared type-OID profile,
                 // parsed under its own named statement so no row binds through another row's types (A9-F2).
-                int[] profile = encoded[done].typeOids();
-                int runEnd = done;
-                while (runEnd < n && Arrays.equals(encoded[runEnd].typeOids(), profile)) {
-                    runEnd++;
-                }
+                // {@code carried} holds the run's first still-unbound, already-resolved set.
+                int[] profile = carried.typeOids();
                 String name = "pgjava_b" + (++statementCounter);
                 boolean parsed = false;
-                while (done < runEnd) {
+                boolean runEnded = false;
+                while (!runEnded) {
                     channel.beginSend();
                     if (!parsed) {
                         channel.append(new Parse(name, sql, profile));
                         parsed = true;
                     }
-                    // Append Bind+Execute per item, encoding its parameters straight into the buffer,
-                    // until the window is full or the outbound buffer reaches the byte budget. Always at
-                    // least one item, so a single oversized set still makes progress; the budget now
-                    // bounds the whole encoded window (framing included), not just the value bytes.
+                    // Append Bind+Execute per item, encoding its parameters straight into the buffer, then
+                    // resolve the next set to decide the boundary: a full window (count or byte budget), a
+                    // changed type profile (a new run), or the end of the batch. Always at least one item,
+                    // so a single oversized set still makes progress; the budget bounds the whole encoded
+                    // window (framing included), not just the value bytes.
                     int chunk = 0;
-                    while (done + chunk < runEnd) {
-                        ParameterEncoder.Deferred e = encoded[done + chunk];
-                        channel.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
+                    while (true) {
+                        channel.append(
+                                new Bind("", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
                         channel.append(Execute.UNNAMED_UNLIMITED);
                         chunk++;
-                        if (chunk >= windowSize || channel.pendingBytes() >= BATCH_WINDOW_BYTE_BUDGET) {
+                        int nextIndex = done + chunk;
+                        if (nextIndex >= n) {
+                            carried = null;
+                            runEnded = true;
                             break;
                         }
+                        ParameterEncoder.Deferred next;
+                        try {
+                            next = encodeDeferred(parameterSets.get(nextIndex));
+                        } catch (RuntimeException resolveError) {
+                            // The current window is not flushed yet, so this set and its window never ran;
+                            // the connection sits at ReadyForQuery from the prior window. Release it and
+                            // report the committed prefix (mirrors a mid-batch server failure); with nothing
+                            // committed the original error surfaces verbatim (the old fail-fast behavior).
+                            onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
+                            throw batchResolutionFailure(resolveError, counts, done);
+                        }
+                        if (!Arrays.equals(next.typeOids(), profile)) {
+                            // Different type profile: this set starts a new run, so end the current run's
+                            // last window here and carry the set into the next run.
+                            carried = next;
+                            runEnded = true;
+                            break;
+                        }
+                        carried = next;
+                        if (chunk >= windowSize || channel.pendingBytes() >= BATCH_WINDOW_BYTE_BUDGET) {
+                            break; // window full; the run continues in the next window (not its last)
+                        }
                     }
-                    boolean lastWindowOfRun = done + chunk >= runEnd;
+                    boolean lastWindowOfRun = runEnded;
                     if (lastWindowOfRun) {
                         // Piggyback the deallocate on the run's last window so a successful run frees its
-                        // named statement without an extra round trip. (A failing window skips it; the
-                        // orphaned statement is released when the connection is reset or closed.)
+                        // named statement without an extra round trip. (A failing window skips it; F3 issues
+                        // a best-effort Close instead.)
                         channel.append(Close.statement(name));
                     }
                     channel.append(Sync.instance());
@@ -592,6 +616,21 @@ public final class CoreConnection implements PgConnection {
                 disarm.run();
             }
         }
+    }
+
+    /**
+     * Wraps a client-side parameter-resolution failure that surfaced after some batch windows already
+     * committed (analysis-011 F1): the caller must still receive the committed prefix counts, so it is
+     * reported as a {@link PgBatchException} like a mid-batch server failure. With nothing committed the
+     * original error is returned unchanged, preserving the fail-fast behavior for a bad first set.
+     */
+    private RuntimeException batchResolutionFailure(RuntimeException resolveError, long[] counts, int done) {
+        if (done == 0) {
+            return resolveError;
+        }
+        String sqlState = resolveError instanceof PgException pg && pg.sqlState() != null ? pg.sqlState() : "22000";
+        return new PgBatchException(
+                ServerErrors.client(sqlState, resolveError.getMessage()), Arrays.copyOf(counts, done));
     }
 
     /**
