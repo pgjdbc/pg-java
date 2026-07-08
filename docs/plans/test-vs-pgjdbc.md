@@ -300,13 +300,23 @@ pgjdbc's, unmodified.
 
 ### Status against the task list
 
-- Done: T1 (skeleton), T2 (uber-jar profile), T3 (symbol extractor), T4
-  (classifier), T4a (testkit/testFixtures support-root autodetection). T7's floor
-  detection and blocking-gap report are implemented. Verified end-to-end against
-  REL42.7.13: 248 test files, 100 portable, the exact 11-type floor, 162 if filled.
-- Next: T5/T5a (init script + inject the slimmed test-support and
-  neutralization; no compat change needed), then T6 (compile loop), then T8-T11
-  (DB, run, report, gate).
+- Done: T1-T4 (skeleton, uber-jar profile, symbol extractor, classifier), T4a
+  (testkit/testFixtures autodetection), T5a (slim-support.py), T5
+  (harness.init.gradle.kts), T6 (compile-and-exclude loop, parse-compile-errors.py),
+  T7 (floor check).
+- The compile-time crux is solved end-to-end against REL42.7.13. Chain: 248 test
+  files -> 100 static-portable -> the slimmed support compiles against the compat
+  uber-jar (floor 11 -> 0) -> the init script swaps the uber-jar for `:pgjdbc`
+  main and the slim support for `testkit` -> the compile loop excludes 37 more
+  files the static scan missed (FQ/method-level internal refs + a few missing
+  public methods) over 4 passes -> 63 test files compile clean and are ready to
+  run (185 excluded, each annotated with its reason). Verified: `compileTestJava`
+  exits 0, 81 test `.class` files produced.
+- One genuine compat gap surfaced and was fixed on its merits: public
+  `PGProperty.getOrDefault(Properties)` (pgjdbc's current API; `get` is its
+  deprecated alias). No other compat change was needed.
+- Next: T8-T11 (DB provisioning, run the 63 through JUnit, aggregate the
+  four-bucket report, baseline + gate), then T12/T13 (container, docs).
 
 ## Tasks
 
@@ -326,10 +336,10 @@ pgjdbc's, unmodified.
   (`testkit/src/main/java` on >= 42.7.13, else `pgjdbc/src/testFixtures/java`) and
   feed it to the classifier as the fixtures/support root so its non-shipped
   `org.postgresql` types are reported as the floor.
-- [ ] T5. Gradle init script (Kotlin DSL): remove `:pgjdbc` main from the test
+- [x] T5. Gradle init script (Kotlin DSL): remove `:pgjdbc` main from the test
   classpath, add the compat uber-jar (plus an slf4j binding), and apply
   `sourceSets.test.java.exclude(...)` from T4.
-- [ ] T5a. Slimmed test-support injection (the hybrid): replace pgjdbc's
+- [x] T5a. Slimmed test-support injection (the hybrid): replace pgjdbc's
   testkit/testFixtures support (`TestUtil`, `BaseTest4`, the server-version
   condition classes) on the test compile path with a version derived from the
   checkout whose internal-referencing methods are neutralized to public
@@ -337,9 +347,9 @@ pgjdbc's, unmodified.
   dropped, so the floor drops to zero. No compat change is required (measurement
   showed the transaction-state accessor rescues zero test files); the shipped jar
   stays untouched.
-- [ ] T6. Iterative compile-and-exclude loop: compile, parse errors, extend the
+- [x] T6. Iterative compile-and-exclude loop: compile, parse errors, extend the
   exclude set, repeat to convergence; merge into the T4 list.
-- [ ] T7. Test-support floor check: confirm the (slimmed) shared support compiles
+- [x] T7. Test-support floor check: confirm the (slimmed) shared support compiles
   against compat; report any remaining missing public symbol as a blocking gap.
 - [ ] T8. Database provisioning: start a pgjdbc-prepared Postgres for the target
   version by reusing the checkout's own provisioning; wire connection env into
