@@ -313,9 +313,19 @@ pgjdbc's, unmodified.
   44 skipped**. Zero runtime failures: compat gaps surface as missing methods
   (compile-excluded), so the runnable set is naturally where compat's behavior
   holds. Each of the 185 excluded files is annotated with its reason.
-- One genuine compat gap surfaced and was fixed on its merits: public
-  `PGProperty.getOrDefault(Properties)` (pgjdbc's current API; `get` is its
-  deprecated alias). No other compat change was needed.
+- Compat gaps the suite surfaced, then fixed on their merits (genuine public
+  pgjdbc API, not test-gaming):
+  - `PGProperty.getOrDefault(Properties)` -- pgjdbc's current API; `get` is its
+    deprecated alias.
+  - The public core/jdbc value types compat had omitted: `core.Oid` (+ `core.Version`),
+    `core.ServerVersion`, `jdbc.PreferQueryMode`, `jdbc.EscapeSyntaxCallMode`,
+    `jdbc.AutoSave`. These were the highest impact-vs-effort exclusions. Shipping
+    them took static-portable 100 -> 159 and runnable files 63 -> 70; pgjdbc's own
+    `ServerVersion`/`Oid` unit tests now run against the reimplementations and pass.
+    (The static jump far exceeds the +7 runnable because most importers of these
+    types also touch deeper internals and stay compile-excluded -- as expected.)
+  - Current baseline (REL42.7.13/PG16): 248 files, 70 run, 178 excluded; 3865
+    testcases -> 3821 passed, 0 failed, 44 skipped.
 - T11 (baseline + CI gate) is done: the REL42.7.13/PG16 baseline is committed and
   `gate.py` exits nonzero on any regression (new failure or newly-excluded file).
 - Next: T12 (ephemeral container) and T13 (docs) -- the finishing touches; the

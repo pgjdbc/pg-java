@@ -6,8 +6,6 @@
     "org/postgresql/core/AsciiStringInternerTest.java",
     "org/postgresql/core/CommandCompleteParserNegativeTest.java",
     "org/postgresql/core/CommandCompleteParserTest.java",
-    "org/postgresql/core/OidToStringTest.java",
-    "org/postgresql/core/OidValueOfTest.java",
     "org/postgresql/core/OidValuesCorrectnessTest.java",
     "org/postgresql/core/ParserTest.java",
     "org/postgresql/core/ReturningParserTest.java",
@@ -83,8 +81,6 @@
     "org/postgresql/test/jdbc2/IntervalTest.java",
     "org/postgresql/test/jdbc2/LoginTimeoutInterruptTest.java",
     "org/postgresql/test/jdbc2/NotifyTest.java",
-    "org/postgresql/test/jdbc2/NumericTransfer2Test.java",
-    "org/postgresql/test/jdbc2/NumericTransferTest.java",
     "org/postgresql/test/jdbc2/PGObjectGetTest.java",
     "org/postgresql/test/jdbc2/PGObjectSetTest.java",
     "org/postgresql/test/jdbc2/PGPropertyTest.java",
@@ -146,7 +142,6 @@
     "org/postgresql/test/jdbc42/DatabaseMetaDataTest.java",
     "org/postgresql/test/jdbc42/GetObject310InfinityTest.java",
     "org/postgresql/test/jdbc42/GetObject310Test.java",
-    "org/postgresql/test/jdbc42/PreparedStatement64KBindsTest.java",
     "org/postgresql/test/jdbc42/SetObject310InfinityTest.java",
     "org/postgresql/test/jdbc42/TimestampUtilsTest.java",
     "org/postgresql/test/osgi/PGDataSourceFactoryTest.java",
@@ -170,8 +165,6 @@
     "org/postgresql/test/util/ObjectFactoryTest.java",
     "org/postgresql/test/util/PGPropertyMaxResultBufferParserTest.java",
     "org/postgresql/test/util/PasswordUtilTest.java",
-    "org/postgresql/test/util/ServerVersionParseTest.java",
-    "org/postgresql/test/util/ServerVersionTest.java",
     "org/postgresql/test/xa/XADataSourceTest.java",
     "org/postgresql/util/BigDecimalByteConverterTest.java",
     "org/postgresql/util/ClassLoaderStrategyTest.java",
@@ -190,8 +183,8 @@
     "org/postgresql/util/internal/PgBufferedOutputStreamTest.java"
   ],
   "testcase_counts": {
-    "total": 3609,
-    "passed": 3565,
+    "total": 3865,
+    "passed": 3821,
     "failed": 0,
     "skipped": 44
   }
