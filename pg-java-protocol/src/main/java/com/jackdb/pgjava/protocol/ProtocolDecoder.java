@@ -75,7 +75,10 @@ public final class ProtocolDecoder {
 
     /** Decodes the next complete backend message, or {@code null} if more bytes are needed. */
     public BackendMessage next() {
-        Frame frame = frameReader.nextTypedFrame();
+        // Reused frame + cursor: the decoder consumes each frame synchronously and every decoder copies
+        // out what it retains (DataRow follows the transient-row contract), so nothing outlives this call
+        // and a steady-state connection allocates no Frame/PgReadBuffer per message (task 2).
+        Frame frame = frameReader.nextTypedFrameReused();
         return frame == null ? null : decode(frame);
     }
 

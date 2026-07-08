@@ -20,8 +20,8 @@ import java.util.Arrays;
  */
 public final class PgReadBuffer {
 
-    private final byte[] array;
-    private final int limit;
+    private byte[] array;
+    private int limit;
     private int position;
 
     public PgReadBuffer(byte[] array) {
@@ -29,6 +29,15 @@ public final class PgReadBuffer {
     }
 
     public PgReadBuffer(byte[] array, int offset, int length) {
+        reset(array, offset, length);
+    }
+
+    /**
+     * Re-points this cursor at a new region and rewinds its position to the start, so one buffer can be
+     * reused across messages instead of allocating a fresh {@link PgReadBuffer} each time (task 2). The
+     * region is the reader's shared accumulation buffer, valid only until it is next fed more bytes.
+     */
+    public void reset(byte[] array, int offset, int length) {
         if (offset < 0 || length < 0 || offset > array.length - length) {
             throw new IndexOutOfBoundsException(
                     "offset=" + offset + " length=" + length + " arrayLength=" + array.length);

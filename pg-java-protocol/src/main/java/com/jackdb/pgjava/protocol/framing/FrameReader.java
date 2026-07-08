@@ -52,6 +52,9 @@ public final class FrameReader {
     private byte[] buf;
     private int start;
     private int end;
+    // A reused frame for the decode hot path (task 2): nextTypedFrameReused re-points and returns it,
+    // so a steady-state connection allocates no Frame (nor its PgReadBuffer) per backend message.
+    private final Frame reusableFrame = new Frame();
 
     public FrameReader() {
         this(DEFAULT_MAX_MESSAGE_LENGTH);
@@ -140,20 +143,35 @@ public final class FrameReader {
         }
     }
 
-    /** Pulls the next complete typed frame, or {@code null} if more bytes are needed. */
+    /**
+     * Pulls the next complete typed frame as a fresh {@link Frame}, or {@code null} if more bytes are
+     * needed. The decode hot path uses {@link #nextTypedFrameReused()} instead.
+     */
     public Frame nextTypedFrame() {
-        return next(true);
+        Frame frame = new Frame();
+        return fill(true, frame) ? frame : null;
     }
 
-    /** Pulls the next complete typeless (startup-phase) frame, or {@code null}. */
+    /** Pulls the next complete typeless (startup-phase) frame as a fresh {@link Frame}, or {@code null}. */
     public Frame nextTypelessFrame() {
-        return next(false);
+        Frame frame = new Frame();
+        return fill(false, frame) ? frame : null;
     }
 
-    private Frame next(boolean typed) {
+    /**
+     * Pulls the next complete typed frame into a reused {@link Frame} instance, or {@code null} if more
+     * bytes are needed (task 2). The returned frame -- and any {@link Frame#payloadReader()} taken from
+     * it -- is valid only until the next pull; the decoder consumes it synchronously.
+     */
+    public Frame nextTypedFrameReused() {
+        return fill(true, reusableFrame) ? reusableFrame : null;
+    }
+
+    /** Frames the next complete message into {@code into}, or returns {@code false} if more bytes are needed. */
+    private boolean fill(boolean typed, Frame into) {
         int headerLength = typed ? 5 : 4;
         if (available() < headerLength) {
-            return null;
+            return false;
         }
         int lengthOffset = typed ? start + 1 : start;
         int length = readInt(lengthOffset);
@@ -171,17 +189,18 @@ public final class FrameReader {
             throw new ProtocolException("frame length " + length + " is too large to buffer");
         }
         if (available() < frameLength) {
-            return null;
+            return false;
         }
         int payloadLength = length - 4;
         int payloadStart = start + headerLength;
         byte type = typed ? buf[start] : 0;
         start += (int) frameLength; // <= available() <= Integer.MAX_VALUE, so the cast is safe
-        // Return a view into the shared accumulation buffer rather than copying the payload out.
-        // The bytes stay valid until the next feed() (which may compact/grow buf); every decoder
+        // Point the frame at a view into the shared accumulation buffer rather than copying the payload
+        // out. The bytes stay valid until the next feed() (which may compact/grow buf); every decoder
         // copies out what it retains, and DataRow's row views follow the transient-row contract
         // (ADR-0005). See Frame's class doc.
-        return new Frame(typed, type, buf, payloadStart, payloadLength);
+        into.set(typed, type, buf, payloadStart, payloadLength);
+        return true;
     }
 
     private int readInt(int offset) {
