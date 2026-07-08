@@ -31,6 +31,7 @@
 #   --pg-host HOST         server host for the run (default: localhost)
 #   --pg-port PORT         server port for the run (default: 5432)
 #   --skip-run             stop after the test set compiles (no DB, no run/report)
+#   --skip-preflight       skip the pre-run database connectivity check
 #   --baseline PATH        baseline report to gate against
 #                          (default: baselines/<ref>.json next to this script)
 #   --update-baseline      write the baseline from this run instead of gating
@@ -58,6 +59,7 @@ EXTERNAL_DB=0
 PG_HOST="localhost"
 PG_PORT="5432"
 SKIP_RUN=0
+SKIP_PREFLIGHT=0
 BASELINE=""
 UPDATE_BASELINE=0
 
@@ -75,6 +77,7 @@ while [ $# -gt 0 ]; do
         --pg-host)   PG_HOST="$2"; shift 2 ;;
         --pg-port)   PG_PORT="$2"; shift 2 ;;
         --skip-run)  SKIP_RUN=1; shift ;;
+        --skip-preflight) SKIP_PREFLIGHT=1; shift ;;
         --baseline)  BASELINE="$2"; shift 2 ;;
         --update-baseline) UPDATE_BASELINE=1; shift ;;
         *)           die "unknown option: $1" ;;
@@ -317,6 +320,41 @@ write_db_overrides() {
     printf 'test.url.PGHOST=%s\ntest.url.PGPORT=%s\n' "$PG_HOST" "$PG_PORT" >> "$f"
 }
 
+# --- step 8b: preflight database connectivity ---------------------------------
+#
+# Connect to the server with the compat driver itself (a standalone one-shot Java
+# program) and run SELECT 1 before starting. Without this, a down or misconfigured
+# server does not fail the harness -- every test just throws a connection error and
+# the report reads as a catastrophic compat regression (hundreds of "failures")
+# when the real problem is the server. One real connection catches reachability,
+# auth, and a missing test database in a single check, and exercises the exact
+# driver the suite loads.
+find_slf4j_api() {
+    # The uber-jar scopes slf4j-api as provided, so supply it for the standalone probe.
+    # compat depends on slf4j-api, so a copy is in the local maven repo after a build;
+    # fall back to the Gradle cache. Newest wins.
+    find "$HOME/.m2/repository/org/slf4j/slf4j-api" "$HOME/.gradle/caches" \
+        -name 'slf4j-api-*.jar' 2>/dev/null | grep -vE 'sources|javadoc' | sort -V | tail -1
+}
+
+preflight_db() {
+    if [ "$SKIP_PREFLIGHT" -eq 1 ]; then
+        log "step 8b: preflight skipped (--skip-preflight)"
+        return 0
+    fi
+    local url="jdbc:postgresql://$PG_HOST:$PG_PORT/test"
+    log "step 8b: preflight -- connecting to $url with the compat driver"
+    local slf4j; slf4j="$(find_slf4j_api)"
+    [ -n "$slf4j" ] || die "cannot run preflight: no slf4j-api jar found for the driver classpath (build compat first, or pass --skip-preflight)"
+    local out
+    if out="$(java -cp "$UBER_JAR:$slf4j" "$HERE/Preflight.java" "$url" test test 2>&1)"; then
+        log "        preflight OK: connected as user 'test' and ran SELECT 1"
+    else
+        printf '%s\n' "$out" | grep -v '^SLF4J' >&2
+        die "preflight connection to $url (database 'test', user 'test') failed -- start/fix the server before running, otherwise every test fails and reads as a compat regression (use --skip-preflight to bypass)"
+    fi
+}
+
 # --- step 9: run the compilable test set through pgjdbc's Gradle test task ------
 run_tests() {
     RESULTS_DIR="$CHECKOUT/pgjdbc/build/test-results/test"
@@ -389,6 +427,7 @@ main() {
     fi
     provision_db
     write_db_overrides
+    preflight_db
     run_tests
     aggregate_report
     GATE_RC=0
