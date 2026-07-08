@@ -547,8 +547,8 @@ public final class CoreConnection implements PgConnection {
                     // window (framing included), not just the value bytes.
                     int chunk = 0;
                     while (true) {
-                        channel.append(
-                                new Bind("", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                        channel.append(new Bind(
+                                "", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
                         channel.append(Execute.UNNAMED_UNLIMITED);
                         chunk++;
                         int nextIndex = done + chunk;

@@ -36,10 +36,7 @@ class DeferredDeallocationTest {
                     sawClose = true;
                 }
                 case 'H' -> // Flush: the bounded execute wants its first (and only) row batch.
-                    server.send(
-                            BackendWire.bindComplete(),
-                            BackendWire.dataRow("1"),
-                            BackendWire.portalSuspended());
+                    server.send(BackendWire.bindComplete(), BackendWire.dataRow("1"), BackendWire.portalSuspended());
                 case 'S' -> {
                     if (sawParse) {
                         server.send(
