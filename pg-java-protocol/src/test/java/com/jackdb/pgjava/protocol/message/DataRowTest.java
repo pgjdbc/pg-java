@@ -23,6 +23,16 @@ class DataRowTest {
         }
     }
 
+    /** Builds a DataRow payload wire buffer for the given columns (a {@code null} column is SQL NULL). */
+    private static PgReadBuffer wire(byte[]... columns) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeShort(columns.length);
+        for (byte[] column : columns) {
+            writeColumn(buf, column);
+        }
+        return new PgReadBuffer(buf.toByteArray());
+    }
+
     @Test
     void decodesColumnsAndNulls() {
         PgWriteBuffer buf = new PgWriteBuffer();
@@ -94,5 +104,38 @@ class DataRowTest {
         buf.writeInt(10); // claims 10 bytes
         buf.writeBytes(new byte[] {1, 2, 3}); // but only 3 present
         assertThrows(ProtocolException.class, () -> DataRow.decode(new PgReadBuffer(buf.toByteArray())));
+    }
+
+    @Test
+    void readFromReusesTheInstanceAndReflectsTheLatestRow() { // task 3
+        DataRow row = new DataRow();
+        row.readFrom(wire(new byte[] {'a', 'b'}, new byte[] {'c'}));
+        assertEquals(2, row.columnCount());
+        assertArrayEquals(new byte[] {'a', 'b'}, row.column(0).toByteArray());
+
+        // Re-fill the same instance from a different (narrower) row.
+        row.readFrom(wire(new byte[] {'z'}));
+        assertEquals(1, row.columnCount());
+        assertArrayEquals(new byte[] {'z'}, row.column(0).toByteArray());
+    }
+
+    @Test
+    void reusedRowDoesNotExposeStaleWiderColumns() { // task 3
+        DataRow row = new DataRow();
+        // A wide row grows the reused index array...
+        row.readFrom(wire(new byte[] {'a'}, new byte[] {'b'}, new byte[] {'c'}));
+        // ...then a narrow row must report only its own columns, not the stale wider slots.
+        row.readFrom(wire(new byte[] {'z'}));
+        assertEquals(1, row.columnCount());
+        assertThrows(IndexOutOfBoundsException.class, () -> row.columnLength(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.isNull(2));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.column(1));
+    }
+
+    @Test
+    void columnAccessorsRejectOutOfRange() { // task 3
+        DataRow row = DataRow.decode(wire(new byte[] {'x'}));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.columnOffset(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.columnLength(-1));
     }
 }
