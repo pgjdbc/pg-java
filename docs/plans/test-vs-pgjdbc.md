@@ -211,9 +211,15 @@ testkit references these `org.postgresql` types we do not ship (REL42.7.13):
   (java.io), `util.internal.Nullness` (annotations only).
 
 Until every one resolves, testkit does not compile and nothing runs. On
-REL42.7.13: 245 test files, 105 portable with what compat ships today. (Note the
-floor set differs from 42.7.4: `jdbc.GSSEncMode` is gone; `Oid`,
+REL42.7.13: 248 test files, 100 portable with the compat surface we ship today.
+(Note the floor set differs from 42.7.4: `jdbc.GSSEncMode` is gone; `Oid`,
 `PreferQueryMode`, `URLCoder`, and the `util.internal.*` utilities are new.)
+
+The shared support to slim is not just `TestUtil`: 81 test files extend
+`BaseTest4` (which uses `Oid`/`PreferQueryMode`/`Version`/`BaseConnection`), and
+the server-version condition classes use `ServerVersion`/`Version`. So the
+slimmed support must neutralize `BaseTest4` and the condition classes too, or
+those files stay blocked.
 
 ### Decision: replace testkit's shared support at harness time (the hybrid)
 
@@ -250,20 +256,36 @@ The floor's two categories are handled differently:
 | `getStandardConformingStrings(con)`      | `SHOW standard_conforming_strings`             |
 | `haveIntegerDateTimes(con)`              | `SHOW integer_datetimes` (always on >= PG10)   |
 | `escapeString(con, val)`                 | compat's public `escapeLiteral` on `PGConnection` |
-| `getTransactionState(con)` / `assertTransactionState` | no public JDBC equivalent (see below) |
+| `getTransactionState(con)` / `assertTransactionState` | dropped (see below) |
 
-### The one genuine gap: transaction state
+### Transaction state: drop it, ship nothing (measured)
 
 `getTransactionState()` / `assertTransactionState(...)` expose IDLE/OPEN/FAILED,
-which java.sql does not surface. This is the single floor method with no clean
-public path but real client value (clients do inspect transaction state). The
-decision is to expose it on compat's public `PGConnection` as one small
-accessor backed by `CoreConnection.transactionStatus()`, rather than delete the
-transaction-state tests. This keeps deletions to a minimum: a test that uses
-`getTransactionState` often also covers many public behaviors we do support, and
-deleting the file would lose all of that coverage. Everything else genuinely
-internal (`Oid`, `PreferQueryMode`, `QueryExecutor` internals, etc.) is left to
-the classifier to exclude per file.
+which java.sql does not surface, so we planned to add one accessor to the public
+`PGConnection`. Measurement made that unnecessary: all 6 test files that use
+these helpers also directly import deep internals (`QueryExecutor`, `TypeInfo`,
+`PGXADataSource`, `Fastpath`, `ResultHandler`), so the classifier excludes them
+regardless. The accessor would rescue zero test files. So the slimmed support
+simply drops those two methods, at zero coverage cost, and compat's shipped
+surface stays entirely untouched. Everything else genuinely internal (`Oid`,
+`PreferQueryMode`, `QueryExecutor`, `TypeInfo`, etc.) is left to the classifier
+to exclude per file.
+
+### The hybrid unblocks the floor (0 -> 100); going past 100 is separate public-surface work
+
+The classifier projects 162/248 portable "if the floor were filled," but that
+projection assumes compat *ships* the 11 floor types (the expand-compat road we
+rejected). The hybrid does not ship them; it replaces testkit so the suite
+compiles and runs at all, taking us from zero-runnable to 100 portable. A test
+file that itself imports a floor type (e.g. `import org.postgresql.core.ServerVersion`,
+58 files) still does not resolve and stays excluded -- that is expected.
+
+Going beyond 100 is a distinct, later lever: shipping genuinely *public* pgjdbc
+API we are currently missing -- `ServerVersion` (58 files), `PGStatement` (9),
+`ds.common.BaseDataSource`, `jdbc.AutoSave`, `jdbc.EscapeSyntaxCallMode`. Each is
+evaluated on client-value merits, independent of the test harness, and is not a
+prerequisite for the harness to run. The purely-internal floor types are never
+shipped.
 
 ### Deriving the slimmed support from the checkout, to bound per-ref drift
 
@@ -271,9 +293,8 @@ the classifier to exclude per file.
 replacement must match all those signatures or MORE tests fail to compile. So we
 do not hand-write it from scratch. The harness takes the checkout's real
 testkit/testFixtures support and surgically neutralizes only the few
-internal-referencing methods (rewrite to the public impls above; drop
-`assertTransactionState` or back it via the new accessor), leaving the rest
-intact. That way the support auto-tracks upstream drift and we maintain only the
+internal-referencing methods (rewrite to the public impls above; drop the
+transaction-state helpers), leaving the rest intact. That way the support auto-tracks upstream drift and we maintain only the
 small neutralization patch, not the whole surface. The test files themselves stay
 pgjdbc's, unmodified.
 
@@ -283,8 +304,8 @@ pgjdbc's, unmodified.
   (classifier). T7's floor detection and blocking-gap report are implemented.
 - Next: T4a (point classifier at the `testkit` module and treat its non-shipped
   support types as the floor), then T5/T5a (init script + inject the slimmed
-  test-support and neutralization), plus the one `PGConnection` transaction-state
-  accessor, then T6 (compile loop), then T8-T11 (DB, run, report, gate).
+  test-support and neutralization; no compat change needed), then T6 (compile
+  loop), then T8-T11 (DB, run, report, gate).
 
 ## Tasks
 
@@ -308,12 +329,13 @@ pgjdbc's, unmodified.
   classpath, add the compat uber-jar (plus an slf4j binding), and apply
   `sourceSets.test.java.exclude(...)` from T4.
 - [ ] T5a. Slimmed test-support injection (the hybrid): replace pgjdbc's
-  testkit/testFixtures support on the test compile path with a version derived
-  from the checkout whose few internal-referencing `TestUtil` methods are
-  neutralized to public implementations (JDBC + `SHOW`), so the floor drops to
-  zero without shipping pgjdbc internals. Includes the one compat change it
-  depends on: expose transaction state (IDLE/OPEN/FAILED) on the public
-  `org.postgresql.PGConnection`, backed by `CoreConnection.transactionStatus()`.
+  testkit/testFixtures support (`TestUtil`, `BaseTest4`, the server-version
+  condition classes) on the test compile path with a version derived from the
+  checkout whose internal-referencing methods are neutralized to public
+  implementations (JDBC + `SHOW`) and whose transaction-state helpers are
+  dropped, so the floor drops to zero. No compat change is required (measurement
+  showed the transaction-state accessor rescues zero test files); the shipped jar
+  stays untouched.
 - [ ] T6. Iterative compile-and-exclude loop: compile, parse errors, extend the
   exclude set, repeat to convergence; merge into the T4 list.
 - [ ] T7. Test-support floor check: confirm the (slimmed) shared support compiles
