@@ -112,7 +112,15 @@ class PgConnectionCompatTest {
         PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertThrows(SQLFeatureNotSupportedException.class, () -> pg.setDefaultFetchSize(10));
-        assertThrows(SQLFeatureNotSupportedException.class, pg::cancelQuery);
+    }
+
+    @Test
+    void cancelQueryDelegatesToCore() {
+        // cancelQuery() delegates to CoreConnection.cancel(); the fake cannot yield a core, so the
+        // unwrap failure surfaces as a SQLException rather than the old feature-not-supported stub.
+        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+
+        assertThrows(SQLException.class, pg::cancelQuery);
     }
 
     @Test

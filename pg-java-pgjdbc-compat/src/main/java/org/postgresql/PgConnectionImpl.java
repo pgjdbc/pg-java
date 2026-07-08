@@ -218,7 +218,9 @@ final class PgConnectionImpl implements PGConnection {
 
     @Override
     public void cancelQuery() throws SQLException {
-        throw new SQLFeatureNotSupportedException("cancelQuery" + UNSUPPORTED_SUFFIX);
+        // Out-of-band cancel on a fresh side connection; safe to call from another thread while this
+        // connection is blocked in a query (the cancelled query fails with SQLSTATE 57014).
+        core().cancel();
     }
 
     /** A {@link PGNotification} view over a core {@link PgNotification}. */
