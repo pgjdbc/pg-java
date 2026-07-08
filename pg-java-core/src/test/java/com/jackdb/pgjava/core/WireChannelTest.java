@@ -1,12 +1,15 @@
 package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.jackdb.pgjava.core.transport.ScriptedTransport;
+import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.protocol.ProtocolEncoder;
 import com.jackdb.pgjava.protocol.message.Flush;
 import com.jackdb.pgjava.protocol.message.FrontendMessage;
 import com.jackdb.pgjava.protocol.message.Sync;
+import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -67,7 +70,62 @@ class WireChannelTest {
         assertArrayEquals(encoded(Flush.instance()), transport.writtenBytes());
     }
 
+    @Test
+    void flushRoutesTheWholeBatchThroughWriteAndFlush() {
+        // After dropping the BufferedOutputStream, the channel drains the batch via the transport's
+        // combined writeAndFlush (one lock, one visible write) rather than a separate write + flush. A
+        // recording transport confirms the routing so a future refactor cannot silently split it back
+        // into two calls (which would reintroduce the second lock the socket transports avoid).
+        RecordingTransport transport = new RecordingTransport();
+        WireChannel channel = new WireChannel(transport, SizeLimits.defaults());
+
+        channel.send(Sync.instance(), Flush.instance());
+
+        assertEquals(1, transport.writeAndFlushCalls, "the batch should be sent in one writeAndFlush");
+        assertEquals(0, transport.writeCalls, "no bare write() should be used");
+        assertEquals(0, transport.flushCalls, "no bare flush() should be used");
+        assertArrayEquals(encoded(Sync.instance(), Flush.instance()), transport.written.toByteArray());
+    }
+
     private static byte[] encoded(FrontendMessage... messages) {
         return new ProtocolEncoder().writeAll(messages).toByteArray();
+    }
+
+    /** Records which outbound method the channel used so the routing can be asserted directly. */
+    private static final class RecordingTransport implements Transport {
+        private final ByteArrayOutputStream written = new ByteArrayOutputStream();
+        private int writeAndFlushCalls;
+        private int writeCalls;
+        private int flushCalls;
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) {
+            return -1;
+        }
+
+        @Override
+        public void write(byte[] data, int offset, int length) {
+            writeCalls++;
+            written.write(data, offset, length);
+        }
+
+        @Override
+        public void flush() {
+            flushCalls++;
+        }
+
+        @Override
+        public void writeAndFlush(byte[] data, int offset, int length) {
+            writeAndFlushCalls++;
+            written.write(data, offset, length);
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {}
     }
 }
