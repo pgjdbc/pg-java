@@ -28,12 +28,22 @@ class PGPropertyTest {
     }
 
     @Test
-    void getReturnsValueOrDefault() {
+    void getOrDefaultReturnsValueOrDefault() {
         Properties props = new Properties();
-        assertEquals("5", PGProperty.PREPARE_THRESHOLD.get(props)); // default
+        assertEquals("5", PGProperty.PREPARE_THRESHOLD.getOrDefault(props)); // default
+        PGProperty.PREPARE_THRESHOLD.set(props, 9);
+        assertEquals("9", PGProperty.PREPARE_THRESHOLD.getOrDefault(props));
+        assertEquals(9, PGProperty.PREPARE_THRESHOLD.getInt(props));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void getDelegatesToGetOrDefault() {
+        // get(Properties) is the pgjdbc-deprecated alias of getOrDefault(Properties).
+        Properties props = new Properties();
+        assertEquals("5", PGProperty.PREPARE_THRESHOLD.get(props));
         PGProperty.PREPARE_THRESHOLD.set(props, 9);
         assertEquals("9", PGProperty.PREPARE_THRESHOLD.get(props));
-        assertEquals(9, PGProperty.PREPARE_THRESHOLD.getInt(props));
     }
 
     @Test
