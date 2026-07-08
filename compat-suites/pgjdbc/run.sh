@@ -147,8 +147,18 @@ detect_fixtures_root() {
     echo ""
 }
 
+# The pgjdbc driver's own main source root (for copying the trivial internal
+# utilities into the slimmed support). Mirrors the :postgresql -> pgjdbc/ mapping.
+detect_main_root() {
+    for cand in pgjdbc/src/main/java src/main/java; do
+        [ -d "$CHECKOUT/$cand" ] && { echo "$CHECKOUT/$cand"; return; }
+    done
+    die "could not find a main source root under $CHECKOUT"
+}
+
 classify() {
-    local root; root="$(detect_test_root)"
+    TESTROOT="$(detect_test_root)"
+    local root="$TESTROOT"
     CLASSIFY_DIR="$WORK_DIR/classify"
     log "step 4: classifying test files under ${root#$CHECKOUT/}"
     local args=(--symbols "$SYMBOLS" --root "$root" --out-dir "$CLASSIFY_DIR")
@@ -163,16 +173,103 @@ classify() {
     log "        exclude list: $CLASSIFY_DIR/exclude.txt"
 }
 
-# --- steps 5+: not yet wired --------------------------------------------------
+# --- step 5a: derive the slimmed test-support (the hybrid) ---------------------
+slim_support() {
+    SLIM_DIR="$WORK_DIR/slim-support"
+    local main_root; main_root="$(detect_main_root)"
+    log "step 5a: deriving slimmed test-support from ${FIXTURES_DIR#$CHECKOUT/}"
+    [ -n "$FIXTURES_DIR" ] || die "no shared test-support root found; cannot slim (pass --fixtures-root)"
+    python3 "$HERE/slim-support.py" \
+        --support-root "$FIXTURES_DIR" --main-root "$main_root" --out "$SLIM_DIR" \
+        || die "slim-support derivation failed"
+}
+
+# --- steps 5+6+7: init-script swap, iterative compile-and-exclude, floor check --
+#
+# Compile pgjdbc's test source set through the Gradle build with our init script
+# (compat uber-jar swapped in for :pgjdbc main, slimmed support in for testkit,
+# classifier excludes applied). Any file the compiler still rejects -- references
+# the static scan missed, or a public method our compat surface lacks -- is added
+# to the exclude set and we recompile, until it compiles clean or stops shrinking.
+run_gradle_compile() {
+    local log_file="$1"
+    ( cd "$CHECKOUT" && ./gradlew --init-script "$INIT_SCRIPT" \
+        -Dcompat.uberJar="$UBER_JAR" \
+        -Dcompat.slimSupport="$SLIM_DIR" \
+        -Dcompat.excludes="$EXCLUDE_FILE" \
+        :postgresql:compileTestJava --console=plain ) >"$log_file" 2>&1
+}
+
+compile_loop() {
+    INIT_SCRIPT="$HERE/harness.init.gradle.kts"
+    EXCLUDE_FILE="$WORK_DIR/exclude.txt"
+    # Seed the merged exclude list from the static classifier's output.
+    cp "$CLASSIFY_DIR/exclude.txt" "$EXCLUDE_FILE"
+    COMPILE_EXCLUDED_JSON="$WORK_DIR/compile-excluded.json"
+    echo "[]" >"$COMPILE_EXCLUDED_JSON"
+
+    local max_iter=12 i=0
+    log "steps 5-7: init-script compile with iterative exclude (max $max_iter passes)"
+    while : ; do
+        i=$((i + 1))
+        local clog="$WORK_DIR/compile-pass-$i.log"
+        if run_gradle_compile "$clog"; then
+            log "        pass $i: compileTestJava OK ($(wc -l < "$EXCLUDE_FILE") files excluded total)"
+            COMPILE_PASSES="$i"
+            return 0
+        fi
+        if [ "$i" -ge "$max_iter" ]; then
+            log "        pass $i: still failing after $max_iter passes; see $clog"
+            die "compile-and-exclude did not converge (possible support/floor gap)"
+        fi
+        # Which test files failed this pass?
+        local pjson="$WORK_DIR/compile-pass-$i.errors.json"
+        local offending
+        offending="$(python3 "$HERE/parse-compile-errors.py" \
+            --log "$clog" --test-root "$TESTROOT" --json "$pjson")"
+        local nnew=0
+        if [ -n "$offending" ]; then
+            # Append newly-offending files not already excluded.
+            while IFS= read -r rel; do
+                [ -n "$rel" ] || continue
+                if ! grep -qxF "$rel" "$EXCLUDE_FILE"; then
+                    echo "$rel" >>"$EXCLUDE_FILE"
+                    nnew=$((nnew + 1))
+                fi
+            done <<< "$offending"
+            # Accumulate reasons for the report (merge this pass's detail in).
+            python3 - "$COMPILE_EXCLUDED_JSON" "$pjson" <<'PY'
+import json, sys
+acc_path, pass_path = sys.argv[1], sys.argv[2]
+with open(acc_path) as f:
+    acc = json.load(f)
+seen = {e["path"] for e in acc}
+with open(pass_path) as f:
+    data = json.load(f)
+for e in data.get("offending", []):
+    if e["path"] not in seen:
+        acc.append(e)
+        seen.add(e["path"])
+with open(acc_path, "w") as f:
+    json.dump(acc, f, indent=2)
+PY
+        fi
+        if [ "$nnew" -eq 0 ]; then
+            log "        pass $i: compile failed but no new test files to exclude"
+            die "compile errors are outside the test tree (support/floor gap); see $clog and $pjson"
+        fi
+        log "        pass $i: compile failed, excluded $nnew more test file(s); recompiling"
+    done
+}
+
+# --- steps 8+: not yet wired --------------------------------------------------
 pending_steps() {
     log ""
     log "next steps (not yet implemented):"
-    log "  T5  Gradle init script: swap :pgjdbc main -> uber-jar, apply excludes"
-    log "  T6  iterative compile-and-exclude loop (merge into exclude list)"
-    log "  T7  test-support floor check (TestUtil et al. must compile)"
     log "  T8  DB provisioning (reuse pgjdbc's prepared server, pg=$PG_VERSION)"
     log "  T9  run pgjdbc test task, capture JUnit XML"
     log "  T10 aggregate one categorized report"
+    log "  T11 baseline + CI gate"
 }
 
 main() {
@@ -181,9 +278,11 @@ main() {
     clone_pgjdbc
     extract_symbols
     classify
+    slim_support
+    compile_loop
     pending_steps
     log ""
-    log "=== classification complete; artifacts under $WORK_DIR ==="
+    log "=== test source set compiles against compat; artifacts under $WORK_DIR ==="
 }
 
 main
