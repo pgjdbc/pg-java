@@ -176,18 +176,122 @@ dependency.
   drifts from "arbitrary commit hash." The init-script approach gets the same
   result with none of the rebase upkeep.
 
+## Findings so far (validated against pgjdbc REL42.7.4)
+
+The analytical core (T1-T4) is built under `compat-suites/pgjdbc/` and run against
+a real ref. What we learned:
+
+### The shared test support lives in a testFixtures source set
+
+pgjdbc keeps `TestUtil` and the shared annotations/tags in a separate
+`pgjdbc/src/testFixtures/java` source set that the `test` source set depends on.
+The classifier must treat testFixtures-defined types as available (or every
+`TestUtil` import looks missing), and testFixtures is itself the compile floor:
+it is compiled from source against our uber-jar, so if it does not compile,
+nothing runs.
+
+### The fixtures floor is 7 internal types, and it is a hard gate
+
+testFixtures imports 7 org.postgresql types we do not ship:
+
+- `core.ServerVersion`, `core.TransactionState`, `core.Version`
+- `jdbc.GSSEncMode`, `jdbc.ResourceLock`
+- `core.BaseConnection`, `jdbc.PgConnection`
+
+Until these resolve, testFixtures does not compile and ZERO tests run. On
+REL42.7.4: 245 test files, 105 portable with what compat ships today, and a
+filled floor would lift that to 140/245. (There is also a transitive member the
+import scan cannot see: `getQueryExecutor().getIntegerDateTimes()`, which pulls
+in a minimal `core.QueryExecutor`.)
+
+### A compile-only shim is not viable: the floor types are runtime-exercised
+
+`TestUtil` uses all 7 through live objects, not as compile-only references:
+`con instanceof PgConnection` then `((PgConnection) con).escapeString(...)` /
+`.haveMinimumServerVersion(...)` / `.getQueryExecutor()...`, plus
+`((BaseConnection) conn).getTransactionState()`, `new ResourceLock().obtain()`,
+`GSSEncMode.of(props).value`, `ServerVersion.v9_1`. A separate compile-only shim
+would define different types, so `instanceof` is false and `TestUtil` silently
+takes its degraded fallback branch: green tests exercising the wrong path, which
+is worse than a red build. A shim would also collide on the `org.postgresql.*`
+package with the real compat jar. So the floor types must be real, shipped
+compat surface.
+
+### The real decision is a boundary, not shim-vs-real
+
+Which `org.postgresql` types are shipped compat surface, vs which tests are
+excluded as genuinely internal:
+
+- Ship side (add to compat): the small, stable, client-facing surface the
+  fixtures exercise -- `PgConnection`/`BaseConnection` (clients already cast to
+  these), `ServerVersion`, `TransactionState`, `Version`, `GSSEncMode`,
+  `ResourceLock`, minimal `QueryExecutor`.
+- Exclude side (leave to the harness): deep internals that differ across
+  versions and carry no client-visible signal -- `QueryExecutor` internals,
+  `Oid`, `TypeInfo`, internal `PreferQueryMode`, etc. Tests reaching these are
+  testing pgjdbc's guts.
+
+This is also the cleanest multi-version story: one source of truth (the shipped
+jar), and the harness absorbs version drift automatically -- new internal-only
+tests self-exclude via the classifier and the compile loop, while genuinely new
+client-facing needs surface as new floor findings to consider adding.
+
+### Filling the floor is confined to compat and is backed by existing driver state
+
+Compat already ships the public `org.postgresql.PGConnection` via
+`PgConnectionImpl`, which wraps our native connection (`PgConnections.wrap`) and
+can `unwrap` to `com.jackdb.pgjava.core.CoreConnection`. Every method the floor
+needs is already backed by driver state, so the work is adapter/delegation in
+the compat module only -- the native core is untouched (keeps JDBC out of core
+per AGENTS.md):
+
+| Needed method                          | Backed by (already exists)                          |
+| -------------------------------------- | --------------------------------------------------- |
+| `haveMinimumServerVersion(int/Version)`| `CoreConnection.capabilities().serverVersion()`     |
+| `getStandardConformingStrings()`       | `SessionState.standardConformingStrings()`          |
+| `escapeString(String)`                 | compat `PgConnectionImpl.escapeLiteral(...)`        |
+| `getTransactionState()`                | `CoreConnection.transactionStatus()`                |
+| `getQueryExecutor().getIntegerDateTimes()` | `SessionState.integerDatetimes()`               |
+| `addWarning(...)` (1 test)             | connection warning chain via notices                |
+
+Model `core.BaseConnection` and `jdbc.PgConnection` as INTERFACES that
+`PgConnectionImpl` implements (safe: no test constructs `new PgConnection(...)`).
+Back `haveMinimumServerVersion` off the parsed `capabilities().serverVersion()`,
+not the separate raw-string re-parse in `PgDatabaseMetaData` (two parallel
+version sources exist; prefer the canonical parsed one). One small uncertainty:
+`QueryExecutor.useBinaryForSend/Receive(oid)` per-oid decisions -- default or
+exclude the single file that uses them if the driver does not expose that.
+
+### Build order for filling the floor (all inside pg-java-pgjdbc-compat)
+
+1. Value types: `org.postgresql.core.{ServerVersion, TransactionState, Version}`,
+   `org.postgresql.jdbc.{GSSEncMode, ResourceLock}`.
+2. `org.postgresql.core.QueryExecutor` + `core.BaseConnection` (interfaces).
+3. `org.postgresql.jdbc.PgConnection` (interface extends `BaseConnection`); make
+   `PgConnectionImpl` implement it, delegating to the unwrapped `CoreConnection`.
+4. Rebuild the uber-jar, re-run the harness, confirm the fixtures floor drops to
+   zero and the portable count jumps.
+
+### Status against the task list
+
+- Done: T1 (skeleton), T2 (uber-jar profile), T3 (symbol extractor), T4
+  (classifier). T7's floor detection and blocking-gap report are implemented;
+  actual fixtures-compile verification lands with the floor fill + compile loop.
+- Next: fill the fixtures floor in compat (above), then T5/T6 (init script +
+  compile loop), then T8-T11 (DB, run, report, gate).
+
 ## Tasks
 
-- [ ] T1. Harness skeleton: a script taking (pgjdbc ref, compat jars, PG
+- [x] T1. Harness skeleton: a script taking (pgjdbc ref, compat jars, PG
   version) that shallow-clones pgjdbc at the ref into a work dir and validates
   inputs.
-- [ ] T2. Compat uber-jar build hook: build the shaded compat uber-jar
+- [x] T2. Compat uber-jar build hook: build the shaded compat uber-jar
   (`org.postgresql:postgresql:<version>`, `slf4j-api` provided, service file
   merged, no `org.postgresql` relocation) behind a Maven profile, and expose its
   path to the harness.
-- [ ] T3. Exported-symbol extractor: walk the compat uber-jar and emit the set
+- [x] T3. Exported-symbol extractor: walk the compat uber-jar and emit the set
   of public `org.postgresql.*` types it provides.
-- [ ] T4. Static import scanner: parse every `src/test/**/*.java`, classify
+- [x] T4. Static import scanner: parse every `src/test/**/*.java`, classify
   portable vs internal against T3's set, and emit an exclude list with a reason
   per excluded file.
 - [ ] T5. Gradle init script (Kotlin DSL): remove `:pgjdbc` main from the test
