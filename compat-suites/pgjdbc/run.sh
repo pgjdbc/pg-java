@@ -27,6 +27,10 @@
 #   --fixtures-root REL    shared test-support srcDir under the checkout
 #                          (default: autodetect testkit/src/main/java, else
 #                          pgjdbc/src/testFixtures/java)
+#   --external-db          do not provision; use an already-running server
+#   --pg-host HOST         server host for the run (default: localhost)
+#   --pg-port PORT         server port for the run (default: 5432)
+#   --skip-run             stop after the test set compiles (no DB, no run/report)
 #
 # Currently implemented steps: 1 resolve uber-jar, 2 clone, 3 extract symbols,
 # 4 classify. Steps 5+ (DB provisioning, Gradle run, report) are wired in by
@@ -47,6 +51,10 @@ PG_VERSION="16"
 WORK_DIR="$REPO_ROOT/target/pgjdbc-suite"
 TEST_ROOT=""
 FIXTURES_ROOT=""
+EXTERNAL_DB=0
+PG_HOST="localhost"
+PG_PORT="5432"
+SKIP_RUN=0
 
 # --- args ---------------------------------------------------------------------
 [ $# -ge 1 ] || die "missing <pgjdbc-ref>; see header for usage"
@@ -58,6 +66,10 @@ while [ $# -gt 0 ]; do
         --work-dir)  WORK_DIR="$2"; shift 2 ;;
         --test-root) TEST_ROOT="$2"; shift 2 ;;
         --fixtures-root) FIXTURES_ROOT="$2"; shift 2 ;;
+        --external-db) EXTERNAL_DB=1; shift ;;
+        --pg-host)   PG_HOST="$2"; shift 2 ;;
+        --pg-port)   PG_PORT="$2"; shift 2 ;;
+        --skip-run)  SKIP_RUN=1; shift ;;
         *)           die "unknown option: $1" ;;
     esac
 done
@@ -262,14 +274,75 @@ PY
     done
 }
 
-# --- steps 8+: not yet wired --------------------------------------------------
-pending_steps() {
-    log ""
-    log "next steps (not yet implemented):"
-    log "  T8  DB provisioning (reuse pgjdbc's prepared server, pg=$PG_VERSION)"
-    log "  T9  run pgjdbc test task, capture JUnit XML"
-    log "  T10 aggregate one categorized report"
-    log "  T11 baseline + CI gate"
+# --- step 8: database provisioning (reuse pgjdbc's own compose stack) ----------
+PROVISIONED=0
+teardown_db() {
+    [ "$PROVISIONED" -eq 1 ] || return 0
+    log "        tearing down provisioned Postgres"
+    ( cd "$CHECKOUT/docker/postgres-server" && PGV="$PG_VERSION" docker compose down -v ) >/dev/null 2>&1 || true
+    PROVISIONED=0
+}
+
+provision_db() {
+    if [ "$EXTERNAL_DB" -eq 1 ]; then
+        log "step 8: using external server at $PG_HOST:$PG_PORT (db/user/pass 'test')"
+        return 0
+    fi
+    local compose_dir="$CHECKOUT/docker/postgres-server"
+    [ -f "$compose_dir/docker-compose.yml" ] || die "no pgjdbc compose provisioning at $compose_dir (use --external-db)"
+    log "step 8: provisioning Postgres $PG_VERSION via pgjdbc's own compose stack"
+    trap teardown_db EXIT
+    ( cd "$compose_dir" && PGV="$PG_VERSION" docker compose up -d --wait pgdb ) \
+        || die "failed to provision Postgres (use --external-db to target a running server)"
+    PROVISIONED=1
+    PG_HOST="localhost"; PG_PORT="5432"
+}
+
+# pgjdbc reads connection params from build.properties, overridable by an untracked
+# build.local.properties. Only write one when the host/port differ from the default
+# so we never touch the checkout's tracked files.
+write_db_overrides() {
+    if [ "$PG_HOST" = "localhost" ] && [ "$PG_PORT" = "5432" ]; then
+        return 0
+    fi
+    local f="$CHECKOUT/build.local.properties"
+    log "        writing $f (host=$PG_HOST port=$PG_PORT)"
+    printf 'test.url.PGHOST=%s\ntest.url.PGPORT=%s\n' "$PG_HOST" "$PG_PORT" >> "$f"
+}
+
+# --- step 9: run the compilable test set through pgjdbc's Gradle test task ------
+run_tests() {
+    RESULTS_DIR="$CHECKOUT/pgjdbc/build/test-results/test"
+    rm -rf "$RESULTS_DIR"
+    log "step 9: running pgjdbc's :postgresql:test under the init script"
+    # Test failures are the signal we want, not a harness error -- keep going and
+    # let the report bucket them. --continue runs every test despite failures.
+    local rlog="$WORK_DIR/test-run.log"
+    if ( cd "$CHECKOUT" && ./gradlew --init-script "$INIT_SCRIPT" \
+            -Dcompat.uberJar="$UBER_JAR" \
+            -Dcompat.slimSupport="$SLIM_DIR" \
+            -Dcompat.excludes="$EXCLUDE_FILE" \
+            :postgresql:test --console=plain --continue ) >"$rlog" 2>&1; then
+        log "        all executed tests passed"
+    else
+        log "        some tests failed or errored (expected; see the report)"
+    fi
+    [ -d "$RESULTS_DIR" ] || die "no JUnit results produced under $RESULTS_DIR (see $rlog)"
+}
+
+# --- step 10: aggregate the one categorized report ----------------------------
+aggregate_report() {
+    REPORT_JSON="$WORK_DIR/report.json"
+    local compat_version; compat_version="$(basename "$UBER_JAR" | sed -E 's/^.*-([0-9][^-]*(-SNAPSHOT)?)-uber\.jar$/\1/')"
+    log "step 10: aggregating the categorized report"
+    python3 "$HERE/report.py" \
+        --results-dir "$RESULTS_DIR" \
+        --classification "$CLASSIFY_DIR/classification.json" \
+        --compile-excluded "$COMPILE_EXCLUDED_JSON" \
+        --exclude-list "$EXCLUDE_FILE" \
+        --ref "$RESOLVED_SHA" --pg "$PG_VERSION" --compat-version "$compat_version" \
+        --out "$REPORT_JSON" \
+        || die "report aggregation failed"
 }
 
 main() {
@@ -280,9 +353,17 @@ main() {
     classify
     slim_support
     compile_loop
-    pending_steps
+    if [ "$SKIP_RUN" -eq 1 ]; then
+        log ""
+        log "=== --skip-run: test set compiles against compat; stopping before the run ==="
+        return 0
+    fi
+    provision_db
+    write_db_overrides
+    run_tests
+    aggregate_report
     log ""
-    log "=== test source set compiles against compat; artifacts under $WORK_DIR ==="
+    log "=== done; report at $REPORT_JSON, artifacts under $WORK_DIR ==="
 }
 
 main
