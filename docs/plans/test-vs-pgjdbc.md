@@ -51,6 +51,8 @@ inputs: (pgjdbc git ref, compat uber-jar, target PG version)
   4. run pgjdbc's Gradle test task via an --init-script that:
        - removes the pgjdbc :pgjdbc main output from the test classpath
        - puts OUR compat uber-jar there instead (it owns org.postgresql.*)
+       - swaps the shared test-support (testkit/testFixtures) for a slimmed
+         version whose internal-referencing methods use the public surface
        - excludes the internal-referencing files from the test source set
   5. aggregate JUnit results -> one categorized, baselined report
 ```
@@ -120,13 +122,17 @@ diffable.
 
 ### The shared test-support floor
 
-`TestUtil` and its helpers are themselves pgjdbc test-source files, and nearly
-every test depends on them. They import public types like `PGProperty`,
-`util.PSQLState`, `core.ServerVersion`. If our compat surface does not cover
-what the shared test infrastructure imports, `TestUtil` gets excluded and
-almost everything cascades out. So "compat exports everything the test-support
-core needs" is a gating precondition, and the real lever on how much of the
-suite is runnable -- verify it before chasing coverage percentages.
+`TestUtil` and its helpers are themselves pgjdbc test-source files (a `testkit`
+module on >= 42.7.13, a `testFixtures` source set before that), and nearly every
+test depends on them. They import internal `org.postgresql` types we do not ship
+(`core.ServerVersion`, `core.BaseConnection`, `jdbc.PgConnection`, and so on), so
+if left unmodified the support does not compile and the whole suite cascades out.
+Rather than grow the shipped compat jar to satisfy the test harness, the harness
+replaces this shared support with a slimmed version whose internal-referencing
+methods are reimplemented against the public surface (see the hybrid decision in
+Findings). This is the real lever on how much of the suite is runnable -- getting
+the support to compile is the gating precondition, verified before chasing
+coverage percentages.
 
 ### Database provisioning: reuse pgjdbc's, do not hand-roll
 
@@ -176,109 +182,109 @@ dependency.
   drifts from "arbitrary commit hash." The init-script approach gets the same
   result with none of the rebase upkeep.
 
-## Findings so far (validated against pgjdbc REL42.7.4)
+## Findings so far (validated against pgjdbc REL42.7.13)
 
 The analytical core (T1-T4) is built under `compat-suites/pgjdbc/` and run against
 a real ref. What we learned:
 
-### The shared test support lives in a testFixtures source set
+### The shared test support lives in a `testkit` module (layout changed since 42.7.4)
 
-pgjdbc keeps `TestUtil` and the shared annotations/tags in a separate
-`pgjdbc/src/testFixtures/java` source set that the `test` source set depends on.
-The classifier must treat testFixtures-defined types as available (or every
-`TestUtil` import looks missing), and testFixtures is itself the compile floor:
-it is compiled from source against our uber-jar, so if it does not compile,
-nothing runs.
+pgjdbc keeps `TestUtil` and the shared annotations/tags/helpers in a separate
+source set that the `test` source set depends on. On the older 42.7.4 line this
+was a `pgjdbc/src/testFixtures/java` source set; by REL42.7.13 it has moved to a
+dedicated `testkit` Gradle module (`testkit/src/main/java`, ~17 files). Either
+way it is the compile floor for the whole suite: it is compiled from source
+against our uber-jar, and if it does not compile, ZERO tests run. The harness
+must point the classifier's fixtures/support root at the correct location for
+the ref (autodetect `testkit/src/main/java`, else `pgjdbc/src/testFixtures/java`).
 
-### The fixtures floor is 7 internal types, and it is a hard gate
+### The testkit floor, and it is a hard gate
 
-testFixtures imports 7 org.postgresql types we do not ship:
+testkit references these `org.postgresql` types we do not ship (REL42.7.13):
 
-- `core.ServerVersion`, `core.TransactionState`, `core.Version`
-- `jdbc.GSSEncMode`, `jdbc.ResourceLock`
-- `core.BaseConnection`, `jdbc.PgConnection`
+- Connection semantics: `core.BaseConnection`, `jdbc.PgConnection`,
+  `core.ServerVersion`, `core.Version`, `core.TransactionState`,
+  `core.QueryExecutor` (transitive via `getQueryExecutor().getIntegerDateTimes()`),
+  `core.Oid`, `jdbc.PreferQueryMode`.
+- Trivial self-contained utilities: `jdbc.ResourceLock` (extends
+  `ReentrantLock`), `util.URLCoder` (java.net), `util.internal.FileUtils`
+  (java.io), `util.internal.Nullness` (annotations only).
 
-Until these resolve, testFixtures does not compile and ZERO tests run. On
-REL42.7.4: 245 test files, 105 portable with what compat ships today, and a
-filled floor would lift that to 140/245. (There is also a transitive member the
-import scan cannot see: `getQueryExecutor().getIntegerDateTimes()`, which pulls
-in a minimal `core.QueryExecutor`.)
+Until every one resolves, testkit does not compile and nothing runs. On
+REL42.7.13: 245 test files, 105 portable with what compat ships today. (Note the
+floor set differs from 42.7.4: `jdbc.GSSEncMode` is gone; `Oid`,
+`PreferQueryMode`, `URLCoder`, and the `util.internal.*` utilities are new.)
 
-### A compile-only shim is not viable: the floor types are runtime-exercised
+### Decision: replace testkit's shared support at harness time (the hybrid)
 
-`TestUtil` uses all 7 through live objects, not as compile-only references:
-`con instanceof PgConnection` then `((PgConnection) con).escapeString(...)` /
-`.haveMinimumServerVersion(...)` / `.getQueryExecutor()...`, plus
-`((BaseConnection) conn).getTransactionState()`, `new ResourceLock().obtain()`,
-`GSSEncMode.of(props).value`, `ServerVersion.v9_1`. A separate compile-only shim
-would define different types, so `instanceof` is false and `TestUtil` silently
-takes its degraded fallback branch: green tests exercising the wrong path, which
-is worse than a red build. A shim would also collide on the `org.postgresql.*`
-package with the real compat jar. So the floor types must be real, shipped
-compat surface.
+Rather than grow our shipped compat surface with pgjdbc internals purely so the
+test harness compiles, the harness supplies its own slimmed test-support onto
+the test compile path, in place of pgjdbc's `testkit`/`testFixtures`. This gets
+the floor to zero without polluting the jar we publish, and the per-file
+classifier plus compile loop still exclude the genuinely-internal test files.
 
-### The real decision is a boundary, not shim-vs-real
+Why this is sound and not the rejected compile-only shim:
 
-Which `org.postgresql` types are shipped compat surface, vs which tests are
-excluded as genuinely internal:
+- It does not define a parallel set of `org.postgresql.*` connection types that
+  would collide with the real compat jar or make `instanceof` silently false.
+  Our `TestUtil` calls only compat's real public surface (`unwrap`, JDBC) and
+  standard SQL, so it exercises the real driver path, not a degraded fallback.
+- Expanding compat has diminishing returns anyway: shipping `PgConnection` as an
+  interface only helps tests that use exactly the methods we put on it; any test
+  casting to `PgConnection` and calling a method we omitted fails to compile and
+  is excluded regardless. So the shipped-surface road buys a bounded win at a
+  permanent cost to what "compat surface" means.
 
-- Ship side (add to compat): the small, stable, client-facing surface the
-  fixtures exercise -- `PgConnection`/`BaseConnection` (clients already cast to
-  these), `ServerVersion`, `TransactionState`, `Version`, `GSSEncMode`,
-  `ResourceLock`, minimal `QueryExecutor`.
-- Exclude side (leave to the harness): deep internals that differ across
-  versions and carry no client-visible signal -- `QueryExecutor` internals,
-  `Oid`, `TypeInfo`, internal `PreferQueryMode`, etc. Tests reaching these are
-  testing pgjdbc's guts.
+The floor's two categories are handled differently:
 
-This is also the cleanest multi-version story: one source of truth (the shipped
-jar), and the harness absorbs version drift automatically -- new internal-only
-tests self-exclude via the classifier and the compile loop, while genuinely new
-client-facing needs surface as new floor findings to consider adding.
+- Trivial utilities (`ResourceLock`, `URLCoder`, `FileUtils`, `Nullness`) are
+  self-contained and carry no client value. The harness provides them as
+  test-support source (or our slimmed `TestUtil` simply stops using them); they
+  never enter the shipped jar.
+- Connection-semantics methods in `TestUtil` are reimplemented against the
+  public surface. Most have faithful public equivalents:
 
-### Filling the floor is confined to compat and is backed by existing driver state
+| `TestUtil` method                        | Public implementation                          |
+| ---------------------------------------- | ---------------------------------------------- |
+| `haveMinimumServerVersion(con, int/Version)` | `con.getMetaData().getDatabaseMajorVersion()` |
+| `getStandardConformingStrings(con)`      | `SHOW standard_conforming_strings`             |
+| `haveIntegerDateTimes(con)`              | `SHOW integer_datetimes` (always on >= PG10)   |
+| `escapeString(con, val)`                 | compat's public `escapeLiteral` on `PGConnection` |
+| `getTransactionState(con)` / `assertTransactionState` | no public JDBC equivalent (see below) |
 
-Compat already ships the public `org.postgresql.PGConnection` via
-`PgConnectionImpl`, which wraps our native connection (`PgConnections.wrap`) and
-can `unwrap` to `com.jackdb.pgjava.core.CoreConnection`. Every method the floor
-needs is already backed by driver state, so the work is adapter/delegation in
-the compat module only -- the native core is untouched (keeps JDBC out of core
-per AGENTS.md):
+### The one genuine gap: transaction state
 
-| Needed method                          | Backed by (already exists)                          |
-| -------------------------------------- | --------------------------------------------------- |
-| `haveMinimumServerVersion(int/Version)`| `CoreConnection.capabilities().serverVersion()`     |
-| `getStandardConformingStrings()`       | `SessionState.standardConformingStrings()`          |
-| `escapeString(String)`                 | compat `PgConnectionImpl.escapeLiteral(...)`        |
-| `getTransactionState()`                | `CoreConnection.transactionStatus()`                |
-| `getQueryExecutor().getIntegerDateTimes()` | `SessionState.integerDatetimes()`               |
-| `addWarning(...)` (1 test)             | connection warning chain via notices                |
+`getTransactionState()` / `assertTransactionState(...)` expose IDLE/OPEN/FAILED,
+which java.sql does not surface. This is the single floor method with no clean
+public path but real client value (clients do inspect transaction state). The
+decision is to expose it on compat's public `PGConnection` as one small
+accessor backed by `CoreConnection.transactionStatus()`, rather than delete the
+transaction-state tests. This keeps deletions to a minimum: a test that uses
+`getTransactionState` often also covers many public behaviors we do support, and
+deleting the file would lose all of that coverage. Everything else genuinely
+internal (`Oid`, `PreferQueryMode`, `QueryExecutor` internals, etc.) is left to
+the classifier to exclude per file.
 
-Model `core.BaseConnection` and `jdbc.PgConnection` as INTERFACES that
-`PgConnectionImpl` implements (safe: no test constructs `new PgConnection(...)`).
-Back `haveMinimumServerVersion` off the parsed `capabilities().serverVersion()`,
-not the separate raw-string re-parse in `PgDatabaseMetaData` (two parallel
-version sources exist; prefer the canonical parsed one). One small uncertainty:
-`QueryExecutor.useBinaryForSend/Receive(oid)` per-oid decisions -- default or
-exclude the single file that uses them if the driver does not expose that.
+### Deriving the slimmed support from the checkout, to bound per-ref drift
 
-### Build order for filling the floor (all inside pg-java-pgjdbc-compat)
-
-1. Value types: `org.postgresql.core.{ServerVersion, TransactionState, Version}`,
-   `org.postgresql.jdbc.{GSSEncMode, ResourceLock}`.
-2. `org.postgresql.core.QueryExecutor` + `core.BaseConnection` (interfaces).
-3. `org.postgresql.jdbc.PgConnection` (interface extends `BaseConnection`); make
-   `PgConnectionImpl` implement it, delegating to the unwrapped `CoreConnection`.
-4. Rebuild the uber-jar, re-run the harness, confirm the fixtures floor drops to
-   zero and the portable count jumps.
+`TestUtil` has ~80 public methods called across hundreds of test files; our
+replacement must match all those signatures or MORE tests fail to compile. So we
+do not hand-write it from scratch. The harness takes the checkout's real
+testkit/testFixtures support and surgically neutralizes only the few
+internal-referencing methods (rewrite to the public impls above; drop
+`assertTransactionState` or back it via the new accessor), leaving the rest
+intact. That way the support auto-tracks upstream drift and we maintain only the
+small neutralization patch, not the whole surface. The test files themselves stay
+pgjdbc's, unmodified.
 
 ### Status against the task list
 
 - Done: T1 (skeleton), T2 (uber-jar profile), T3 (symbol extractor), T4
-  (classifier). T7's floor detection and blocking-gap report are implemented;
-  actual fixtures-compile verification lands with the floor fill + compile loop.
-- Next: fill the fixtures floor in compat (above), then T5/T6 (init script +
-  compile loop), then T8-T11 (DB, run, report, gate).
+  (classifier). T7's floor detection and blocking-gap report are implemented.
+- Next: T4a (point classifier at the `testkit` module and treat its non-shipped
+  support types as the floor), then T5/T5a (init script + inject the slimmed
+  test-support and neutralization), plus the one `PGConnection` transaction-state
+  accessor, then T6 (compile loop), then T8-T11 (DB, run, report, gate).
 
 ## Tasks
 
@@ -294,14 +300,24 @@ exclude the single file that uses them if the driver does not expose that.
 - [x] T4. Static import scanner: parse every `src/test/**/*.java`, classify
   portable vs internal against T3's set, and emit an exclude list with a reason
   per excluded file.
+- [ ] T4a. Support-root detection: locate the shared test-support set for the ref
+  (`testkit/src/main/java` on >= 42.7.13, else `pgjdbc/src/testFixtures/java`) and
+  feed it to the classifier as the fixtures/support root so its non-shipped
+  `org.postgresql` types are reported as the floor.
 - [ ] T5. Gradle init script (Kotlin DSL): remove `:pgjdbc` main from the test
   classpath, add the compat uber-jar (plus an slf4j binding), and apply
   `sourceSets.test.java.exclude(...)` from T4.
+- [ ] T5a. Slimmed test-support injection (the hybrid): replace pgjdbc's
+  testkit/testFixtures support on the test compile path with a version derived
+  from the checkout whose few internal-referencing `TestUtil` methods are
+  neutralized to public implementations (JDBC + `SHOW`), so the floor drops to
+  zero without shipping pgjdbc internals. Includes the one compat change it
+  depends on: expose transaction state (IDLE/OPEN/FAILED) on the public
+  `org.postgresql.PGConnection`, backed by `CoreConnection.transactionStatus()`.
 - [ ] T6. Iterative compile-and-exclude loop: compile, parse errors, extend the
   exclude set, repeat to convergence; merge into the T4 list.
-- [ ] T7. Test-support floor check: confirm `TestUtil` and shared helpers
-  compile against compat; report any missing public symbol they need as a
-  blocking gap.
+- [ ] T7. Test-support floor check: confirm the (slimmed) shared support compiles
+  against compat; report any remaining missing public symbol as a blocking gap.
 - [ ] T8. Database provisioning: start a pgjdbc-prepared Postgres for the target
   version by reusing the checkout's own provisioning; wire connection env into
   the run.
