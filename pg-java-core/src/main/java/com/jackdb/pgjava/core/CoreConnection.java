@@ -94,6 +94,9 @@ public final class CoreConnection implements PgConnection {
     private int statementCounter;
     private final List<PgNotice> warnings = new ArrayList<>();
     private final Queue<PgNotification> notifications = new ArrayDeque<>();
+    // Names of server statements a deallocate could not send because the connection was busy or
+    // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
+    private final java.util.Set<String> pendingDeallocations = new java.util.LinkedHashSet<>();
     private volatile Consumer<PgNotification> notificationHandler;
 
     /** Poll tick for the background listener: bounds stopListening() latency (Phase 18, F10). */
@@ -665,12 +668,36 @@ public final class CoreConnection implements PgConnection {
         }
     }
 
-    /** Deallocates a server-prepared statement; best-effort if the connection is busy or broken. */
+    /**
+     * Deallocates a server-prepared statement. If the connection is busy (a result stream is open) or
+     * dedicated to a listener, the Close cannot be sent now, so the name is queued and drained the next
+     * time the connection returns to idle (analysis-011 F2) rather than leaking until reset/close. A
+     * closed connection needs nothing: the server drops every statement when the session ends.
+     */
     void deallocate(CorePreparedStatement statement) {
-        if (!isOpen() || busy || listening) {
+        if (!isOpen()) {
             return;
         }
-        channel.send(Close.statement(statement.name()), Sync.instance());
+        pendingDeallocations.add(statement.name());
+        flushPendingDeallocations();
+    }
+
+    /**
+     * Sends a Close for every queued deallocation in one Sync-terminated exchange and drains it. A
+     * no-op while busy/listening (the queue is drained at the next idle boundary) or when empty; any
+     * I/O failure marks the connection broken.
+     */
+    private void flushPendingDeallocations() {
+        if (pendingDeallocations.isEmpty() || busy || listening || !isOpen()) {
+            return;
+        }
+        channel.beginSend();
+        for (String name : pendingDeallocations) {
+            channel.append(Close.statement(name));
+        }
+        channel.append(Sync.instance());
+        channel.flush();
+        pendingDeallocations.clear();
         busy = true;
         try {
             onQueryComplete(drainSynchronous());
@@ -884,6 +911,8 @@ public final class CoreConnection implements PgConnection {
         }
         typeCache.clear();
         clearWarnings();
+        // DISCARD ALL already dropped every server statement, so any queued deallocations are moot.
+        pendingDeallocations.clear();
         // DISCARD ALL reset search_path on the server, but the server does not report it via
         // ParameterStatus, so nothing repopulates our client-tracked copy (set by setSearchPath).
         // Drop it so parameters()/getParameterStatus and the prepared-cache key (cacheKey) do not
@@ -1084,6 +1113,9 @@ public final class CoreConnection implements PgConnection {
         if (busy) {
             throw new PgException("connection is busy: drain or close the open result stream before the next query");
         }
+        // Idle boundary before the next query: flush any deallocations deferred while a stream was open,
+        // so a busy-time statement close is freed before more traffic rather than lingering (F2).
+        flushPendingDeallocations();
     }
 
     private void requireOpen() {
