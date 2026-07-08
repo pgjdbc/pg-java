@@ -112,9 +112,28 @@ public final class PgWriteBuffer {
      * Writes a null-terminated C string (UTF-8 bytes followed by a NUL byte). The
      * string must not contain an embedded NUL, which would truncate the field on
      * the wire.
+     *
+     * <p>ASCII strings (the common case: portal/statement names, most SQL and identifiers) are copied
+     * char-by-char straight into the buffer, so no intermediate {@code byte[]} is allocated (task 4). A
+     * non-ASCII character rewinds and falls back to the UTF-8 {@code getBytes} path.
      */
     public PgWriteBuffer writeCString(String s) {
-        return writeCString(s.getBytes(StandardCharsets.UTF_8));
+        int start = length;
+        int len = s.length();
+        ensureCapacity(len + 1); // ASCII: len value bytes + the NUL terminator
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (c == 0) {
+                throw new IllegalArgumentException("C string contains an embedded NUL at index " + i);
+            }
+            if (c >= 0x80) {
+                // Non-ASCII: discard the ASCII prefix written so far and re-encode the whole string.
+                length = start;
+                return writeCString(s.getBytes(StandardCharsets.UTF_8));
+            }
+            array[length++] = (byte) c;
+        }
+        return writeByte(0);
     }
 
     /**
