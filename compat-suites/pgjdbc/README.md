@@ -63,10 +63,14 @@ The harness is a pipeline; each step writes artifacts under
    exclude set and the compile is retried until it builds clean.
 7. **Provision Postgres** by reusing pgjdbc's own `docker/postgres-server` compose
    stack (or `--external-db` to target a running server).
-8. **Run** `:postgresql:test` under the init script (with `--continue`, so a test
+8. **Preflight** the database by opening one real connection with the compat driver
+   (`Preflight.java`, a standalone one-shot program) and running `SELECT 1`. A down
+   or misconfigured server fails the harness here, fast and unambiguously, instead
+   of turning every test into a connection error that reads as a compat regression.
+9. **Run** `:postgresql:test` under the init script (with `--continue`, so a test
    failure is report signal, not a hard stop).
-9. **Aggregate** (`report.py`) into `report.json` and a printed summary.
-10. **Gate** (`gate.py`) against a committed baseline; nonzero exit on regression.
+10. **Aggregate** (`report.py`) into `report.json` and a printed summary.
+11. **Gate** (`gate.py`) against a committed baseline; nonzero exit on regression.
 
 ## Reading the report
 
@@ -107,6 +111,8 @@ Run `run.sh` with no arguments for the full list. The common ones:
 - `--external-db` / `--pg-host` / `--pg-port` -- target a running server.
 - `--skip-run` -- stop once the test set compiles (no DB, no run) -- fast way to
   check the compile floor for a new ref.
+- `--skip-preflight` -- skip the pre-run database connectivity check (for example a
+  non-default database name).
 - `--baseline PATH` / `--update-baseline` -- gate control.
 - `--work-dir DIR` -- scratch dir (default `target/pgjdbc-suite`).
 
@@ -120,6 +126,7 @@ Run `run.sh` with no arguments for the full list. The common ones:
 | `slim-support.py`           | T5a: derive the slimmed, neutralized test-support        |
 | `harness.init.gradle.kts`   | T5: Gradle init script (driver + support swap, excludes) |
 | `parse-compile-errors.py`   | T6: turn compile errors into the next exclusions         |
+| `Preflight.java`            | one-shot driver connect used as the pre-run DB check     |
 | `report.py`                 | T10: the four-bucket report                              |
 | `gate.py`                   | T11: baseline diff + CI gate                             |
 | `baselines/<ref>.json`      | committed expectation per ref                            |
