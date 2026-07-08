@@ -316,7 +316,10 @@ pgjdbc's, unmodified.
 - One genuine compat gap surfaced and was fixed on its merits: public
   `PGProperty.getOrDefault(Properties)` (pgjdbc's current API; `get` is its
   deprecated alias). No other compat change was needed.
-- Next: T11 (baseline + CI gate), then T12/T13 (container, docs).
+- T11 (baseline + CI gate) is done: the REL42.7.13/PG16 baseline is committed and
+  `gate.py` exits nonzero on any regression (new failure or newly-excluded file).
+- Next: T12 (ephemeral container) and T13 (docs) -- the finishing touches; the
+  analytical + run + gate core is complete.
 
 ## Tasks
 
@@ -359,9 +362,9 @@ pgjdbc's, unmodified.
 - [x] T10. Report aggregator: post-process results into the four buckets
   (passed / failed / skipped / excluded), stamped with ref + PG version +
   compat version.
-- [ ] T11. Baseline + CI gate: store a baseline, diff against it, and exit
+- [x] T11. Baseline + CI gate: store a baseline, diff against it, and exit
   nonzero on new failures.
 - [ ] T12. Ephemeral container packaging: run the whole flow in a throwaway
   container so inputs are just the ref and the jars.
-- [ ] T13. Documentation: usage, how to read the report, and how to update the
+- [x] T13. Documentation: usage, how to read the report, and how to update the
   baseline.
