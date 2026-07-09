@@ -75,11 +75,8 @@
     "org/postgresql/test/jdbc2/TransactionRoundtripTest.java",
     "org/postgresql/test/jdbc2/TransactionStateTest.java",
     "org/postgresql/test/jdbc2/optional/CaseOptimiserDataSourceTest.java",
-    "org/postgresql/test/jdbc2/optional/ConnectionPoolTest.java",
     "org/postgresql/test/jdbc2/optional/PoolingDataSourceTest.java",
-    "org/postgresql/test/jdbc2/optional/SimpleDataSourceTest.java",
     "org/postgresql/test/jdbc2/optional/SimpleDataSourceWithSetURLTest.java",
-    "org/postgresql/test/jdbc2/optional/SimpleDataSourceWithUrlTest.java",
     "org/postgresql/test/jdbc3/CompositeQueryParseTest.java",
     "org/postgresql/test/jdbc3/SqlCommandParseTest.java",
     "org/postgresql/test/jdbc4/ArrayTest.java",
@@ -128,8 +125,8 @@
     "org/postgresql/test/xa/XADataSourceTest.java": 5
   },
   "testcase_counts": {
-    "total": 6954,
-    "passed": 6902,
+    "total": 6991,
+    "passed": 6939,
     "failed": 0,
     "skipped": 52
   }

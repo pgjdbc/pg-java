@@ -5,8 +5,6 @@ import javax.naming.Context;
 import javax.naming.Name;
 import javax.naming.Reference;
 import javax.naming.spi.ObjectFactory;
-import org.postgresql.ds.PGConnectionPoolDataSource;
-import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * pgjdbc-compatible JNDI {@link ObjectFactory} (N4.3) that turns a {@link Reference} produced by
@@ -20,18 +18,19 @@ public class PGObjectFactory implements ObjectFactory {
         if (!(obj instanceof Reference ref)) {
             return null;
         }
-        String className = ref.getClassName();
-        BaseDataSource ds;
-        if (className.equals(PGSimpleDataSource.class.getName())) {
-            ds = new PGSimpleDataSource();
-        } else if (className.equals(PGConnectionPoolDataSource.class.getName())) {
-            ds = new PGConnectionPoolDataSource();
-        } else if (className.equals("org.postgresql.xa.PGXADataSource")) {
-            ds = (BaseDataSource)
-                    Class.forName(className).getDeclaredConstructor().newInstance();
-        } else {
+        // The Reference names the concrete DataSource class (including the legacy
+        // jdbc2.optional aliases and the xa flavor); anything in the BaseDataSource
+        // family restores the same way. Unknown classes yield null per the JNDI contract.
+        Class<?> klass;
+        try {
+            klass = Class.forName(ref.getClassName());
+        } catch (ClassNotFoundException e) {
             return null;
         }
+        if (!BaseDataSource.class.isAssignableFrom(klass)) {
+            return null;
+        }
+        BaseDataSource ds = (BaseDataSource) klass.getDeclaredConstructor().newInstance();
         ds.setFromReference(ref);
         return ds;
     }

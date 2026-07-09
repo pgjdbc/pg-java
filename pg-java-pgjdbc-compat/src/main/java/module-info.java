@@ -21,6 +21,7 @@ module com.jackdb.pgjava.pgjdbc {
     exports org.postgresql.ds.common;
     exports org.postgresql.geometric;
     exports org.postgresql.jdbc;
+    exports org.postgresql.jdbc2.optional;
     exports org.postgresql.largeobject;
     exports org.postgresql.plugin;
     exports org.postgresql.util;
