@@ -389,9 +389,23 @@ write_db_overrides() {
 find_slf4j_api() {
     # The uber-jar scopes slf4j-api as provided, so supply it for the standalone probe.
     # compat depends on slf4j-api, so a copy is in the local maven repo after a build;
-    # fall back to the Gradle cache. Newest wins.
-    find "$HOME/.m2/repository/org/slf4j/slf4j-api" "$HOME/.gradle/caches" \
-        -name 'slf4j-api-*.jar' 2>/dev/null | grep -vE 'sources|javadoc' | sort -V | tail -1
+    # fall back to the Gradle home -- honoring GRADLE_USER_HOME, which the T12
+    # container flow points at the mounted work dir. The whole Gradle home is
+    # searched (not just caches/) because the wrapper distribution itself ships an
+    # slf4j-api jar, which is what a fresh container has by preflight time.
+    #
+    # Only existing roots are searched and the pipeline result is guarded: with
+    # `set -euo pipefail` a missing directory or an empty match would otherwise
+    # abort the whole run silently (this bit the containerized flow, where
+    # $HOME/.m2 does not exist). The caller reports the empty case. Newest wins.
+    local roots=() d
+    for d in "$HOME/.m2/repository/org/slf4j/slf4j-api" "${GRADLE_USER_HOME:-$HOME/.gradle}" "$HOME/.gradle"; do
+        if [ -d "$d" ]; then
+            roots+=("$d")
+        fi
+    done
+    [ "${#roots[@]}" -gt 0 ] || return 0
+    find "${roots[@]}" -name 'slf4j-api-*.jar' 2>/dev/null | grep -vE 'sources|javadoc' | sort -V | tail -1 || true
 }
 
 preflight_db() {
