@@ -1,58 +1,23 @@
 package org.postgresql.copy;
 
-import com.jackdb.pgjava.core.PgCopyInStream;
-import com.jackdb.pgjava.core.PgException;
 import java.sql.SQLException;
-import org.postgresql.util.PSQLException;
+import org.postgresql.util.ByteStreamWriter;
 
-/** pgjdbc-compatible {@code COPY ... FROM STDIN} handle (N4.3), over the core {@link PgCopyInStream}. */
-public class CopyIn {
+/**
+ * pgjdbc-compatible {@code COPY ... FROM STDIN} handle (N4.3), matching
+ * {@code org.postgresql.copy.CopyIn}. Obtain one from {@link CopyManager#copyIn(String)}.
+ */
+public interface CopyIn extends CopyOperation {
 
-    private final PgCopyInStream stream;
-    private boolean active = true;
-    private long handledRowCount;
+    /** Sends {@code siz} bytes of {@code buf} starting at {@code off} to the server. */
+    void writeToCopy(byte[] buf, int off, int siz) throws SQLException;
 
-    CopyIn(PgCopyInStream stream) {
-        this.stream = stream;
-    }
+    /** Sends the bytes produced by {@code from} to the server. */
+    void writeToCopy(ByteStreamWriter from) throws SQLException;
 
-    /** Sends {@code len} bytes of {@code data} starting at {@code off} to the server. */
-    public void writeToCopy(byte[] data, int off, int len) throws SQLException {
-        try {
-            // The core copies the slice out before returning (task 16), so this need not copy first;
-            // the caller may reuse {@code data} once writeToCopy returns, as pgjdbc guarantees.
-            stream.write(data, off, len);
-        } catch (PgException e) {
-            active = false;
-            throw PSQLException.from(e);
-        }
-    }
+    /** Forces any client-buffered data onto the wire. */
+    void flushCopy() throws SQLException;
 
     /** Finishes the copy and returns the number of rows the server reported. */
-    public long endCopy() throws SQLException {
-        try {
-            handledRowCount = stream.done();
-            active = false;
-            return handledRowCount;
-        } catch (PgException e) {
-            active = false;
-            throw PSQLException.from(e);
-        }
-    }
-
-    /** Aborts the copy; the server discards any rows sent so far. */
-    public void cancelCopy() throws SQLException {
-        active = false;
-        stream.close();
-    }
-
-    /** Whether the copy is still in progress. */
-    public boolean isActive() {
-        return active;
-    }
-
-    /** The row count reported by {@link #endCopy()}, or {@code 0} before it completes. */
-    public long getHandledRowCount() {
-        return handledRowCount;
-    }
+    long endCopy() throws SQLException;
 }

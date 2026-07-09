@@ -9,6 +9,8 @@
  */
 module com.jackdb.pgjava.pgjdbc {
     requires transitive java.sql;
+    requires transitive java.naming;
+    requires transitive java.transaction.xa;
     requires com.jackdb.pgjava.jdbc;
     requires org.slf4j;
 
@@ -16,11 +18,13 @@ module com.jackdb.pgjava.pgjdbc {
     exports org.postgresql.copy;
     exports org.postgresql.core;
     exports org.postgresql.ds;
+    exports org.postgresql.ds.common;
     exports org.postgresql.geometric;
     exports org.postgresql.jdbc;
     exports org.postgresql.largeobject;
     exports org.postgresql.plugin;
     exports org.postgresql.util;
+    exports org.postgresql.xa;
 
     provides java.sql.Driver with
             org.postgresql.Driver;

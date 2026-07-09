@@ -254,6 +254,11 @@ final class PgPropertyMappings {
                 null,
                 "Class name of an AuthenticationPlugin (or native AuthenticationProvider) supplying the credential.");
 
+        // pgjdbc requireAuth and the native require_auth share libpq's method-list semantics
+        // (comma-separated names, '!' to reject), so the value passes through unchanged.
+        mapped("requireAuth", "require_auth", null, "Acceptable authentication methods (libpq require_auth).");
+        unsupported("classLoaderStrategy", "Classloader search order for property-named classes.");
+
         // -- GSS / Kerberos / SSPI: out of scope (ADR-0004). --
         unsupported("gssEncMode", "GSSAPI transport encryption mode (GSS is out of scope).");
         unsupported("sspiServiceClass", "SSPI service class (SSPI is out of scope).");

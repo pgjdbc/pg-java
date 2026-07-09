@@ -16,7 +16,6 @@ import java.lang.reflect.Proxy;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -108,10 +107,39 @@ class PgConnectionCompatTest {
     }
 
     @Test
-    void checkedStubsThrowFeatureNotSupported() {
+    void vendorSettingsRoundTripAndSeedFromDefaults() throws SQLException {
         PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
 
-        assertThrows(SQLFeatureNotSupportedException.class, () -> pg.setDefaultFetchSize(10));
+        // pgjdbc defaults: extended mode, prepare threshold 5, fetch size 0.
+        assertEquals(org.postgresql.jdbc.PreferQueryMode.EXTENDED, pg.getPreferQueryMode());
+        assertEquals(5, pg.getPrepareThreshold());
+        assertEquals(0, pg.getDefaultFetchSize());
+
+        pg.setPrepareThreshold(3);
+        assertEquals(3, pg.getPrepareThreshold());
+        pg.setDefaultFetchSize(10);
+        assertEquals(10, pg.getDefaultFetchSize());
+        assertThrows(SQLException.class, () -> pg.setDefaultFetchSize(-1));
+    }
+
+    @Test
+    void statementsCarryThePgStatementRing() throws SQLException {
+        Connection wrapped = PgConnections.wrap(fakeConnection(new FakeConnection()));
+
+        java.sql.Statement statement = wrapped.createStatement();
+        assertInstanceOf(PGStatement.class, statement);
+        assertSame(statement, statement.unwrap(PGStatement.class));
+        assertTrue(statement.isWrapperFor(PGStatement.class));
+        assertSame(wrapped, statement.getConnection());
+
+        PGStatement pgStatement = (PGStatement) statement;
+        assertEquals(5, pgStatement.getPrepareThreshold());
+        assertTrue(pgStatement.isUseServerPrepare());
+        pgStatement.setUseServerPrepare(false);
+        assertEquals(0, pgStatement.getPrepareThreshold());
+        assertFalse(pgStatement.isUseServerPrepare());
+        assertEquals(0L, pgStatement.getLastOID());
+        assertFalse(pgStatement.getAdaptiveFetch());
     }
 
     @Test
@@ -127,10 +155,9 @@ class PgConnectionCompatTest {
     void uncheckedStubsThrowUnsupportedOperation() {
         PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
 
-        assertThrows(UnsupportedOperationException.class, () -> pg.setPrepareThreshold(5));
-        assertThrows(UnsupportedOperationException.class, pg::getPrepareThreshold);
-        assertThrows(UnsupportedOperationException.class, pg::getDefaultFetchSize);
         assertThrows(UnsupportedOperationException.class, () -> pg.addDataType("t", "C"));
+        assertThrows(UnsupportedOperationException.class, () -> pg.setAdaptiveFetch(true));
+        assertFalse(pg.getAdaptiveFetch());
     }
 
     @Test

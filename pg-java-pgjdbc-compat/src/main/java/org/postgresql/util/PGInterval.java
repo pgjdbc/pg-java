@@ -3,6 +3,8 @@ package org.postgresql.util;
 import com.jackdb.pgjava.core.PgInterval;
 import java.io.Serializable;
 import java.sql.SQLException;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.Locale;
 
 /**
@@ -274,6 +276,51 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
     /** The fractional-seconds component expressed in microseconds. */
     public int getMicroSeconds() {
         return (int) Math.round((seconds - (int) seconds) * 1_000_000d);
+    }
+
+    /**
+     * Rolls this interval onto {@code cal}, field by field, matching pgjdbc: microseconds are
+     * rounded to the nearest millisecond because {@link Calendar} has no finer resolution.
+     */
+    public void add(Calendar cal) {
+        int micros = getMicroSeconds();
+        int milliseconds = (micros + (micros < 0 ? -500 : 500)) / 1000 + getWholeSeconds() * 1000;
+        cal.add(Calendar.MILLISECOND, milliseconds);
+        cal.add(Calendar.MINUTE, getMinutes());
+        cal.add(Calendar.HOUR, getHours());
+        cal.add(Calendar.DAY_OF_MONTH, getDays());
+        cal.add(Calendar.MONTH, getMonths());
+        cal.add(Calendar.YEAR, getYears());
+    }
+
+    /** Rolls this interval onto {@code date} in place. */
+    public void add(Date date) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTime(date);
+        add(cal);
+        date.setTime(cal.getTime().getTime());
+    }
+
+    /** Adds this interval's fields into {@code interval} (mutating the argument, as pgjdbc does). */
+    public void add(PGInterval interval) {
+        interval.setValue(
+                interval.getYears() + getYears(),
+                interval.getMonths() + getMonths(),
+                interval.getDays() + getDays(),
+                interval.getHours() + getHours(),
+                interval.getMinutes() + getMinutes(),
+                interval.getSeconds() + getSeconds());
+    }
+
+    /** Multiplies each field of this interval by {@code factor}, without normalization. */
+    public void scale(int factor) {
+        setValue(
+                factor * getYears(),
+                factor * getMonths(),
+                factor * getDays(),
+                factor * getHours(),
+                factor * getMinutes(),
+                factor * getSeconds());
     }
 
     @Override

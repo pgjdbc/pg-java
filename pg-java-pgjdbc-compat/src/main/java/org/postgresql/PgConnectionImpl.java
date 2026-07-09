@@ -7,7 +7,6 @@ import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import java.lang.reflect.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,12 +32,18 @@ final class PgConnectionImpl implements PGConnection {
     private static final String UNSUPPORTED_SUFFIX = " is not supported by the pg-java pgjdbc compat layer";
 
     private final Connection delegate;
+    private final VendorSettings settings;
 
     /** The unwrapped core connection, resolved lazily on first core-backed call. */
     private CoreConnection core;
 
     PgConnectionImpl(Connection delegate) {
+        this(delegate, VendorSettings.defaults());
+    }
+
+    PgConnectionImpl(Connection delegate, VendorSettings settings) {
         this.delegate = delegate;
+        this.settings = settings;
     }
 
     /** The underlying core connection, unwrapped and cached on first use. */
@@ -157,22 +162,43 @@ final class PgConnectionImpl implements PGConnection {
 
     @Override
     public void setPrepareThreshold(int threshold) {
-        throw new UnsupportedOperationException("setPrepareThreshold" + UNSUPPORTED_SUFFIX);
+        // Read-back state inherited by new statement wrappers; the core prepared-statement cache
+        // (the prepareThreshold connection property) governs actual server-side preparation.
+        settings.prepareThreshold = threshold;
     }
 
     @Override
     public int getPrepareThreshold() {
-        throw new UnsupportedOperationException("getPrepareThreshold" + UNSUPPORTED_SUFFIX);
+        return settings.prepareThreshold;
     }
 
     @Override
     public void setDefaultFetchSize(int fetchSize) throws SQLException {
-        throw new SQLFeatureNotSupportedException("setDefaultFetchSize" + UNSUPPORTED_SUFFIX);
+        if (fetchSize < 0) {
+            throw new PSQLException(
+                    "Fetch size must be a value greater than or equal to 0.", PSQLState.INVALID_PARAMETER_VALUE);
+        }
+        settings.defaultFetchSize = fetchSize;
     }
 
     @Override
     public int getDefaultFetchSize() {
-        throw new UnsupportedOperationException("getDefaultFetchSize" + UNSUPPORTED_SUFFIX);
+        return settings.defaultFetchSize;
+    }
+
+    @Override
+    public org.postgresql.jdbc.PreferQueryMode getPreferQueryMode() {
+        return settings.preferQueryMode;
+    }
+
+    @Override
+    public void setAdaptiveFetch(boolean adaptiveFetch) {
+        throw new UnsupportedOperationException("setAdaptiveFetch" + UNSUPPORTED_SUFFIX);
+    }
+
+    @Override
+    public boolean getAdaptiveFetch() {
+        return false;
     }
 
     @Override

@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
+import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.util.PSQLException;
 import org.slf4j.LoggerFactory;
 
@@ -173,7 +174,31 @@ public final class Driver implements java.sql.Driver {
             connection.setReadOnly(true);
         }
         // Install the pgjdbc vendor-extension ring (N4.3) so unwrap(PGConnection.class) and casts work.
-        return PgConnections.wrap(connection);
+        return PgConnections.wrap(connection, vendorSettings(url, info));
+    }
+
+    /** Seeds the connection's pgjdbc vendor state from the requested connection properties. */
+    private VendorSettings vendorSettings(String url, Properties info) {
+        VendorSettings settings = VendorSettings.defaults();
+        String mode = rawProperty(url, info, "preferQueryMode");
+        if (mode != null) {
+            settings.preferQueryMode = PreferQueryMode.of(mode);
+        }
+        settings.prepareThreshold = intProperty(url, info, "prepareThreshold", settings.prepareThreshold);
+        settings.defaultFetchSize = intProperty(url, info, "defaultRowFetchSize", settings.defaultFetchSize);
+        return settings;
+    }
+
+    private int intProperty(String url, Properties info, String name, int fallback) {
+        String value = rawProperty(url, info, name);
+        if (value == null || value.isEmpty()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback; // the native driver reports the malformed value; the vendor view keeps its default
+        }
     }
 
     // -- Translation ---------------------------------------------------------------------------

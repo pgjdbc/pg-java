@@ -5,6 +5,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.Statement;
 
 /**
  * Installs the pgjdbc vendor-extension ring on a pg-java connection (N4.3). {@link #wrap(Connection)}
@@ -21,23 +22,30 @@ final class PgConnections {
 
     private PgConnections() {}
 
-    /** Wraps {@code delegate} so it also answers the pgjdbc {@link PGConnection} vendor API. */
+    /** Wraps {@code delegate} with pgjdbc's default vendor settings. */
     static Connection wrap(Connection delegate) {
+        return wrap(delegate, VendorSettings.defaults());
+    }
+
+    /** Wraps {@code delegate} so it also answers the pgjdbc {@link PGConnection} vendor API. */
+    static Connection wrap(Connection delegate, VendorSettings settings) {
         return (Connection) Proxy.newProxyInstance(
                 PgConnections.class.getClassLoader(),
                 new Class<?>[] {Connection.class, PGConnection.class},
-                new Handler(delegate));
+                new Handler(delegate, settings));
     }
 
     /** Routes each proxied call to the vendor view, the wrapper contract, or the native connection. */
     private static final class Handler implements InvocationHandler {
 
         private final Connection delegate;
+        private final VendorSettings settings;
         private final PgConnectionImpl api;
 
-        Handler(Connection delegate) {
+        Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
-            this.api = new PgConnectionImpl(delegate);
+            this.settings = settings;
+            this.api = new PgConnectionImpl(delegate, settings);
         }
 
         @Override
@@ -48,6 +56,16 @@ final class PgConnections {
                 return invokeOn(api, method, args);
             }
             switch (method.getName()) {
+                case "createStatement", "prepareStatement", "prepareCall" -> {
+                    // Statements get the pgjdbc vendor ring too (org.postgresql.PGStatement), and
+                    // inherit the connection-level defaults, mirroring pgjdbc.
+                    Statement statement = (Statement) invokeOn(delegate, method, args);
+                    Statement wrapped = PgStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold);
+                    if (settings.defaultFetchSize > 0) {
+                        wrapped.setFetchSize(settings.defaultFetchSize);
+                    }
+                    return wrapped;
+                }
                 case "unwrap" -> {
                     Class<?> iface = (Class<?>) args[0];
                     return iface.isInstance(proxy) ? proxy : delegate.unwrap(iface);

@@ -20,9 +20,14 @@ final class LargeObjects {
     static final int LO_TELL = 958;
     static final int LO_UNLINK = 964;
 
-    // 64-bit seek/tell variants (PostgreSQL 9.3+, so present on every supported server, ADR-0004).
+    // Truncation (lo_truncate is 8.3+; the 64-bit variant is 9.3+, ADR-0004).
+    static final int LO_TRUNCATE = 1004;
+
+    // 64-bit seek/tell/truncate variants (PostgreSQL 9.3+, so present on every supported server,
+    // ADR-0004).
     static final int LO_LSEEK64 = 3170;
     static final int LO_TELL64 = 3171;
+    static final int LO_TRUNCATE64 = 3172;
 
     // Open modes (pg_largeobject inv_api).
     static final int INV_WRITE = 0x00020000;

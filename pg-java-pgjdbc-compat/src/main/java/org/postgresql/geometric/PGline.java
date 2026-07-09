@@ -25,9 +25,41 @@ public class PGline extends PGobject implements Serializable, Cloneable {
         this.c = c;
     }
 
+    /** The line through {@code (x1,y1)} and {@code (x2,y2)}, converted to coefficient form. */
+    public PGline(double x1, double y1, double x2, double y2) {
+        this();
+        setCoefficientsFromPoints(x1, y1, x2, y2);
+    }
+
+    /** The line through {@code p1} and {@code p2}. */
+    public PGline(PGpoint p1, PGpoint p2) {
+        this();
+        setCoefficientsFromPoints(p1.x, p1.y, p2.x, p2.y);
+    }
+
+    /** The line containing {@code lseg}. */
+    public PGline(PGlseg lseg) {
+        this();
+        PGpoint p1 = lseg.point[0];
+        PGpoint p2 = lseg.point[1];
+        setCoefficientsFromPoints(p1.x, p1.y, p2.x, p2.y);
+    }
+
     public PGline(String value) throws SQLException {
         this();
         setValue(value);
+    }
+
+    /** pgjdbc's two-point conversion: a vertical line becomes {@code -1*x + 0*y + x1 = 0}. */
+    private void setCoefficientsFromPoints(double x1, double y1, double x2, double y2) {
+        if (x1 == x2) {
+            a = -1;
+            b = 0;
+        } else {
+            a = (y2 - y1) / (x2 - x1);
+            b = -1;
+        }
+        c = y1 - a * x1;
     }
 
     @Override

@@ -2,6 +2,9 @@ package org.postgresql.largeobject;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgLargeObject;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.sql.SQLException;
 import java.util.Arrays;
 import org.postgresql.util.PSQLException;
@@ -20,6 +23,9 @@ public class LargeObject implements AutoCloseable {
 
     /** Seek relative to the end of the object. */
     public static final int SEEK_END = 2;
+
+    /** Chunk size for the stream views; matches pgjdbc's default blob buffer. */
+    private static final int DEFAULT_STREAM_BUFFER = 4096;
 
     private final PgLargeObject lo;
     private final long oid;
@@ -124,6 +130,128 @@ public class LargeObject implements AutoCloseable {
         long length = tell64();
         seek64(current, SEEK_SET);
         return length;
+    }
+
+    /** Truncates (or zero-extends) the object to {@code len} bytes. */
+    public void truncate(int len) throws SQLException {
+        try {
+            lo.truncate(len);
+        } catch (PgException e) {
+            throw PSQLException.from(e);
+        }
+    }
+
+    /** Truncates (or zero-extends) the object to {@code len} bytes, exact past 2 GB. */
+    public void truncate64(long len) throws SQLException {
+        try {
+            lo.truncate64(len);
+        } catch (PgException e) {
+            throw PSQLException.from(e);
+        }
+    }
+
+    /** An {@link InputStream} over the object from its current position to its end. */
+    public InputStream getInputStream() throws SQLException {
+        return getInputStream(DEFAULT_STREAM_BUFFER, -1);
+    }
+
+    /** An {@link InputStream} that yields at most {@code limit} bytes. */
+    public InputStream getInputStream(long limit) throws SQLException {
+        return getInputStream(DEFAULT_STREAM_BUFFER, limit);
+    }
+
+    /** An {@link InputStream} reading {@code bufferSize}-byte chunks, capped at {@code limit} ({@code -1} for no cap). */
+    public InputStream getInputStream(int bufferSize, long limit) throws SQLException {
+        int chunk = Math.max(1, bufferSize);
+        return new InputStream() {
+            private byte[] buffer = new byte[0];
+            private int pos;
+            private long remaining = limit < 0 ? Long.MAX_VALUE : limit;
+
+            @Override
+            public int read() throws IOException {
+                if (!fill()) {
+                    return -1;
+                }
+                remaining--;
+                return buffer[pos++] & 0xFF;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                if (len == 0) {
+                    return 0;
+                }
+                if (!fill()) {
+                    return -1;
+                }
+                int n = (int) Math.min(Math.min(len, buffer.length - pos), remaining);
+                System.arraycopy(buffer, pos, b, off, n);
+                pos += n;
+                remaining -= n;
+                return n;
+            }
+
+            /** Ensures the buffer has unread data; false at end-of-object or once the cap is hit. */
+            private boolean fill() throws IOException {
+                if (remaining <= 0) {
+                    return false;
+                }
+                if (pos < buffer.length) {
+                    return true;
+                }
+                try {
+                    buffer = LargeObject.this.read(chunk);
+                } catch (SQLException e) {
+                    throw new IOException(e);
+                }
+                pos = 0;
+                return buffer.length > 0;
+            }
+        };
+    }
+
+    /** An {@link OutputStream} writing to the object at its current position; buffered, flushed on close. */
+    public OutputStream getOutputStream() throws SQLException {
+        return new OutputStream() {
+            private final byte[] buffer = new byte[DEFAULT_STREAM_BUFFER];
+            private int count;
+
+            @Override
+            public void write(int b) throws IOException {
+                if (count == buffer.length) {
+                    flush();
+                }
+                buffer[count++] = (byte) b;
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                flush();
+                try {
+                    LargeObject.this.write(b, off, len);
+                } catch (SQLException e) {
+                    throw new IOException(e);
+                }
+            }
+
+            @Override
+            public void flush() throws IOException {
+                if (count > 0) {
+                    try {
+                        LargeObject.this.write(buffer, 0, count);
+                    } catch (SQLException e) {
+                        throw new IOException(e);
+                    }
+                    count = 0;
+                }
+            }
+
+            @Override
+            public void close() throws IOException {
+                flush();
+            }
+        };
     }
 
     @Override

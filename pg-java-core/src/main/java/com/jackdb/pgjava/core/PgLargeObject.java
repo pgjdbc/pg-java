@@ -64,6 +64,20 @@ public final class PgLargeObject implements AutoCloseable {
                 connection.fastpathCall(LargeObjects.LO_TELL64, new byte[][] {LargeObjects.int4(fd)}));
     }
 
+    /** Truncates (or zero-extends) the object to {@code length} bytes. */
+    public void truncate(int length) {
+        requireOpen();
+        connection.fastpathCall(
+                LargeObjects.LO_TRUNCATE, new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(length)});
+    }
+
+    /** Truncates (or zero-extends) the object to {@code length} bytes via {@code lo_truncate64}. */
+    public void truncate64(long length) {
+        requireOpen();
+        connection.fastpathCall(
+                LargeObjects.LO_TRUNCATE64, new byte[][] {LargeObjects.int4(fd), LargeObjects.int8(length)});
+    }
+
     private void requireOpen() {
         if (closed) {
             throw new PgException("large object is closed");

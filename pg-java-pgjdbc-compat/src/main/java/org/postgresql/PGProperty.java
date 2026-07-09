@@ -99,6 +99,14 @@ public enum PGProperty {
     LOGGER_FILE("loggerFile", null, "pgjdbc log file (pg-java logs via SLF4J)."),
 
     AUTHENTICATION_PLUGIN_CLASS_NAME("authenticationPluginClassName", null, "Custom authentication plugin class."),
+    REQUIRE_AUTH(
+            "requireAuth",
+            null,
+            "Comma-separated list of acceptable authentication methods ('!' prefix rejects a method)."),
+    CLASS_LOADER_STRATEGY(
+            "classLoaderStrategy",
+            "driver-first",
+            "Classloader search order when loading a class named by a connection property."),
     GSS_ENC_MODE("gssEncMode", "allow", "GSSAPI transport encryption mode (out of scope)."),
     GSS_LIB("gsslib", "auto", "GSSAPI library selection (out of scope)."),
     GSS_RESPONSE_TIMEOUT("gssResponseTimeout", "5000", "GSS response timeout (out of scope)."),

@@ -70,13 +70,29 @@ public interface PGConnection {
     /** Register a custom {@link PGobject} codec (not yet supported). */
     void addDataType(String type, Class<? extends PGobject> klass);
 
+    /**
+     * Sets the connection-level prepare threshold new statements inherit. The pg-java driver's
+     * actual server-side preparation is governed by the connection's prepared-statement cache (the
+     * {@code prepareThreshold} connection property); this setter adjusts what new
+     * {@link PGStatement} wrappers report, matching pgjdbc's source contract.
+     */
     void setPrepareThreshold(int threshold);
 
     int getPrepareThreshold();
 
+    /** Sets the fetch size applied to statements subsequently created by this connection. */
     void setDefaultFetchSize(int fetchSize) throws SQLException;
 
     int getDefaultFetchSize();
+
+    /** The query mode requested via the {@code preferQueryMode} connection property. */
+    org.postgresql.jdbc.PreferQueryMode getPreferQueryMode();
+
+    /** Adaptive fetch sizing is not implemented by the pg-java driver; always throws. */
+    void setAdaptiveFetch(boolean adaptiveFetch);
+
+    /** Adaptive fetch sizing is not implemented by the pg-java driver; always {@code false}. */
+    boolean getAdaptiveFetch();
 
     String escapeIdentifier(String identifier) throws SQLException;
 
