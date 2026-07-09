@@ -134,15 +134,24 @@ public class PgStatement implements Statement {
         if (stream.metadata().columnCount() > 0) {
             // Scroll-insensitive and updatable result sets buffer the whole result: the cursor must
             // move freely (scroll) and edits apply against an in-memory copy (update).
-            if (resultSetType != ResultSet.TYPE_FORWARD_ONLY || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE) {
+            //
+            // The default forward-only case (fetchSize 0) buffers too: draining returns the
+            // connection to idle immediately, so result sets from different statements on one
+            // connection can be read interleaved -- the model the JDBC spec prescribes (see
+            // java.sql.Statement) and what applications written against pgjdbc rely on, since
+            // pgjdbc reads the whole result up front unless a nonzero fetch size opts into
+            // portal streaming. setFetchSize(N) keeps the streaming path (and its
+            // one-active-stream-per-connection constraint) as the documented opt-in.
+            boolean materialize = resultSetType != ResultSet.TYPE_FORWARD_ONLY
+                    || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
+                    || fetchSize == 0;
+            if (materialize) {
                 currentResultSet = new PgResultSet(
-                        this, MaterializedResultStream.drain(stream), resultSetType, resultSetConcurrency);
+                        this, MaterializedResultStream.drain(stream, maxRows), resultSetType, resultSetConcurrency);
             } else {
                 currentResultSet = new PgResultSet(this, stream);
                 currentResultSet.setMaxRows(maxRows);
-                if (fetchSize > 0) {
-                    currentResultSet.setFetchSize(fetchSize);
-                }
+                currentResultSet.setFetchSize(fetchSize);
             }
             currentResultSet.setMaxFieldSize(maxFieldSize);
             updateCount = -1;

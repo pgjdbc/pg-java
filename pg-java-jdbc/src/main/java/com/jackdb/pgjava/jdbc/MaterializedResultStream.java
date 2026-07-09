@@ -51,10 +51,20 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
 
     /** Drains a live stream into an in-memory, scrollable stream (for scroll-insensitive result sets). */
     static MaterializedResultStream drain(com.jackdb.pgjava.core.PgResultStream live) {
+        return drain(live, 0);
+    }
+
+    /**
+     * Drains a live stream into an in-memory stream, retaining at most {@code maxRows} rows
+     * ({@code 0} = all). Draining closes the live stream either way, which returns the connection
+     * to idle -- this is what lets the default (fetch-size 0) result sets coexist across
+     * statements on one connection, the interleaving model the JDBC spec prescribes.
+     */
+    static MaterializedResultStream drain(com.jackdb.pgjava.core.PgResultStream live, int maxRows) {
         RowMetadata metadata = live.metadata();
         int columns = metadata.columnCount();
         List<Object[]> rows = new java.util.ArrayList<>();
-        while (live.next()) {
+        while ((maxRows <= 0 || rows.size() < maxRows) && live.next()) {
             Row source = live.currentRow();
             Object[] values = new Object[columns];
             for (int c = 0; c < columns; c++) {
