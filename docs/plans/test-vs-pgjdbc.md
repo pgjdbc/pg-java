@@ -399,12 +399,21 @@ Follow-up candidate with real client value: `PGResultSetMetaData` (rescues
 ResultSetMetaDataTest; needs a metadata proxy ring plus base-table wiring).
 
 Throughout the round the failed bucket stayed at ZERO -- every newly-runnable
-file passes against the driver. The refreshed REL42.7.13/PG16 baseline: 248
-files, 134 run (7 of them overlay-patched), 114 excluded; 6954 testcases ->
-6902 passed, 0 failed, 52 skipped (up from 3865 -> 3821/0/44). The "triage
-failures" policy went unused: the compat surface added was implemented, not
-stubbed. The remaining 114 exclusions are dominated by genuinely-internal unit
-tests (core/v3 parsers, the ArraysTest family over the internal array encoder,
+file passes against the driver. The "triage failures" policy went unused: the
+compat surface added was implemented, not stubbed.
+
+A follow-up fruit-picking round added, in order of cost per file: the legacy
+`org.postgresql.jdbc2.optional` aliases (SimpleDataSource, ConnectionPool --
+still shipped by pgjdbc and referenced by old JNDI configs; +3 files), overlay
+entries for IsValidTest, jdbc4 ArrayTest, and DriverTest (+3 files, losing
+almost no methods), and real `socketFactory`/`socketFactoryArg` support in
+core (per-connection javax.net.SocketFactory for the main and cancel sockets,
+pgjdbc semantics; +5 files including pgjdbc's own SocketFactoryTestSuite
+validating the feature). The refreshed REL42.7.13/PG16 baseline: 248 files,
+145 run (10 overlay-patched), 103 excluded; 7089 testcases -> 7029 passed,
+0 failed, 60 skipped (up from 3865 -> 3821/0/44 at the start of the effort).
+The remaining 103 exclusions are dominated by genuinely-internal unit tests
+(core/v3 parsers, the ArraysTest family over the internal array encoder,
 internal util classes) plus the non-goal features above.
 
 ## Tasks
