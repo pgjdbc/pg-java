@@ -46,6 +46,8 @@ public final class PgConnectionConfig {
     private final Duration socketTimeout;
     private final Duration queryTimeout;
     private final Duration cancelTimeout;
+    private final String socketFactory;
+    private final String socketFactoryArg;
     private final SizeLimits sizeLimits;
     private final boolean forceSessionDefaults;
     private final List<Codec<?>> codecs;
@@ -77,6 +79,8 @@ public final class PgConnectionConfig {
         this.socketTimeout = builder.socketTimeout;
         this.queryTimeout = builder.queryTimeout;
         this.cancelTimeout = builder.cancelTimeout;
+        this.socketFactory = builder.socketFactory;
+        this.socketFactoryArg = builder.socketFactoryArg;
         this.sizeLimits = builder.sizeLimits;
         this.forceSessionDefaults = builder.forceSessionDefaults;
         this.codecs = List.copyOf(builder.codecs);
@@ -207,6 +211,20 @@ public final class PgConnectionConfig {
         return cancelTimeout;
     }
 
+    /**
+     * Class name of a {@link javax.net.SocketFactory} used to create the plain TCP socket (unix
+     * sockets, proxies, test fault injection), or {@code null} for a plain {@code new Socket()}.
+     * Instantiated per connection attempt with {@link #socketFactoryArg()} when that is set.
+     */
+    public String socketFactory() {
+        return socketFactory;
+    }
+
+    /** The String constructor argument for {@link #socketFactory()}, or {@code null} for no-arg. */
+    public String socketFactoryArg() {
+        return socketFactoryArg;
+    }
+
     public SizeLimits sizeLimits() {
         return sizeLimits;
     }
@@ -262,6 +280,8 @@ public final class PgConnectionConfig {
         private Duration socketTimeout;
         private Duration queryTimeout;
         private Duration cancelTimeout;
+        private String socketFactory;
+        private String socketFactoryArg;
         private SizeLimits sizeLimits = SizeLimits.defaults();
         private boolean forceSessionDefaults = true;
         private final List<Codec<?>> codecs = new ArrayList<>();
@@ -436,6 +456,18 @@ public final class PgConnectionConfig {
 
         public Builder cancelTimeout(Duration cancelTimeout) {
             this.cancelTimeout = cancelTimeout;
+            return this;
+        }
+
+        /** Class name of a {@link javax.net.SocketFactory} used to create the plain TCP socket. */
+        public Builder socketFactory(String socketFactory) {
+            this.socketFactory = socketFactory;
+            return this;
+        }
+
+        /** The String constructor argument for {@link #socketFactory(String)}. */
+        public Builder socketFactoryArg(String socketFactoryArg) {
+            this.socketFactoryArg = socketFactoryArg;
             return this;
         }
 

@@ -183,8 +183,8 @@ public final class PgConnections {
             boolean useSsl,
             boolean hasMoreAttempts,
             LoginDeadline deadline) {
-        SocketTransport plain =
-                SocketTransport.connect(host, config.connectTimeout(), config.socketTimeout(), true, true);
+        SocketTransport plain = SocketTransport.connect(
+                host, config.connectTimeout(), config.socketTimeout(), true, true, SocketFactories.create(config));
         // Track the plain socket: TLS layers an SSLSocket over this same socket and the startup
         // exchange runs through it, so closing it aborts every later phase of the handshake.
         if (deadline != null) {

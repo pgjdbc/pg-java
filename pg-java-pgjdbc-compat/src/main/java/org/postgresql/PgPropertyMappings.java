@@ -188,6 +188,12 @@ final class PgPropertyMappings {
                 null,
                 "Requested protocol version (pgjdbc: 3).");
 
+        // pgjdbc's socketFactory/socketFactoryArg semantics (class name, optional String ctor
+        // argument, used for the main and cancel sockets) are implemented by core under the same
+        // names, so the values pass through unchanged.
+        mapped("socketFactory", "socketFactory", null, "Class name of a javax.net.SocketFactory.");
+        mapped("socketFactoryArg", "socketFactoryArg", null, "Argument for the SocketFactory constructor.");
+
         // -- Multi-host --
         mapped("targetServerType", "targetServerType", "any", "Server selection: any, primary, secondary, ...");
         mapped("loadBalanceHosts", "loadBalanceHosts", "false", "Randomize the host connection order.");

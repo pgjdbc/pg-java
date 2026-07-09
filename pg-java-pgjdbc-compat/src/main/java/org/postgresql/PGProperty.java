@@ -43,6 +43,8 @@ public enum PGProperty {
     CANCEL_SIGNAL_TIMEOUT("cancelSignalTimeout", "10", "Query-cancel signal timeout, in seconds."),
     TCP_KEEP_ALIVE("tcpKeepAlive", "false", "Enable TCP keepalive."),
     TCP_NO_DELAY("tcpNoDelay", "true", "Disable Nagle's algorithm."),
+    SOCKET_FACTORY("socketFactory", null, "Class name of a javax.net.SocketFactory for socket creation."),
+    SOCKET_FACTORY_ARG("socketFactoryArg", null, "Argument forwarded to the SocketFactory constructor."),
     SEND_BUFFER_SIZE("sendBufferSize", "-1", "Socket send buffer size."),
     RECEIVE_BUFFER_SIZE("receiveBufferSize", "-1", "Socket receive buffer size."),
     LOCAL_SOCKET_ADDRESS("localSocketAddress", null, "Local address to bind the client socket to."),

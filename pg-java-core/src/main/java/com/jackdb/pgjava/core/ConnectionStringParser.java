@@ -309,6 +309,14 @@ public final class ConnectionStringParser {
         if (cancelSignalTimeout != null) {
             builder.cancelTimeout(parseSecondsTimeout("cancelSignalTimeout", cancelSignalTimeout));
         }
+        String socketFactory = params.get("socketFactory");
+        if (socketFactory != null) {
+            builder.socketFactory(socketFactory);
+        }
+        String socketFactoryArg = params.get("socketFactoryArg");
+        if (socketFactoryArg != null) {
+            builder.socketFactoryArg(socketFactoryArg);
+        }
         String options = firstNonNull(params.get("options"), env.get("PGOPTIONS"));
         if (options != null) {
             builder.options(options);
@@ -359,6 +367,8 @@ public final class ConnectionStringParser {
             "loginTimeout",
             "socketTimeout",
             "cancelSignalTimeout",
+            "socketFactory",
+            "socketFactoryArg",
             "options");
 
     /** Builds the TLS trust material from {@code ssl*} keys and {@code PGSSL*} env vars. */

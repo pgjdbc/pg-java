@@ -1,0 +1,42 @@
+package com.jackdb.pgjava.core;
+
+import java.lang.reflect.InvocationTargetException;
+import javax.net.SocketFactory;
+
+/**
+ * Instantiates the user-supplied {@link SocketFactory} named by the {@code socketFactory}
+ * connection parameter (libpq has no analogue; the semantics match pgjdbc: the class is loaded by
+ * name and constructed with the {@code socketFactoryArg} String when one is set, else no-arg).
+ * Used for unix-socket libraries, proxies, and test fault injection.
+ */
+final class SocketFactories {
+
+    private SocketFactories() {}
+
+    /** Returns the configured factory, or {@code null} when the config names none. */
+    static SocketFactory create(PgConnectionConfig config) {
+        String className = config.socketFactory();
+        if (className == null || className.isEmpty()) {
+            return null;
+        }
+        try {
+            Class<?> klass = Class.forName(className);
+            if (!SocketFactory.class.isAssignableFrom(klass)) {
+                throw new PgConfigurationException(
+                        "socketFactory class " + className + " does not extend javax.net.SocketFactory");
+            }
+            String arg = config.socketFactoryArg();
+            Object factory = arg != null
+                    ? klass.getDeclaredConstructor(String.class).newInstance(arg)
+                    : klass.getDeclaredConstructor().newInstance();
+            return (SocketFactory) factory;
+        } catch (PgException e) {
+            throw e;
+        } catch (InvocationTargetException e) {
+            throw new PgConfigurationException(
+                    "socketFactory " + className + " constructor threw: " + e.getCause(), e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new PgConfigurationException("failed to instantiate socketFactory " + className + ": " + e, e);
+        }
+    }
+}

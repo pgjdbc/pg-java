@@ -49,15 +49,37 @@ public final class SocketTransport implements Transport {
             Duration socketTimeout,
             boolean tcpNoDelay,
             boolean keepAlive) {
-        Socket socket = new Socket();
+        return connect(hostAndPort, connectTimeout, socketTimeout, tcpNoDelay, keepAlive, null);
+    }
+
+    /**
+     * Connects to {@code hostAndPort}, creating the socket through {@code socketFactory} when one
+     * is supplied ({@code null} means a plain {@link Socket}). A factory may hand back an
+     * already-connected socket (pgjdbc semantics), in which case the connect step is skipped.
+     */
+    public static SocketTransport connect(
+            HostAndPort hostAndPort,
+            Duration connectTimeout,
+            Duration socketTimeout,
+            boolean tcpNoDelay,
+            boolean keepAlive,
+            javax.net.SocketFactory socketFactory) {
+        Socket socket;
+        try {
+            socket = socketFactory != null ? socketFactory.createSocket() : new Socket();
+        } catch (IOException e) {
+            throw new PgConnectionException("socket factory failed to create a socket", e);
+        }
         try {
             socket.setTcpNoDelay(tcpNoDelay);
             socket.setKeepAlive(keepAlive);
             if (socketTimeout != null && !socketTimeout.isZero()) {
                 socket.setSoTimeout(toMillis(socketTimeout));
             }
-            int connectMillis = connectTimeout == null ? 0 : toMillis(connectTimeout);
-            socket.connect(new InetSocketAddress(hostAndPort.host(), hostAndPort.port()), connectMillis);
+            if (!socket.isConnected()) {
+                int connectMillis = connectTimeout == null ? 0 : toMillis(connectTimeout);
+                socket.connect(new InetSocketAddress(hostAndPort.host(), hostAndPort.port()), connectMillis);
+            }
             return new SocketTransport(socket);
         } catch (SocketTimeoutException e) {
             closeQuietly(socket);

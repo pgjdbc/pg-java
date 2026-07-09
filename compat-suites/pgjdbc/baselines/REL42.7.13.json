@@ -49,13 +49,10 @@
     "org/postgresql/test/hostchooser/MultiHostsConnectionTest.java",
     "org/postgresql/test/jdbc2/ArrayTest.java",
     "org/postgresql/test/jdbc2/AutoRollbackTest.java",
-    "org/postgresql/test/jdbc2/BatchDeadlockTest.java",
-    "org/postgresql/test/jdbc2/CleanupSavepointsWithFastpathTest.java",
     "org/postgresql/test/jdbc2/ClientEncodingTest.java",
     "org/postgresql/test/jdbc2/ColumnSanitiserDisabledTest.java",
     "org/postgresql/test/jdbc2/ColumnSanitiserEnabledTest.java",
     "org/postgresql/test/jdbc2/ConnectExecutorTest.java",
-    "org/postgresql/test/jdbc2/ConnectionSetupFailureTest.java",
     "org/postgresql/test/jdbc2/CursorFetchSqlTransactionTest.java",
     "org/postgresql/test/jdbc2/CustomTypeWithBinaryTransferTest.java",
     "org/postgresql/test/jdbc2/DatabaseEncodingTest.java",
@@ -71,7 +68,6 @@
     "org/postgresql/test/jdbc2/SharedTimerRefCountTest.java",
     "org/postgresql/test/jdbc2/TestACL.java",
     "org/postgresql/test/jdbc2/TimezoneCachingTest.java",
-    "org/postgresql/test/jdbc2/TransactionRoundtripTest.java",
     "org/postgresql/test/jdbc2/TransactionStateTest.java",
     "org/postgresql/test/jdbc2/optional/CaseOptimiserDataSourceTest.java",
     "org/postgresql/test/jdbc2/optional/PoolingDataSourceTest.java",
@@ -84,7 +80,6 @@
     "org/postgresql/test/jdbc42/DatabaseMetaDataTest.java",
     "org/postgresql/test/jdbc42/TimestampUtilsTest.java",
     "org/postgresql/test/osgi/PGDataSourceFactoryTest.java",
-    "org/postgresql/test/socketfactory/SocketFactoryTestSuite.java",
     "org/postgresql/test/ssl/CommonNameVerifierTest.java",
     "org/postgresql/test/ssl/LibPQFactoryHostNameTest.java",
     "org/postgresql/test/ssl/PEMKeyManagerTest.java",
@@ -125,9 +120,9 @@
     "org/postgresql/test/xa/XADataSourceTest.java": 5
   },
   "testcase_counts": {
-    "total": 7056,
-    "passed": 7004,
+    "total": 7089,
+    "passed": 7029,
     "failed": 0,
-    "skipped": 52
+    "skipped": 60
   }
 }

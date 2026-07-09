@@ -47,7 +47,10 @@ final class Cancellation {
         }
         // Use the cancel timeout for both connect and read; fall back to the connect timeout.
         java.time.Duration timeout = config.cancelTimeout() != null ? config.cancelTimeout() : config.connectTimeout();
-        SocketTransport plain = SocketTransport.connect(host, timeout, timeout, true, false);
+        // The cancel side connection goes through the same socket factory as the main one, so a
+        // proxied/unix-socket setup can still cancel queries (pgjdbc behaves the same way).
+        SocketTransport plain =
+                SocketTransport.connect(host, timeout, timeout, true, false, SocketFactories.create(config));
         if (!useTls) {
             return plain;
         }
