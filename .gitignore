@@ -13,6 +13,10 @@ __pycache__/
 .classpath
 .project
 
+# Python (compat-suite harness scripts)
+__pycache__/
+*.pyc
+
 # OS
 .DS_Store
 
