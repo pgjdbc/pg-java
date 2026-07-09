@@ -230,10 +230,40 @@ public final class PgConnection implements Connection {
 
     // -- Transactions. --
 
+    /**
+     * The streaming (nonzero fetch size) result set currently open on this connection, if any.
+     * Core allows one active stream and refuses other work while it is open, so a transaction
+     * boundary must close it first -- the JDBC model, where ending a transaction closes open
+     * cursors. Without this, a teardown-style {@code setAutoCommit(true)} with an open cursor
+     * throws "connection is busy" and the caller typically leaks the connection with its
+     * transaction (and server-side locks) still alive; pgjdbc's AdaptiveFetchSizeTest deadlocked
+     * an entire suite run through exactly that chain.
+     */
+    private PgResultSet activeStreamingResult;
+
+    /** Records the streaming result set a statement just opened (at most one exists at a time). */
+    void trackStreamingResult(PgResultSet resultSet) {
+        this.activeStreamingResult = resultSet;
+    }
+
+    /** Closes the active streaming result, if any, so a transaction-boundary call can proceed. */
+    private void releaseActiveStreamingResult() throws SQLException {
+        PgResultSet active = activeStreamingResult;
+        activeStreamingResult = null;
+        if (active != null) {
+            active.close();
+        }
+    }
+
     @Override
     public void setAutoCommit(boolean autoCommit) throws SQLException {
         checkOpen();
         try {
+            if (autoCommit != core.isAutoCommit()) {
+                // The mode change ends any open transaction (JDBC: the transaction is committed),
+                // which closes open cursors -- release the stream so the boundary can proceed.
+                releaseActiveStreamingResult();
+            }
             core.setAutoCommit(autoCommit);
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
@@ -252,6 +282,8 @@ public final class PgConnection implements Connection {
         if (core.isAutoCommit()) {
             throw new SQLException("commit() is not allowed in auto-commit mode");
         }
+        // Ending the transaction closes open cursors (JDBC CLOSE_CURSORS_AT_COMMIT semantics).
+        releaseActiveStreamingResult();
         try {
             core.commit();
         } catch (RuntimeException e) {
@@ -265,6 +297,8 @@ public final class PgConnection implements Connection {
         if (core.isAutoCommit()) {
             throw new SQLException("rollback() is not allowed in auto-commit mode");
         }
+        // Ending the transaction closes open cursors, same as commit().
+        releaseActiveStreamingResult();
         try {
             core.rollback();
         } catch (RuntimeException e) {

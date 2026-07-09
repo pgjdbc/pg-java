@@ -69,6 +69,40 @@ class InterleavedResultSetsIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void transactionBoundariesCloseAnOpenStreamingResult() throws SQLException {
+        // JDBC cursor rules: ending the transaction closes open cursors. A teardown-style
+        // setAutoCommit(true) or commit()/rollback() with a streaming result still open must
+        // close the stream and proceed -- not throw "connection is busy" (which leaks the
+        // connection and its server-side locks when callers abort on the exception).
+        try (Connection con = connect()) {
+            con.setAutoCommit(false);
+            Statement statement = con.createStatement();
+            statement.setFetchSize(2);
+            ResultSet rows = statement.executeQuery("select n from generate_series(1, 50) n order by n");
+            assertTrue(rows.next());
+
+            con.setAutoCommit(true); // must succeed and close the stream
+            assertTrue(rows.isClosed(), "the autocommit change must close the open cursor");
+
+            // The connection is fully usable afterward.
+            try (Statement after = con.createStatement();
+                    ResultSet ok = after.executeQuery("select 1")) {
+                assertTrue(ok.next());
+            }
+
+            // Same for commit() and rollback().
+            con.setAutoCommit(false);
+            Statement second = con.createStatement();
+            second.setFetchSize(2);
+            ResultSet more = second.executeQuery("select n from generate_series(1, 50) n order by n");
+            assertTrue(more.next());
+            con.rollback();
+            assertTrue(more.isClosed(), "rollback must close the open cursor");
+            con.setAutoCommit(true);
+        }
+    }
+
+    @Test
     void maxRowsCapsTheMaterializedResult() throws SQLException {
         try (Connection con = connect();
                 Statement statement = con.createStatement()) {

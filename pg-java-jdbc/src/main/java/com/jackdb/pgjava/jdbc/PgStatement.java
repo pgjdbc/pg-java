@@ -152,6 +152,9 @@ public class PgStatement implements Statement {
                 currentResultSet = new PgResultSet(this, stream);
                 currentResultSet.setMaxRows(maxRows);
                 currentResultSet.setFetchSize(fetchSize);
+                // A live stream keeps the connection busy; the connection closes it at a
+                // transaction boundary (commit/rollback/autocommit change), per JDBC cursor rules.
+                connection.trackStreamingResult(currentResultSet);
             }
             currentResultSet.setMaxFieldSize(maxFieldSize);
             updateCount = -1;
