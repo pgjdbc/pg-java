@@ -398,10 +398,6 @@ legacy `org.postgresql.jdbc2.optional` package, `PGPoolingDataSource`
 Follow-up candidate with real client value: `PGResultSetMetaData` (rescues
 ResultSetMetaDataTest; needs a metadata proxy ring plus base-table wiring).
 
-Throughout the round the failed bucket stayed at ZERO -- every newly-runnable
-file passes against the driver. The "triage failures" policy went unused: the
-compat surface added was implemented, not stubbed.
-
 A follow-up fruit-picking round added, in order of cost per file: the legacy
 `org.postgresql.jdbc2.optional` aliases (SimpleDataSource, ConnectionPool --
 still shipped by pgjdbc and referenced by old JNDI configs; +3 files), overlay
@@ -409,12 +405,36 @@ entries for IsValidTest, jdbc4 ArrayTest, and DriverTest (+3 files, losing
 almost no methods), and real `socketFactory`/`socketFactoryArg` support in
 core (per-connection javax.net.SocketFactory for the main and cancel sockets,
 pgjdbc semantics; +5 files including pgjdbc's own SocketFactoryTestSuite
-validating the feature). The refreshed REL42.7.13/PG16 baseline: 248 files,
-145 run (10 overlay-patched), 103 excluded; 7089 testcases -> 7029 passed,
-0 failed, 60 skipped (up from 3865 -> 3821/0/44 at the start of the effort).
-The remaining 103 exclusions are dominated by genuinely-internal unit tests
+validating the feature). Compile-side state: 248 files, 145 run (10
+overlay-patched), 103 excluded, dominated by genuinely-internal unit tests
 (core/v3 parsers, the ArraysTest family over the internal array encoder,
 internal util classes) plus the non-goal features above.
+
+### The identity-guard correction (2026-07-09): the runtime numbers were vacuous
+
+A harness-owned driver-identity guard (static classpath scan + in-JVM
+assertions, run as part of every suite execution) caught, on its very first
+firing, that the test JVM had been running REAL pgjdbc's main classes all
+along: pgjdbc's jvm-test-suite plugin captures the Test task classpath by
+object reference at configuration time, so the init script's source-set
+rewiring never reached the task. Every "0 failed" runtime figure above
+measured pgjdbc against itself; all compile-side data (classification, floor,
+exclusions, runnable-file counts) was genuinely against the compat surface and
+stands.
+
+With the task classpath actually swapped, the first honest full run produced
+the real baseline: 7093 testcases -> 4195 passed, 2844 failed, 54 skipped (see
+compat-suites/pgjdbc/KNOWN-FAILURES.md for the ranked clusters; RefCursorFetch
+alone is 1536). Getting that run to complete at all flushed out and fixed
+three hang-class driver bugs, each now regression-tested: the one-shot login
+deadline orphaning the sslmode=prefer retry, isValid(0) clearing the standing
+network timeout, and transaction boundaries refusing (rather than closing) an
+open streaming cursor -- the last of which leaked connections and server-side
+locks that deadlocked entire runs. It also drove two spec-level JDBC-layer
+changes: default (fetch-size 0) result sets are materialized at execute time
+so result sets interleave across statements per the JDBC contract, and
+pgjdbc's negative-prepareThreshold sentinel is translated in the compat layer
+while core stays strict.
 
 ## Tasks
 
