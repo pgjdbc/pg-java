@@ -38,22 +38,25 @@ val jdbcPass: String? = System.getProperty("compat.jdbcPass")
 if (!compatRepo.isDirectory)
     throw GradleException("harness.init: compat local Maven repo not found: $compatRepo")
 
-// Add our local Maven repo to the SETTINGS dependency resolution, alongside the
-// build's own repositories (Hibernate declares mavenCentral there). It must go here
-// and NOT at the project level: Hibernate leaves repositoriesMode at its default
-// (PREFER_PROJECT), under which a single project-level repository makes Gradle
-// ignore ALL settings repositories for that project -- which drops mavenCentral and
-// breaks unrelated resolution (jaxb/xjc). Registering in settings keeps the build's
-// repositories intact and simply makes our shadowed coordinate findable too.
-gradle.settingsEvaluated { settings ->
-    settings.dependencyResolutionManagement.repositories.maven { url = uri(compatRepo) }
-}
-
 gradle.allprojects {
+    // Hibernate declares its repositories only in settings (mavenCentral) and leaves
+    // repositoriesMode at the default PREFER_PROJECT, under which adding ANY project
+    // repository makes Gradle ignore ALL settings repositories for that project. So
+    // we must re-supply mavenCentral here alongside our shadow repo -- otherwise the
+    // build's own dependencies (jaxb/xjc, etc.) stop resolving. (Adding these in the
+    // settings dependencyResolutionManagement instead would avoid re-declaring
+    // Central, but Gradle.settingsEvaluated is Closure-vs-Action ambiguous from a
+    // Kotlin init script; the project-level form compiles cleanly.)
+    //
+    // This covers the default -Pdb=pgsql run, which uses only mavenCentral. A build
+    // that needs another repo (a mavenMirror, the JPA_PREVIEW jakarta repos) would
+    // need it added here too.
+    repositories.mavenCentral()
+    repositories.maven { url = uri(compatRepo) }
+
     // Force every org.postgresql:postgresql request -- whatever version the build
     // asks for -- onto the compat jar we published. Substituting the same module
-    // at a different version is exactly what dependencySubstitution is for. This is
-    // a resolution rule, not a repository, so it does not trip PREFER_PROJECT.
+    // at a different version is exactly what dependencySubstitution is for.
     configurations.all {
         resolutionStrategy.dependencySubstitution {
             substitute(module("org.postgresql:postgresql"))
