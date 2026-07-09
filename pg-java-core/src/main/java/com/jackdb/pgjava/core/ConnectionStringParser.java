@@ -266,16 +266,7 @@ public final class ConnectionStringParser {
         }
         String prepareThreshold = params.get("prepareThreshold");
         if (prepareThreshold != null) {
-            // pgjdbc gives a negative threshold a meaning: server-prepare from the FIRST
-            // execution (it also forces binary transfers, which does not apply here -- codecs
-            // already pick binary per type). Map any negative to 1, as pgjdbc does internally.
-            int parsed;
-            try {
-                parsed = Integer.parseInt(prepareThreshold.trim());
-            } catch (NumberFormatException e) {
-                throw new PgConfigurationException("invalid prepareThreshold: " + prepareThreshold, e);
-            }
-            builder.prepareThreshold(parsed < 0 ? 1 : parsed);
+            builder.prepareThreshold(parseNonNegativeInt("prepareThreshold", prepareThreshold));
         }
         String cacheQueries = params.get("preparedStatementCacheQueries");
         if (cacheQueries != null) {

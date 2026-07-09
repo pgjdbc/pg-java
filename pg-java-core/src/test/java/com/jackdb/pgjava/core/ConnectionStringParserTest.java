@@ -15,12 +15,12 @@ class ConnectionStringParserTest {
     }
 
     @Test
-    void negativePrepareThresholdMeansPrepareFromFirstExecution() {
-        // pgjdbc semantics: prepareThreshold=-1 (any negative) server-prepares from the first
-        // execution and is treated as 1 (BaseTest4's binaryMode=FORCE relies on this).
-        assertEquals(1, parse("postgresql://h/db?user=app&prepareThreshold=-1").prepareThreshold());
+    void prepareThresholdIsStrictlyNonNegative() {
+        // Core stays sane: a threshold is a count. pgjdbc's "-1 means force-binary/prepare-first"
+        // sentinel is a dialect quirk translated by the pgjdbc-compat layer, never by core.
         assertEquals(0, parse("postgresql://h/db?user=app&prepareThreshold=0").prepareThreshold());
         assertEquals(7, parse("postgresql://h/db?user=app&prepareThreshold=7").prepareThreshold());
+        assertThrows(PgConfigurationException.class, () -> parse("postgresql://h/db?user=app&prepareThreshold=-1"));
     }
 
     @Test

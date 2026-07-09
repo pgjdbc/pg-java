@@ -112,6 +112,18 @@ final class PgPropertyMappings {
         return "conservative".equalsIgnoreCase(v.trim()) ? "always" : v;
     }
 
+    private static String mapPrepareThreshold(String v) {
+        // pgjdbc's sentinel: a negative threshold (documented as -1) means force binary transfers
+        // and server-prepare from the FIRST execution; pgjdbc itself stores and reads it back as
+        // 1. Core is strict (a threshold is a count), so the dialect quirk is translated here;
+        // the force-binary aspect has no analogue (codecs already pick binary per type).
+        try {
+            return Integer.parseInt(v.trim()) < 0 ? "1" : v;
+        } catch (NumberFormatException e) {
+            return v; // let core report the malformed value
+        }
+    }
+
     private static String mapProtocolVersion(String v) {
         // pgjdbc uses the bare major "3"; core uses 3.0 / 3.2 / latest.
         return "3".equals(v.trim()) ? "3.0" : v;
@@ -167,7 +179,12 @@ final class PgPropertyMappings {
                 PgPropertyMappings::mapPreferQueryMode,
                 "extended",
                 "Query protocol preference: simple, extended, extendedForPrepared.");
-        mapped("prepareThreshold", "prepareThreshold", "5", "Executions before a statement is server-prepared.");
+        mapped(
+                "prepareThreshold",
+                "prepareThreshold",
+                PgPropertyMappings::mapPrepareThreshold,
+                "5",
+                "Executions before a statement is server-prepared (pgjdbc's -1 sentinel maps to 1).");
         mapped(
                 "preparedStatementCacheQueries",
                 "preparedStatementCacheQueries",
