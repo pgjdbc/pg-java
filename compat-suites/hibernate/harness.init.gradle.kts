@@ -24,7 +24,6 @@
  * path honest.
  */
 
-import org.gradle.api.initialization.Settings
 import org.gradle.api.tasks.testing.Test
 
 fun requiredProp(key: String): String =
@@ -39,22 +38,22 @@ val jdbcPass: String? = System.getProperty("compat.jdbcPass")
 if (!compatRepo.isDirectory)
     throw GradleException("harness.init: compat local Maven repo not found: $compatRepo")
 
-// Add our local Maven repo wherever dependencies resolve. Modern Hibernate builds
-// centralize resolution in settings (dependencyResolutionManagement); older lines
-// resolve per project. Register in both so the shadowed coordinate is findable
-// regardless of the checkout's repositoriesMode.
-gradle.settingsEvaluated {
-    (this as Settings).dependencyResolutionManagement.repositories.maven {
-        url = uri(compatRepo)
-    }
+// Add our local Maven repo to the SETTINGS dependency resolution, alongside the
+// build's own repositories (Hibernate declares mavenCentral there). It must go here
+// and NOT at the project level: Hibernate leaves repositoriesMode at its default
+// (PREFER_PROJECT), under which a single project-level repository makes Gradle
+// ignore ALL settings repositories for that project -- which drops mavenCentral and
+// breaks unrelated resolution (jaxb/xjc). Registering in settings keeps the build's
+// repositories intact and simply makes our shadowed coordinate findable too.
+gradle.settingsEvaluated { settings ->
+    settings.dependencyResolutionManagement.repositories.maven { url = uri(compatRepo) }
 }
 
 gradle.allprojects {
-    repositories.maven { url = uri(compatRepo) }
-
     // Force every org.postgresql:postgresql request -- whatever version the build
     // asks for -- onto the compat jar we published. Substituting the same module
-    // at a different version is exactly what dependencySubstitution is for.
+    // at a different version is exactly what dependencySubstitution is for. This is
+    // a resolution rule, not a repository, so it does not trip PREFER_PROJECT.
     configurations.all {
         resolutionStrategy.dependencySubstitution {
             substitute(module("org.postgresql:postgresql"))
