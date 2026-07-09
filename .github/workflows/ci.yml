@@ -3,7 +3,7 @@
 # Two stages:
 #   - unit: the full reactor build with unit tests and the enforced build gates
 #     (Spotless formatting, the ASCII source policy, the JaCoCo coverage floor).
-#     Needs no Docker; a plain `mvn verify` never touches Testcontainers.
+#     Needs no Docker; a plain `./mvnw verify` never touches Testcontainers.
 #   - integration: the Testcontainers suite (real PostgreSQL, the TLS-enabled
 #     derived image, and the PgBouncer transaction-pooling ITs, which start their
 #     own pgbouncer container) across the supported server matrix (ADR-0004:
@@ -44,7 +44,7 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Build, unit tests, and gates
-        run: mvn -B -ntp verify
+        run: ./mvnw -B -ntp verify
 
   integration:
     name: integration (postgres:${{ matrix.pg }})
@@ -63,4 +63,4 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Integration tests (Testcontainers)
-        run: mvn -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:${{ matrix.pg }}
+        run: ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:${{ matrix.pg }}
