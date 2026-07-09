@@ -224,6 +224,7 @@ patch_tests() {
     log "step 5b: deriving the patched-test overlay"
     python3 "$HERE/patch-tests.py" \
         --test-root "$TESTROOT" --out "$PATCH_DIR" --json "$PATCHED_JSON" \
+        --harness-tests "$HERE/harness-tests" \
         >"$OVERLAID_FILE" \
         || die "patched-test overlay derivation failed"
 }
@@ -242,6 +243,7 @@ run_gradle_compile() {
         -Dcompat.slimSupport="$SLIM_DIR" \
         -Dcompat.excludes="$EXCLUDE_FILE" \
         -Dcompat.testOverlay="$PATCH_DIR" \
+        -Dcompat.slf4jBinding="$(find_slf4j_api)" \
         :postgresql:compileTestJava --console=plain ) >"$log_file" 2>&1
 }
 
@@ -439,6 +441,7 @@ run_tests() {
             -Dcompat.slimSupport="$SLIM_DIR" \
             -Dcompat.excludes="$EXCLUDE_FILE" \
             -Dcompat.testOverlay="$PATCH_DIR" \
+            -Dcompat.slf4jBinding="$(find_slf4j_api)" \
             :postgresql:test --console=plain --continue ) >"$rlog" 2>&1; then
         log "        all executed tests passed"
     else

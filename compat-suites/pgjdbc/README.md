@@ -85,13 +85,14 @@ The harness is a pipeline; each step writes artifacts under
    and fail loudly if an anchor moved.
 6. **Patch the curated test files** (`patch-tests.py`): a few high-value files
    (StatementTest, PreparedStatementTest, ConnectionTest, CopyTest,
-   TimestampTest, GetObjectTest, XADataSourceTest) reach pgjdbc internals from
-   only a handful of their methods. Each is copied into a work-dir overlay with
-   just those members stripped (imports and whole methods dropped by name,
+   TimestampTest, GetObjectTest, XADataSourceTest, ...) reach pgjdbc internals
+   from only a handful of their methods. Each is copied into a work-dir overlay
+   with just those members stripped (imports and whole methods dropped by name,
    strict anchors, loud failure on upstream drift); the init script compiles the
    overlay copy instead of the original. The report annotates each patched file
    with "ran N of M test methods" so partial coverage is never mistaken for
-   full coverage.
+   full coverage. The overlay also injects the harness-OWNED sources under
+   `harness-tests/` -- see the driver-identity guard below.
 7. **Compile + exclude loop** (`harness.init.gradle.kts` + `parse-compile-errors.py`):
    the init script swaps the uber-jar in for pgjdbc's `:pgjdbc` (Gradle
    `:postgresql`) main output, points `:testkit` at the slimmed support, lays
@@ -114,6 +115,25 @@ The harness is a pipeline; each step writes artifacts under
    excluded files) so the next highest-leverage compat gap is obvious from the
    report alone.
 12. **Gate** (`gate.py`) against a committed baseline; nonzero exit on regression.
+
+## The driver-identity guard
+
+The whole suite is meaningless if it silently runs against a real pgjdbc
+instead of the compat driver (say the classpath swap regressed), so the harness
+proves the driver's identity twice per run:
+
+- **Statically**, in the init script: before the test task starts, every test
+  runtime classpath entry is scanned for `org/postgresql/Driver.class`; exactly
+  one may provide it, and it must be the compat uber-jar, or the build fails.
+- **At run time**, from inside the suite's own JVM:
+  `harness-tests/org/postgresql/test/harness/CompatDriverIdentityTest.java`
+  (injected through the overlay) asserts that `DriverManager` resolves
+  `jdbc:postgresql:` to a Driver whose code source is the uber-jar, that the
+  shaded pg-java core loads from the same jar and a live `TestUtil.openDB()`
+  connection unwraps to it (impossible on real pgjdbc), and that a class every
+  real pgjdbc binary ships (`org.postgresql.core.v3.QueryExecutorImpl`) is
+  absent. It runs -- and must pass -- as part of every suite run, so the
+  baseline itself carries the proof.
 
 ## Reading the report
 

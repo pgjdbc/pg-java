@@ -107,6 +107,37 @@ allprojects {
                     // masked by a stale up-to-date check.
                     tasks.withType(Test::class.java).configureEach {
                         outputs.upToDateWhen { false }
+                        // CRITICAL: rewire the TASK classpath, not just the source set. The
+                        // jvm-test-suite plugin captured sourceSet.runtimeClasspath by object
+                        // reference at configuration time, so replacing the source set property
+                        // above does NOT reach this task -- the identity guard below caught the
+                        // suite silently running against pgjdbc's own main classes.
+                        classpath = files(uberJar) + classpath.withoutPgjdbcMain() +
+                            (slf4jBinding?.let { files(it) } ?: files())
+                        // The harness-owned identity test (overlay) verifies at run time that
+                        // this exact jar is what the JVM loaded org.postgresql.* from.
+                        systemProperty("compat.uberJar", uberJar.absolutePath)
+                        // Static guard: exactly one classpath entry may provide
+                        // org.postgresql.Driver, and it must be the compat uber-jar. A leaked
+                        // pgjdbc main output (or a dropped uber-jar) would otherwise let the
+                        // whole suite pass vacuously against the wrong driver.
+                        doFirst {
+                            val providers = classpath.files.filter { entry ->
+                                when {
+                                    entry.isDirectory -> File(entry, "org/postgresql/Driver.class").isFile
+                                    entry.isFile && entry.extension == "jar" ->
+                                        java.util.zip.ZipFile(entry).use { it.getEntry("org/postgresql/Driver.class") != null }
+                                    else -> false
+                                }
+                            }
+                            if (providers != listOf(uberJar)) {
+                                throw GradleException(
+                                    "harness.init: org.postgresql.Driver providers on the test classpath must be " +
+                                        "exactly the compat uber-jar ($uberJar) but were: $providers"
+                                )
+                            }
+                            logger.lifecycle("harness.init: driver-identity guard OK (org.postgresql.Driver only in $uberJar)")
+                        }
                     }
                 }
             }

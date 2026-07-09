@@ -16,13 +16,21 @@
 # an error rather than a silent mis-patch. After patching, no reference to a
 # blocked type may remain in executable code -- verified by a simple-name scan.
 #
+# The overlay doubles as the injection point for harness-OWNED tests: sources
+# under --harness-tests (e.g. the driver-identity check, which proves inside the
+# suite's own JVM that the compat uber-jar -- not a stray real pgjdbc -- is the
+# driver under test) are copied into the overlay verbatim and compile and run
+# with the rest of the suite.
+#
 # Usage:
 #   patch-tests.py --test-root <checkout test srcDir> --out <overlay srcDir> \
-#                  --json <patched-tests.json>
+#                  --json <patched-tests.json> [--harness-tests <srcDir>]
 #
 # Outputs: the overlay tree, plus a json report
 #   {path: {"dropped_imports": [...], "dropped_methods": [...],
 #           "tests_total": N, "tests_dropped": M}}
+# stdout lists only the overlaid pgjdbc files (run.sh filters them from the
+# exclude list); harness-owned additions are reported on stderr.
 
 import argparse
 import json
@@ -368,11 +376,32 @@ def apply_spec(rel, text, spec):
     return text, dropped
 
 
+def copy_harness_tests(harness_root, out):
+    """Copies harness-owned test sources into the overlay verbatim."""
+    copied = []
+    for dirpath, _dirs, files in os.walk(harness_root):
+        for f in files:
+            if not f.endswith(".java"):
+                continue
+            src = os.path.join(dirpath, f)
+            rel = os.path.relpath(src, harness_root).replace(os.sep, "/")
+            dst = os.path.join(out, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(src, encoding="utf-8") as fh:
+                text = fh.read()
+            with open(dst, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            copied.append(rel)
+    return copied
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Derive the patched-test overlay.")
     ap.add_argument("--test-root", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--json", required=True)
+    ap.add_argument("--harness-tests", default=None,
+                    help="srcDir of harness-owned test sources copied verbatim into the overlay")
     args = ap.parse_args(argv)
 
     report = {}
@@ -399,7 +428,17 @@ def main(argv):
     with open(args.json, "w") as fh:
         json.dump(report, fh, indent=2)
 
+    harness_tests = []
+    if args.harness_tests:
+        if not os.path.isdir(args.harness_tests):
+            fail(f"harness-tests dir not found: {args.harness_tests}")
+        harness_tests = copy_harness_tests(args.harness_tests, args.out)
+        if not harness_tests:
+            fail(f"harness-tests dir has no .java sources: {args.harness_tests}")
+
     print(f"patched-test overlay -> {args.out}", file=sys.stderr)
+    for rel in harness_tests:
+        print(f"    + harness-owned test: {rel}", file=sys.stderr)
     for rel, info in report.items():
         print(
             f"    {rel}: dropped {info['tests_dropped']}/{info['tests_total']} test method(s)"

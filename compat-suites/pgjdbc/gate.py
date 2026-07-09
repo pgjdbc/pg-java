@@ -70,6 +70,13 @@ def main(argv):
     newly_excluded = sorted(cur_excl - base_excl)
     newly_included = sorted(base_excl - cur_excl)
 
+    # A collapsed run must never gate as PASS: if the suite executes far fewer
+    # testcases than the baseline (or none at all -- e.g. the test task failed
+    # before producing results), the empty failed-list is vacuous, not clean.
+    base_total = base.get("testcase_counts", {}).get("total", 0)
+    cur_total = current["testcase_counts"].get("total", 0)
+    collapsed = base_total > 0 and cur_total < 0.9 * base_total
+
     # Patched-coverage shrinkage: a fully-running file that became patched, or a
     # patched file that now drops more test methods, silently loses coverage.
     base_patched = base.get("patched", {})
@@ -90,8 +97,11 @@ def main(argv):
             print(f"    ... and {len(items) - limit} more", file=sys.stderr)
 
     print(f"=== gate: report vs baseline ({args.baseline})", file=sys.stderr)
-    regressed = bool(new_failures) or bool(newly_excluded) or bool(patch_shrunk)
+    regressed = bool(new_failures) or bool(newly_excluded) or bool(patch_shrunk) or collapsed
 
+    if collapsed:
+        print(f"RUN COLLAPSED (regression): {cur_total} testcases vs {base_total} in the baseline",
+              file=sys.stderr)
     if new_failures:
         show("NEW FAILURES (regression)", new_failures)
     if newly_excluded:
