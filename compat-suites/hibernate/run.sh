@@ -263,13 +263,19 @@ run_tests() {
     local rlog="$WORK_DIR/test-run.log"
     # Test failures are the signal we want, not a harness error -- --continue runs
     # every test despite failures so the report can bucket them.
+    #
+    # --no-build-cache: Hibernate's build configures a remote Gradle build cache
+    # (Develocity). An anonymous external run cannot read it -- the cache endpoint
+    # returns an HTML error page, which Gradle rejects with "Not in GZIP format" and
+    # fails every cacheable task (xjc, the ANTLR parser generation, jaxb) before any
+    # test runs. Disabling the cache makes those tasks execute locally instead.
     local override; override="$(endpoint_override_props || true)"
     if ( cd "$CHECKOUT" && ./gradlew --init-script "$INIT_SCRIPT" \
             -Dcompat.repo="$WORK_DIR/m2-shadow" \
             -Dcompat.postgresqlVersion="$SHADOW_VERSION" \
             $override \
             -Pdb=pgsql \
-            "$GRADLE_TASK" --console=plain --continue ) >"$rlog" 2>&1; then
+            "$GRADLE_TASK" --console=plain --continue --no-build-cache ) >"$rlog" 2>&1; then
         log "        all executed tests passed"
     else
         log "        some tests failed or errored (expected; see the report)"
