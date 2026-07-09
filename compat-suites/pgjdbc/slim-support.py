@@ -41,8 +41,16 @@ import sys
 # Self-contained (only JDK + checkerframework imports), carry no client value, and
 # are not shipped by compat. Copied in as test-support source so the support files
 # that use them compile unchanged. Paths are relative to the pgjdbc main srcDir.
+#
+# GT is pgjdbc's i18n message formatter: many test files build their expected
+# error-message strings with GT.tr(...). Providing it lets those files compile;
+# whether the assertion then passes depends on our driver emitting pgjdbc's
+# message text, which is exactly the runtime signal the report should show.
 TRIVIAL_UTILS = [
     "org/postgresql/jdbc/ResourceLock.java",
+    "org/postgresql/util/ClassLoaderStrategy.java",
+    "org/postgresql/util/ClassUtils.java",
+    "org/postgresql/util/GT.java",
     "org/postgresql/util/URLCoder.java",
     "org/postgresql/util/internal/FileUtils.java",
     "org/postgresql/util/internal/Nullness.java",
@@ -62,11 +70,19 @@ _DROP_INTERNAL_IMPORTS_TESTUTIL = (
     "import org.postgresql.jdbc.PgConnection;\n"
 )
 
+# ServerVersion and Version ARE shipped by compat (reimplemented public types),
+# so only the genuinely internal three are dropped.
+_KEEP_SHIPPED_IMPORTS_TESTUTIL = (
+    "import org.postgresql.core.ServerVersion;\n"
+    "import org.postgresql.core.Version;\n"
+)
+
 PATCHES = {
     "org/postgresql/test/TestUtil.java": [
         # Drop imports of the non-shipped internals we neutralize away. Keep the
-        # trivial utils (ResourceLock, URLCoder, FileUtils) -- provided as source.
-        (_DROP_INTERNAL_IMPORTS_TESTUTIL, ""),
+        # shipped ServerVersion/Version and the trivial utils (ResourceLock,
+        # URLCoder, FileUtils) -- the latter provided as source.
+        (_DROP_INTERNAL_IMPORTS_TESTUTIL, _KEEP_SHIPPED_IMPORTS_TESTUTIL),
         # haveMinimumServerVersion(int): reimplement via public JDBC metadata.
         (
             """  public static boolean haveMinimumServerVersion(Connection con, int version) throws SQLException {
@@ -92,8 +108,11 @@ PATCHES = {
     return actual >= version;
   }""",
         ),
-        # haveMinimumServerVersion(Version) + assumeHaveMinimumServerVersion(Version):
-        # drop -- their Version parameter is non-shipped and every caller imports it.
+        # haveMinimumServerVersion(Version): compat ships Version/ServerVersion, so
+        # keep the overload and delegate to the int overload (public JDBC metadata)
+        # instead of going through the non-shipped PgConnection. The
+        # assumeHaveMinimumServerVersion(Version) wrapper below it is fine as-is
+        # once this compiles, so it is left verbatim.
         (
             """  public static boolean haveMinimumServerVersion(Connection con, Version version)
       throws SQLException {
@@ -104,18 +123,17 @@ PATCHES = {
       return ((PgConnection) con).haveMinimumServerVersion(version);
     }
     return false;
-  }
-
-  public static void assumeHaveMinimumServerVersion(Version version)
-      throws SQLException {
-    try (Connection conn = openPrivilegedDB()) {
-      assumeTrue(TestUtil.haveMinimumServerVersion(conn, version));
-    }
   }""",
-            """  // Harness slim-support: dropped haveMinimumServerVersion(Connection, Version) and
-  // assumeHaveMinimumServerVersion(Version). Their org.postgresql.core.Version parameter
-  // is a non-shipped internal, and every test file that calls them imports Version itself,
-  // so the classifier already excludes those files -- zero coverage cost.""",
+            """  public static boolean haveMinimumServerVersion(Connection con, Version version)
+      throws SQLException {
+    if (con == null) {
+      throw new NullPointerException("Connection is null");
+    }
+    // Harness slim-support: delegate to the int overload (public JDBC metadata) instead of
+    // org.postgresql.jdbc.PgConnection.haveMinimumServerVersion(Version). ServerVersion and
+    // Version are shipped by compat, so callers compile and run unchanged.
+    return haveMinimumServerVersion(con, version.getVersionNum());
+  }""",
         ),
         # haveIntegerDateTimes: reimplement via the public integer_datetimes status.
         (
@@ -213,49 +231,20 @@ PATCHES = {
             """  // Harness slim-support: dropped getTransactionState(Connection); it relies on
   // org.postgresql.core.BaseConnection/TransactionState, both non-shipped internals.""",
         ),
-        # Internal ServerVersion constants used inside TestUtil -> int versionNums.
-        (
-            "haveMinimumServerVersion(con, ServerVersion.v9_1)",
-            "haveMinimumServerVersion(con, 90100)",
-        ),
-        (
-            "haveMinimumServerVersion(connection, ServerVersion.v9_5)",
-            "haveMinimumServerVersion(connection, 90500)",
-        ),
-        (
-            "haveMinimumServerVersion(conn, ServerVersion.v9_2)",
-            "haveMinimumServerVersion(conn, 90200)",
-        ),
     ],
     "org/postgresql/test/jdbc2/BaseTest4.java": [
+        # Only BaseConnection is a non-shipped internal here; Oid, Version, and
+        # PreferQueryMode are shipped compat types, so the preferQueryMode field,
+        # setPreferQueryMode, the field-based assume* helpers, and the Version-typed
+        # assumeMinimumServerVersion overloads are all kept verbatim.
         (
             "import org.postgresql.core.BaseConnection;\n"
             "import org.postgresql.core.Oid;\n"
             "import org.postgresql.core.Version;\n"
             "import org.postgresql.jdbc.PreferQueryMode;\n",
-            "",
-        ),
-        ("import org.postgresql.util.internal.Nullness;\n", ""),
-        ("  protected @Nullable PreferQueryMode preferQueryMode;\n", ""),
-        (
-            """    if (preferQueryMode != null) {
-      PGProperty.PREFER_QUERY_MODE.set(props, preferQueryMode.value());
-    }
-""",
-            "",
-        ),
-        (
-            "    PGProperty.BINARY_TRANSFER_ENABLE.set(props, Oid.BOOL);",
-            "    // Harness slim-support: Oid.BOOL (non-shipped org.postgresql.core.Oid) inlined as 16.\n"
-            "    PGProperty.BINARY_TRANSFER_ENABLE.set(props, 16);",
-        ),
-        (
-            """  public final void setPreferQueryMode(PreferQueryMode preferQueryMode) {
-    this.preferQueryMode = preferQueryMode;
-  }
-""",
-            "  // Harness slim-support: dropped setPreferQueryMode(PreferQueryMode); PreferQueryMode is a\n"
-            "  // non-shipped internal and every caller imports it (already excluded).\n",
+            "import org.postgresql.core.Oid;\n"
+            "import org.postgresql.core.Version;\n"
+            "import org.postgresql.jdbc.PreferQueryMode;\n",
         ),
         (
             """    con = TestUtil.openDB(props);
@@ -263,6 +252,11 @@ PATCHES = {
     preferQueryMode = pg == null ? PreferQueryMode.EXTENDED : pg.getPreferQueryMode();
   }""",
             """    con = TestUtil.openDB(props);
+    // Harness slim-support: PGConnection.getPreferQueryMode() is not part of the shipped
+    // compat surface, so the effective mode is the requested one (default extended).
+    if (preferQueryMode == null) {
+      preferQueryMode = PreferQueryMode.EXTENDED;
+    }
   }""",
         ),
         (
@@ -276,53 +270,6 @@ PATCHES = {
     // which supports callable statements, so assume supported.
     assumeTrue(true, "callable statements assumed supported (query mode not introspectable via public API)");
   }""",
-        ),
-        (
-            """  public void assumeCallableStatementsSupported() {
-    assumeTrue(preferQueryMode != PreferQueryMode.SIMPLE, "callable statements are not fully supported in simple protocol execution mode");
-  }""",
-            """  public void assumeCallableStatementsSupported() {
-    assumeTrue(true, "callable statements assumed supported (query mode not introspectable via public API)");
-  }""",
-        ),
-        (
-            """  public void assumeBinaryModeForce() {
-    assumeTrue(binaryMode == BinaryMode.FORCE);
-    assumeTrue(preferQueryMode != PreferQueryMode.SIMPLE);
-  }""",
-            """  public void assumeBinaryModeForce() {
-    assumeTrue(binaryMode == BinaryMode.FORCE);
-  }""",
-        ),
-        (
-            """  public void assumeNotSimpleQueryMode() {
-    assumeTrue(preferQueryMode != PreferQueryMode.SIMPLE);
-  }""",
-            """  public void assumeNotSimpleQueryMode() {
-    // Harness slim-support: query mode not introspectable via the public API; default is
-    // extended (not simple), so this assumption holds.
-    assumeTrue(true);
-  }""",
-        ),
-        (
-            """  /**
-   * Shorthand for {@code Assume.assumeTrue(TestUtil.haveMinimumServerVersion(conn, version)}.
-   */
-  public void assumeMinimumServerVersion(String message, Version version) throws SQLException {
-    Connection con = Nullness.castNonNull(this.con, "connection");
-    assumeTrue(TestUtil.haveMinimumServerVersion(con, version), message);
-  }
-
-  /**
-   * Shorthand for {@code Assume.assumeTrue(TestUtil.haveMinimumServerVersion(conn, version)}.
-   */
-  public void assumeMinimumServerVersion(Version version) throws SQLException {
-    Connection con = Nullness.castNonNull(this.con, "connection");
-    assumeTrue(TestUtil.haveMinimumServerVersion(con, version));
-  }""",
-            """  // Harness slim-support: dropped assumeMinimumServerVersion(String, Version) and
-  // assumeMinimumServerVersion(Version); the org.postgresql.core.Version parameter is a
-  // non-shipped internal and every caller imports it (already excluded).""",
         ),
         (
             """  protected void assertBinaryForReceive(int oid, boolean expected, Supplier<String> message) throws SQLException {

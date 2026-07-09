@@ -74,25 +74,46 @@ The harness is a pipeline; each step writes artifacts under
      the *floor* -- until they resolve, nothing compiles.
 5. **Slim the test-support** (`slim-support.py`): copy the checkout's shared
    support and neutralize only its internal-referencing methods to the public
-   surface (JDBC metadata, parameter statuses, manual escaping), dropping the
-   handful of helpers whose callers are excluded anyway. The bulk is copied
-   verbatim, so it tracks upstream drift; patches apply strictly and fail loudly
-   if an anchor moved.
-6. **Compile + exclude loop** (`harness.init.gradle.kts` + `parse-compile-errors.py`):
+   surface (JDBC metadata, parameter statuses, manual escaping). Types compat
+   ships (`ServerVersion`, `Version`, `Oid`, `PreferQueryMode`) stay untouched,
+   so the `Version`-typed helpers (`haveMinimumServerVersion`,
+   `assumeMinimumServerVersion`) and the `preferQueryMode` plumbing survive for
+   their many callers. A short list of self-contained internal utilities (`GT`,
+   `ResourceLock`, `URLCoder`, `ClassUtils`, ...) is copied in as test-support
+   source -- never shipped -- and the classifier counts them as available. The
+   bulk is copied verbatim, so it tracks upstream drift; patches apply strictly
+   and fail loudly if an anchor moved.
+6. **Patch the curated test files** (`patch-tests.py`): a few high-value files
+   (StatementTest, PreparedStatementTest, ConnectionTest, CopyTest,
+   TimestampTest, GetObjectTest, XADataSourceTest) reach pgjdbc internals from
+   only a handful of their methods. Each is copied into a work-dir overlay with
+   just those members stripped (imports and whole methods dropped by name,
+   strict anchors, loud failure on upstream drift); the init script compiles the
+   overlay copy instead of the original. The report annotates each patched file
+   with "ran N of M test methods" so partial coverage is never mistaken for
+   full coverage.
+7. **Compile + exclude loop** (`harness.init.gradle.kts` + `parse-compile-errors.py`):
    the init script swaps the uber-jar in for pgjdbc's `:pgjdbc` (Gradle
-   `:postgresql`) main output, points `:testkit` at the slimmed support, and
-   applies the exclude list. Any file the compiler still rejects is added to the
-   exclude set and the compile is retried until it builds clean.
-7. **Provision Postgres** by reusing pgjdbc's own `docker/postgres-server` compose
-   stack (or `--external-db` to target a running server).
-8. **Preflight** the database by opening one real connection with the compat driver
+   `:postgresql`) main output, points `:testkit` at the slimmed support, lays
+   the patched-test overlay over the originals, and applies the exclude list.
+   Any file the compiler still rejects is added to the exclude set and the
+   compile is retried until it builds clean.
+8. **Provision Postgres** by reusing pgjdbc's own `docker/postgres-server` compose
+   stack (or `--external-db` to target a running server). With a non-default
+   `--pg-port` (say 5432 is already taken), the harness derives a port-shifted
+   sibling compose file in the checkout's compose dir; the checkout's own files
+   stay unpatched.
+9. **Preflight** the database by opening one real connection with the compat driver
    (`Preflight.java`, a standalone one-shot program) and running `SELECT 1`. A down
    or misconfigured server fails the harness here, fast and unambiguously, instead
    of turning every test into a connection error that reads as a compat regression.
-9. **Run** `:postgresql:test` under the init script (with `--continue`, so a test
+10. **Run** `:postgresql:test` under the init script (with `--continue`, so a test
    failure is report signal, not a hard stop).
-10. **Aggregate** (`report.py`) into `report.json` and a printed summary.
-11. **Gate** (`gate.py`) against a committed baseline; nonzero exit on regression.
+11. **Aggregate** (`report.py`) into `report.json` and a printed summary, including
+   a ranked **top blockers** table (missing symbol or compiler reason -> number of
+   excluded files) so the next highest-leverage compat gap is obvious from the
+   report alone.
+12. **Gate** (`gate.py`) against a committed baseline; nonzero exit on regression.
 
 ## Reading the report
 
@@ -105,8 +126,34 @@ The harness is a pipeline; each step writes artifacts under
 | **skipped**           | ran but assumption-skipped -- server version/feature absent    |
 | **excluded (internal)** | never compiled against compat -- annotated with the offending symbol or compiler reason (`static-scan` vs `compile-loop` stage) |
 
+Two annotations qualify the buckets:
+
+- **patched**: a curated file that ran from the overlay with some members
+  stripped, annotated "ran N of M test methods" plus the exact dropped members.
+- **top_blockers**: the ranked count of excluded files per missing symbol or
+  compiler reason -- the data a coverage-improvement round starts from.
+
 It is stamped with the resolved pgjdbc SHA, the PG version, and the compat jar
 version.
+
+## What-if analysis
+
+Before shipping a new compat type, quantify its static rescue set without
+writing any code: put the candidate FQNs in a file and run
+
+```bash
+python3 compat-suites/pgjdbc/classify.py \
+    --symbols target/pgjdbc-suite/provided-symbols.txt \
+    --assume-symbols candidates.txt \
+    --root target/pgjdbc-suite/pgjdbc/pgjdbc/src/test/java \
+    --fixtures-root target/pgjdbc-suite/pgjdbc/testkit/src/main/java \
+    --provided-source-root target/pgjdbc-suite/slim-support \
+    --out-dir /tmp/what-if
+```
+
+It lists the currently-excluded files that would become statically portable.
+(The normal outputs are unaffected; the what-if result goes to stderr and an
+`assume` block in `classification.json`.)
 
 ## Baseline and CI gate
 
@@ -142,14 +189,15 @@ Run `run.sh` with no arguments for the full list. The common ones:
 
 | file                        | role                                                     |
 | --------------------------- | -------------------------------------------------------- |
-| `run.sh`                    | orchestrator (steps 1-11)                                |
+| `run.sh`                    | orchestrator (steps 1-12)                                |
 | `extract-symbols.py`        | T3: symbols the compat uber-jar provides                 |
-| `classify.py`               | T4/T4a: static portable-vs-internal classifier + floor   |
+| `classify.py`               | T4/T4a: static portable-vs-internal classifier + floor (+ `--assume-symbols` what-if) |
 | `slim-support.py`           | T5a: derive the slimmed, neutralized test-support        |
-| `harness.init.gradle.kts`   | T5: Gradle init script (driver + support swap, excludes) |
+| `patch-tests.py`            | curated test-file overlay (strip internal-only members)  |
+| `harness.init.gradle.kts`   | T5: Gradle init script (driver + support swap, overlay, excludes) |
 | `parse-compile-errors.py`   | T6: turn compile errors into the next exclusions         |
 | `Preflight.java`            | one-shot driver connect used as the pre-run DB check     |
-| `report.py`                 | T10: the four-bucket report                              |
+| `report.py`                 | T10: the report (buckets, patched files, top blockers)   |
 | `gate.py`                   | T11: baseline diff + CI gate                             |
 | `baselines/<ref>.json`      | committed expectation per ref                            |
 | `Dockerfile`                | T12: the ephemeral runner image                          |

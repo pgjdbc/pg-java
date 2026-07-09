@@ -30,6 +30,9 @@ def baseline_from_report(report):
         "pg": report.get("pg", ""),
         "failed": sorted(report.get("failed", [])),
         "excluded": sorted(e["path"] for e in report.get("excluded", [])),
+        # Overlay-patched files run with members stripped; the baseline records how
+        # many test methods each drops so quiet coverage shrinkage is a regression.
+        "patched": {p["path"]: p.get("tests_dropped", 0) for p in report.get("patched", [])},
         "testcase_counts": report.get("testcases", {}),
     }
 
@@ -67,6 +70,18 @@ def main(argv):
     newly_excluded = sorted(cur_excl - base_excl)
     newly_included = sorted(base_excl - cur_excl)
 
+    # Patched-coverage shrinkage: a fully-running file that became patched, or a
+    # patched file that now drops more test methods, silently loses coverage.
+    base_patched = base.get("patched", {})
+    cur_patched = current["patched"]
+    patch_shrunk = sorted(
+        f"{p} (drops {n} test method(s), was "
+        + (f"{base_patched[p]}" if p in base_patched else "running in full" if p not in base_excl else "excluded")
+        + ")"
+        for p, n in cur_patched.items()
+        if p not in base_excl and n > base_patched.get(p, 0)
+    )
+
     def show(title, items, limit=40):
         print(f"{title}: {len(items)}", file=sys.stderr)
         for it in items[:limit]:
@@ -75,12 +90,14 @@ def main(argv):
             print(f"    ... and {len(items) - limit} more", file=sys.stderr)
 
     print(f"=== gate: report vs baseline ({args.baseline})", file=sys.stderr)
-    regressed = bool(new_failures) or bool(newly_excluded)
+    regressed = bool(new_failures) or bool(newly_excluded) or bool(patch_shrunk)
 
     if new_failures:
         show("NEW FAILURES (regression)", new_failures)
     if newly_excluded:
         show("NEWLY EXCLUDED (coverage regression)", newly_excluded)
+    if patch_shrunk:
+        show("PATCHED COVERAGE SHRANK (regression)", patch_shrunk)
     if fixed:
         show("newly passing (was failing)", fixed)
     if newly_included:

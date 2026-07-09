@@ -22,12 +22,21 @@
 #
 # Usage:
 #   classify.py --symbols provided.txt --root <srcDir> [--root <srcDir> ...] \
-#               --out-dir <dir>
+#               --out-dir <dir> [--assume-symbols extra.txt]
 #
 # Outputs written to --out-dir:
 #   exclude.txt          ant-style paths (relative to a srcDir), one per line
 #   portable.txt         same, for the files that stay in
 #   classification.json  full detail including the reason per excluded file
+#
+# --assume-symbols is a what-if analysis aid: it takes a file of hypothetical
+# org.postgresql FQNs (one per line, # comments allowed) and reports which
+# currently-excluded files WOULD become portable if compat shipped them. The
+# normal outputs (exclude.txt, portable.txt) are unaffected -- the what-if
+# result goes to stderr and an "assume" block in classification.json -- so the
+# flag is safe to use on a pipeline out-dir. It quantifies the static rescue
+# set of a candidate API addition before any code is written; the compile loop
+# may still exclude some rescued files for body-level references.
 
 import argparse
 import json
@@ -89,6 +98,21 @@ def imports_of(text):
     return out
 
 
+def type_available(fqn, available_types):
+    """
+    True if fqn or any enclosing prefix of it is an available type. The prefix
+    walk resolves nested types: `import a.b.Outer.Inner` is legal whenever Outer
+    exists, but declaration scanning (test_defined_types) only records top-level
+    types, so Inner itself is never in the set. Packages are not types, so a
+    prefix hit can only be a genuine enclosing type.
+    """
+    parts = fqn.split(".")
+    for i in range(len(parts), 1, -1):
+        if ".".join(parts[:i]) in available_types:
+            return True
+    return False
+
+
 def resolve(is_static, target, available_types, available_pkgs):
     """
     Return None if the import resolves, else a human-readable reason string.
@@ -101,7 +125,7 @@ def resolve(is_static, target, available_types, available_pkgs):
         # below by trimming the ".*".
         pkg = target[:-2]
         if not is_static:
-            if pkg in available_pkgs:
+            if pkg in available_pkgs or type_available(pkg, available_types):
                 return None
             return f"wildcard import of unprovided package {pkg}"
         target = pkg  # static wildcard: import static org.postgresql.pkg.Type.*
@@ -110,11 +134,11 @@ def resolve(is_static, target, available_types, available_pkgs):
         # import static a.b.C.MEMBER -> the resolvable type is a.b.C. Trim the
         # trailing member and check the enclosing type is available.
         enclosing = target.rsplit(".", 1)[0]
-        if enclosing in available_types:
+        if type_available(enclosing, available_types):
             return None
         return f"static import from unprovided type {enclosing}"
 
-    if target in available_types:
+    if type_available(target, available_types):
         return None
     return f"import of unprovided type {target}"
 
@@ -180,6 +204,12 @@ def classify(test_roots, fixtures_roots, provided):
     }
 
 
+def load_symbols(path):
+    with open(path) as f:
+        return {line.strip() for line in f
+                if line.strip() and not line.lstrip().startswith("#")}
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Classify pgjdbc test files portable vs internal.")
     ap.add_argument("--symbols", required=True, help="provided-symbols file from extract-symbols.py")
@@ -187,19 +217,44 @@ def main(argv):
                     help="a test source root (srcDir); repeatable")
     ap.add_argument("--fixtures-root", action="append", dest="fixtures_roots", default=[],
                     help="a shared test-fixtures source root (srcDir); repeatable")
+    ap.add_argument("--provided-source-root", action="append", dest="provided_source_roots", default=[],
+                    help="a source root whose declared types count as available but are neither "
+                         "classified nor floor-checked (e.g. the slimmed support tree, which adds "
+                         "trivial internal utilities like util.GT the uber-jar does not ship); repeatable")
     ap.add_argument("--out-dir", required=True, help="directory for exclude.txt/portable.txt/classification.json")
+    ap.add_argument("--assume-symbols", default=None,
+                    help="what-if: extra hypothetical FQNs; reports the files they would rescue "
+                         "without changing exclude.txt/portable.txt")
     args = ap.parse_args(argv)
 
-    with open(args.symbols) as f:
-        provided = {line.strip() for line in f if line.strip()}
+    provided = load_symbols(args.symbols)
 
-    for root in args.test_roots + args.fixtures_roots:
+    for root in args.test_roots + args.fixtures_roots + args.provided_source_roots:
         if not os.path.isdir(root):
             print(f"error: source root not found: {root}", file=sys.stderr)
             return 1
 
+    # Types provided as source by the harness itself (the slimmed support tree)
+    # are just as available to the compiler as the uber-jar's.
+    if args.provided_source_roots:
+        provided = provided | test_defined_types(args.provided_source_roots)
+
     r = classify(args.test_roots, args.fixtures_roots, provided)
     portable, excluded, floor = r["portable"], r["excluded"], r["floor"]
+
+    # What-if: which currently-excluded files become portable with the assumed
+    # symbols added? Analysis-only -- exclude.txt/portable.txt stay unchanged.
+    assume = None
+    if args.assume_symbols:
+        assumed_syms = load_symbols(args.assume_symbols)
+        r2 = classify(args.test_roots, args.fixtures_roots, provided | assumed_syms)
+        was_excluded = {e["path"] for e in excluded}
+        rescued = sorted(p["path"] for p in r2["portable"] if p["path"] in was_excluded)
+        assume = {
+            "symbols": sorted(assumed_syms),
+            "rescued_files": rescued,
+            "portable_with_assumed": len(r2["portable"]),
+        }
 
     os.makedirs(args.out_dir, exist_ok=True)
     with open(os.path.join(args.out_dir, "exclude.txt"), "w") as f:
@@ -230,6 +285,8 @@ def main(argv):
         "top_missing": [{"symbol": k, "files": v} for k, v in top_missing[:25]],
         "excluded_files": excluded,
     }
+    if assume is not None:
+        summary["assume"] = assume
     with open(os.path.join(args.out_dir, "classification.json"), "w") as f:
         json.dump(summary, f, indent=2)
 
@@ -245,6 +302,12 @@ def main(argv):
     print("top missing symbols (test files):", file=sys.stderr)
     for k, v in top_missing[:12]:
         print(f"  {v:4d}  {k}", file=sys.stderr)
+    if assume is not None:
+        print(f"what-if ({len(assume['symbols'])} assumed symbol(s)): "
+              f"{len(assume['rescued_files'])} excluded file(s) would become statically portable "
+              f"({len(portable)} -> {assume['portable_with_assumed']}):", file=sys.stderr)
+        for p in assume["rescued_files"]:
+            print(f"    {p}", file=sys.stderr)
     return 0
 
 

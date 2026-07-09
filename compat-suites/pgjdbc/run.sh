@@ -178,18 +178,22 @@ detect_main_root() {
     die "could not find a main source root under $CHECKOUT"
 }
 
+# Classification runs AFTER slim-support so the types the harness provides as
+# source (the slimmed support tree, including the trivial internal utilities
+# like util.GT) count as available -- otherwise a test file whose only missing
+# import is harness-provided would be excluded even though it compiles.
 classify() {
-    TESTROOT="$(detect_test_root)"
     local root="$TESTROOT"
     CLASSIFY_DIR="$WORK_DIR/classify"
     log "step 4: classifying test files under ${root#$CHECKOUT/}"
     local args=(--symbols "$SYMBOLS" --root "$root" --out-dir "$CLASSIFY_DIR")
-    FIXTURES_DIR="$(detect_fixtures_root)"
     if [ -n "$FIXTURES_DIR" ]; then
-        log "        shared test-support root: ${FIXTURES_DIR#$CHECKOUT/}"
         args+=(--fixtures-root "$FIXTURES_DIR")
     else
         log "        no separate test-support root found (support lives in the test tree)"
+    fi
+    if [ -n "${SLIM_DIR:-}" ]; then
+        args+=(--provided-source-root "$SLIM_DIR")
     fi
     python3 "$HERE/classify.py" "${args[@]}" || die "classification failed"
     log "        exclude list: $CLASSIFY_DIR/exclude.txt"
@@ -206,6 +210,24 @@ slim_support() {
         || die "slim-support derivation failed"
 }
 
+# --- step 5b: curated test-file patch overlay -----------------------------------
+#
+# A few high-value test files reach pgjdbc internals from only a handful of their
+# methods. patch-tests.py copies them into an overlay tree with just those members
+# stripped; the init script compiles the overlay copy instead of the original.
+# Every removal is recorded in patched-tests.json and surfaces in the report.
+patch_tests() {
+    PATCH_DIR="$WORK_DIR/test-overlay"
+    PATCHED_JSON="$WORK_DIR/patched-tests.json"
+    OVERLAID_FILE="$WORK_DIR/overlaid.txt"
+    rm -rf "$PATCH_DIR"
+    log "step 5b: deriving the patched-test overlay"
+    python3 "$HERE/patch-tests.py" \
+        --test-root "$TESTROOT" --out "$PATCH_DIR" --json "$PATCHED_JSON" \
+        >"$OVERLAID_FILE" \
+        || die "patched-test overlay derivation failed"
+}
+
 # --- steps 5+6+7: init-script swap, iterative compile-and-exclude, floor check --
 #
 # Compile pgjdbc's test source set through the Gradle build with our init script
@@ -219,14 +241,21 @@ run_gradle_compile() {
         -Dcompat.uberJar="$UBER_JAR" \
         -Dcompat.slimSupport="$SLIM_DIR" \
         -Dcompat.excludes="$EXCLUDE_FILE" \
+        -Dcompat.testOverlay="$PATCH_DIR" \
         :postgresql:compileTestJava --console=plain ) >"$log_file" 2>&1
 }
 
 compile_loop() {
     INIT_SCRIPT="$HERE/harness.init.gradle.kts"
     EXCLUDE_FILE="$WORK_DIR/exclude.txt"
-    # Seed the merged exclude list from the static classifier's output.
-    cp "$CLASSIFY_DIR/exclude.txt" "$EXCLUDE_FILE"
+    # Seed the merged exclude list from the static classifier's output, minus the
+    # overlaid files: their patched copies compile, and a pattern exclude would
+    # suppress the overlay copy too (same relative path).
+    if [ -s "$OVERLAID_FILE" ]; then
+        grep -vxF -f "$OVERLAID_FILE" "$CLASSIFY_DIR/exclude.txt" >"$EXCLUDE_FILE" || true
+    else
+        cp "$CLASSIFY_DIR/exclude.txt" "$EXCLUDE_FILE"
+    fi
     COMPILE_EXCLUDED_JSON="$WORK_DIR/compile-excluded.json"
     echo "[]" >"$COMPILE_EXCLUDED_JSON"
 
@@ -286,10 +315,11 @@ PY
 
 # --- step 8: database provisioning (reuse pgjdbc's own compose stack) ----------
 PROVISIONED=0
+COMPOSE_ARGS=()
 teardown_db() {
     [ "$PROVISIONED" -eq 1 ] || return 0
     log "        tearing down provisioned Postgres"
-    ( cd "$CHECKOUT/docker/postgres-server" && PGV="$PG_VERSION" docker compose down -v ) >/dev/null 2>&1 || true
+    ( cd "$CHECKOUT/docker/postgres-server" && PGV="$PG_VERSION" docker compose "${COMPOSE_ARGS[@]}" down -v ) >/dev/null 2>&1 || true
     PROVISIONED=0
 }
 
@@ -300,12 +330,39 @@ provision_db() {
     fi
     local compose_dir="$CHECKOUT/docker/postgres-server"
     [ -f "$compose_dir/docker-compose.yml" ] || die "no pgjdbc compose provisioning at $compose_dir (use --external-db)"
-    log "step 8: provisioning Postgres $PG_VERSION via pgjdbc's own compose stack"
+    COMPOSE_ARGS=(-f docker-compose.yml)
+    # pgjdbc's compose file publishes on host ports 5432-5434 unconditionally.
+    # When --pg-port asks for something else (say 5432 is already taken by a
+    # local server), derive a sibling compose file with the host side of each
+    # mapping shifted to PG_PORT..PG_PORT+2. It sits next to the original so
+    # relative build/volume paths keep resolving; it is untracked and derived,
+    # like build.local.properties, so the checkout's own files stay unpatched.
+    # The container-internal ports are unchanged. (A compose "!override" ports
+    # override would be cleaner but needs compose >= 2.24.)
+    if [ "$PG_PORT" != "5432" ]; then
+        local derived="$compose_dir/docker-compose.harness.yml"
+        python3 - "$compose_dir/docker-compose.yml" "$derived" "$PG_PORT" <<'PY' \
+            || die "failed to derive port-shifted compose file"
+import sys
+src, dst, base = sys.argv[1], sys.argv[2], int(sys.argv[3])
+text = open(src).read()
+for i, internal in enumerate((5432, 5433, 5434)):
+    old = f"- {internal}:{internal}"
+    if old not in text:
+        sys.exit(f"expected port mapping '{old}' not found in {src}; pgjdbc compose layout drifted")
+    text = text.replace(old, f"- {base + i}:{internal}")
+open(dst, "w").write(text)
+PY
+        COMPOSE_ARGS=(-f docker-compose.harness.yml)
+        log "step 8: provisioning Postgres $PG_VERSION on host port $PG_PORT via pgjdbc's compose stack"
+    else
+        log "step 8: provisioning Postgres $PG_VERSION via pgjdbc's own compose stack"
+    fi
     trap teardown_db EXIT
-    ( cd "$compose_dir" && PGV="$PG_VERSION" docker compose up -d --wait pgdb ) \
+    ( cd "$compose_dir" && PGV="$PG_VERSION" docker compose "${COMPOSE_ARGS[@]}" up -d --wait pgdb ) \
         || die "failed to provision Postgres (use --external-db to target a running server)"
     PROVISIONED=1
-    PG_HOST="localhost"; PG_PORT="5432"
+    PG_HOST="localhost"
 }
 
 # pgjdbc reads connection params from build.properties, overridable by an untracked
@@ -367,6 +424,7 @@ run_tests() {
             -Dcompat.uberJar="$UBER_JAR" \
             -Dcompat.slimSupport="$SLIM_DIR" \
             -Dcompat.excludes="$EXCLUDE_FILE" \
+            -Dcompat.testOverlay="$PATCH_DIR" \
             :postgresql:test --console=plain --continue ) >"$rlog" 2>&1; then
         log "        all executed tests passed"
     else
@@ -385,6 +443,7 @@ aggregate_report() {
         --classification "$CLASSIFY_DIR/classification.json" \
         --compile-excluded "$COMPILE_EXCLUDED_JSON" \
         --exclude-list "$EXCLUDE_FILE" \
+        --patched-tests "$PATCHED_JSON" \
         --ref "$RESOLVED_SHA" --pg "$PG_VERSION" --compat-version "$compat_version" \
         --out "$REPORT_JSON" \
         || die "report aggregation failed"
@@ -417,8 +476,12 @@ main() {
     resolve_uber_jar
     clone_pgjdbc
     extract_symbols
-    classify
+    TESTROOT="$(detect_test_root)"
+    FIXTURES_DIR="$(detect_fixtures_root)"
+    [ -n "$FIXTURES_DIR" ] && log "shared test-support root: ${FIXTURES_DIR#$CHECKOUT/}"
     slim_support
+    patch_tests
+    classify
     compile_loop
     if [ "$SKIP_RUN" -eq 1 ]; then
         log ""

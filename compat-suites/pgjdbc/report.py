@@ -80,12 +80,49 @@ def excluded_reasons(classification, compile_excluded):
     return reasons
 
 
+def top_blockers(classification, compile_excluded, excluded_files):
+    """
+    Aggregate exclusion reasons into a ranked blocker table: for each missing
+    symbol (static scan) or normalized compiler reason (compile loop), how many
+    excluded files it blocks. This is the data the improvement loop feeds on --
+    it makes the highest-leverage compat gap obvious from the report alone.
+    """
+    excluded = set(excluded_files)
+    compile_paths = {e["path"] for e in compile_excluded}
+    counts = {}
+
+    def add(key, stage, path):
+        entry = counts.setdefault(key, {"blocker": key, "stage": stage, "files": 0, "examples": []})
+        entry["files"] += 1
+        if len(entry["examples"]) < 3:
+            entry["examples"].append(path)
+
+    for e in classification.get("excluded_files", []):
+        # Compile-loop findings win for a file, same as excluded_reasons().
+        if e["path"] not in excluded or e["path"] in compile_paths:
+            continue
+        for sym in e.get("missing", []):
+            add(sym, "static-scan", e["path"])
+    for e in compile_excluded:
+        if e["path"] not in excluded:
+            continue
+        reason = e.get("reason", "compile error")
+        # Fold the "symbol: ..." follow-up into the key so cannot-find-symbol
+        # errors aggregate per missing symbol/method, not into one bucket.
+        sym = next((d for d in e.get("details", []) if d.startswith("symbol:")), None)
+        add(f"{reason} ({sym})" if sym else reason, "compile-loop", e["path"])
+
+    return sorted(counts.values(), key=lambda c: (-c["files"], c["blocker"]))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Aggregate the pgjdbc compat-suite report.")
     ap.add_argument("--results-dir", required=True)
     ap.add_argument("--classification", required=True)
     ap.add_argument("--compile-excluded", default=None)
     ap.add_argument("--exclude-list", required=True)
+    ap.add_argument("--patched-tests", default=None,
+                    help="patched-tests.json from patch-tests.py (overlay annotations)")
     ap.add_argument("--ref", default="")
     ap.add_argument("--pg", default="")
     ap.add_argument("--compat-version", default="")
@@ -129,6 +166,12 @@ def main(argv):
             {"path": p, **reasons.get(p, {"stage": "unknown", "reason": ""})}
             for p in excluded_files
         ],
+        # Curated overlay files: they RAN, but with some members stripped -- the
+        # annotation keeps "ran" honest (N of M test methods, not full coverage).
+        "patched": [
+            {"path": p, **info} for p, info in sorted(load_json(args.patched_tests, {}).items())
+        ],
+        "top_blockers": top_blockers(classification, compile_excluded, excluded_files),
     }
     with open(args.out, "w") as f:
         json.dump(report, f, indent=2)
@@ -147,6 +190,16 @@ def main(argv):
             print(f"    {name}", file=sys.stderr)
         if len(failed_cases) > 25:
             print(f"    ... and {len(failed_cases) - 25} more", file=sys.stderr)
+    if report["patched"]:
+        print(f"  patched (overlay, ran with members stripped): {len(report['patched'])} file(s):", file=sys.stderr)
+        for p in report["patched"]:
+            print(f"    {p['path']}: ran {p['tests_total'] - p['tests_dropped']}/{p['tests_total']} test methods",
+                  file=sys.stderr)
+    blockers = report["top_blockers"]
+    if blockers:
+        print(f"  top blockers among excluded files (of {len(blockers)} distinct):", file=sys.stderr)
+        for b in blockers[:15]:
+            print(f"    {b['files']:4d}  [{b['stage']}] {b['blocker']}", file=sys.stderr)
     print(f"  report.json -> {args.out}", file=sys.stderr)
     return 0
 

@@ -12,6 +12,9 @@
  *   compat.uberJar      path to the compat uber-jar (owns org.postgresql.*)
  *   compat.slimSupport  path to the slimmed test-support srcDir (from slim-support.py)
  *   compat.excludes     path to exclude.txt (ant-style test paths, one per line)
+ *   compat.testOverlay  optional path to the patched-test overlay srcDir (patch-tests.py);
+ *                       overlay copies replace the checkout originals at the same
+ *                       relative paths
  *   compat.slf4jBinding optional path to an slf4j binding jar for the test runtime
  *
  * pgjdbc's build maps the Gradle project ":postgresql" to the directory "pgjdbc",
@@ -31,6 +34,7 @@ fun requiredProp(key: String): String =
 val uberJar = File(requiredProp("compat.uberJar"))
 val slimDir = File(requiredProp("compat.slimSupport"))
 val excludeFile = File(requiredProp("compat.excludes"))
+val overlayDir = System.getProperty("compat.testOverlay")?.let { File(it) }?.takeIf { it.isDirectory }
 val slf4jBinding = System.getProperty("compat.slf4jBinding")?.let { File(it) }
 
 if (!uberJar.isFile) throw GradleException("harness.init: compat uber-jar not found: $uberJar")
@@ -79,6 +83,23 @@ allprojects {
                     if (excludePatterns.isNotEmpty()) {
                         test.java.exclude(excludePatterns)
                         logger.lifecycle("harness.init: :postgresql excluding ${excludePatterns.size} internal test file(s)")
+                    }
+                    // Patched-test overlay (T-overlay): compile the harness's neutralized copy of
+                    // each curated file instead of the checkout original. A pattern exclude would
+                    // hit both copies (same relative path), so the original is excluded by
+                    // absolute location instead.
+                    if (overlayDir != null) {
+                        val overlaid: Set<String> = overlayDir.walkTopDown()
+                            .filter { it.isFile && it.extension == "java" }
+                            .map { it.relativeTo(overlayDir).path.replace(File.separatorChar, '/') }
+                            .toSet()
+                        test.java.srcDir(overlayDir)
+                        test.java.exclude { element ->
+                            !element.isDirectory &&
+                                !element.file.absolutePath.startsWith(overlayDir.absolutePath) &&
+                                overlaid.contains(element.relativePath.pathString)
+                        }
+                        logger.lifecycle("harness.init: :postgresql overlaying ${overlaid.size} patched test file(s) from $overlayDir")
                     }
                     logger.lifecycle("harness.init: :postgresql test classpath -> compat uber-jar (pgjdbc main dropped)")
 

@@ -2,6 +2,9 @@
 target/
 *.class
 
+# Python helper-script bytecode (compat-suites tooling)
+__pycache__/
+
 # IDE
 .idea/
 *.iml
