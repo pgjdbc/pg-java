@@ -98,24 +98,24 @@ exit on new failures.
 
 ## Tasks
 
-- [ ] H1. Harness skeleton: script taking (hibernate ref, compat jars, PG
+- [x] H1. Harness skeleton: script taking (hibernate ref, compat jars, PG
   version); shallow-clone hibernate-orm at the ref; validate inputs.
-- [ ] H2. GAV-shadow publisher: build/locate the compat jars and publish them to
+- [x] H2. GAV-shadow publisher: build/locate the compat jars and publish them to
   a local Maven repo as `org.postgresql:postgresql:<version>`. (Shared primitive
   with jOOQ/Spring harnesses.)
-- [ ] H3. Gradle init script: force `org.postgresql:postgresql` to our local
+- [x] H3. Gradle init script: force `org.postgresql:postgresql` to our local
   repo and inject JDBC URL + credentials for the `pgsql` profile.
-- [ ] H4. Database provisioning: start a Postgres for the target version with the
+- [x] H4. Database provisioning: start a Postgres for the target version with the
   db/user/extensions Hibernate's suite expects.
-- [ ] H5. Test run: execute Hibernate's Gradle test with `-Pdb=pgsql` under the
+- [x] H5. Test run: execute Hibernate's Gradle test with `-Pdb=pgsql` under the
   init script; capture JUnit XML.
-- [ ] H6. Deny-list support: curated list of known-incompatible tests with
+- [x] H6. Deny-list support: curated list of known-incompatible tests with
   reasons, applied during aggregation (not source exclusion).
-- [ ] H7. Report aggregator: post-process into passed / failed / skipped /
+- [x] H7. Report aggregator: post-process into passed / failed / skipped /
   known-incompatible, stamped with ref + PG version + compat version.
-- [ ] H8. Baseline + CI gate: store a baseline, diff, exit nonzero on new
+- [x] H8. Baseline + CI gate: store a baseline, diff, exit nonzero on new
   failures.
-- [ ] H9. Ephemeral container packaging: run the whole flow in a throwaway
+- [x] H9. Ephemeral container packaging: run the whole flow in a throwaway
   container; inputs are just the ref and the jars.
-- [ ] H10. Documentation: usage, reading the report, updating the baseline and
+- [x] H10. Documentation: usage, reading the report, updating the baseline and
   deny-list.
