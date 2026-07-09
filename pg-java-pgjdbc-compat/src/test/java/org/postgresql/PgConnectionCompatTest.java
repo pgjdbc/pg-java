@@ -117,6 +117,9 @@ class PgConnectionCompatTest {
 
         pg.setPrepareThreshold(3);
         assertEquals(3, pg.getPrepareThreshold());
+        // pgjdbc semantics: a negative threshold reads back as 1 (prepare from first execution).
+        pg.setPrepareThreshold(-1);
+        assertEquals(1, pg.getPrepareThreshold());
         pg.setDefaultFetchSize(10);
         assertEquals(10, pg.getDefaultFetchSize());
         assertThrows(SQLException.class, () -> pg.setDefaultFetchSize(-1));

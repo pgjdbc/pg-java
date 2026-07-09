@@ -15,6 +15,15 @@ class ConnectionStringParserTest {
     }
 
     @Test
+    void negativePrepareThresholdMeansPrepareFromFirstExecution() {
+        // pgjdbc semantics: prepareThreshold=-1 (any negative) server-prepares from the first
+        // execution and is treated as 1 (BaseTest4's binaryMode=FORCE relies on this).
+        assertEquals(1, parse("postgresql://h/db?user=app&prepareThreshold=-1").prepareThreshold());
+        assertEquals(0, parse("postgresql://h/db?user=app&prepareThreshold=0").prepareThreshold());
+        assertEquals(7, parse("postgresql://h/db?user=app&prepareThreshold=7").prepareThreshold());
+    }
+
+    @Test
     void parsesFullUri() {
         PgConnectionConfig c =
                 parse("postgresql://app:s3cret@db.example.com:5432/appdb?sslmode=require&application_name=svc");

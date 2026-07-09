@@ -184,7 +184,10 @@ public final class Driver implements java.sql.Driver {
         if (mode != null) {
             settings.preferQueryMode = PreferQueryMode.of(mode);
         }
-        settings.prepareThreshold = intProperty(url, info, "prepareThreshold", settings.prepareThreshold);
+        // pgjdbc semantics: a negative prepareThreshold means prepare-from-first-execution and
+        // reads back as 1 (BaseTest4's binaryMode=FORCE sets -1 through exactly this path).
+        int requestedThreshold = intProperty(url, info, "prepareThreshold", settings.prepareThreshold);
+        settings.prepareThreshold = requestedThreshold < 0 ? 1 : requestedThreshold;
         settings.defaultFetchSize = intProperty(url, info, "defaultRowFetchSize", settings.defaultFetchSize);
         return settings;
     }

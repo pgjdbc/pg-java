@@ -68,7 +68,10 @@ final class PgStatements {
                     }
                     case "isUseServerPrepare" -> prepareThreshold != 0;
                     case "setPrepareThreshold" -> {
-                        prepareThreshold = (Integer) args[0];
+                        // pgjdbc semantics: a negative threshold means server-prepare from the
+                        // first execution; it is stored (and read back) as 1.
+                        int requested = (Integer) args[0];
+                        prepareThreshold = requested < 0 ? 1 : requested;
                         yield null;
                     }
                     case "getPrepareThreshold" -> prepareThreshold;
