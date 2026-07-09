@@ -158,32 +158,39 @@ class PgResultSetMaxFieldSizeTest {
         }
     };
 
-    private static final ColumnMetadata COLUMN = new ColumnMetadata() {
-        @Override
-        public String name() {
-            return "c";
-        }
+    // Column 1 is text (exercised via getString); column 2 is bytea (exercised via getBytes, which
+    // is bytea-only). Both truncate to maxFieldSize.
+    private static final ColumnMetadata TEXT_COLUMN = column(Oids.TEXT);
+    private static final ColumnMetadata BYTEA_COLUMN = column(Oids.BYTEA);
 
-        @Override
-        public int typeOid() {
-            return Oids.TEXT;
-        }
+    private static ColumnMetadata column(int typeOid) {
+        return new ColumnMetadata() {
+            @Override
+            public String name() {
+                return "c";
+            }
 
-        @Override
-        public int typeModifier() {
-            return -1;
-        }
+            @Override
+            public int typeOid() {
+                return typeOid;
+            }
 
-        @Override
-        public int tableOid() {
-            return 0;
-        }
+            @Override
+            public int typeModifier() {
+                return -1;
+            }
 
-        @Override
-        public int columnAttributeNumber() {
-            return 0;
-        }
-    };
+            @Override
+            public int tableOid() {
+                return 0;
+            }
+
+            @Override
+            public int columnAttributeNumber() {
+                return 0;
+            }
+        };
+    }
 
     private static final RowMetadata META = new RowMetadata() {
         @Override
@@ -193,12 +200,12 @@ class PgResultSetMaxFieldSizeTest {
 
         @Override
         public ColumnMetadata column(int columnIndex) {
-            return COLUMN;
+            return columnIndex == 2 ? BYTEA_COLUMN : TEXT_COLUMN;
         }
 
         @Override
         public List<ColumnMetadata> columns() {
-            return List.of(COLUMN, COLUMN);
+            return List.of(TEXT_COLUMN, BYTEA_COLUMN);
         }
 
         @Override
