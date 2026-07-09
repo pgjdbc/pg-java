@@ -73,13 +73,17 @@ Module names may still change before the first release.
 ## Requirements
 
 - **Build/runtime:** Java 21 or newer.
-- **Build tool:** [Apache Maven](https://maven.apache.org/).
+- **Build tool:** [Apache Maven](https://maven.apache.org/). A Maven Wrapper
+  (`./mvnw`) is checked in, so a separately installed Maven is optional; the
+  wrapper downloads the pinned version on first use.
 
 ## Building
 
 ```sh
-mvn clean install
+./mvnw clean install
 ```
+
+(or `mvn clean install` with a locally installed Maven).
 
 ## Contributing
 
