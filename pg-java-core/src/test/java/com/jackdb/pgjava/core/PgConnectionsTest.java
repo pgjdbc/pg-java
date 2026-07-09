@@ -12,6 +12,8 @@ import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.LoopbackPgServer;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -219,6 +221,40 @@ class PgConnectionsTest {
             PgTimeoutException timeout = assertThrows(PgTimeoutException.class, () -> PgConnections.connect(config));
             assertTrue(timeout.getMessage().contains("login"), timeout.getMessage());
             // The deadline interrupts the connecting thread; the flag must not leak past connect().
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void loginTimeoutCoversTheSslPreferRetry() throws IOException {
+        // A server that accepts TCP and never answers anything -- not even the SSLRequest probe.
+        // Under sslmode=prefer the login deadline fires during the TLS attempt and closes that
+        // socket; the failure is retryable, but the plaintext retry must NOT proceed: the
+        // one-shot deadline is already spent, so a second attempt would block on the silent
+        // server with no deadline at all (this hung the pgjdbc suite's LoginTimeoutTest for 40
+        // minutes before the retry-loop expiry check existed). socketTimeout is deliberately
+        // long so only the login deadline can produce a timely failure.
+        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            PgConnectionConfig config = PgConnectionConfig.builder()
+                    .host(silent.getInetAddress().getHostAddress(), silent.getLocalPort())
+                    .user("app")
+                    .database("appdb")
+                    .sslMode(SslMode.PREFER)
+                    .forceSessionDefaults(false)
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .socketTimeout(java.time.Duration.ofSeconds(20))
+                    .loginTimeout(java.time.Duration.ofMillis(250))
+                    .build();
+
+            long start = System.nanoTime();
+            PgTimeoutException timeout = assertThrows(PgTimeoutException.class, () -> PgConnections.connect(config));
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(timeout.getMessage().contains("login"), timeout.getMessage());
+            // Well under the 20s socket timeout: the deadline, not the socket, ended the login.
+            assertTrue(
+                    elapsedMillis < 5_000,
+                    "login took " + elapsedMillis + "ms; the spent deadline did not stop the retry");
             assertFalse(Thread.currentThread().isInterrupted());
         }
     }

@@ -107,6 +107,12 @@ allprojects {
                     // masked by a stale up-to-date check.
                     tasks.withType(Test::class.java).configureEach {
                         outputs.upToDateWhen { false }
+                        // Hang backstop: a driver bug once left a test blocked in a socket read
+                        // that neither JUnit's TimeoutExtension nor thread interrupts could
+                        // unblock, stalling the suite indefinitely. A task-level timeout kills
+                        // the worker JVM outright; the whole suite normally finishes well inside
+                        // this bound.
+                        timeout.set(java.time.Duration.ofMinutes(40))
                         // CRITICAL: rewire the TASK classpath, not just the source set. The
                         // jvm-test-suite plugin captured sourceSet.runtimeClasspath by object
                         // reference at configuration time, so replacing the source set property

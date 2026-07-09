@@ -411,11 +411,23 @@ public final class ConnectionStringParser {
 
     private static Duration parseSecondsTimeout(String name, String seconds) {
         try {
-            long value = Long.parseLong(seconds.trim());
-            if (value < 0) {
+            // pgjdbc accepts fractional seconds for its timeout properties (for example
+            // loginTimeout=10.0), so decimals are parsed and rounded to milliseconds.
+            String trimmed = seconds.trim();
+            Duration value;
+            if (trimmed.indexOf('.') < 0) {
+                value = Duration.ofSeconds(Long.parseLong(trimmed));
+            } else {
+                double parsed = Double.parseDouble(trimmed);
+                if (!Double.isFinite(parsed)) {
+                    throw new PgConfigurationException("invalid " + name + ": " + seconds);
+                }
+                value = Duration.ofMillis(Math.round(parsed * 1000d));
+            }
+            if (value.isNegative()) {
                 throw new PgConfigurationException(name + " must be >= 0: " + seconds);
             }
-            return Duration.ofSeconds(value);
+            return value;
         } catch (NumberFormatException e) {
             throw new PgConfigurationException("invalid " + name + ": " + seconds, e);
         }

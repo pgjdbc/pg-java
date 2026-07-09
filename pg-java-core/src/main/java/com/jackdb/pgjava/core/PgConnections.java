@@ -160,6 +160,14 @@ public final class PgConnections {
         for (int i = 0; i < attempts.size(); i++) {
             boolean useSsl = attempts.get(i);
             boolean hasMoreAttempts = i < attempts.size() - 1;
+            // The login deadline is a one-shot wall-clock timer over the WHOLE handshake. Once it
+            // has fired, a further attempt would run with no deadline at all -- against a server
+            // that accepts TCP but never answers, that attempt blocks forever (the deadline
+            // already closed the previous transport, which is what surfaced as lastFailure). Stop
+            // retrying and let connectSingle map the failure to a PgTimeoutException.
+            if (deadline != null && deadline.expired()) {
+                break;
+            }
             try {
                 return openTcp(host, config, authenticator, listener, useSsl, hasMoreAttempts, deadline);
             } catch (SslDeclinedRetry retry) {

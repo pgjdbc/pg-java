@@ -44,6 +44,15 @@ final class LoginDeadline {
         this.transport = transport;
     }
 
+    /**
+     * Whether the deadline has already fired. The ssl-prefer retry loop must consult this before
+     * opening another attempt: the timer is one-shot, so an attempt started after expiry would
+     * have no deadline at all and could block indefinitely on a silent server.
+     */
+    boolean expired() {
+        return expired.get();
+    }
+
     private void trip() {
         expired.set(true);
         Transport current = transport;
