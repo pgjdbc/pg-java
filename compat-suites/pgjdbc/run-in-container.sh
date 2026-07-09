@@ -68,6 +68,14 @@ mkdir -p "$WORKDIR_HOST"
 log "building runner image $IMAGE"
 docker build -t "$IMAGE" "$HERE" >&2 || die "image build failed"
 
+# Run as the invoking user, not root: everything the harness writes lands in the
+# host-mounted work dir, and root-owned artifacts there outlive the container and
+# break host-side builds (observed: a root-owned .gradle/daemon dir failing a
+# source-tree walk). The docker socket's group is added so the CLI can still
+# drive provisioning, and HOME points into the work dir so Gradle and the
+# preflight's local-repo lookup have a writable, user-owned home.
+DOCKER_SOCK_GID="$(stat -c %g /var/run/docker.sock 2>/dev/null || echo 0)"
+
 log "running suite in a throwaway container (ref=$REF)"
 log "  work dir : $WORKDIR_HOST (mounted identically in/out)"
 log "  uber-jar : $UBER_JAR"
@@ -75,6 +83,9 @@ exec docker run --rm \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "$WORKDIR_HOST:$WORKDIR_HOST" \
     -v "$UBER_JAR:$UBER_JAR:ro" \
+    --user "$(id -u):$(id -g)" \
+    --group-add "$DOCKER_SOCK_GID" \
+    -e HOME="$WORKDIR_HOST" \
     -e GRADLE_USER_HOME="$WORKDIR_HOST/.gradle" \
     --network host \
     "$IMAGE" \
