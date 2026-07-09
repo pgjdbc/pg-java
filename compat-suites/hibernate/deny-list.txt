@@ -11,6 +11,11 @@
 #   - blank lines and lines starting with # are ignored
 #   - <pattern> is matched against a testcase's "classname" (whole class denied)
 #     or "classname.name" (a single method), with shell-style globs (* ?) allowed
+#   - "signature: <substring>" instead matches a FAILED test's failure text
+#     (exception message/type/stack). Use this when many tests fail for one root
+#     cause -- one rule covers them all without enumerating each class or risking a
+#     broad name glob that would also hide unrelated failures in those classes. A
+#     signature only ever matches failures, so it never shows up as a stale entry.
 #   - the trailing "# <reason>" is required and shown in the report
 #
 # Keep this list short and justified. Prefer fixing the driver over denying a test;
@@ -21,3 +26,5 @@
 #
 # org.hibernate.orm.test.jdbc.internal.SomePgjdbcInternalTest    # reaches into org.postgresql internals we do not ship
 # org.hibernate.orm.test.type.SomeType#specificQuirk            # depends on a pgjdbc-specific text-format quirk
+
+signature: org.postgresql.jdbc.PgConnection    # hibernate-testing SharedDriverManagerConnectionProviderImpl.clearTypeCache() reflects into pgjdbc-internal org.postgresql.jdbc.PgConnection / TypeInfoCache private fields to evict types on the shared connection (pgjdbc #3049). Test-harness scaffolding, not product code; we deliberately do not emulate pgjdbc internals, so the SessionFactory build throws ClassNotFoundException. Not a driver compat gap.

@@ -53,25 +53,45 @@ def parse_junit(results_dir):
             suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
             for suite in suites:
                 for tc in suite.findall("testcase"):
-                    status = "passed"
-                    if tc.find("failure") is not None or tc.find("error") is not None:
+                    fault = tc.find("failure")
+                    if fault is None:
+                        fault = tc.find("error")
+                    if fault is not None:
                         status = "failed"
+                        # The message/type attrs and body text together -- signature rules match
+                        # against this to bucket failures by root cause (e.g. a harness-thrown
+                        # ClassNotFoundException naming a pgjdbc-internal class).
+                        failure_text = " ".join(
+                            s for s in (fault.get("message", ""), fault.get("type", ""), fault.text or "") if s
+                        )
                     elif tc.find("skipped") is not None:
                         status = "skipped"
+                        failure_text = ""
+                    else:
+                        status = "passed"
+                        failure_text = ""
                     cases.append({
                         "classname": tc.get("classname", ""),
                         "name": tc.get("name", ""),
                         "time": float(tc.get("time", "0") or 0),
                         "status": status,
+                        "failure_text": failure_text,
                     })
     return cases
 
 
 def load_deny_list(path):
-    """Parse deny-list.txt into a list of (pattern, reason)."""
-    entries = []
+    """Parse deny-list.txt into (name_entries, signature_entries).
+
+    A name entry is a classname/method glob matched against the test's identity. A
+    "signature: <substring>" entry is matched against a failed test's failure text
+    instead -- one curated rule can cover many tests that fail for one root cause
+    (e.g. the harness reflecting into a pgjdbc-internal class), without enumerating
+    every affected class or risking a broad name glob that hides unrelated failures.
+    """
+    name_entries, sig_entries = [], []
     if not path or not os.path.isfile(path):
-        return entries
+        return name_entries, sig_entries
     with open(path) as f:
         for line in f:
             line = line.strip()
@@ -82,16 +102,32 @@ def load_deny_list(path):
                 pat, reason = pat.strip(), reason.strip()
             else:
                 pat, reason = line.strip(), ""
-            if pat:
-                entries.append((pat, reason))
-    return entries
+            if not pat:
+                continue
+            if pat.startswith("signature:"):
+                sig = pat[len("signature:"):].strip()
+                if sig:
+                    sig_entries.append((sig, reason))
+            else:
+                name_entries.append((pat, reason))
+    return name_entries, sig_entries
 
 
 def deny_match(entries, classname, name):
-    """Return the reason if (classname, name) matches a deny entry, else None."""
+    """Return the reason if (classname, name) matches a name-glob deny entry, else None."""
     full = f"{classname}.{name}"
     for pat, reason in entries:
         if fnmatch.fnmatch(classname, pat) or fnmatch.fnmatch(full, pat):
+            return reason or "known-incompatible (no reason recorded)"
+    return None
+
+
+def signature_match(entries, failure_text):
+    """Return the reason if failure_text contains a signature substring, else None."""
+    if not failure_text:
+        return None
+    for sig, reason in entries:
+        if sig in failure_text:
             return reason or "known-incompatible (no reason recorded)"
     return None
 
@@ -106,7 +142,7 @@ def main(argv):
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
-    deny = load_deny_list(args.deny_list)
+    name_deny, sig_deny = load_deny_list(args.deny_list)
     cases = parse_junit(args.results_dir)
 
     passed = failed = skipped = 0
@@ -114,8 +150,11 @@ def main(argv):
 
     for c in cases:
         name = f"{c['classname']}.{c['name']}"
-        reason = deny_match(deny, c["classname"], c["name"])
+        reason = deny_match(name_deny, c["classname"], c["name"])
         if c["status"] == "failed":
+            # A name-glob wins; otherwise a failure-signature rule may still cover it.
+            if reason is None:
+                reason = signature_match(sig_deny, c["failure_text"])
             if reason is not None:
                 known_incompat.append({"test": name, "reason": reason})
             else:
