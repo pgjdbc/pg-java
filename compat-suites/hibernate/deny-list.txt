@@ -1,0 +1,23 @@
+# H6: deny-list of known-incompatible Hibernate tests.
+#
+# A small, curated set of tests that assume driver internals or pgjdbc-specific
+# quirks we deliberately do not reproduce -- NOT source exclusion (nothing here is
+# excluded from compilation; Hibernate's tests always compile against the compat
+# jar). During aggregation (report.py) a FAILED test matching an entry here is
+# moved out of the "failed" bucket and into "known-incompatible" with its reason,
+# so it does not read as a real compat gap and does not trip the CI gate.
+#
+# Format: one entry per line, "<pattern>    # <reason>".
+#   - blank lines and lines starting with # are ignored
+#   - <pattern> is matched against a testcase's "classname" (whole class denied)
+#     or "classname.name" (a single method), with shell-style globs (* ?) allowed
+#   - the trailing "# <reason>" is required and shown in the report
+#
+# Keep this list short and justified. Prefer fixing the driver over denying a test;
+# every entry is a documented, revisitable compat decision. If a deny-listed test
+# starts PASSING, report.py flags it as stale so the entry can be removed.
+#
+# Examples (commented out -- add real entries as the suite surfaces them):
+#
+# org.hibernate.orm.test.jdbc.internal.SomePgjdbcInternalTest    # reaches into org.postgresql internals we do not ship
+# org.hibernate.orm.test.type.SomeType#specificQuirk            # depends on a pgjdbc-specific text-format quirk
