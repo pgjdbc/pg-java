@@ -31,6 +31,15 @@ RUN apt-get update \
 WORKDIR /harness
 COPY . /harness/
 
+# Bundle slf4j-api so the standalone preflight probe has it on the classpath: the
+# uber-jar scopes slf4j-api as provided, and the container has no populated .m2 to
+# borrow it from. run.sh's find_slf4j_api looks here first. The actual test run
+# gets slf4j transitively from the shadow POM instead.
+ARG SLF4J_VERSION=2.0.17
+RUN mkdir -p /harness/lib \
+    && curl -fsSL "https://repo1.maven.org/maven2/org/slf4j/slf4j-api/${SLF4J_VERSION}/slf4j-api-${SLF4J_VERSION}.jar" \
+        -o "/harness/lib/slf4j-api-${SLF4J_VERSION}.jar"
+
 # Persist Gradle/plugin downloads across runs by mounting a cache at this path.
 ENV GRADLE_USER_HOME=/work/.gradle
 

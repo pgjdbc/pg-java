@@ -65,7 +65,8 @@ def main(argv):
     ap.add_argument("--uber-jar", required=True, help="compat uber-jar to publish")
     ap.add_argument("--version", required=True, help="version to publish the shadow under")
     ap.add_argument("--repo", required=True, help="local Maven repo directory to write into")
-    ap.add_argument("--slf4j-version", default="", help="slf4j-api version to declare (omit to skip the dep)")
+    ap.add_argument("--slf4j-version", default="2.0.17",
+                    help="slf4j-api version to declare in the POM (pass empty to skip the dep)")
     args = ap.parse_args(argv)
 
     if not os.path.isfile(args.uber_jar):

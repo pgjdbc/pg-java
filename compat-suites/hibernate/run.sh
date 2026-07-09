@@ -39,13 +39,24 @@
 # server that already has them (or a different endpoint via --pg-host/--pg-port,
 # which the init script forces onto the test tasks).
 
-set -euo pipefail
+set -Eeuo pipefail
 
 log() { echo "$*" >&2; }
 die() { log "error: $*"; exit 1; }
 
+# Never fail silently. Without this, a command that trips `set -e` (for example a
+# command substitution whose pipeline is non-zero under `pipefail`) aborts the run
+# with no output at all. `set -E` propagates the trap into functions and subshells.
+on_err() { local rc=$?; log "error: aborted (exit $rc) at ${BASH_SOURCE[0]##*/}:${BASH_LINENO[0]:-$LINENO}"; }
+trap on_err ERR
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+
+# slf4j-api version to declare in the shadow POM / bundle for preflight when none is
+# found on disk. Matches the driver build's <slf4j.version>; slf4j-api is backward
+# compatible, and Gradle reconciles it with Hibernate's own slf4j on the test run.
+DEFAULT_SLF4J="2.0.17"
 
 # --- defaults -----------------------------------------------------------------
 HIBERNATE_REPO="${HIBERNATE_REPO:-https://github.com/hibernate/hibernate-orm.git}"
@@ -136,12 +147,18 @@ clone_hibernate() {
 }
 
 # The slf4j-api jar the compat driver expects at runtime (scoped provided in the
-# uber-jar). A copy lands in the local Maven repo after any compat build; fall back
-# to the Gradle cache. Newest wins. Used to declare the shadow POM's slf4j dep and
-# to run the standalone preflight probe.
+# uber-jar). Search the harness's own lib dir (bundled into the container image),
+# then the local Maven repo (populated after any compat build), then the Gradle
+# cache. Newest wins. Used to declare the shadow POM's slf4j dep and to run the
+# standalone preflight probe. Guards missing dirs and never returns non-zero, so it
+# is safe inside a `set -e` command substitution even when nothing is found.
 find_slf4j_api() {
-    find "$HOME/.m2/repository/org/slf4j/slf4j-api" "$HOME/.gradle/caches" \
-        -name 'slf4j-api-*.jar' 2>/dev/null | grep -vE 'sources|javadoc' | sort -V | tail -1
+    local dirs=() d
+    for d in "$HERE/lib" "$HOME/.m2/repository/org/slf4j/slf4j-api" "$HOME/.gradle/caches"; do
+        [ -d "$d" ] && dirs+=("$d")
+    done
+    [ ${#dirs[@]} -gt 0 ] || return 0
+    find "${dirs[@]}" -name 'slf4j-api-*.jar' 2>/dev/null | grep -vE 'sources|javadoc' | sort -V | tail -1 || true
 }
 
 slf4j_version_from_jar() {
@@ -157,15 +174,15 @@ publish_shadow() {
     local slf4j_jar slf4j_ver
     slf4j_jar="$(find_slf4j_api)"
     slf4j_ver="$(slf4j_version_from_jar "$slf4j_jar")"
+    # Always declare slf4j-api in the shadow POM so Gradle resolves it onto the test
+    # runtime; fall back to the pinned default when no local jar was found to read a
+    # version from. The jar itself is only needed for the standalone preflight probe.
+    [ -n "$slf4j_ver" ] || slf4j_ver="$DEFAULT_SLF4J"
     log "step 3: publishing GAV shadow org.postgresql:postgresql:$SHADOW_VERSION -> $SHADOW_REPO"
-    local args=(--uber-jar "$UBER_JAR" --version "$SHADOW_VERSION" --repo "$SHADOW_REPO")
-    if [ -n "$slf4j_ver" ]; then
-        args+=(--slf4j-version "$slf4j_ver")
-        log "        declaring slf4j-api $slf4j_ver in the shadow POM"
-    else
-        log "        warning: no slf4j-api jar found to declare; the driver may fail to load at runtime"
-    fi
-    python3 "$HERE/publish-shadow.py" "${args[@]}" >/dev/null || die "GAV-shadow publish failed"
+    log "        declaring slf4j-api $slf4j_ver in the shadow POM"
+    python3 "$HERE/publish-shadow.py" \
+        --uber-jar "$UBER_JAR" --version "$SHADOW_VERSION" --repo "$SHADOW_REPO" \
+        --slf4j-version "$slf4j_ver" >/dev/null || die "GAV-shadow publish failed"
 }
 
 # --- step 4: database provisioning (a plain container matching the pgsql profile) -
@@ -223,9 +240,13 @@ preflight_db() {
         return 0
     fi
     local url="jdbc:postgresql://$PG_HOST:$PG_PORT/$DB_NAME"
-    log "step 4b: preflight -- connecting to $url with the compat driver"
     local slf4j; slf4j="$(find_slf4j_api)"
-    [ -n "$slf4j" ] || die "cannot run preflight: no slf4j-api jar found (build compat first, or pass --skip-preflight)"
+    if [ -z "$slf4j" ]; then
+        log "step 4b: preflight skipped -- no slf4j-api jar found for the standalone probe"
+        log "         (the test run still gets slf4j-api transitively from the shadow POM)"
+        return 0
+    fi
+    log "step 4b: preflight -- connecting to $url with the compat driver"
     local out
     if out="$(java -cp "$UBER_JAR:$slf4j" "$HERE/Preflight.java" "$url" "$DB_USER" "$DB_PASS" 2>&1)"; then
         log "        preflight OK: connected as '$DB_USER' and ran SELECT 1"
