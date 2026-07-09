@@ -213,8 +213,25 @@ final class SimpleRow implements Row {
 
     @Override
     public byte[] getBytes(int columnIndex) {
+        // JDBC defines getBytes only for binary types; in PostgreSQL that is bytea. Core rejects any
+        // other type rather than returning undefined, format-dependent bytes -- the pgjdbc-compatible
+        // fallback (the value's text representation as bytes) lives one layer up in PgResultSet,
+        // keeping this low-level decode spec-correct.
+        if (metadata.columnTypeOid(columnIndex) != Oids.BYTEA) {
+            throw new PgException("getBytes is only supported for bytea columns; column " + columnIndex
+                    + " has type OID " + metadata.columnTypeOid(columnIndex));
+        }
         ByteSlice slice = dataRow.column(columnIndex - 1);
-        return slice == null ? null : slice.toByteArray();
+        if (slice == null) {
+            return null;
+        }
+        // A text-format bytea arrives as PostgreSQL's hex literal (\x...) or octal escapes; decode
+        // through the codec rather than returning the raw slice. The codec also copies out of the
+        // transient payload (ADR-0005).
+        return (byte[]) connection
+                .codecs()
+                .forOid(Oids.BYTEA)
+                .decode(slice, metadata.columnFormat(columnIndex), connection.codecContext());
     }
 
     @Override

@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.protocol.Oids;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
@@ -386,11 +387,26 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public byte[] getBytes(int columnIndex) throws SQLException {
-        byte[] value = read(columnIndex, Row::getBytes);
+        byte[] value;
+        if (metadata.columnTypeOid(columnIndex) == Oids.BYTEA) {
+            value = read(columnIndex, Row::getBytes);
+        } else {
+            // Core restricts getBytes to bytea (JDBC's binary types). pgjdbc is lenient and returns
+            // bytes for other types too, so the JDBC layer preserves that compatibility by handing
+            // back the value's text representation as bytes in the session encoding. Unlike pgjdbc's
+            // text-vs-binary flip (pgjdbc #4277), this is always the text form, hence consistent.
+            String text = getString(columnIndex);
+            value = text == null ? null : text.getBytes(sessionEncoding());
+        }
         if (maxFieldSize > 0 && value != null && value.length > maxFieldSize) {
             return java.util.Arrays.copyOf(value, maxFieldSize);
         }
         return value;
+    }
+
+    /** The connection's client encoding, or UTF-8 when detached from a connection (materialized rows). */
+    private java.nio.charset.Charset sessionEncoding() {
+        return statement instanceof PgStatement pg ? pg.core.codecContext().encoding() : StandardCharsets.UTF_8;
     }
 
     @Override
