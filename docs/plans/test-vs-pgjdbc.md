@@ -338,6 +338,75 @@ pgjdbc's, unmodified.
 - All tasks T1-T13 complete. The natural next step is breadth: run the ref x
   PG-version matrix and baseline each cell (the harness was built for exactly this).
 
+### The coverage-expansion round (2026-07): 70 -> 134 files, failures still zero
+
+A dedicated round attacked the excluded list on three fronts, in order of
+cost-per-file (grounded in the compile-excluded.json blocker table, now
+aggregated automatically as `top_blockers` in every report):
+
+1. **Test-only harness fixes (zero shipped surface), 70 -> 97 files.** The
+   biggest single lever was self-inflicted: slim-support had dropped the
+   `Version`-typed `TestUtil.haveMinimumServerVersion` /
+   `assumeMinimumServerVersion` helpers back when compat did not ship
+   `core.Version`/`ServerVersion` -- but it does now, so the helpers were
+   restored (delegating to the int overload over JDBC metadata) and ~20
+   statically-clean files that called them compiled again (both
+   DatabaseMetaDataTests, Jdbc3CallableStatementTest, NotifyTest, TypesTest,
+   UpdateableResultTest, the GetObject310 pair, ...). Same story for BaseTest4's
+   `preferQueryMode` field/setter (PreferQueryMode ships now). Two classifier
+   gaps fixed: the available set now includes the types slim-support itself
+   provides (via `--provided-source-root`), and nested-type imports
+   (`BaseTest4.BinaryMode`) resolve through their enclosing type. `util.GT` and
+   `util.ClassUtils`/`ClassLoaderStrategy` joined the trivial-utils list.
+2. **Shipped compat API on its merits, 97 -> 127 files.** All genuine public
+   pgjdbc API, each verified for a real rescue set first (the new
+   `classify.py --assume-symbols` what-if mode quantifies a candidate before any
+   code is written): `PGStatement` + a statement proxy ring mirroring the
+   connection one; `copy.PGCopyInputStream`/`PGCopyOutputStream` with
+   CopyIn/CopyOut/CopyOperation reshaped into pgjdbc's interface hierarchy;
+   `util.ByteStreamWriter`/`ByteBufferByteStreamWriter`;
+   `util.PGmoney`/`PGtokenizer`; `ds.common.BaseDataSource` (+ `PGObjectFactory`
+   JNDI factory) with `PGSimpleDataSource` rebased onto it,
+   `ds.PGConnectionPoolDataSource`, and `xa.PGXADataSource` (thin delegates to
+   the native pool/XA sources); the missing `PSQLState` constants
+   (WRONG_OBJECT_TYPE, DATA_TYPE_MISMATCH, QUERY_CANCELED,
+   NUMERIC_CONSTANT_OUT_OF_RANGE); `PGProperty.REQUIRE_AUTH` (mapped to core
+   `require_auth`) and `CLASS_LOADER_STRATEGY`; the missing `PGline`
+   constructors, `PGInterval.add/scale`, `CopyManager.copyIn(String,
+   ByteStreamWriter)` and Reader/Writer overloads, and `LargeObject`
+   streams/truncate (with `lo_truncate`/`lo_truncate64` added to core
+   `PgLargeObject` on its merits). `PGConnection` gained wired
+   `getPreferQueryMode` / `set/getPrepareThreshold` / `set/getDefaultFetchSize`
+   (vendor settings seeded from the connection properties; statements inherit
+   them through the new proxy).
+3. **The curated test-file overlay (`patch-tests.py`), 127 -> 134 files.** The
+   remaining crown jewels (StatementTest, PreparedStatementTest, ConnectionTest,
+   CopyTest, TimestampTest, GetObjectTest, XADataSourceTest) import internals
+   for only a few of their methods. The harness copies each into a work-dir
+   overlay with exactly those members stripped -- the same strict-anchor,
+   fail-loudly discipline as slim-support; the checkout is never modified -- and
+   the report annotates each as "ran N of M test methods". Across the seven
+   files only 14 of 223 test methods are dropped.
+
+Deliberate non-goals, re-confirmed by measurement: replication, GSS/SSPI,
+fastpath, adaptive fetch, `PGProperty.SOCKET_FACTORY`/`CONNECT_EXECUTOR`/
+`ALLOW_ENCODING_CHANGES` (the driver does not honor them -- shipping the
+constants would only convert honest exclusions into runtime failures), the
+legacy `org.postgresql.jdbc2.optional` package, `PGPoolingDataSource`
+(deprecated upstream), and the `ssl.*` verifier internals (a what-if run showed
+2 rescued files, both testing pgjdbc's own verifier implementations).
+Follow-up candidate with real client value: `PGResultSetMetaData` (rescues
+ResultSetMetaDataTest; needs a metadata proxy ring plus base-table wiring).
+
+Throughout the round the failed bucket stayed at ZERO -- every newly-runnable
+file passes against the driver. The refreshed REL42.7.13/PG16 baseline: 248
+files, 134 run (7 of them overlay-patched), 114 excluded; 6954 testcases ->
+6902 passed, 0 failed, 52 skipped (up from 3865 -> 3821/0/44). The "triage
+failures" policy went unused: the compat surface added was implemented, not
+stubbed. The remaining 114 exclusions are dominated by genuinely-internal unit
+tests (core/v3 parsers, the ArraysTest family over the internal array encoder,
+internal util classes) plus the non-goal features above.
+
 ## Tasks
 
 - [x] T1. Harness skeleton: a script taking (pgjdbc ref, compat jars, PG
