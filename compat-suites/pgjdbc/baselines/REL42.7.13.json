@@ -61,7 +61,6 @@
     "org/postgresql/test/jdbc2/DatabaseEncodingTest.java",
     "org/postgresql/test/jdbc2/DatabaseMetaDataCacheTest.java",
     "org/postgresql/test/jdbc2/DatabaseMetaDataPropertiesTest.java",
-    "org/postgresql/test/jdbc2/DriverTest.java",
     "org/postgresql/test/jdbc2/EncodingTest.java",
     "org/postgresql/test/jdbc2/LoginTimeoutInterruptTest.java",
     "org/postgresql/test/jdbc2/PGPropertyTest.java",
@@ -79,10 +78,8 @@
     "org/postgresql/test/jdbc2/optional/SimpleDataSourceWithSetURLTest.java",
     "org/postgresql/test/jdbc3/CompositeQueryParseTest.java",
     "org/postgresql/test/jdbc3/SqlCommandParseTest.java",
-    "org/postgresql/test/jdbc4/ArrayTest.java",
     "org/postgresql/test/jdbc4/BinaryTest.java",
     "org/postgresql/test/jdbc4/DatabaseMetaDataHideUnprivilegedObjectsTest.java",
-    "org/postgresql/test/jdbc4/IsValidTest.java",
     "org/postgresql/test/jdbc4/jdbc41/SchemaTest.java",
     "org/postgresql/test/jdbc42/DatabaseMetaDataTest.java",
     "org/postgresql/test/jdbc42/TimestampUtilsTest.java",
@@ -118,15 +115,18 @@
   "patched": {
     "org/postgresql/test/jdbc2/ConnectionTest.java": 2,
     "org/postgresql/test/jdbc2/CopyTest.java": 0,
+    "org/postgresql/test/jdbc2/DriverTest.java": 6,
     "org/postgresql/test/jdbc2/PreparedStatementTest.java": 3,
     "org/postgresql/test/jdbc2/StatementTest.java": 2,
     "org/postgresql/test/jdbc2/TimestampTest.java": 2,
+    "org/postgresql/test/jdbc4/ArrayTest.java": 0,
+    "org/postgresql/test/jdbc4/IsValidTest.java": 0,
     "org/postgresql/test/jdbc4/jdbc41/GetObjectTest.java": 0,
     "org/postgresql/test/xa/XADataSourceTest.java": 5
   },
   "testcase_counts": {
-    "total": 6991,
-    "passed": 6939,
+    "total": 7056,
+    "passed": 7004,
     "failed": 0,
     "skipped": 52
   }

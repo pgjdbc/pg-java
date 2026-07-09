@@ -139,10 +139,114 @@ TEST_PATCHES = {
             "rollbackPrepared_failsCleanlyOnDirtyConnection",
         ],
     },
+    "org/postgresql/test/jdbc4/IsValidTest.java": {
+        "blocked": ["TransactionState"],
+        "drop_imports": ["org.postgresql.core.TransactionState"],
+        "drop_methods": [],
+        # All three transaction-state tests wrap an isValid() assertion in a
+        # TransactionState probe (TestUtil.getTransactionState/assertTransactionState,
+        # both dropped from the slimmed TestUtil). The replaces strip only the probe
+        # lines, keeping the isValid() coverage inside each transaction shape.
+        # Each anchor is unique via its assertTransactionState message text.
+        "replace": [
+            (
+                "    TransactionState initialTransactionState = TestUtil.getTransactionState(con);\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n'
+                '    TestUtil.assertTransactionState("Transaction state should not be modified by'
+                ' non-transactional Connection.isValid(...)", con, initialTransactionState);\n',
+                "    // Harness patch-tests: removed TransactionState probe (non-shipped pgjdbc internal).\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n',
+            ),
+            (
+                "    TransactionState transactionState = TestUtil.getTransactionState(con);\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n'
+                '    TestUtil.assertTransactionState("Transaction state should not be modified by'
+                ' Connection.isValid(...) within an empty transaction", con, transactionState);\n',
+                "    // Harness patch-tests: removed TransactionState probe (non-shipped pgjdbc internal).\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n',
+            ),
+            (
+                "    TransactionState transactionState = TestUtil.getTransactionState(con);\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n'
+                '    TestUtil.assertTransactionState("Transaction state should not be modified by'
+                ' Connection.isValid(...) within a non-empty transaction", con, transactionState);\n',
+                "    // Harness patch-tests: removed TransactionState probe (non-shipped pgjdbc internal).\n"
+                '    assertTrue(con.isValid(0), "Connection should be valid");\n',
+            ),
+        ],
+    },
+    "org/postgresql/test/jdbc4/ArrayTest.java": {
+        "blocked": ["PgConnection"],
+        "drop_imports": ["org.postgresql.jdbc.PgConnection"],
+        "drop_methods": [],
+        # The lone internal use (testCreateArrayOfBool) unwraps to the internal class
+        # only to reach createArrayOf(String, Object) for a primitive boolean[]; the
+        # public PGConnection declares the same method. Fully qualified to avoid
+        # having to add an import.
+        "replace": [
+            (
+                "conn.unwrap(PgConnection.class)",
+                "conn.unwrap(org.postgresql.PGConnection.class)",
+            ),
+        ],
+    },
+    "org/postgresql/test/jdbc2/DriverTest.java": {
+        "blocked": ["PGEnvironment", "PGPropertyUtil"],
+        "drop_imports": [
+            "org.postgresql.PGEnvironment",
+            "org.postgresql.util.PGPropertyUtil",
+        ],
+        # badUrlsTest exercises a bad service name against a PGEnvironment-selected
+        # service file; connectService (already @Disabled) and connectPassword01..04
+        # drive pg_service.conf/.pgpass resolution through PGEnvironment. The URL
+        # acceptance/parsing tests (acceptsURL, rejectsBadUrls) are kept via the
+        # replaces below. Leftover unused imports are harmless to javac.
+        "drop_methods": [
+            "badUrlsTest",
+            "connectService",
+            "connectPassword01",
+            "connectPassword02",
+            "connectPassword03",
+            "connectPassword04",
+        ],
+        "replace": [
+            # acceptsURL: excise only the service-syntax block (it points
+            # PGEnvironment.ORG_POSTGRESQL_PGSERVICEFILE at a classpath service
+            # file); the plain and failover URL checks around it are kept.
+            (
+                '    // tests for service syntax\n'
+                '    URL urlFileProps = getClass().getResource("/pg_service/pgservicefileProps.conf");\n'
+                '    assertNotNull(urlFileProps);\n'
+                '    Resources.with(\n'
+                '        new SystemProperties(PGEnvironment.ORG_POSTGRESQL_PGSERVICEFILE.getName(), urlFileProps.getFile())\n'
+                '    ).execute(() -> {\n'
+                '      // correct cases\n'
+                '      verifyUrl(drv, "jdbc:postgresql://?service=driverTestService1", "test-host1", "5444", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://?service=driverTestService1&host=other-host", "other-host", "5444", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql:///?service=driverTestService1", "test-host1", "5444", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql:///?service=driverTestService1&port=3333&dbname=other-db", "test-host1", "3333", "other-db");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://localhost:5432/test?service=driverTestService1", "localhost", "5432", "test");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://localhost:5432/test?port=7777&dbname=other-db&service=driverTestService1", "localhost", "7777", "other-db");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://[::1]:5740/?service=driverTestService1", "[::1]", "5740", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://:5740/?service=driverTestService1", "localhost", "5740", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://[::1]/?service=driverTestService1", "[::1]", "5432", "testdb1");\n'
+                '      verifyUrl(drv, "jdbc:postgresql://localhost/?service=driverTestService2", "localhost", "5432", "testdb1");\n'
+                '    });\n',
+                '    // Harness patch-tests: removed service-syntax URL checks (PGEnvironment is a\n'
+                '    // non-shipped pgjdbc internal).\n',
+            ),
+            # rejectsBadUrls only names PGPropertyUtil to silence its logger; the
+            # test body has no service-file dependency, so just trim the annotation.
+            (
+                "@DisableLogger({Driver.class, PGPropertyUtil.class})",
+                "@DisableLogger(Driver.class)",
+            ),
+        ],
+    },
     # NOT curated: jdbc2/optional/CaseOptimiserDataSourceTest -- besides BaseConnection
-    # it also imports the legacy org.postgresql.jdbc2.optional package (deprecated
-    # pre-8.0 DataSource aliases), which compat deliberately does not ship. One test
-    # method is not worth a legacy package; it stays excluded.
+    # it also imports the legacy org.postgresql.jdbc2.optional package's ancestors in
+    # spirit: its BaseConnection.isColumnSanitiserDisabled() assertion has no public
+    # equivalent. One test method is not worth the stretch; it stays excluded.
 }
 
 
