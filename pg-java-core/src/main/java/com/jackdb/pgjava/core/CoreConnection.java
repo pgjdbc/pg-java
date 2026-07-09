@@ -1063,7 +1063,8 @@ public final class CoreConnection implements PgConnection {
     /**
      * Liveness check bounded by {@code timeout}: the {@code SELECT 1} read is capped with a socket
      * read timeout (restored afterward), so a hung check returns false instead of blocking
-     * (the {@link PgConnection} contract). A {@code null}/zero timeout means no bound.
+     * (the {@link PgConnection} contract). A {@code null}/zero timeout adds no bound of its own,
+     * but the standing read timeout (network/socket timeout) still applies.
      */
     @Override
     public boolean isValid(java.time.Duration timeout) {
@@ -1072,12 +1073,29 @@ public final class CoreConnection implements PgConnection {
         if (!isOpen() || busy || listening) {
             return false;
         }
-        channel.transport().setReadTimeout(timeout);
+        // The probe honors the SMALLER of the validation timeout and the standing read timeout.
+        // A zero/null validation timeout must never CLEAR the standing bound -- doing so let a
+        // dead link block isValid(0) forever instead of reporting false (found by pgjdbc's
+        // ConnectionValidTimeoutTest, which hung the suite on exactly that case).
+        channel.transport().setReadTimeout(smallerBound(timeout, effectiveReadTimeout));
         try {
             return isValid();
         } finally {
             channel.transport().setReadTimeout(effectiveReadTimeout);
         }
+    }
+
+    /** The tighter of two read bounds, where {@code null}/zero/negative means unbounded. */
+    private static java.time.Duration smallerBound(java.time.Duration a, java.time.Duration b) {
+        boolean aSet = a != null && !a.isZero() && !a.isNegative();
+        boolean bSet = b != null && !b.isZero() && !b.isNegative();
+        if (!aSet) {
+            return bSet ? b : null;
+        }
+        if (!bSet) {
+            return a;
+        }
+        return a.compareTo(b) <= 0 ? a : b;
     }
 
     /**

@@ -260,6 +260,33 @@ class PgConnectionsTest {
     }
 
     @Test
+    @Timeout(30)
+    void isValidZeroRespectsTheStandingNetworkTimeout() throws IOException {
+        // isValid(0) means "no additional bound" -- it must not clear the standing network
+        // timeout. The server completes the handshake and then goes silent, so the validation
+        // probe blocks; the 300ms network timeout must end it with false, promptly.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            server.onStartup((frame, out) -> writeAll(
+                    out,
+                    BackendWire.authenticationOk(),
+                    BackendWire.parameterStatus("client_encoding", "UTF8"),
+                    BackendWire.readyForQuery('I')));
+            // No scripted query handler: the SELECT 1 probe gets no reply.
+
+            try (CoreConnection connection = PgConnections.connect(config(server))) {
+                connection.setNetworkTimeout(java.time.Duration.ofMillis(300));
+                long start = System.nanoTime();
+                boolean valid = connection.isValid(java.time.Duration.ZERO);
+                long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+                assertFalse(valid, "a silent server must fail validation");
+                assertTrue(
+                        elapsedMillis < 5_000,
+                        "isValid(0) took " + elapsedMillis + "ms; the standing network timeout was not honored");
+            }
+        }
+    }
+
+    @Test
     void handshakeErrorDisarmsTheLoginTimer() throws IOException {
         // An Error (not a RuntimeException) escaping the handshake must still disarm the login
         // deadline; otherwise the timer fires later and interrupts a thread that has moved on to
