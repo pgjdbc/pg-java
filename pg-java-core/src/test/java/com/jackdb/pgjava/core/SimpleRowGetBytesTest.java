@@ -30,8 +30,10 @@ class SimpleRowGetBytesTest {
     @Test
     void getBytesDecodesTextFormatBytea() {
         // The server sends bytea in text format as the hex literal for {0xDE,0xAD,0xBE,0xEF}.
-        withColumn(Oids.BYTEA, BackendWire.dataRow("\\xdeadbeef"), row ->
-                assertArrayEquals(
+        withColumn(
+                Oids.BYTEA,
+                BackendWire.dataRow("\\xdeadbeef"),
+                row -> assertArrayEquals(
                         new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF},
                         row.getBytes(1),
                         "getBytes must decode the \\x hex literal, not return it verbatim"));
@@ -51,8 +53,8 @@ class SimpleRowGetBytesTest {
     void getBytesRejectsNonByteaColumn() {
         // A non-bytea column: core getBytes is bytea-only, so it throws rather than returning the
         // raw text bytes. (The JDBC layer provides the lenient text-as-bytes fallback.)
-        withColumn(Oids.INT4, BackendWire.dataRow("1234"), row ->
-                assertThrows(PgException.class, () -> row.getBytes(1)));
+        withColumn(
+                Oids.INT4, BackendWire.dataRow("1234"), row -> assertThrows(PgException.class, () -> row.getBytes(1)));
     }
 
     /** Serves one single-column text-format row of the given type over the unnamed path. */
