@@ -85,6 +85,26 @@ Module names may still change before the first release.
 
 (or `mvn clean install` with a locally installed Maven).
 
+## Running tests
+
+Unit tests run with plain Maven and need no Docker:
+
+```sh
+mvn test
+```
+
+Integration tests (Testcontainers against a real PostgreSQL, and PgBouncer where
+relevant) are gated behind the `integration-tests` profile so the default build
+stays Docker-free. They require a running Docker daemon:
+
+```sh
+mvn verify -Pintegration-tests
+```
+
+By default the integration tests run against `postgres:17`; pass
+`-Dpg.it.image=<image>` to test another server image, or use
+`scripts/run-integration-matrix.sh` to sweep several PostgreSQL versions.
+
 ## Contributing
 
 See [AGENTS.md](AGENTS.md) for project conventions, architecture notes, and
