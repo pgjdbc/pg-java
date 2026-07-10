@@ -1455,6 +1455,12 @@ public final class CoreConnection implements PgConnection {
         return startup.backendKeyData();
     }
 
+    /** The backend process ID from the server's {@code BackendKeyData}, or 0 if none was sent. */
+    public int backendProcessId() {
+        BackendKeyData key = startup.backendKeyData();
+        return key == null ? 0 : key.processId();
+    }
+
     /**
      * Requests cancellation of the query currently running on this connection (ADR-0004). Sent
      * out-of-band on a fresh side connection, so it is safe to call from another thread while this

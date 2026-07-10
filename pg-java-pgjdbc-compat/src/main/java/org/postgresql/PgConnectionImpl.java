@@ -3,7 +3,6 @@ package org.postgresql;
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgNotification;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import java.lang.reflect.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -61,8 +60,7 @@ final class PgConnectionImpl implements PGConnection {
     @Override
     public int getBackendPID() {
         try {
-            BackendKeyData key = core().backendKeyData();
-            return key == null ? 0 : key.processId();
+            return core().backendProcessId();
         } catch (SQLException e) {
             return 0; // no core / not yet negotiated: PID unknown
         }
