@@ -1,10 +1,17 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
 The committed baseline records the honest state of the compat driver against
-pgjdbc's own suite: **7093 testcases -> 5739 passed, 1300 failed, 54 skipped**
-across 145 runnable files (86 classes have at least one failure). The gate fails
+pgjdbc's own suite: **7093 testcases -> 5770 passed, 1269 failed, 54 skipped**
+across 145 runnable files (85 classes have at least one failure). The gate fails
 only on NEW failures, so every fix below shows up as a tracked improvement and
 a baseline refresh locks it in.
+
+The java.time setObject path landed next and cleared most of the SetObject310
+cluster (14 tests, e.g. testSetLocalDateTime/testSetOffsetDateTime and the
+infinity cases); 4 SetObject310 cases remain in the long tail. Two failures in
+this baseline are timing/order flakes unrelated to a code change and not real
+compat gaps: `MiscTest.singleThreadCancel()` and
+`PreparedStatementTest.testSetFloatString()`.
 
 Refcursor support landed 2026-07-10 and cleared the single largest cluster:
 `getObject()` on a `refcursor` OUT parameter now returns a `ResultSet` that
@@ -32,7 +39,7 @@ earlier runs (classification, exclusions, runnable-file counts) was valid.
 | ArrayTest (46), PGObjectGet/SetTest (78) | various | **Fix candidates.** getObject/setObject type mappings for compat value types (PGmoney, geometric, arrays of them). |
 | XADataSourceTest (33), ConnectionPoolTest (21) | various | **Investigate.** Pool/XA lifecycle semantics against the native delegates. |
 | AdaptiveFetchSizeTest and friends | various | **Documented non-goal.** Adaptive fetch is not implemented; tests fail honestly (and no longer leak connections on teardown). |
-| Long tail (73 classes, 490 tests) | various | Triage after the big clusters. |
+| Long tail (72 classes, 459 tests) | various | Triage after the big clusters. |
 
 ## Hang-class bugs found and fixed by this suite (regression-tested in core/jdbc)
 
