@@ -551,8 +551,19 @@ public final class CoreConnection implements PgConnection {
                     // window (framing included), not just the value bytes.
                     int chunk = 0;
                     while (true) {
-                        channel.append(new Bind(
-                                "", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                        try {
+                            // Write-through (task 10): appending the Bind encodes this set's values
+                            // straight into the buffer, so a codec that throws only at encode time
+                            // (e.g. an out-of-range or unencodable value) fails here -- before this
+                            // window is flushed. The window never ran and the connection sits at
+                            // ReadyForQuery from the prior window; release it and report the committed
+                            // prefix rather than leaving it busy forever (A12-M11).
+                            channel.append(new Bind(
+                                    "", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                        } catch (RuntimeException encodeError) {
+                            onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
+                            throw batchResolutionFailure(encodeError, counts, done);
+                        }
                         channel.append(Execute.UNNAMED_UNLIMITED);
                         chunk++;
                         int nextIndex = done + chunk;

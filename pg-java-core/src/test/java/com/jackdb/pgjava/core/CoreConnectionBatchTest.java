@@ -237,6 +237,54 @@ class CoreConnectionBatchTest {
     }
 
     @Test
+    void writeThroughEncodeFailureReleasesTheConnection() {
+        // A codec that fails only at write-through encode time (not at resolution) throws while the
+        // Bind is appended, before the window is flushed. That must release the connection, not leave
+        // it busy forever (A12-M11): a following batch on the same connection must succeed.
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+        connection.registerCodec(new EncodeBombCodec());
+
+        List<Object[]> bomb = List.<Object[]>of(new Object[] {new EncodeBomb()});
+        PgException e = assertThrows(
+                PgException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", bomb, 10));
+        assertTrue(e.getMessage().contains("boom at encode"), "the codec's encode error must surface");
+        assertEquals(0, script.syncs, "nothing was flushed, so no window ran");
+
+        // The connection is idle again, not stuck busy.
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(1), 10);
+        assertArrayEquals(new long[] {1}, counts);
+    }
+
+    /** A value whose codec is found by class (resolution succeeds) but which fails at encode time. */
+    private static final class EncodeBomb {}
+
+    private static final class EncodeBombCodec implements com.jackdb.pgjava.core.codec.Codec<EncodeBomb> {
+        @Override
+        public Class<EncodeBomb> javaType() {
+            return EncodeBomb.class;
+        }
+
+        @Override
+        public int[] oids() {
+            return new int[] {Oids.TEXT};
+        }
+
+        @Override
+        public EncodeBomb decode(
+                com.jackdb.pgjava.protocol.buffer.ByteSlice value,
+                int formatCode,
+                com.jackdb.pgjava.core.codec.CodecContext context) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public byte[] encodeText(EncodeBomb value, com.jackdb.pgjava.core.codec.CodecContext context) {
+            throw new PgException("boom at encode");
+        }
+    }
+
+    @Test
     void heterogeneousBatchParsesPerTypeProfile() {
         // A9-F2: sets that declare different parameter-type OIDs must not bind through one statement
         // parsed for the first set's types. Here row 0 binds Integer (int4), row 1 binds Long (int8).
