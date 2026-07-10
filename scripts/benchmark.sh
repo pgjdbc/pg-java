@@ -2,7 +2,8 @@
 #
 # One-shot driver benchmark: build, start the DB, run the workload suite, print results.
 #
-# Everything is baked in -- no knobs. Running it:
+# Sensible defaults are baked in, but every knob can be overridden from the
+# environment. Running it:
 #   1. builds the reactor (bench jar + module jars + runtime classpaths),
 #   2. starts the benchmark-tuned postgres container (scripts/pg-docker.sh),
 #   3. runs a representative workload suite (point reads, writes, COPY, types,
@@ -13,6 +14,33 @@
 #
 # Usage:
 #   scripts/benchmark.sh
+#   DURATION=10s scripts/benchmark.sh          # override one knob, keep the rest
+#   THREADS=8 ROWS=100000 scripts/benchmark.sh
+#
+# Environment (all optional; defaults in parentheses):
+#   URL          JDBC URL of the benchmark DB
+#                (jdbc:postgresql://localhost:5432/bench?sslmode=disable)
+#   DB_USER      database user     (bench)
+#   DB_PASSWORD  database password (bench)
+#   THREADS      worker threads, both phases (4)
+#   ROWS         dataset size, both phases   (50000)
+#
+#   The survey and batch-insert phases historically ran with different
+#   repeat/duration/warmup values, so each keeps its own default. Setting the
+#   plain variable overrides BOTH phases; the SURVEY_*/BATCH_* variants override
+#   just one phase and win over the plain override.
+#     REPEAT   / SURVEY_REPEAT   (4)  / BATCH_REPEAT   (6)
+#     DURATION / SURVEY_DURATION (5s) / BATCH_DURATION (8s)
+#     WARMUP   / SURVEY_WARMUP   (2s) / BATCH_WARMUP   (3s)
+#
+#   WORKLOAD       survey workload selection
+#                  (select-1,select-by-id,select-rows,prepared,insert,update,
+#                   returning,types,copy,copy-out,mixed)
+#   BATCH_SIZE     rows per batched iteration, batch phase (100)
+#   BATCH_REWRITES rewrite modes swept in the batch phase  (off on)
+#
+#   PGJDBC_JAR / PGJDBC_VERSION are passed through to the underlying runner
+#   (scripts/run-pgjava-vs-pgjdbc.sh) to control the real-pgjdbc comparison cell.
 #
 # Each run writes to its own results/benchmark/<timestamp>/ directory (prior runs are
 # kept), with results/benchmark/latest symlinked to the most recent one.
@@ -24,27 +52,47 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${0}")/.." && pwd)"
 
+# --- Tunable knobs (defaults preserved; override any via the environment) -----
+# sslmode=disable: a throwaway local benchmark container reached over loopback, so
+# opt out of TLS explicitly. This also silences the unauthenticated-transport warning
+# on every connection across all three cells (native/compat/pgjdbc).
+URL="${URL:-jdbc:postgresql://localhost:5432/bench?sslmode=disable}"
+DB_USER="${DB_USER:-bench}"
+DB_PASSWORD="${DB_PASSWORD:-bench}"
+
+# Shared across both phases.
+THREADS="${THREADS:-4}"
+ROWS="${ROWS:-50000}"
+
+# Survey phase. Each knob falls back to the shared plain override (REPEAT/DURATION/
+# WARMUP) when its SURVEY_* form is unset, and to the historical default otherwise.
+SURVEY_REPEAT="${SURVEY_REPEAT:-${REPEAT:-4}}"
+SURVEY_DURATION="${SURVEY_DURATION:-${DURATION:-5s}}"
+SURVEY_WARMUP="${SURVEY_WARMUP:-${WARMUP:-2s}}"
+# Representative non-batch workloads: point reads, result decode, prepared,
+# single-row writes, RETURNING, type breadth, COPY in/out, and a mixed load.
+# (Rewrite flags do not affect these, so they run once.)
+SURVEY_WORKLOAD="${WORKLOAD:-select-1,select-by-id,select-rows,prepared,insert,update,returning,types,copy,copy-out,mixed}"
+
+# batch-insert phase. Fixed, trustworthy settings (matches benchmark run 006):
+# batch 100, 6 repeats, swept with rewrite off then on.
+BATCH_REPEAT="${BATCH_REPEAT:-${REPEAT:-6}}"
+BATCH_DURATION="${BATCH_DURATION:-${DURATION:-8s}}"
+BATCH_WARMUP="${BATCH_WARMUP:-${WARMUP:-3s}}"
+BATCH_SIZE="${BATCH_SIZE:-100}"
+BATCH_REWRITES="${BATCH_REWRITES:-off on}"
+
 # Narration to stderr; the aggregated results table is the script's stdout output.
 log() { echo "$*" >&2; }
 
 main() {
     cd "${ROOT}"
 
-    # sslmode=disable: a throwaway local benchmark container reached over loopback, so
-    # opt out of TLS explicitly. This also silences the unauthenticated-transport warning
-    # on every connection across all three cells (native/compat/pgjdbc).
-    local url="jdbc:postgresql://localhost:5432/bench?sslmode=disable"
     # Each run gets its own timestamped subdirectory so previous runs are kept and can
     # be revisited; a `latest` symlink always points at the most recent one.
     local stamp
     stamp="$(date +%Y%m%d-%H%M%S)"
     local results_dir="results/benchmark/${stamp}"
-
-    # Representative non-batch workloads: point reads, result decode, prepared,
-    # single-row writes, RETURNING, type breadth, COPY in/out, and a mixed load.
-    # (Rewrite flags do not affect these, so they run once.) batch-insert is run
-    # separately, both without and with the rewrite.
-    local survey="select-1,select-by-id,select-rows,prepared,insert,update,returning,types,copy,copy-out,mixed"
 
     # 1. Build the reactor once, up front, so the benchmark cells run with BUILD=0.
     log "[1/4] building the reactor..."
@@ -63,21 +111,22 @@ main() {
     log "[3/4] running the workload suite across native/compat/pgjdbc..."
     log "  - survey workloads (default)..."
     REWRITE=off BUILD=0 \
-        URL="${url}" DB_USER=bench DB_PASSWORD=bench \
-        WORKLOAD="${survey}" REPEAT=4 \
-        DURATION=5s WARMUP=2s THREADS=4 ROWS=50000 \
+        URL="${URL}" DB_USER="${DB_USER}" DB_PASSWORD="${DB_PASSWORD}" \
+        WORKLOAD="${SURVEY_WORKLOAD}" REPEAT="${SURVEY_REPEAT}" \
+        DURATION="${SURVEY_DURATION}" WARMUP="${SURVEY_WARMUP}" \
+        THREADS="${THREADS}" ROWS="${ROWS}" \
         OUTPUT=csv RESULTS_DIR="${results_dir}" \
         "${ROOT}/scripts/run-pgjava-vs-pgjdbc.sh"
 
-    # 3b. batch-insert at default (rewrite off) and best (rewrite on). Fixed,
-    #     trustworthy settings (matches benchmark run 006): batch 100, 6 repeats.
+    # 3b. batch-insert, swept over the rewrite modes (default off then on).
     local mode
-    for mode in off on; do
+    for mode in ${BATCH_REWRITES}; do
         log "  - batch-insert (rewrite ${mode})..."
         REWRITE="${mode}" BUILD=0 \
-            URL="${url}" DB_USER=bench DB_PASSWORD=bench \
-            WORKLOAD=batch-insert BATCH_SIZE=100 REPEAT=6 \
-            DURATION=8s WARMUP=3s THREADS=4 ROWS=50000 \
+            URL="${URL}" DB_USER="${DB_USER}" DB_PASSWORD="${DB_PASSWORD}" \
+            WORKLOAD=batch-insert BATCH_SIZE="${BATCH_SIZE}" REPEAT="${BATCH_REPEAT}" \
+            DURATION="${BATCH_DURATION}" WARMUP="${BATCH_WARMUP}" \
+            THREADS="${THREADS}" ROWS="${ROWS}" \
             OUTPUT=csv RESULTS_DIR="${results_dir}" \
             "${ROOT}/scripts/run-pgjava-vs-pgjdbc.sh"
     done
