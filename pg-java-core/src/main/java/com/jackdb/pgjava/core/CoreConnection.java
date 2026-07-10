@@ -778,8 +778,17 @@ public final class CoreConnection implements PgConnection {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return null;
         }
+        // The completing query and the firing timer race on this flag: whoever flips it from true
+        // wins. cancel(false) only stops a not-yet-started dispatch, so a task that already started on
+        // its virtual thread would still send a CancelRequest -- which, landing after the query
+        // finished, would cancel the NEXT innocent query with 57014 (A12-M12). The CAS closes that:
+        // if the query disarms first, the started task sees false and skips the cancel.
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
         java.util.concurrent.ScheduledFuture<?> future = QueryTimers.scheduleBlocking(
                 () -> {
+                    if (!armed.compareAndSet(true, false)) {
+                        return; // already disarmed by the completing query; do not cancel later work
+                    }
                     try {
                         cancel();
                     } catch (RuntimeException ignored) {
@@ -788,7 +797,10 @@ public final class CoreConnection implements PgConnection {
                 },
                 timeout);
         activeQueryTimeout = future;
-        return () -> future.cancel(false);
+        return () -> {
+            armed.set(false); // beat a started timer task to the cancel; it sees this and skips
+            future.cancel(false);
+        };
     }
 
     /** Reads the next non-async backend message, marking broken on a socket failure. */
