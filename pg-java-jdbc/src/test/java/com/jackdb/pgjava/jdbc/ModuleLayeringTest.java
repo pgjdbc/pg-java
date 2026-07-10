@@ -68,7 +68,8 @@ class ModuleLayeringTest {
         }
         for (int i = 0; i < lines.size(); i++) {
             if (lines.get(i).strip().startsWith(BANNED_IMPORT_PREFIX)) {
-                offenders.add("  " + root.relativize(file) + ":" + (i + 1) + "  " + lines.get(i).strip());
+                offenders.add("  " + root.relativize(file) + ":" + (i + 1) + "  "
+                        + lines.get(i).strip());
             }
         }
     }

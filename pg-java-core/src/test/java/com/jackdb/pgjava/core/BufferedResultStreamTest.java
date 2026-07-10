@@ -42,10 +42,7 @@ class BufferedResultStreamTest {
         // Text timestamp passes through verbatim; the old path decoded to LocalDateTime and returned
         // its ISO 'T' form ("2026-07-10T10:00"), dropping the seconds and diverging from pgjdbc.
         withBuffered(
-                Oids.TIMESTAMP,
-                ProtocolConstants.FORMAT_TEXT,
-                BackendWire.dataRow("2026-07-10 10:00:00"),
-                buffered -> {
+                Oids.TIMESTAMP, ProtocolConstants.FORMAT_TEXT, BackendWire.dataRow("2026-07-10 10:00:00"), buffered -> {
                     assertTrue(buffered.next());
                     assertEquals("2026-07-10 10:00:00", buffered.currentRow().getString(1));
                 });
@@ -110,7 +107,8 @@ class BufferedResultStreamTest {
                 });
     }
 
-    private static void withBuffered(int typeOid, int format, byte[] dataRow, Consumer<BufferedResultStream> assertion) {
+    private static void withBuffered(
+            int typeOid, int format, byte[] dataRow, Consumer<BufferedResultStream> assertion) {
         withBufferedRows(typeOid, format, new byte[][] {dataRow}, assertion);
     }
 

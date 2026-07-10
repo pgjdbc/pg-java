@@ -103,7 +103,9 @@ class PgResultSetTemporalTest {
 
         LocalTime time = LocalTime.of(13, 45, 30);
         assertEquals(Time.valueOf(time), getObjectOf(Oids.TIME, time));
-        assertEquals(Time.class, getObjectOf(Oids.TIMETZ, time.atOffset(ZoneOffset.ofHours(2))).getClass());
+        assertEquals(
+                Time.class,
+                getObjectOf(Oids.TIMETZ, time.atOffset(ZoneOffset.ofHours(2))).getClass());
 
         LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
         assertEquals(Timestamp.valueOf(ts), getObjectOf(Oids.TIMESTAMP, ts));

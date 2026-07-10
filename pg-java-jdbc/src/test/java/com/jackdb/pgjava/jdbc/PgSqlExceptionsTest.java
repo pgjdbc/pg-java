@@ -149,7 +149,8 @@ class PgSqlExceptionsTest {
     void unsupportedEscapeMapsToSyntaxErrorException() {
         // An unsupported JDBC escape clause must leave a JDBC call as a SQLException (42601), not as
         // the raw IllegalArgumentException the parser throws internally (analysis-013 F8).
-        SQLException e = PgSqlExceptions.wrap(new UnsupportedEscapeException("unsupported JDBC escape clause: {limit ...}"));
+        SQLException e =
+                PgSqlExceptions.wrap(new UnsupportedEscapeException("unsupported JDBC escape clause: {limit ...}"));
         assertInstanceOf(SQLSyntaxErrorException.class, e);
         assertEquals("42601", e.getSQLState());
     }

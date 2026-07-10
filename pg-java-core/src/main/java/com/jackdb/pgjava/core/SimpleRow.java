@@ -64,8 +64,8 @@ final class SimpleRow implements Row {
             if (typeOid == Oids.BYTEA) {
                 // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
                 // text-format wire form, not the raw bytes reinterpreted as characters.
-                byte[] bytes = (byte[]) codec.decode(
-                        dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
+                byte[] bytes = (byte[])
+                        codec.decode(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
                 return toHexLiteral(bytes);
             }
             // Other types render through the codec's text form, which succeeds even for a wire value

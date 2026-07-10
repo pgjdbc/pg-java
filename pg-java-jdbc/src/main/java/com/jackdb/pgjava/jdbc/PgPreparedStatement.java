@@ -360,7 +360,9 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     /** The calendar's time zone, or the JVM default when no calendar is given. */
     private static java.time.ZoneId zoneOf(Calendar cal) {
-        return cal == null ? java.time.ZoneId.systemDefault() : cal.getTimeZone().toZoneId();
+        return cal == null
+                ? java.time.ZoneId.systemDefault()
+                : cal.getTimeZone().toZoneId();
     }
 
     /**

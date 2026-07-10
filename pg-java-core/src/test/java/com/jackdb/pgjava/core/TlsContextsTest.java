@@ -18,11 +18,7 @@ import org.junit.jupiter.api.Test;
 class TlsContextsTest {
 
     private static PgConnectionConfig config() {
-        return PgConnectionConfig.builder()
-                .host("h")
-                .user("u")
-                .database("d")
-                .build();
+        return PgConnectionConfig.builder().host("h").user("u").database("d").build();
     }
 
     private static SSLParameters parametersFor(String host) throws Exception {

@@ -65,7 +65,8 @@ class StatementCacheRepreparePolicyTest {
         CoreConnection connection = connect(new MockServer().onMessage(script));
 
         PgException error = assertThrows(
-                PgException.class, () -> connection.execute("SELECT $1", List.of(1)).close());
+                PgException.class,
+                () -> connection.execute("SELECT $1", List.of(1)).close());
         assertEquals("0A000", error.sqlState(), "the original 0A000 must surface, not a masking 25P02");
         assertEquals(1, parseCount.get(), "must not re-Parse inside the failed transaction");
     }
