@@ -763,7 +763,7 @@ public final class CoreConnection implements PgConnection {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return null;
         }
-        java.util.concurrent.ScheduledFuture<?> future = QueryTimers.schedule(
+        java.util.concurrent.ScheduledFuture<?> future = QueryTimers.scheduleBlocking(
                 () -> {
                     try {
                         cancel();
