@@ -36,11 +36,11 @@ import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,7 +92,13 @@ public final class CoreConnection implements PgConnection {
     private IsolationLevel isolationLevel;
     private boolean readOnly;
     private int statementCounter;
-    private final List<PgNotice> warnings = new ArrayList<>();
+    // The background notification listener thread mutates warnings and runtimeParameters via
+    // onNotice/applyParameterStatus while the owner thread reads them (getWarnings, parameters(),
+    // the cache-key search_path lookup), so both are lock-free concurrent collections -- a plain
+    // ArrayList/LinkedHashMap would throw ConcurrentModificationException or tear (A12-M17). These
+    // avoid the synchronized monitors ADR-0001 keeps off the driver's paths so virtual threads never
+    // pin; ConcurrentHashMap trades the parameters' insertion order for lock-free access.
+    private final List<PgNotice> warnings = new CopyOnWriteArrayList<>();
     private final Queue<PgNotification> notifications = new ArrayDeque<>();
     // Names of server statements a deallocate could not send because the connection was busy or
     // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
@@ -119,7 +125,7 @@ public final class CoreConnection implements PgConnection {
         this.listener = listener;
         this.capabilities = startup.capabilities();
         this.transactionStatus = startup.transactionStatus();
-        this.runtimeParameters = new LinkedHashMap<>(startup.parameters());
+        this.runtimeParameters = new ConcurrentHashMap<>(startup.parameters());
         this.prepareThreshold = config.prepareThreshold();
         this.effectiveReadTimeout = config.socketTimeout();
         boolean cacheEnabled = config.preparedStatementCacheQueries() > 0
@@ -1274,6 +1280,8 @@ public final class CoreConnection implements PgConnection {
 
     /** The notices accumulated on this connection since the last {@link #clearWarnings()}. */
     public List<PgNotice> warnings() {
+        // CopyOnWriteArrayList iterates a stable snapshot, so this is safe against a concurrent add
+        // by the listener thread with no locking (A12-M17).
         return List.copyOf(warnings);
     }
 
@@ -1474,7 +1482,9 @@ public final class CoreConnection implements PgConnection {
 
     /** Server run-time parameters, updated as {@code ParameterStatus} reports arrive. */
     public Map<String, String> parameters() {
-        return Collections.unmodifiableMap(runtimeParameters);
+        // Map.copyOf iterates the ConcurrentHashMap weakly-consistently (no CME) to take an immutable
+        // snapshot, so a caller cannot race the listener thread's put/refresh (A12-M17).
+        return Map.copyOf(runtimeParameters);
     }
 
     /** The cancellation key (process ID + secret), or {@code null} if none was sent. */
