@@ -228,7 +228,7 @@ final class PgPropertyMappings {
         // strips before core. Map the pgjdbc boolean onto rewriteBatchUsingMultipleValues=on/off so a
         // drop-in app that sets reWriteBatchedInserts=true gets pgjdbc's actual batch path (same SQL
         // shape and plan-cache profile). pg-java's superior array rewrite is opt-in via the native
-        // rewriteBatchUsingArrays property.
+        // rewriteBatchUsingArrays property, which passes through under its own name below.
         mapped(
                 "reWriteBatchedInserts",
                 "rewriteBatchUsingMultipleValues",
@@ -236,6 +236,15 @@ final class PgPropertyMappings {
                 "false",
                 "Rewrite batched INSERTs into one multi-row VALUES statement "
                         + "(pg-java rewriteBatchUsingMultipleValues).");
+        // The native array rewrite (ADR-0014) stays opt-in through the compat driver under its native
+        // name and value spellings (off/on/v1): the pair passes through untouched and the native JDBC
+        // layer reads and strips it exactly as it does when loaded directly.
+        mapped(
+                "rewriteBatchUsingArrays",
+                "rewriteBatchUsingArrays",
+                null,
+                "Rewrite batched INSERTs into one array-parameter statement "
+                        + "(pg-java native rewriteBatchUsingArrays, passed through).");
         unsupported("binaryTransfer", "Use binary wire format for transfers.");
         unsupported("binaryTransferEnable", "OIDs to force binary transfer for.");
         unsupported("binaryTransferDisable", "OIDs to force text transfer for.");

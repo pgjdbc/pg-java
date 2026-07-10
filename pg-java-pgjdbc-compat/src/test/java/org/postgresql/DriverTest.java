@@ -99,6 +99,19 @@ class DriverTest {
     }
 
     @Test
+    void rewriteBatchUsingArraysPassesThroughUnderItsNativeName() {
+        // The array rewrite (ADR-0014) is opt-in through the compat driver under its native name;
+        // the name and value pass through untranslated, via Properties and the URL alike.
+        Properties info = new Properties();
+        info.setProperty("rewriteBatchUsingArrays", "on");
+        assertEquals("on", Driver.translateProperties(info).getProperty("rewriteBatchUsingArrays"));
+
+        assertEquals(
+                "jdbc:postgresql://localhost:5432/bench?rewriteBatchUsingArrays=v1",
+                Driver.translateUrl("jdbc:postgresql://localhost:5432/bench?rewriteBatchUsingArrays=v1"));
+    }
+
+    @Test
     void currentSchemaFoldsIntoOptions() {
         Properties info = new Properties();
         info.setProperty("currentSchema", "myschema");
