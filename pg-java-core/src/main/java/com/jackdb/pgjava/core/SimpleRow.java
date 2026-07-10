@@ -57,21 +57,20 @@ final class SimpleRow implements Row {
             return null;
         }
         if (metadata.columnFormat(columnIndex) == ProtocolConstants.FORMAT_BINARY) {
-            // A binary column's bytes are not text; decode via its codec, then render as a string.
-            // This keeps the numeric getters (which route through getString) correct on binary rows.
+            // A binary column's bytes are not text; render via its codec. This keeps the numeric
+            // getters (which route through getString) correct on binary rows.
             int typeOid = metadata.columnTypeOid(columnIndex);
-            Object value = connection
-                    .codecs()
-                    .forOid(typeOid)
-                    .decode(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
-            if (value instanceof byte[] bytes) {
+            Codec<?> codec = connection.codecs().forOid(typeOid);
+            if (typeOid == Oids.BYTEA) {
                 // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
                 // text-format wire form, not the raw bytes reinterpreted as characters.
-                return typeOid == Oids.BYTEA
-                        ? toHexLiteral(bytes)
-                        : new String(bytes, connection.codecContext().encoding());
+                byte[] bytes = (byte[]) codec.decode(
+                        dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
+                return toHexLiteral(bytes);
             }
-            return String.valueOf(value);
+            // Other types render through the codec's text form, which succeeds even for a wire value
+            // with no representation in the codec's Java type (numeric NaN/Infinity; analysis-013 F2).
+            return codec.textValue(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
         }
         // Text format: decode straight from the shared row payload with the live session
         // client_encoding (ADR-0011), no ByteSlice allocation; the codec path uses the same context.

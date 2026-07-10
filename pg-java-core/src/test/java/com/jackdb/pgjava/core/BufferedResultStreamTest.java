@@ -74,6 +74,23 @@ class BufferedResultStreamTest {
     }
 
     @Test
+    void getStringAndGetDoubleOfBinaryNumericNaNSucceed() {
+        // Binary numeric NaN (8-byte header, sign word 0xC000): the codec cannot produce a
+        // BigDecimal, but getString renders the token and getDouble parses it to Double.NaN, matching
+        // pgjdbc -- instead of throwing (analysis-013 F2, binary-format half).
+        byte[] nan = new byte[] {0, 0, 0, 0, (byte) 0xC0, 0x00, 0, 0};
+        withBufferedRows(
+                Oids.NUMERIC,
+                ProtocolConstants.FORMAT_BINARY,
+                new byte[][] {BackendWire.dataRowBinary(nan)},
+                buffered -> {
+                    assertTrue(buffered.next());
+                    assertEquals("NaN", buffered.currentRow().getString(1));
+                    assertTrue(Double.isNaN(buffered.currentRow().getDouble(1)));
+                });
+    }
+
+    @Test
     void retainedRowsAreIndependentCopies() {
         // Two rows drained from one reused wire buffer must not alias each other after detach.
         withBufferedRows(

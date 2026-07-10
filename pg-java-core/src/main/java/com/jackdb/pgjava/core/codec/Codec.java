@@ -42,6 +42,22 @@ public interface Codec<T> {
     /** Decodes a non-null wire value in the given format into the Java value. */
     T decode(ByteSlice value, int formatCode, CodecContext context);
 
+    /**
+     * Renders a non-null wire value as its PostgreSQL text form for {@code getString}. The default
+     * decodes and stringifies (bytes render with the session encoding), which is exact for types
+     * whose natural Java value round-trips to text. A codec whose type has wire values with no
+     * representation in that Java type overrides this so {@code getString} still succeeds -- notably
+     * numeric {@code NaN}/{@code Infinity}, which has no {@link java.math.BigDecimal} form and would
+     * otherwise throw (analysis-013 F2).
+     */
+    default String textValue(ByteSlice value, int formatCode, CodecContext context) {
+        Object decoded = decode(value, formatCode, context);
+        if (decoded instanceof byte[] bytes) {
+            return new String(bytes, context.encoding());
+        }
+        return String.valueOf(decoded);
+    }
+
     /** Encodes a non-null value to its text-format wire bytes (for query parameters, Phase 11). */
     byte[] encodeText(T value, CodecContext context);
 

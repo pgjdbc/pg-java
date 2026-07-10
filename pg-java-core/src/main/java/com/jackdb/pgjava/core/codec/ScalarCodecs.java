@@ -375,6 +375,31 @@ final class ScalarCodecs {
             return value.toPlainString();
         }
 
+        /**
+         * getString must succeed for NaN/Infinity even though {@link #decode} throws (they have no
+         * BigDecimal form). Render the PostgreSQL text token directly -- from the wire text, or from
+         * the binary sign word -- and only decode for a finite value (analysis-013 F2).
+         */
+        @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context).trim();
+            }
+            if (value.length() >= 6) {
+                int sign = binaryUInt16At(value, 4);
+                if (sign == NUMERIC_NAN) {
+                    return "NaN";
+                }
+                if (sign == NUMERIC_PINF) {
+                    return "Infinity";
+                }
+                if (sign == NUMERIC_NINF) {
+                    return "-Infinity";
+                }
+            }
+            return String.valueOf(decodeBinary(value, context));
+        }
+
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
