@@ -105,7 +105,9 @@ public final class PgWriteBuffer {
     }
 
     public PgWriteBuffer writeBytes(byte[] src, int offset, int len) {
-        if (offset < 0 || len < 0 || offset + len > src.length) {
+        // Compare as (len > src.length - offset) so a large offset+len cannot overflow int and slip
+        // past the check (analysis-013 F14); offset/len are already known non-negative.
+        if (offset < 0 || len < 0 || len > src.length - offset) {
             throw new IndexOutOfBoundsException("offset=" + offset + " len=" + len + " srcLength=" + src.length);
         }
         ensureCapacity(len);

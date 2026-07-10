@@ -3,6 +3,7 @@ package com.jackdb.pgjava.protocol.message;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
@@ -41,6 +42,21 @@ class StartupPhaseEncodersTest {
         assertEquals("UTF8", payload.readCString());
         assertEquals(0, payload.readByte()); // terminator
         assertFalse(payload.hasRemaining());
+    }
+
+    @Test
+    void passwordMessageWritesNullTerminatedPassword() {
+        // 'p' + int32 length (4 + payload) + password bytes + NUL terminator.
+        byte[] bytes = new PasswordMessage(new byte[] {'a', 'b'}).toByteArray();
+        assertArrayEquals(new byte[] {'p', 0, 0, 0, 7, 'a', 'b', 0}, bytes);
+    }
+
+    @Test
+    void passwordMessageRejectsEmbeddedNul() {
+        // An embedded NUL would silently truncate the password on the wire (the server reads only up
+        // to the first NUL); reject it like every other C-string field (analysis-013 F14).
+        PasswordMessage message = new PasswordMessage(new byte[] {'a', 0, 'b'});
+        assertThrows(IllegalArgumentException.class, message::toByteArray);
     }
 
     @Test

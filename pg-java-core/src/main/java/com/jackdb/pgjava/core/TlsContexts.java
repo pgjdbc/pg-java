@@ -94,8 +94,16 @@ final class TlsContexts {
         if (host.indexOf(':') >= 0) {
             return true;
         }
-        char first = host.charAt(0);
-        return first >= '0' && first <= '9';
+        // An IPv4 literal is entirely digits and dots. A hostname that merely starts with a digit --
+        // 1and1.example.com, 3com.example.com -- is a real name that must still get SNI, so require
+        // every character to be a digit or dot rather than just the first (analysis-013 F14).
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if ((c < '0' || c > '9') && c != '.') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static final X509TrustManager INSECURE_TRUST_MANAGER = new X509TrustManager() {

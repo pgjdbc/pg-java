@@ -211,7 +211,9 @@ public final class FrameReader {
     }
 
     private void ensureWritable(int additional) {
-        if (end + additional <= buf.length) {
+        // Compare as (additional <= buf.length - end) so end+additional cannot overflow int near
+        // 2 GiB and wrongly report the buffer has room (analysis-013 F14); buf.length >= end holds.
+        if (additional <= buf.length - end) {
             return;
         }
         // Reclaim space consumed by already-emitted frames before growing.
@@ -221,7 +223,7 @@ public final class FrameReader {
             start = 0;
             end = used;
         }
-        if (end + additional <= buf.length) {
+        if (additional <= buf.length - end) {
             return;
         }
         long needed = (long) end + additional;

@@ -19,8 +19,10 @@ public record PasswordMessage(byte[] password) implements FrontendMessage {
     public void encode(FrameWriter writer) {
         writer.beginMessage(MessageType.Frontend.PASSWORD);
         PgWriteBuffer buf = writer.buffer();
-        buf.writeBytes(password);
-        buf.writeByte(0); // C-string terminator
+        // writeCString rejects an embedded NUL rather than silently truncating the password on the
+        // wire (the server reads only up to the first NUL), matching every other C-string field
+        // (analysis-013 F14).
+        buf.writeCString(password);
         writer.endMessage();
     }
 }

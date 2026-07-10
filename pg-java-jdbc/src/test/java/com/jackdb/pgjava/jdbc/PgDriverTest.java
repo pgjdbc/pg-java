@@ -12,7 +12,11 @@ import java.sql.DriverManager;
 import java.sql.DriverPropertyInfo;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
+// Mutates process-global state (the DriverManager registry), so it must not run concurrently with
+// any other test (analysis-013 F14).
+@Isolated
 class PgDriverTest {
 
     private final PgDriver driver = new PgDriver();
