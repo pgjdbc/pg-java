@@ -1,10 +1,18 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
 The committed baseline records the honest state of the compat driver against
-pgjdbc's own suite: **7093 testcases -> 4195 passed, 2844 failed, 54 skipped**
-across 145 runnable files (83 files have at least one failure). The gate fails
+pgjdbc's own suite: **7093 testcases -> 5739 passed, 1300 failed, 54 skipped**
+across 145 runnable files (86 classes have at least one failure). The gate fails
 only on NEW failures, so every fix below shows up as a tracked improvement and
 a baseline refresh locks it in.
+
+Refcursor support landed 2026-07-10 and cleared the single largest cluster:
+`getObject()` on a `refcursor` OUT parameter now returns a `ResultSet` that
+FETCHes the server-side cursor (materialized at execute time so it survives a
+commit), turning 1544 failures into passes (RefCursorFetchTest + RefCursorTest +
+Jdbc42CallableStatementTest.testGetResultSetWithoutArg). The one refcursor test
+still failing is `SimpleJdbc42Test.testSupportsRefCursors()`, a
+`DatabaseMetaData.supportsRefCursors()` capability claim, not the fetch path.
 
 History note: runs before 2026-07-09 reported zero failures because the test
 JVM was silently running real pgjdbc's classes (the classpath swap did not
@@ -16,16 +24,15 @@ earlier runs (classification, exclusions, runnable-file counts) was valid.
 
 | cluster (tests) | example | verdict |
 | --- | --- | --- |
-| RefCursorFetchTest (1536) | `fetchAllRows()` | **Fix next.** Refcursor support: `getObject()` on a `refcursor` column must yield a `ResultSet` (FETCH from the named portal); we return the cursor name as a String. One capability, half the failure count. |
-| BatchFailureTest (160) + BatchExecuteTest (34) | `run()[...]` | **Fix candidate.** Batch semantics: per-statement update counts and `BatchUpdateException`/`EXECUTE_FAILED` arrays on partial failure differ from pgjdbc. |
+| BatchFailureTest (160) + BatchExecuteTest (34) | `run()[...]` | **Fix next.** Batch semantics: per-statement update counts and `BatchUpdateException`/`EXECUTE_FAILED` arrays on partial failure differ from pgjdbc. |
 | QuotationTest (144) | `bindInTheMiddle()` | **Investigate.** Quoting/escaping matrix; likely a lexer or parameter-splice difference. |
-| DatabaseMetaDataTest (96) | various | **Mixed.** Metadata fidelity: expect a blend of quick fixes and documented divergences. |
+| DatabaseMetaDataTest (82) | various | **Mixed.** Metadata fidelity: expect a blend of quick fixes and documented divergences. |
 | DateTest (96) | `testSetDate()` | **Investigate.** Date round-trips; binaryMode=FORCE cases now actually run, so binary date codec paths are newly exercised. |
-| PreparedStatementTest (61), ResultSetTest (57) | various | **Mixed.** Core JDBC behavior diffs, triage one by one. |
+| PreparedStatementTest (56), ResultSetTest (56) | various | **Mixed.** Core JDBC behavior diffs, triage one by one. |
 | ArrayTest (46), PGObjectGet/SetTest (78) | various | **Fix candidates.** getObject/setObject type mappings for compat value types (PGmoney, geometric, arrays of them). |
 | XADataSourceTest (33), ConnectionPoolTest (21) | various | **Investigate.** Pool/XA lifecycle semantics against the native delegates. |
 | AdaptiveFetchSizeTest and friends | various | **Documented non-goal.** Adaptive fetch is not implemented; tests fail honestly (and no longer leak connections on teardown). |
-| Long tail (66 classes, 382 tests) | various | Triage after the big clusters. |
+| Long tail (73 classes, 490 tests) | various | Triage after the big clusters. |
 
 ## Hang-class bugs found and fixed by this suite (regression-tested in core/jdbc)
 
