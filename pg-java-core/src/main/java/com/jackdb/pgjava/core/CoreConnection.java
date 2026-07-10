@@ -293,7 +293,11 @@ public final class CoreConnection implements PgConnection {
         try {
             return executePreparedInternal(statement, encoded, fetchSize);
         } catch (PgException e) {
-            if (!"0A000".equals(e.sqlState())) {
+            // A cached plan invalidated by DDL fails 0A000 ("cached plan must not change result
+            // type"): drop it and re-prepare. But only retry the Execute when the transaction is
+            // still usable -- inside a now-FAILED transaction the retry fails 25P02 and masks the
+            // real 0A000 cause (A12-M9). There, surface the original error so the caller can roll back.
+            if (!"0A000".equals(e.sqlState()) || transactionStatus == TransactionStatus.FAILED) {
                 throw e;
             }
             statementCache.remove(key);
