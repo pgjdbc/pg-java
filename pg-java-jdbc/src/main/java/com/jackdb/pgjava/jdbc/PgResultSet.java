@@ -421,11 +421,12 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Object getObject(int columnIndex) throws SQLException {
+        int typeOid = metadata.columnTypeOid(columnIndex);
         // JDBC Appendix B maps the SQL temporal types to java.sql.Date/Time/Timestamp, not the
         // java.time objects the codec produces natively; pgjdbc's getObject does the same, so ported
         // code doing (Timestamp) rs.getObject(i) works instead of throwing ClassCastException
         // (analysis-013 F6).
-        switch (metadata.columnTypeOid(columnIndex)) {
+        switch (typeOid) {
             case Oids.DATE:
                 return getDate(columnIndex);
             case Oids.TIME:
@@ -437,14 +438,57 @@ final class PgResultSet implements ResultSet {
             default:
                 break;
         }
+        // A refcursor's wire value is the name of a server-side cursor; JDBC surfaces it as a
+        // ResultSet that FETCHes that cursor's rows (matching pgjdbc). It needs a live connection,
+        // so a detached/materialized result set falls through and returns the name String instead.
+        if (typeOid == Oids.REFCURSOR && statement instanceof PgStatement pg) {
+            String cursorName = getString(columnIndex);
+            return cursorName == null ? null : openRefCursor(pg.core, cursorName);
+        }
         Object value = read(columnIndex, Row::getObject);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
-        if (value instanceof List<?> list
-                && PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()) != 0) {
-            return new PgArray(
-                    list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+        if (value instanceof List<?> list && PgTypes.arrayElementOid(typeOid) != 0) {
+            return new PgArray(list, PgTypes.arrayElementOid(typeOid));
         }
         return value;
+    }
+
+    /**
+     * Opens a JDBC {@link ResultSet} over a server-side named cursor by running {@code FETCH ALL IN
+     * "<name>"} and buffering every row, which returns the connection to idle immediately. The rows
+     * are then independent of the cursor, so a later commit (which drops the cursor) does not affect
+     * them. The now-drained cursor is closed best-effort while the transaction is still open, mirroring
+     * pgjdbc's fully-buffered refcursor path. Buffering the whole cursor trades memory for that
+     * commit-independence; the server default fetch size is intentionally not applied here.
+     */
+    private ResultSet openRefCursor(CoreConnection core, String cursorName) throws SQLException {
+        String quoted = UpdatableResultSetSupport.quoteIdentifier(cursorName);
+        try {
+            PgResultStream fetched = core.execute("FETCH ALL IN " + quoted);
+            ResultSet rs = new PgResultSet(
+                    statement, MaterializedResultStream.drain(fetched), resultSetType, CONCUR_READ_ONLY);
+            if (core.inTransaction()) {
+                try {
+                    core.execute("CLOSE " + quoted).close();
+                } catch (RuntimeException ignored) {
+                    // Best-effort cleanup: the rows are already buffered, and commit/rollback will
+                    // drop the cursor anyway, so a failed CLOSE does not compromise the result.
+                }
+            }
+            return rs;
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    /** The type OID of the 1-based {@code column}, for callers that special-case a wire type. */
+    int columnTypeOid(int column) {
+        return metadata.columnTypeOid(column);
+    }
+
+    /** The number of columns, for callers scanning the row without a {@link ResultSetMetaData}. */
+    int columnCount() {
+        return metadata.columnCount();
     }
 
     // Non-capturing reader constants: a plain method reference allocates nothing per call, unlike the

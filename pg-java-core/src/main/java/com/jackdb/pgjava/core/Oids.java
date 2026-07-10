@@ -47,6 +47,10 @@ public final class Oids {
     // The pseudo-type the server assigns to an untyped literal.
     public static final int UNKNOWN = com.jackdb.pgjava.protocol.Oids.UNKNOWN;
 
+    // A named server-side cursor; the wire value is the cursor's name.
+    public static final int REFCURSOR = com.jackdb.pgjava.protocol.Oids.REFCURSOR;
+    public static final int REFCURSOR_ARRAY = com.jackdb.pgjava.protocol.Oids.REFCURSOR_ARRAY;
+
     // UUID.
     public static final int UUID = com.jackdb.pgjava.protocol.Oids.UUID;
 

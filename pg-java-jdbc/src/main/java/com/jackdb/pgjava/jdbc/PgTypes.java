@@ -36,6 +36,7 @@ final class PgTypes {
             case Oids.BIT -> Types.BIT;
             case Oids.VARBIT -> Types.OTHER;
             case Oids.UUID -> Types.OTHER;
+            case Oids.REFCURSOR -> Types.REF_CURSOR;
             default -> arrayElementOid(oid) != Oids.UNSPECIFIED ? Types.ARRAY : Types.OTHER;
         };
     }

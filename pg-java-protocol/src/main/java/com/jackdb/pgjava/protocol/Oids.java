@@ -49,6 +49,11 @@ public final class Oids {
     // The pseudo-type the server assigns to an untyped literal.
     public static final int UNKNOWN = 705;
 
+    // A named server-side cursor. The wire value is the cursor's name (text); JDBC surfaces it as a
+    // ResultSet that FETCHes from that cursor (see PgResultSet.getObject).
+    public static final int REFCURSOR = 1790;
+    public static final int REFCURSOR_ARRAY = 2201;
+
     // UUID.
     public static final int UUID = 2950;
 
