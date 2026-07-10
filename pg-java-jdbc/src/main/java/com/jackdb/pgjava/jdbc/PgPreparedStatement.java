@@ -283,12 +283,14 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setByte(int parameterIndex, byte x) throws SQLException {
-        bind(parameterIndex, (int) x);
+        // PostgreSQL's narrowest integer is int2; bind as smallint (as pgjdbc does), not int4, so an
+        // overloaded f(smallint)/f(integer) resolves to the smallint form (analysis-013 A9-F4).
+        bind(parameterIndex, (short) x);
     }
 
     @Override
     public void setShort(int parameterIndex, short x) throws SQLException {
-        bind(parameterIndex, (int) x);
+        bind(parameterIndex, x); // autoboxes to Short -> int2, matching pgjdbc (A9-F4)
     }
 
     @Override
