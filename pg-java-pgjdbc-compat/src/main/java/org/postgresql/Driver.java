@@ -72,9 +72,10 @@ public final class Driver implements java.sql.Driver {
         // on one classpath have undefined resolution order, so no arbitration can make it safe.
         requireSinglePostgresqlDriver(driverClassResources());
         try {
-            // Route pg-java server errors through PSQLException so ported pgjdbc code's
-            // `catch (PSQLException)` / getServerErrorMessage() works (H3, N4.1).
-            PgExceptionFactories.install(PSQLException::from);
+            // The PSQLException factory is installed lazily on the first compat connection, NOT here:
+            // it is a JVM-global that flattens the native driver's java.sql SQLException subtypes, so
+            // merely having this class on the classpath (loaded by DriverManager's ServiceLoader scan)
+            // must not poison a native pg-java user's exceptions (analysis-013 A12-M13).
             register();
         } catch (SQLException e) {
             throw new ExceptionInInitializerError(e);
@@ -131,6 +132,16 @@ public final class Driver implements java.sql.Driver {
         registeredDriver = driver;
     }
 
+    /**
+     * Installs the process-wide PSQLException factory (H3, N4.1) so core server errors map to
+     * {@link PSQLException}. Called on the first compat connection rather than at class-load, so
+     * merely having this class on the classpath does not flatten a native pg-java user's exception
+     * subtypes (A12-M13). Idempotent (the factory is a single global).
+     */
+    static void installExceptionFactory() {
+        PgExceptionFactories.install(PSQLException::from);
+    }
+
     /** Deregisters the compatibility driver from the {@link DriverManager}. */
     public static void deregister() throws SQLException {
         if (registeredDriver == null) {
@@ -156,6 +167,11 @@ public final class Driver implements java.sql.Driver {
         if (!acceptsURL(url)) {
             return null; // not our URL: let the next driver try (JDBC contract)
         }
+        // Route pg-java server errors through PSQLException so ported pgjdbc code's
+        // `catch (PSQLException)` / getServerErrorMessage() works (H3, N4.1). Installed here, on the
+        // first actual compat connection, rather than at class-load: the app is now genuinely using
+        // the compat layer, so taking over the process-wide mapping is expected (A12-M13).
+        installExceptionFactory();
         // authenticationPluginClassName is handled here (emulated): instantiate it, adapt a pgjdbc
         // AuthenticationPlugin to the core seam, and pass it to the native driver programmatically
         // rather than forwarding the name as a connection-string key.

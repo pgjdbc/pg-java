@@ -3,29 +3,48 @@ package org.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgServerMessage;
 import com.jackdb.pgjava.jdbc.PgExceptionFactories;
 import com.jackdb.pgjava.jdbc.SqlExceptionFactory;
 import java.sql.SQLException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.util.PSQLException;
 
 /**
- * Loading {@code org.postgresql.Driver} must install a {@link SqlExceptionFactory} that turns core
- * server errors into {@link PSQLException}s carrying a {@code ServerErrorMessage} (H3, N4.1), so
- * ported pgjdbc code's {@code catch (PSQLException)} fires and {@code getServerErrorMessage()} works.
+ * The first compat connection must install a {@link SqlExceptionFactory} that turns core server
+ * errors into {@link PSQLException}s carrying a {@code ServerErrorMessage} (H3, N4.1), so ported
+ * pgjdbc code's {@code catch (PSQLException)} fires and {@code getServerErrorMessage()} works.
+ * Crucially, merely loading the class must NOT install the JVM-global factory, or a native pg-java
+ * user would lose their java.sql SQLException subtypes just by having the compat jar present
+ * (analysis-013 A12-M13).
  */
 class SqlExceptionFactoryInstallTest {
 
+    @BeforeEach
+    @AfterEach
+    void clearFactory() {
+        PgExceptionFactories.reset();
+    }
+
     @Test
-    void compatDriverInstallsAPsqlExceptionFactory() throws Exception {
-        // Force the compat driver to initialize; its static block installs the factory.
+    void classLoadAloneDoesNotInstallTheFactory() throws Exception {
+        // The static initializer must not install the factory; only a real connection does.
         Class.forName("org.postgresql.Driver");
+        assertNull(PgExceptionFactories.current(), "class-load must not install the JVM-global factory");
+    }
+
+    @Test
+    void theConnectPathInstallsAPsqlExceptionFactory() {
+        // connect() installs it on the first compat connection; exercise that install path directly.
+        Driver.installExceptionFactory();
 
         SqlExceptionFactory factory = PgExceptionFactories.current();
-        assertNotNull(factory, "loading org.postgresql.Driver must install an exception factory");
+        assertNotNull(factory, "the first compat connection must install an exception factory");
 
         PgException serverError = new PgException(new PgServerMessage(
                 "ERROR",
