@@ -145,9 +145,16 @@ public class PgStatement implements Statement {
             // pgjdbc reads the whole result up front unless a nonzero fetch size opts into
             // portal streaming. setFetchSize(N) keeps the streaming path (and its
             // one-active-stream-per-connection constraint) as the documented opt-in.
+            //
+            // Streaming also requires autocommit to be OFF: a portal is closed at transaction end, so
+            // under autocommit there is no transaction to bound the cursor, and holding it open pins
+            // the connection busy against any other statement. pgjdbc uses cursor mode only when
+            // autocommit is off (plus forward-only + fetchSize>0); matching that keeps fetchSize a
+            // harmless hint under autocommit rather than a "connection is busy" trap (analysis-013 F9).
             boolean materialize = resultSetType != ResultSet.TYPE_FORWARD_ONLY
                     || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
-                    || fetchSize == 0;
+                    || fetchSize == 0
+                    || connection.getAutoCommit();
             if (materialize) {
                 // An updatable result set edits a decoded in-memory copy, so it buffers decoded
                 // Object[] rows; every read-only result buffers raw column bytes and decodes lazily

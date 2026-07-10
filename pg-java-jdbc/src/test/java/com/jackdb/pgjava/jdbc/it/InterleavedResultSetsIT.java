@@ -69,6 +69,35 @@ class InterleavedResultSetsIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void fetchSizeUnderAutocommitDoesNotStream() throws SQLException {
+        // Under autocommit a portal has no transaction to bound it, so a nonzero fetch size must not
+        // open a streaming cursor (which would pin the connection busy). pgjdbc treats fetchSize as a
+        // harmless hint here and reads the whole result up front; matching that, a second statement
+        // on the same connection must succeed while the first result set is still open (F9).
+        try (Connection con = connect()) {
+            assertTrue(con.getAutoCommit(), "expected autocommit on by default");
+            try (Statement outer = con.createStatement()) {
+                outer.setFetchSize(2);
+                try (ResultSet rows = outer.executeQuery("select n from generate_series(1, 5) n order by n")) {
+                    assertTrue(rows.next());
+                    // Not busy: interleave a second statement while the first result set is open.
+                    try (Statement inner = con.createStatement();
+                            ResultSet ok = inner.executeQuery("select 41 + 1")) {
+                        assertTrue(ok.next());
+                        assertEquals(42, ok.getInt(1));
+                    }
+                    // The first result set still yields every row.
+                    int seen = 1;
+                    while (rows.next()) {
+                        seen++;
+                    }
+                    assertEquals(5, seen);
+                }
+            }
+        }
+    }
+
+    @Test
     void transactionBoundariesCloseAnOpenStreamingResult() throws SQLException {
         // JDBC cursor rules: ending the transaction closes open cursors. A teardown-style
         // setAutoCommit(true) or commit()/rollback() with a streaming result still open must
