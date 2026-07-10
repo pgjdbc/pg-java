@@ -6,7 +6,8 @@ import java.util.Locale;
  * Conservative detection of top-level commands that invalidate the prepared-statement cache
  * (ADR-0012): SET/RESET touching {@code search_path} (the same SQL resolves different objects
  * under a different search_path), RESET ALL (which resets search_path along with everything
- * else), and DISCARD (ALL/PLANS deallocate the server statements the cache points at).
+ * else), DISCARD (ALL/PLANS deallocate the server statements the cache points at), and
+ * DEALLOCATE ALL (which drops every prepared statement).
  *
  * <p>Deliberately conservative: a false positive costs one re-prepare; the server's own plan
  * revalidation on search_path change (PostgreSQL 9.3+) remains the correctness backstop for what
@@ -48,6 +49,17 @@ final class SessionCommands {
         switch (keyword) {
             case "discard":
                 return true;
+            case "deallocate":
+                // DEALLOCATE ALL drops every server statement the cache points at, so the next cached
+                // execute would fail 26000 (A12-M10). A DEALLOCATE of a specific name cannot reach a
+                // driver-internal statement, so only the ALL form invalidates. The optional PREPARE
+                // keyword (DEALLOCATE PREPARE ALL) is accepted for compatibility.
+                int after = skipTrivia(sql, i + keyword.length());
+                String next = word(sql, after);
+                if (next.equals("prepare")) {
+                    next = word(sql, skipTrivia(sql, after + "prepare".length()));
+                }
+                return next.equals("all");
             case "set":
             case "reset":
                 break;

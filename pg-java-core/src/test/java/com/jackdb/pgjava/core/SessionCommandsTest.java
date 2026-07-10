@@ -26,6 +26,17 @@ class SessionCommandsTest {
     }
 
     @Test
+    void deallocateAllIsDetectedButSpecificDeallocateIsNot() {
+        // DEALLOCATE ALL drops every server statement the cache points at (A12-M10).
+        assertTrue(SessionCommands.invalidatesStatementCache("DEALLOCATE ALL"));
+        assertTrue(SessionCommands.invalidatesStatementCache("deallocate all"));
+        assertTrue(SessionCommands.invalidatesStatementCache("/* c */ DEALLOCATE PREPARE ALL"));
+        // A DEALLOCATE of a specific name cannot name a driver-internal statement.
+        assertFalse(SessionCommands.invalidatesStatementCache("DEALLOCATE my_stmt"));
+        assertFalse(SessionCommands.invalidatesStatementCache("deallocate prepare my_stmt"));
+    }
+
+    @Test
     void leadingCommentsAndWhitespaceAreSkipped() {
         assertTrue(SessionCommands.invalidatesStatementCache("/* c */ SET search_path TO x"));
         assertTrue(SessionCommands.invalidatesStatementCache("-- c\nRESET ALL"));
