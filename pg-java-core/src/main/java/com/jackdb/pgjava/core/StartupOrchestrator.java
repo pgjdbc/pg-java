@@ -161,7 +161,11 @@ public final class StartupOrchestrator implements AuthExchange {
 
     @Override
     public void send(FrontendMessage message) {
+        // Every message an authenticator sends here carries credential material (a cleartext/MD5
+        // PasswordMessage, or a SASL response derived from the password), so scrub the encoder buffer
+        // once it is on the wire rather than leaving the secret in the reusable buffer (ADR-0010, F10).
         channel.send(message);
+        channel.zeroizeSendBuffer();
     }
 
     @Override

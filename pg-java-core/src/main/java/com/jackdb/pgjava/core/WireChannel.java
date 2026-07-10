@@ -101,6 +101,14 @@ public final class WireChannel implements AutoCloseable {
         return encoder.pendingBytes();
     }
 
+    /**
+     * Scrubs the outbound encoder buffer after a sensitive message (an auth secret) has been flushed,
+     * so the encoded secret does not linger in the reusable per-connection buffer (ADR-0010, F10).
+     */
+    public void zeroizeSendBuffer() {
+        encoder.zeroize();
+    }
+
     /** Drains the current outbound batch to the transport in a single write-and-flush. */
     public void flush() {
         // The encoder drains the whole batch in one Sink.write call, so writeAndFlush sends and flushes

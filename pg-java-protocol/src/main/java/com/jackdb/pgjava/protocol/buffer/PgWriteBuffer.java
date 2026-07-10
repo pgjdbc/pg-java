@@ -65,6 +65,17 @@ public final class PgWriteBuffer {
         }
     }
 
+    /**
+     * Zeroes the backing array through its full capacity and resets the length. Unlike {@link #reset},
+     * which only drops the length and leaves the bytes readable, this scrubs sensitive material (an
+     * auth secret encoded into a {@code PasswordMessage}/SASL response) from the reusable per-connection
+     * buffer once it has been flushed, so it does not linger for the connection's life (ADR-0010).
+     */
+    public void zeroize() {
+        java.util.Arrays.fill(array, (byte) 0);
+        length = 0;
+    }
+
     public PgWriteBuffer writeByte(int b) {
         ensureCapacity(1);
         array[length++] = (byte) b;

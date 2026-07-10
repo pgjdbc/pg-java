@@ -57,6 +57,14 @@ public final class ProtocolEncoder {
         writer.reset();
     }
 
+    /**
+     * Scrubs the accumulated bytes (through the buffer's full capacity) rather than merely dropping
+     * them, so a flushed auth secret does not linger in the reusable buffer (ADR-0010, F10).
+     */
+    public void zeroize() {
+        writer.buffer().zeroize();
+    }
+
     /** Encodes a single message to a fresh byte array. */
     public static byte[] encode(FrontendMessage message) {
         return message.toByteArray();

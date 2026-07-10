@@ -160,6 +160,25 @@ class PgWriteBufferTest {
     }
 
     @Test
+    void zeroizeScrubsTheBackingBytesUnlikeReset() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeBytes("s3cr3t".getBytes(StandardCharsets.UTF_8));
+
+        // Capture the live backing array (drainTo hands it back without a copy).
+        byte[][] backing = new byte[1][];
+        buf.drainTo((data, offset, length) -> backing[0] = data);
+
+        buf.zeroize();
+        assertEquals(0, buf.length(), "zeroize resets the length");
+        for (byte b : backing[0]) {
+            assertEquals(0, b, "zeroize must scrub every byte of the reusable buffer (ADR-0010, F10)");
+        }
+        // The buffer stays usable after scrubbing.
+        buf.writeByte(9);
+        assertArrayEquals(new byte[] {9}, buf.toByteArray());
+    }
+
+    @Test
     void drainToHandsBackingBytesWithoutCopy() {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeInt(0x04050607);
