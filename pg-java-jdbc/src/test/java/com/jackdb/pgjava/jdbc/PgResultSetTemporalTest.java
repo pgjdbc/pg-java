@@ -94,6 +94,31 @@ class PgResultSetTemporalTest {
     }
 
     @Test
+    void getObjectReturnsJavaSqlTypesForTemporalColumns() throws SQLException {
+        // JDBC Appendix B / pgjdbc: getObject on a temporal column returns java.sql.Date/Time/Timestamp,
+        // not the java.time value the codec decodes natively (analysis-013 F6).
+        LocalDate date = LocalDate.of(2026, 7, 2);
+        assertEquals(Date.valueOf(date), getObjectOf(Oids.DATE, date));
+        assertEquals(Date.class, getObjectOf(Oids.DATE, date).getClass());
+
+        LocalTime time = LocalTime.of(13, 45, 30);
+        assertEquals(Time.valueOf(time), getObjectOf(Oids.TIME, time));
+        assertEquals(Time.class, getObjectOf(Oids.TIMETZ, time.atOffset(ZoneOffset.ofHours(2))).getClass());
+
+        LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
+        assertEquals(Timestamp.valueOf(ts), getObjectOf(Oids.TIMESTAMP, ts));
+        OffsetDateTime odt = OffsetDateTime.of(ts, ZoneOffset.ofHours(2));
+        assertEquals(Timestamp.from(odt.toInstant()), getObjectOf(Oids.TIMESTAMPTZ, odt));
+        assertEquals(Timestamp.class, getObjectOf(Oids.TIMESTAMPTZ, odt).getClass());
+    }
+
+    private static Object getObjectOf(int typeOid, Object value) throws SQLException {
+        PgResultSet rs = resultSet(typeOid, value);
+        assertTrue(rs.next());
+        return rs.getObject(1);
+    }
+
+    @Test
     void nullTemporalReturnsNullAndSetsWasNull() throws SQLException {
         PgResultSet rs = resultSet(Oids.TIMESTAMP, null);
         assertTrue(rs.next());

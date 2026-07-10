@@ -421,6 +421,22 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Object getObject(int columnIndex) throws SQLException {
+        // JDBC Appendix B maps the SQL temporal types to java.sql.Date/Time/Timestamp, not the
+        // java.time objects the codec produces natively; pgjdbc's getObject does the same, so ported
+        // code doing (Timestamp) rs.getObject(i) works instead of throwing ClassCastException
+        // (analysis-013 F6).
+        switch (metadata.columnTypeOid(columnIndex)) {
+            case Oids.DATE:
+                return getDate(columnIndex);
+            case Oids.TIME:
+            case Oids.TIMETZ:
+                return getTime(columnIndex);
+            case Oids.TIMESTAMP:
+            case Oids.TIMESTAMPTZ:
+                return getTimestamp(columnIndex);
+            default:
+                break;
+        }
         Object value = read(columnIndex, Row::getObject);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
         if (value instanceof List<?> list
