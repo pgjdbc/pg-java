@@ -129,12 +129,43 @@ class PgResultSetTemporalTest {
     }
 
     @Test
-    void calendarVariantMatchesPlainGetter() throws SQLException {
+    void nullCalendarMatchesPlainGetter() throws SQLException {
         LocalDateTime ts = LocalDateTime.of(2026, 7, 2, 13, 45, 30);
         PgResultSet rs = resultSet(Oids.TIMESTAMP, ts);
         assertTrue(rs.next());
-        // The calendar argument is advisory and currently ignored; both forms must agree.
-        assertEquals(rs.getTimestamp(1), rs.getTimestamp(1, Calendar.getInstance()));
+        // A null calendar falls back to the JVM default zone, matching the no-arg getter.
+        assertEquals(rs.getTimestamp(1), rs.getTimestamp(1, null));
+    }
+
+    @Test
+    void getTimestampWithCalendarInterpretsWallClockInTheCalendarZone() throws SQLException {
+        // A timestamp WITHOUT time zone is a wall clock: the same value read in two zones is two
+        // different instants, offset by the zone difference (A12-M14).
+        LocalDateTime wall = LocalDateTime.of(2026, 7, 2, 12, 0, 0);
+        Timestamp inUtc = withTimestampCalendar(wall, "UTC");
+        Timestamp inPlus2 = withTimestampCalendar(wall, "GMT+2");
+        // Noon read as GMT+2 is an earlier instant than noon read as UTC, by exactly two hours.
+        assertEquals(2 * 3_600_000L, inUtc.getTime() - inPlus2.getTime());
+    }
+
+    @Test
+    void getTimestampWithCalendarIgnoresZoneForTimestamptz() throws SQLException {
+        // A timestamptz is an absolute instant; the calendar zone must not shift it.
+        OffsetDateTime odt = OffsetDateTime.of(2026, 7, 2, 12, 0, 0, 0, ZoneOffset.UTC);
+        Timestamp inUtc = resultSetGetTs(Oids.TIMESTAMPTZ, odt, "UTC");
+        Timestamp inPlus5 = resultSetGetTs(Oids.TIMESTAMPTZ, odt, "GMT+5");
+        assertEquals(inUtc, inPlus5);
+        assertEquals(Timestamp.from(odt.toInstant()), inUtc);
+    }
+
+    private static Timestamp withTimestampCalendar(LocalDateTime value, String zoneId) throws SQLException {
+        return resultSetGetTs(Oids.TIMESTAMP, value, zoneId);
+    }
+
+    private static Timestamp resultSetGetTs(int typeOid, Object value, String zoneId) throws SQLException {
+        PgResultSet rs = resultSet(typeOid, value);
+        assertTrue(rs.next());
+        return rs.getTimestamp(1, Calendar.getInstance(java.util.TimeZone.getTimeZone(zoneId)));
     }
 
     private static RowMetadata singleColumn(int typeOid) {

@@ -345,17 +345,43 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setDate(int parameterIndex, Date x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convert(x));
+        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
     }
 
     @Override
     public void setTime(int parameterIndex, Time x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convert(x));
+        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
     }
 
     @Override
     public void setTimestamp(int parameterIndex, Timestamp x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convert(x));
+        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
+    }
+
+    /** The calendar's time zone, or the JVM default when no calendar is given. */
+    private static java.time.ZoneId zoneOf(Calendar cal) {
+        return cal == null ? java.time.ZoneId.systemDefault() : cal.getTimeZone().toZoneId();
+    }
+
+    /**
+     * Converts a JDBC temporal parameter to the java.time value to bind, interpreting its instant in
+     * {@code zone} rather than the JVM default so the Calendar-bearing setters honor the calendar
+     * (A12-M14): a Timestamp -> LocalDateTime, a Date -> LocalDate, a Time -> LocalTime, all as seen
+     * in {@code zone}. A null value binds SQL NULL.
+     */
+    private static Object convertWithZone(java.util.Date value, java.time.ZoneId zone) {
+        if (value == null) {
+            return null;
+        }
+        // java.sql.Date/Time forbid toInstant(); use their epoch millis. Timestamp.toInstant() is
+        // valid and preserves sub-millisecond nanos.
+        if (value instanceof Timestamp ts) {
+            return ts.toInstant().atZone(zone).toLocalDateTime();
+        }
+        if (value instanceof Date date) {
+            return java.time.Instant.ofEpochMilli(date.getTime()).atZone(zone).toLocalDate();
+        }
+        return java.time.Instant.ofEpochMilli(value.getTime()).atZone(zone).toLocalTime();
     }
 
     @Override

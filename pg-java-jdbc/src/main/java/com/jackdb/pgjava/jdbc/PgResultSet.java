@@ -624,21 +624,82 @@ final class PgResultSet implements ResultSet {
         return getCharacterStream(columnIndex);
     }
 
-    // -- Calendar-aware temporal getters (the calendar is advisory in the first cut). --
+    // -- Calendar-aware temporal getters. The calendar supplies the time zone used to interpret a
+    // value with no zone of its own (timestamp/date/time WITHOUT time zone); an absolute value
+    // (timestamptz) is projected into that zone. A null calendar falls back to the JVM default zone,
+    // matching the no-arg getters (A12-M14). --
 
     @Override
     public Date getDate(int columnIndex, Calendar cal) throws SQLException {
-        return getDate(columnIndex);
+        java.time.ZoneId zone = zoneOf(cal);
+        return read(columnIndex, (row, col) -> toDate(row, col, zone));
     }
 
     @Override
     public Time getTime(int columnIndex, Calendar cal) throws SQLException {
-        return getTime(columnIndex);
+        java.time.ZoneId zone = zoneOf(cal);
+        return read(columnIndex, (row, col) -> toTime(row, col, zone));
     }
 
     @Override
     public Timestamp getTimestamp(int columnIndex, Calendar cal) throws SQLException {
-        return getTimestamp(columnIndex);
+        java.time.ZoneId zone = zoneOf(cal);
+        return read(columnIndex, (row, col) -> toTimestamp(row, col, zone));
+    }
+
+    /** The calendar's time zone, or the JVM default when no calendar is given. */
+    private static java.time.ZoneId zoneOf(Calendar cal) {
+        return cal == null ? java.time.ZoneId.systemDefault() : cal.getTimeZone().toZoneId();
+    }
+
+    private static Date toDate(Row row, int col, java.time.ZoneId zone) throws SQLException {
+        Object value = row.getObject(col);
+        if (value == null) {
+            return null;
+        }
+        // A date/timestamp carries a wall-clock date directly; a timestamptz's date is the one seen
+        // in the target zone. The java.sql.Date is that date at midnight in the target zone.
+        LocalDate date =
+                switch (value) {
+                    case LocalDate d -> d;
+                    case LocalDateTime dt -> dt.toLocalDate();
+                    case OffsetDateTime dt -> dt.atZoneSameInstant(zone).toLocalDate();
+                    default -> parsePgDate(row.getString(col));
+                };
+        return new Date(date.atStartOfDay(zone).toInstant().toEpochMilli());
+    }
+
+    private static Time toTime(Row row, int col, java.time.ZoneId zone) throws SQLException {
+        Object value = row.getObject(col);
+        if (value == null) {
+            return null;
+        }
+        LocalTime time =
+                switch (value) {
+                    case LocalTime t -> t;
+                    case OffsetTime t -> t.toLocalTime();
+                    case LocalDateTime dt -> dt.toLocalTime();
+                    case OffsetDateTime dt -> dt.atZoneSameInstant(zone).toLocalTime();
+                    default -> LocalTime.parse(row.getString(col).trim());
+                };
+        return new Time(time.atDate(LocalDate.EPOCH).atZone(zone).toInstant().toEpochMilli());
+    }
+
+    private static Timestamp toTimestamp(Row row, int col, java.time.ZoneId zone) throws SQLException {
+        Object value = row.getObject(col);
+        if (value == null) {
+            return null;
+        }
+        // A value with no zone (LocalDateTime/LocalDate) is interpreted in the target zone; an
+        // absolute value (OffsetDateTime/Instant) already fixes the instant, so the zone is ignored.
+        return switch (value) {
+            case LocalDateTime dt -> Timestamp.from(dt.atZone(zone).toInstant());
+            case OffsetDateTime dt -> Timestamp.from(dt.toInstant());
+            case LocalDate d -> Timestamp.from(d.atStartOfDay(zone).toInstant());
+            case java.time.Instant i -> Timestamp.from(i);
+            default -> Timestamp.from(
+                    LocalDateTime.parse(row.getString(col).trim().replace(' ', 'T')).atZone(zone).toInstant());
+        };
     }
 
     @Override
