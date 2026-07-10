@@ -106,15 +106,17 @@ public class PgStatement implements Statement {
         closeCurrentResult();
         generatedKeys = null;
         updateCount = -1;
-        String native_ = rewrite(sql);
-        keysCaptureActive = false;
-        if (generatedKeysRequested) {
-            String withReturning = appendReturning(native_, keyColumns);
-            keysCaptureActive = !withReturning.equals(native_) || SqlParser.containsKeyword(native_, "returning");
-            native_ = withReturning;
-        }
-        applyQueryTimeout();
         try {
+            // rewrite() runs escape processing, which rejects an unsupported escape; keep it inside the
+            // wrap so that surfaces as a SQLException instead of an IllegalArgumentException (F8).
+            String native_ = rewrite(sql);
+            keysCaptureActive = false;
+            if (generatedKeysRequested) {
+                String withReturning = appendReturning(native_, keyColumns);
+                keysCaptureActive = !withReturning.equals(native_) || SqlParser.containsKeyword(native_, "returning");
+                native_ = withReturning;
+            }
+            applyQueryTimeout();
             return consume(core.execute(native_));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);

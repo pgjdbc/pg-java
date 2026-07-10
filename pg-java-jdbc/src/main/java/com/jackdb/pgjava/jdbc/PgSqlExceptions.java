@@ -35,6 +35,11 @@ final class PgSqlExceptions {
         if (t instanceof PgException pg) {
             return fromPgException(pg);
         }
+        if (t instanceof UnsupportedEscapeException) {
+            // A malformed/unsupported JDBC escape is a client SQL error, not a driver bug: surface it
+            // as a syntax error (42601), the way pgjdbc reports a bad escape (analysis-013 F8).
+            return new SQLSyntaxErrorException(t.getMessage(), "42601", t);
+        }
         return new SQLException(t.getMessage(), t);
     }
 

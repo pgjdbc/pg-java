@@ -41,7 +41,8 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     private boolean outRowLoaded;
     private boolean outRowPresent;
 
-    PgCallableStatement(PgConnection connection, String sql, int resultSetType, int resultSetConcurrency) {
+    PgCallableStatement(PgConnection connection, String sql, int resultSetType, int resultSetConcurrency)
+            throws SQLException {
         super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
         this.routineName = parseRoutineName(sql);
         this.returnForm = routineName != null && isReturnForm(sql);

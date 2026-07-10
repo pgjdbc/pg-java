@@ -297,7 +297,9 @@ public final class SqlParser {
                     bodyStart = skipReturnAndCall(sql, bodyStart, end);
                 } else {
                     // An unrecognized escape is a client error, not something to rewrite silently.
-                    throw new IllegalArgumentException("unsupported JDBC escape clause: {" + keyword + " ...}");
+                    // A distinct unchecked type lets the JDBC boundary raise a SQLException instead of
+                    // an IllegalArgumentException (analysis-013 F8).
+                    throw new UnsupportedEscapeException("unsupported JDBC escape clause: {" + keyword + " ...}");
                 }
             }
         }

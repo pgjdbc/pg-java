@@ -210,7 +210,11 @@ public final class PgConnection implements Connection {
 
     @Override
     public String nativeSQL(String sql) throws SQLException {
-        return SqlParser.parse(sql, true).nativeSql();
+        try {
+            return SqlParser.parse(sql, true).nativeSql();
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e); // an unsupported escape must surface as SQLException (F8)
+        }
     }
 
     /**

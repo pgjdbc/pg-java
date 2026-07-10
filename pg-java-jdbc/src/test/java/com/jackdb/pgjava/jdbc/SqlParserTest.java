@@ -159,8 +159,10 @@ class SqlParserTest {
 
     @Test
     void rejectsUnknownEscapeClause() {
-        assertThrows(IllegalArgumentException.class, () -> parse("select {bogus 5}"));
-        assertThrows(IllegalArgumentException.class, () -> parse("select {limit 5}"));
+        // The JDBC boundary maps this distinct unchecked type to a SQLSyntaxErrorException (F8); it
+        // still extends IllegalArgumentException for callers that only catch the parser contract.
+        assertThrows(UnsupportedEscapeException.class, () -> parse("select {bogus 5}"));
+        assertThrows(UnsupportedEscapeException.class, () -> parse("select {limit 5}"));
     }
 
     @Test
