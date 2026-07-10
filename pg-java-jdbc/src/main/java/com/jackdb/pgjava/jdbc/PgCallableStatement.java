@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.core.Oids;
 import java.io.InputStream;
 import java.io.Reader;
 import java.math.BigDecimal;
@@ -11,6 +12,7 @@ import java.sql.Clob;
 import java.sql.Date;
 import java.sql.NClob;
 import java.sql.Ref;
+import java.sql.ResultSet;
 import java.sql.RowId;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
@@ -19,6 +21,7 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +43,9 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     private final TreeSet<Integer> outParameters = new TreeSet<>();
     private boolean outRowLoaded;
     private boolean outRowPresent;
+    // refcursor OUT values, materialized into ResultSets at execute time (keyed by 1-based output
+    // column), before the caller can commit and drop the underlying server-side cursor.
+    private final Map<Integer, ResultSet> refCursorColumns = new HashMap<>();
 
     PgCallableStatement(PgConnection connection, String sql, int resultSetType, int resultSetConcurrency)
             throws SQLException {
@@ -105,16 +111,46 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         updateCount = -1;
         outRowLoaded = false;
         outRowPresent = false;
+        refCursorColumns.clear();
         if (routineName == null) {
             return super.execute(); // passthrough: all placeholders are IN
         }
         List<Object> args = inArguments();
         String sql = "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
         applyQueryTimeout();
+        int callerFetchSize = getFetchSize();
         try {
-            return consume(getFetchSize() > 0 ? core.execute(sql, args, getFetchSize()) : core.execute(sql, args));
+            // The call's output is a single tuple of OUT/INOUT values; always buffer it (fetch size 0)
+            // so the connection is idle right after. That lets a refcursor OUT value be materialized
+            // here and now -- before the caller can commit and drop the cursor -- which is what makes
+            // getObject on it return a usable ResultSet (see captureRefCursors).
+            setFetchSize(0);
+            boolean hasResult = consume(core.execute(sql, args));
+            captureRefCursors();
+            return hasResult;
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
+        } finally {
+            setFetchSize(callerFetchSize);
+        }
+    }
+
+    /**
+     * Positions at the single output row and eagerly materializes every refcursor column into a
+     * ResultSet. Done at execute time on purpose: opening the ResultSet runs {@code FETCH ALL IN} on
+     * the cursor while it is still valid, so a subsequent commit that drops the cursor leaves the
+     * already-buffered rows intact (this is what {@code RefCursorFetchTest} exercises).
+     */
+    private void captureRefCursors() throws SQLException {
+        outRowLoaded = true;
+        outRowPresent = currentResultSet != null && currentResultSet.next();
+        if (!outRowPresent) {
+            return;
+        }
+        for (int col = 1; col <= currentResultSet.columnCount(); col++) {
+            if (currentResultSet.columnTypeOid(col) == Oids.REFCURSOR) {
+                refCursorColumns.put(col, (ResultSet) currentResultSet.getObject(col));
+            }
         }
     }
 
@@ -310,17 +346,31 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
 
     @Override
     public Object getObject(int parameterIndex) throws SQLException {
-        return outRow().getObject(outColumn(parameterIndex));
+        int column = outColumn(parameterIndex);
+        ResultSet refCursor = refCursorColumns.get(column);
+        return refCursor != null ? refCursor : outRow().getObject(column);
     }
 
     @Override
     public Object getObject(int parameterIndex, Map<String, Class<?>> map) throws SQLException {
-        return outRow().getObject(outColumn(parameterIndex), map);
+        int column = outColumn(parameterIndex);
+        ResultSet refCursor = refCursorColumns.get(column);
+        return refCursor != null ? refCursor : outRow().getObject(column, map);
     }
 
     @Override
     public <T> T getObject(int parameterIndex, Class<T> type) throws SQLException {
-        return outRow().getObject(outColumn(parameterIndex), type);
+        int column = outColumn(parameterIndex);
+        ResultSet refCursor = refCursorColumns.get(column);
+        if (refCursor == null) {
+            return outRow().getObject(column, type);
+        }
+        // A refcursor is a ResultSet; any other requested type (e.g. ResultSetMetaData) is an
+        // unsupported conversion and must surface as a SQLException, not a raw ClassCastException.
+        if (type.isInstance(refCursor)) {
+            return type.cast(refCursor);
+        }
+        throw new SQLException("cannot convert a refcursor ResultSet to " + type.getName());
     }
 
     @Override
@@ -462,7 +512,9 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
 
     @Override
     public Object getObject(String parameterName) throws SQLException {
-        return outRow().getObject(parameterName);
+        int column = outRow().findColumn(parameterName);
+        ResultSet refCursor = refCursorColumns.get(column);
+        return refCursor != null ? refCursor : outRow().getObject(column);
     }
 
     @Override
