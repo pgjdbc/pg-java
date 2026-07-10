@@ -87,6 +87,54 @@ class UnixSocketTransportTest {
     }
 
     @Test
+    void boundedConnectSucceedsAndRestoresBlockingMode() throws IOException, InterruptedException {
+        Path dir = Files.createTempDirectory("pgjava-uds-boundconnect");
+        Path socketPath = dir.resolve("test.sock");
+        UnixDomainSocketAddress address = UnixDomainSocketAddress.of(socketPath);
+
+        ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        server.bind(address);
+        Thread serverThread = new Thread(() -> {
+            try (SocketChannel client = server.accept()) {
+                Thread.sleep(200); // reply only after a delay: a plain blocking read must wait for it
+                client.write(ByteBuffer.wrap(new byte[] {'O', 'K'}));
+                Thread.sleep(200);
+            } catch (IOException | InterruptedException ignored) {
+                // client gone
+            }
+        });
+        serverThread.setDaemon(true);
+        serverThread.start();
+
+        try {
+            // A bounded connect must complete the same as the unbounded one for a reachable socket.
+            UnixSocketTransport transport = UnixSocketTransport.connect(socketPath, Duration.ofSeconds(5));
+            assertTrue(transport.isOpen());
+
+            // The channel must be back in blocking mode after the non-blocking connect: with no read
+            // timeout armed, this read blocks for the delayed reply instead of returning 0 immediately.
+            byte[] buffer = new byte[2];
+            int total = 0;
+            while (total < 2) {
+                int n = transport.read(buffer, total, 2 - total);
+                if (n < 0) {
+                    break;
+                }
+                total += n;
+            }
+            assertEquals(2, total);
+            assertArrayEquals(new byte[] {'O', 'K'}, buffer);
+
+            transport.close();
+        } finally {
+            server.close();
+            serverThread.join(2000);
+            Files.deleteIfExists(socketPath);
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    @Test
     void readTimesOutWithoutClosingTheChannel() throws IOException, InterruptedException {
         Path dir = Files.createTempDirectory("pgjava-uds-timeout");
         Path socketPath = dir.resolve("test.sock");

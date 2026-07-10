@@ -42,11 +42,14 @@ final class Cancellation {
     }
 
     private static Transport openSideConnection(HostAndPort host, PgConnectionConfig config, boolean useTls) {
-        if (host.host().isEmpty() || host.host().startsWith("/")) {
-            return UnixSocketTransport.connect(UnixSocketTransport.postgresSocketPath(host.host(), host.port()));
-        }
         // Use the cancel timeout for both connect and read; fall back to the connect timeout.
         java.time.Duration timeout = config.cancelTimeout() != null ? config.cancelTimeout() : config.connectTimeout();
+        if (host.host().isEmpty() || host.host().startsWith("/")) {
+            // Bound the local connect so a wedged server (full accept backlog) cannot hang the cancel
+            // on its virtual thread forever (analysis-013 F5).
+            return UnixSocketTransport.connect(
+                    UnixSocketTransport.postgresSocketPath(host.host(), host.port()), timeout);
+        }
         // The cancel side connection goes through the same socket factory as the main one, so a
         // proxied/unix-socket setup can still cancel queries (pgjdbc behaves the same way).
         SocketTransport plain =

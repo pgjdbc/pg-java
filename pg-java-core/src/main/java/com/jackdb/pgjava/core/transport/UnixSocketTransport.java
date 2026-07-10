@@ -48,14 +48,69 @@ public final class UnixSocketTransport implements Transport {
         this.channel = channel;
     }
 
-    /** Connects to the Unix-domain socket at {@code socketPath}. */
+    /** Connects to the Unix-domain socket at {@code socketPath}, blocking without a bound. */
     public static UnixSocketTransport connect(Path socketPath) {
+        return connect(socketPath, null);
+    }
+
+    /**
+     * Connects to the Unix-domain socket at {@code socketPath}, bounding the connect by
+     * {@code connectTimeout} ({@code null} or non-positive = unbounded blocking connect). A bounded
+     * connect drives a non-blocking {@link SocketChannel#finishConnect} to a deadline, parking with
+     * {@link LockSupport#parkNanos} (Loom-friendly, no pinning), then restores blocking mode. The
+     * out-of-band query cancel uses the bound so a wedged local server -- a full accept backlog --
+     * cannot hang the cancel forever (analysis-013 F5); the main connection is unbounded here because
+     * its login deadline interrupts the blocking connect through the interruptible channel.
+     */
+    public static UnixSocketTransport connect(Path socketPath, Duration connectTimeout) {
+        long timeoutMillis = connectTimeout == null ? 0L : Math.max(0L, connectTimeout.toMillis());
+        SocketChannel channel = null;
         try {
-            SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX);
-            channel.connect(UnixDomainSocketAddress.of(socketPath));
-            return new UnixSocketTransport(channel);
+            channel = SocketChannel.open(StandardProtocolFamily.UNIX);
+            UnixDomainSocketAddress address = UnixDomainSocketAddress.of(socketPath);
+            if (timeoutMillis == 0L) {
+                channel.connect(address); // immediate for a local socket, and Loom-friendly
+            } else {
+                boundedConnect(channel, address, socketPath, timeoutMillis);
+            }
+            UnixSocketTransport transport = new UnixSocketTransport(channel);
+            channel = null; // ownership transferred; the finally must not close it
+            return transport;
         } catch (IOException e) {
             throw new PgConnectionException("failed to connect to unix socket " + socketPath, e);
+        } finally {
+            closeQuietly(channel);
+        }
+    }
+
+    /** Drives a non-blocking connect to {@code timeoutMillis}, then restores blocking mode. */
+    private static void boundedConnect(
+            SocketChannel channel, UnixDomainSocketAddress address, Path socketPath, long timeoutMillis)
+            throws IOException {
+        channel.configureBlocking(false);
+        if (!channel.connect(address)) {
+            long deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000L;
+            long parkNanos = MIN_READ_POLL_NANOS;
+            while (!channel.finishConnect()) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    throw new PgTimeoutException(
+                            "unix socket connect to " + socketPath + " timed out after " + timeoutMillis + "ms");
+                }
+                LockSupport.parkNanos(Math.min(parkNanos, remainingNanos));
+                parkNanos = Math.min(parkNanos * 2, MAX_READ_POLL_NANOS);
+            }
+        }
+        channel.configureBlocking(true);
+    }
+
+    private static void closeQuietly(SocketChannel channel) {
+        if (channel != null) {
+            try {
+                channel.close();
+            } catch (IOException ignored) {
+                // best-effort cleanup of a half-open connect
+            }
         }
     }
 
