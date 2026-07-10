@@ -85,7 +85,9 @@ public final class CoreConnection implements PgConnection {
     private String lastCacheKey;
     private TransactionStatus transactionStatus;
     private boolean open = true;
-    private boolean busy;
+    // volatile: cancel() reads it from another thread to decide whether a query is in flight worth
+    // cancelling; the executing thread's write must be visible there.
+    private volatile boolean busy;
     private volatile boolean broken; // volatile: the background notification listener marks broken
     private boolean autoCommit = true;
     private boolean autosaveActive;
@@ -1502,9 +1504,21 @@ public final class CoreConnection implements PgConnection {
      * Requests cancellation of the query currently running on this connection (ADR-0004). Sent
      * out-of-band on a fresh side connection, so it is safe to call from another thread while this
      * connection is blocked in a query; the cancelled query then fails with SQLSTATE 57014 on its
-     * result stream. A cancel that races a completed query is harmless.
+     * result stream.
+     *
+     * <p>A no-op when the connection is idle. A connection-level {@code CancelRequest} carries no
+     * query identity, so one sent while nothing is running would be delivered to whatever query
+     * starts next and abort it with 57014 -- the {@code MiscTest.singleThreadCancel} failure, where
+     * a {@code Statement.cancel()} after each completed query kept cancelling the following one. The
+     * {@code busy} check confines a cancel to a query that is actually in flight (pgjdbc likewise
+     * skips a cancel unless the statement is executing). It cannot close the window entirely -- the
+     * query can finish inside {@link Cancellation#cancel} -- but that residual race is the one the
+     * protocol forces, not one we open by cancelling nothing.
      */
     public void cancel() {
+        if (!busy) {
+            return;
+        }
         Cancellation.cancel(connectedHost, config, startup.backendKeyData(), channel.isTls());
     }
 
