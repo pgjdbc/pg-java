@@ -8,10 +8,13 @@ a baseline refresh locks it in.
 
 The java.time setObject path landed next and cleared most of the SetObject310
 cluster (14 tests, e.g. testSetLocalDateTime/testSetOffsetDateTime and the
-infinity cases); 4 SetObject310 cases remain in the long tail. Two failures in
-this baseline are timing/order flakes unrelated to a code change and not real
-compat gaps: `MiscTest.singleThreadCancel()` and
-`PreparedStatementTest.testSetFloatString()`.
+infinity cases); 4 SetObject310 cases remain in the long tail. The headline
+counts stamp the run that produced this baseline (5770/1269/54); two of those
+1269 failures -- `MiscTest.singleThreadCancel()` and
+`PreparedStatementTest.testSetFloatString()` -- are held OUT of the gated
+`failed` set (so the list carries 1267) because they flip run-to-run and are
+under investigation: keeping them out of the baseline makes the gate flag them
+as regressions if they recur, instead of silently expecting them to fail.
 
 Refcursor support landed 2026-07-10 and cleared the single largest cluster:
 `getObject()` on a `refcursor` OUT parameter now returns a `ResultSet` that
