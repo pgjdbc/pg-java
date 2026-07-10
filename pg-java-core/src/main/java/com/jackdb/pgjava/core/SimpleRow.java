@@ -30,6 +30,11 @@ final class SimpleRow implements Row {
         this.dataRow = dataRow;
     }
 
+    /** The DataRow this row currently views, for buffering an independent copy (see {@link DataRow#detach}). */
+    DataRow dataRow() {
+        return dataRow;
+    }
+
     @Override
     public int columnCount() {
         return dataRow.columnCount();

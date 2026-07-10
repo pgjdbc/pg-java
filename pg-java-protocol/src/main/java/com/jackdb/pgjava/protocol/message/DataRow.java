@@ -90,6 +90,43 @@ public final class DataRow implements BackendMessage {
         this.columnCount = count;
     }
 
+    /**
+     * Returns an independent copy of this row that does not alias the shared frame payload, so it
+     * survives past the next read (ADR-0005). The copy holds a compact slab of just this row's
+     * non-null column bytes plus its own index array -- three allocations regardless of column
+     * count -- letting a buffered result set retain rows and decode them lazily through the same
+     * codec path as the live cursor (analysis-013 F1/F13).
+     */
+    public DataRow detach() {
+        int total = 0;
+        for (int i = 0; i < columnCount; i++) {
+            int length = columns[i * 2 + 1];
+            if (length > 0) {
+                total += length;
+            }
+        }
+        byte[] slab = total == 0 ? EMPTY_PAYLOAD : new byte[total];
+        int[] cols = columnCount == 0 ? EMPTY : new int[columnCount * 2];
+        int pos = 0;
+        for (int i = 0; i < columnCount; i++) {
+            int length = columns[i * 2 + 1];
+            if (length < 0) {
+                cols[i * 2] = 0;
+                cols[i * 2 + 1] = NULL_LENGTH;
+            } else {
+                System.arraycopy(payload, columns[i * 2], slab, pos, length);
+                cols[i * 2] = pos;
+                cols[i * 2 + 1] = length;
+                pos += length;
+            }
+        }
+        DataRow copy = new DataRow();
+        copy.payload = slab;
+        copy.columns = cols;
+        copy.columnCount = columnCount;
+        return copy;
+    }
+
     /** The shared frame payload this row views (valid only until the next read; ADR-0005). */
     public byte[] payload() {
         return payload;

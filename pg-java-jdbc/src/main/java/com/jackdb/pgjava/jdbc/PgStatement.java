@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.core.BufferedResultStream;
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.ResultSummary;
@@ -146,8 +147,14 @@ public class PgStatement implements Statement {
                     || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
                     || fetchSize == 0;
             if (materialize) {
-                currentResultSet = new PgResultSet(
-                        this, MaterializedResultStream.drain(stream, maxRows), resultSetType, resultSetConcurrency);
+                // An updatable result set edits a decoded in-memory copy, so it buffers decoded
+                // Object[] rows; every read-only result buffers raw column bytes and decodes lazily
+                // through the core codec path, matching the streaming path's value fidelity and
+                // never decoding a column the caller does not read (analysis-013 F1/F2/F13).
+                PgResultStream buffered = resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
+                        ? MaterializedResultStream.drain(stream, maxRows)
+                        : BufferedResultStream.drain(stream, core, maxRows);
+                currentResultSet = new PgResultSet(this, buffered, resultSetType, resultSetConcurrency);
             } else {
                 currentResultSet = new PgResultSet(this, stream);
                 currentResultSet.setMaxRows(maxRows);

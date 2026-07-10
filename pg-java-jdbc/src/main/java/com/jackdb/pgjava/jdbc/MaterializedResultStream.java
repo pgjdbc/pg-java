@@ -5,15 +5,19 @@ import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.core.ScrollableResultStream;
 import java.util.List;
 
 /**
  * An in-memory {@link com.jackdb.pgjava.core.PgResultStream} over rows already drained from the
- * wire (C23.11). Used for generated keys: an {@code INSERT ... RETURNING} result is buffered so the
- * affected-row count can be read from the command summary while the keys remain available, and so
- * the keys outlive the live cursor and the connection can be reused.
+ * wire (C23.11), each held as a decoded {@code Object[]}. Used for the paths that need a mutable
+ * decoded row: generated keys (an {@code INSERT ... RETURNING} result buffered so the affected-row
+ * count can be read while the keys remain available and outlive the live cursor), synthetic
+ * result sets built from literal values, and updatable result sets whose rows are edited in place.
+ * Read-only wire results instead use {@link com.jackdb.pgjava.core.BufferedResultStream}, which
+ * retains raw bytes and decodes lazily (analysis-013 F1/F2/F13).
  */
-final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultStream {
+final class MaterializedResultStream implements ScrollableResultStream {
 
     /** A shared empty column descriptor for the no-keys case. */
     static final RowMetadata EMPTY_METADATA = new RowMetadata() {
@@ -83,19 +87,23 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
 
     // -- Random access for scroll-insensitive result sets (C23.16). --
 
-    boolean previous() {
+    @Override
+    public boolean previous() {
         return seek(cursor - 1);
     }
 
-    boolean first() {
+    @Override
+    public boolean first() {
         return seek(0);
     }
 
-    boolean last() {
+    @Override
+    public boolean last() {
         return seek(rows.size() - 1);
     }
 
-    boolean absolute(int row) {
+    @Override
+    public boolean absolute(int row) {
         if (row == 0) {
             cursor = -1;
             return false;
@@ -103,19 +111,23 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
         return seek(row > 0 ? row - 1 : rows.size() + row);
     }
 
-    boolean relative(int offset) {
+    @Override
+    public boolean relative(int offset) {
         return seek(cursor + offset);
     }
 
-    void beforeFirst() {
+    @Override
+    public void beforeFirst() {
         cursor = -1;
     }
 
-    void afterLast() {
+    @Override
+    public void afterLast() {
         cursor = rows.size();
     }
 
-    int size() {
+    @Override
+    public int size() {
         return rows.size();
     }
 
@@ -137,23 +149,28 @@ final class MaterializedResultStream implements com.jackdb.pgjava.core.PgResultS
         cursor--;
     }
 
-    int rowNumber() {
+    @Override
+    public int rowNumber() {
         return cursor >= 0 && cursor < rows.size() ? cursor + 1 : 0;
     }
 
-    boolean isBeforeFirst() {
+    @Override
+    public boolean isBeforeFirst() {
         return cursor < 0 && !rows.isEmpty();
     }
 
-    boolean isAfterLast() {
+    @Override
+    public boolean isAfterLast() {
         return cursor >= rows.size() && !rows.isEmpty();
     }
 
-    boolean isFirst() {
+    @Override
+    public boolean isFirst() {
         return cursor == 0 && !rows.isEmpty();
     }
 
-    boolean isLast() {
+    @Override
+    public boolean isLast() {
         return cursor == rows.size() - 1 && !rows.isEmpty();
     }
 

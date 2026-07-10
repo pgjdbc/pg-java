@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.core.ScrollableResultStream;
 import com.jackdb.pgjava.protocol.Oids;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -65,7 +66,7 @@ final class PgResultSet implements ResultSet {
     private final RowMetadata metadata;
     private final int resultSetType;
     private final int concurrency;
-    private final MaterializedResultStream scrollStream;
+    private final ScrollableResultStream scrollStream;
     private Row currentRow;
     private int rowNumber;
     private boolean closed;
@@ -94,15 +95,24 @@ final class PgResultSet implements ResultSet {
         this.metadata = stream.metadata();
         this.resultSetType = resultSetType;
         this.concurrency = concurrency;
-        this.scrollStream = stream instanceof MaterializedResultStream ms
+        this.scrollStream = stream instanceof ScrollableResultStream ss
                         && (resultSetType != TYPE_FORWARD_ONLY || concurrency == CONCUR_UPDATABLE)
-                ? ms
+                ? ss
                 : null;
     }
 
     /** The backing in-memory stream when this result set is materialized (generated keys), else null. */
     MaterializedResultStream materialized() {
         return stream instanceof MaterializedResultStream ms ? ms : null;
+    }
+
+    /**
+     * The decoded-{@code Object[]} backing an updatable result set, for reading key values and
+     * deleting rows in place. Updatable result sets always buffer this way (see
+     * {@code PgStatement.consume}), so the cast is total on the updatable path.
+     */
+    private MaterializedResultStream editableRows() {
+        return (MaterializedResultStream) scrollStream;
     }
 
     /** Sets the current row after a scroll movement and returns whether a row is now current. */
@@ -964,7 +974,7 @@ final class PgResultSet implements ResultSet {
         if (pendingUpdates == null || pendingUpdates.isEmpty()) {
             return; // nothing changed
         }
-        Object[] values = scrollStream.currentValues();
+        Object[] values = editableRows().currentValues();
         List<String> setColumns = new ArrayList<>();
         List<Object> bindings = new ArrayList<>();
         for (Map.Entry<Integer, Object> e : pendingUpdates.entrySet()) {
@@ -1013,14 +1023,14 @@ final class PgResultSet implements ResultSet {
         if (currentRow == null) {
             throw new SQLException("no current row to delete");
         }
-        Object[] values = scrollStream.currentValues();
+        Object[] values = editableRows().currentValues();
         List<Object> bindings = new ArrayList<>();
         for (int keyColumn : u.keyColumns) {
             bindings.add(values[keyColumn - 1]);
         }
         String sql = UpdatableResultSetSupport.buildDelete(u.table, u.keyColumnNames());
         executeDml(sql, bindings);
-        scrollStream.deleteCurrentRow();
+        editableRows().deleteCurrentRow();
         currentRow = null;
         rowDeleted = true;
     }
