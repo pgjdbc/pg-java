@@ -8,7 +8,9 @@
 #   2. starts the benchmark-tuned postgres container (scripts/pg-docker.sh),
 #   3. runs a representative workload suite (point reads, writes, COPY, types,
 #      mixed, ...) with each driver (pg-java-native, pg-java-compat, pgjdbc), plus
-#      batch-insert both at its DEFAULT (no rewrite) and its BEST (rewrite on) --
+#      batch-insert swept over the rewrite modes: DEFAULT (no rewrite), rewrite ON
+#      (pgjdbc-style: native arrays, compat/pgjdbc multi-row VALUES), and ARRAYS
+#      (the compat driver with the native array rewrite passed through) --
 #      rewrite only affects batching, so the other workloads run once,
 #   4. aggregates the per-repeat CSVs into a summary table on stdout.
 #
@@ -37,7 +39,9 @@
 #                  (select-1,select-by-id,select-rows,prepared,insert,update,
 #                   returning,types,copy,copy-out,mixed)
 #   BATCH_SIZE     rows per batched iteration, batch phase (100)
-#   BATCH_REWRITES rewrite modes swept in the batch phase  (off on)
+#   BATCH_REWRITES rewrite modes swept in the batch phase  (off on arrays)
+#                  off/on run all three drivers; arrays runs only the compat cell
+#                  with pg-java's array rewrite (rewriteBatchUsingArrays=on)
 #
 #   PGJDBC_JAR / PGJDBC_VERSION are passed through to the underlying runner
 #   (scripts/run-pgjava-vs-pgjdbc.sh) to control the real-pgjdbc comparison cell.
@@ -75,12 +79,13 @@ SURVEY_WARMUP="${SURVEY_WARMUP:-${WARMUP:-2s}}"
 SURVEY_WORKLOAD="${WORKLOAD:-select-1,select-by-id,select-rows,prepared,insert,update,returning,types,copy,copy-out,mixed}"
 
 # batch-insert phase. Fixed, trustworthy settings (matches benchmark run 006):
-# batch 100, 6 repeats, swept with rewrite off then on.
+# batch 100, 6 repeats, swept with rewrite off, on (pgjdbc-style per driver), and
+# arrays (the compat driver with the native array rewrite passed through).
 BATCH_REPEAT="${BATCH_REPEAT:-${REPEAT:-6}}"
 BATCH_DURATION="${BATCH_DURATION:-${DURATION:-8s}}"
 BATCH_WARMUP="${BATCH_WARMUP:-${WARMUP:-3s}}"
 BATCH_SIZE="${BATCH_SIZE:-100}"
-BATCH_REWRITES="${BATCH_REWRITES:-off on}"
+BATCH_REWRITES="${BATCH_REWRITES:-off on arrays}"
 
 # Narration to stderr; the aggregated results table is the script's stdout output.
 log() { echo "$*" >&2; }
@@ -118,7 +123,8 @@ main() {
         OUTPUT=csv RESULTS_DIR="${results_dir}" \
         "${ROOT}/scripts/run-pgjava-vs-pgjdbc.sh"
 
-    # 3b. batch-insert, swept over the rewrite modes (default off then on).
+    # 3b. batch-insert, swept over the rewrite modes (off, on, arrays; the arrays
+    # mode runs only the compat cell -- see run-pgjava-vs-pgjdbc.sh).
     local mode
     for mode in ${BATCH_REWRITES}; do
         log "  - batch-insert (rewrite ${mode})..."

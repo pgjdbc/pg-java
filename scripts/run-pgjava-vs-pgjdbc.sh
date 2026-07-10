@@ -24,8 +24,13 @@
 #               scripts/fetch-driver.sh (so the pgjdbc cell always runs)
 #   PGJDBC_VERSION pgjdbc version to fetch when PGJDBC_JAR is unset (default: the
 #               latest release read from Maven Central)
-#   REWRITE     on|off -- turn on batch rewrite per driver (rewriteBatchUsingArrays
-#               for native, reWriteBatchedInserts for compat/pgjdbc); labels get -rw
+#   REWRITE     off|on|arrays -- batch-rewrite selection per driver; labels get a suffix
+#                 on:     each driver's pgjdbc-boolean rewrite (rewriteBatchUsingArrays
+#                         for native, reWriteBatchedInserts for compat/pgjdbc); -rw
+#                 arrays: the compat cell ONLY, with the native array rewrite passed
+#                         through (rewriteBatchUsingArrays=on); -rwarr. Native under
+#                         REWRITE=on already runs the array rewrite and pgjdbc has no
+#                         array rewrite, so those cells would duplicate or mislead.
 #   WORKLOAD    workload selection (default: all)
 #   DURATION    measured length per workload (default: 20s)
 #   WARMUP      warmup length (default: 5s)
@@ -60,7 +65,9 @@ RESULTS_DIR="${RESULTS_DIR:-results}"
 PGJDBC_VERSION="${PGJDBC_VERSION:-}"
 # REWRITE=on turns on batch-rewrite per driver: rewriteBatchUsingArrays=on for the
 # native driver, reWriteBatchedInserts=true for compat/pgjdbc (compat maps the latter
-# onto the former). Cells are then labelled with a -rw suffix. Default off.
+# onto the multi-values rewrite). REWRITE=arrays runs just the compat cell with the
+# native array rewrite passed through (rewriteBatchUsingArrays=on), labelled -rwarr.
+# Default off.
 REWRITE="${REWRITE:-off}"
 
 ROOT="$(cd "$(dirname "${0}")/.." && pwd)"
@@ -112,8 +119,9 @@ main() {
 
     # If no pgjdbc jar was supplied, fetch it into the local .drivers/ cache so the
     # real-pgjdbc comparison cell always runs. Set PGJDBC_JAR to override, or
-    # PGJDBC_VERSION to pick a different pgjdbc release.
-    if [ -z "${PGJDBC_JAR:-}" ]; then
+    # PGJDBC_VERSION to pick a different pgjdbc release. Arrays mode never runs the
+    # pgjdbc cell, so don't resolve a jar for it.
+    if [ -z "${PGJDBC_JAR:-}" ] && [ "${REWRITE}" != "arrays" ]; then
         if [ -z "${PGJDBC_VERSION}" ]; then
             PGJDBC_VERSION="$(latest_pgjdbc_version)"
             log "resolved latest pgjdbc release: ${PGJDBC_VERSION} (set PGJDBC_VERSION to pin)"
@@ -160,12 +168,23 @@ main() {
         native_prop=(--prop rewriteBatchUsingArrays=on)
         jdbc_prop=(--prop reWriteBatchedInserts=true)
         log "batch-rewrite ON (native: rewriteBatchUsingArrays=on, compat/pgjdbc: reWriteBatchedInserts=true)"
+    elif [ "${REWRITE}" = "arrays" ]; then
+        # The array rewrite through the compat driver: the native property passes through
+        # untranslated. Only the compat cell runs -- native's REWRITE=on cell already IS the
+        # array rewrite, and pgjdbc has no array rewrite to compare.
+        suffix="${suffix}-rwarr"
+        jdbc_prop=(--prop rewriteBatchUsingArrays=on)
+        log "batch-rewrite ARRAYS (compat: rewriteBatchUsingArrays=on passed through; native/pgjdbc cells skipped)"
     fi
     log "batch-size=${BATCH_SIZE} repeat=${REPEAT} duration=${DURATION} warmup=${WARMUP}"
 
-    run_cell "pg-java-native${suffix}" "${NATIVE_CP}" "" "${native_prop[@]}"
+    if [ "${REWRITE}" != "arrays" ]; then
+        run_cell "pg-java-native${suffix}" "${NATIVE_CP}" "" "${native_prop[@]}"
+    fi
     run_cell "pg-java-compat${suffix}" "${COMPAT_CP}" "org.postgresql.Driver" "${jdbc_prop[@]}"
-    if [ -n "${PGJDBC_JAR:-}" ]; then
+    if [ "${REWRITE}" = "arrays" ]; then
+        log "native/pgjdbc cells skipped in arrays mode (native REWRITE=on already uses arrays; pgjdbc has none)"
+    elif [ -n "${PGJDBC_JAR:-}" ]; then
         run_cell "pgjdbc${suffix}" "${PGJDBC_JAR}" "org.postgresql.Driver" "${jdbc_prop[@]}"
     else
         log "pgjdbc cell skipped (set PGJDBC_JAR to include it)"

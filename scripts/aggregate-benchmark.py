@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Aggregate a multi-workload driver benchmark (scripts/benchmark.sh output).
 
-Groups every CSV row by (workload, driver, rewrite) -- driver and rewrite parsed
+Groups every CSV row by (workload, driver, rewrite mode) -- driver and mode parsed
 from the `# label=` line -- and reports the MEDIAN across repeats for ops/sec and
-bytes/op. batch-insert appears twice (default and rewrite); every other workload
-once. Percentiles are not averaged, so they are omitted here (see the raw CSVs).
+bytes/op. batch-insert appears once per swept rewrite mode (default, rewrite, and
+rewrite arrays -- the last is compat-only); every other workload once. Percentiles
+are not averaged, so they are omitted here (see the raw CSVs).
 
 Usage: aggregate-benchmark.py <results-dir>
 """
@@ -25,10 +26,12 @@ ORDER = [
 
 
 def parse_label(label):
-    """pg-java-native-b100 -> (pg-java-native, False); ...-b100-rw -> (..., True)."""
-    rewrite = label.endswith("-rw")
-    driver = re.sub(r"-b\d+(-rw)?$", "", label)
-    return driver, rewrite
+    """pg-java-native-b100 -> (pg-java-native, ""); ...-b100-rw -> (..., "rw");
+    ...-b100-rwarr -> (..., "rwarr")."""
+    m = re.match(r"^(.+)-b\d+(?:-(rwarr|rw))?$", label)
+    if m:
+        return m.group(1), m.group(2) or ""
+    return label, ""
 
 
 def load(path):
@@ -42,31 +45,35 @@ def load(path):
     return label, rows
 
 
-def display_name(workload, rewrite):
+MODE_NAMES = {"": "default", "rw": "rewrite", "rwarr": "rewrite arrays"}
+
+
+def display_name(workload, mode):
     if workload == "batch-insert":
-        return "batch-insert (rewrite)" if rewrite else "batch-insert (default)"
+        return f"batch-insert ({MODE_NAMES.get(mode, mode)})"
     return workload
 
 
 def main():
     d = sys.argv[1] if len(sys.argv) > 1 else "results/benchmark"
-    # cells[(workload, rewrite)][driver] -> list of per-repeat rows
+    # cells[(workload, mode)][driver] -> list of per-repeat rows
     cells = {}
     for path in glob.glob(os.path.join(d, "*.csv")):
         label, rows = load(path)
         if not label:
             continue
-        driver, rewrite = parse_label(label)
+        driver, mode = parse_label(label)
         for r in rows:
             wl = r.get("workload")
             if not wl:
                 continue
-            cells.setdefault((wl, rewrite), {}).setdefault(driver, []).append(r)
+            cells.setdefault((wl, mode), {}).setdefault(driver, []).append(r)
 
     def wl_sort(key):
-        wl, rewrite = key
+        wl, mode = key
         rank = ORDER.index(wl) if wl in ORDER else len(ORDER)
-        return (rank, wl, rewrite)
+        # "" < "rw" < "rwarr" lexicographically: default, rewrite, rewrite arrays.
+        return (rank, wl, mode)
 
     keys = sorted(cells, key=wl_sort)
 

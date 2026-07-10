@@ -24,12 +24,17 @@ def median_row(rows):
     return ordered[len(ordered) // 2]
 
 
+# Label suffix -> rewrite mode, in display order: none (off), -rw (each driver's
+# pgjdbc-style rewrite), -rwarr (the compat cell with pg-java's array rewrite).
+MODES = {"": "off", "rw": "on", "rwarr": "arrays"}
+
+
 def parse_label(label):
-    # e.g. pg-java-native-b100, pg-java-compat-b1000-rw, pgjdbc-b1-rw
-    m = re.match(r"^(?P<driver>.+?)-b(?P<size>\d+)(?P<rw>-rw)?$", label)
+    # e.g. pg-java-native-b100, pg-java-compat-b1000-rw, pg-java-compat-b1-rwarr
+    m = re.match(r"^(?P<driver>.+?)-b(?P<size>\d+)(?:-(?P<mode>rwarr|rw))?$", label)
     if not m:
         return None
-    return m.group("driver"), int(m.group("size")), bool(m.group("rw"))
+    return m.group("driver"), int(m.group("size")), m.group("mode") or ""
 
 
 def load(path):
@@ -49,7 +54,7 @@ def load(path):
 
 def main():
     d = sys.argv[1] if len(sys.argv) > 1 else "results/sweep-005"
-    cells = {}  # (driver, size, rw) -> list of repeat rows
+    cells = {}  # (driver, size, mode) -> list of repeat rows
     for path in glob.glob(os.path.join(d, "*.csv")):
         label, rows = load(path)
         if not label or not rows:
@@ -61,15 +66,17 @@ def main():
 
     drivers = ["pg-java-native", "pg-java-compat", "pgjdbc"]
     sizes = sorted({k[1] for k in cells})
+    # Only the swept modes get a section (arrays only appears when swept).
+    modes = [m for m in MODES if any(k[2] == m for k in cells)]
 
-    for rw in (False, True):
-        print(f"\n### rewrite {'ON' if rw else 'OFF'} -- median ops/sec across repeats\n")
+    for mode in modes:
+        print(f"\n### rewrite {MODES[mode].upper()} -- median ops/sec across repeats\n")
         print("| batch | " + " | ".join(drivers) + " | native/pgjdbc |")
         print("| --: | " + " | ".join(["--:"] * len(drivers)) + " | --: |")
         for size in sizes:
             vals = {}
             for drv in drivers:
-                rows = cells.get((drv, size, rw))
+                rows = cells.get((drv, size, mode))
                 vals[drv] = statistics.median(float(r["ops_per_sec"]) for r in rows) if rows else None
             cols = []
             for drv in drivers:
@@ -85,15 +92,15 @@ def main():
     print("| --- | --: | :-: | --: | --: | --: | :-: |")
     for drv in drivers:
         for size in sizes:
-            for rw in (False, True):
-                rows = cells.get((drv, size, rw))
+            for mode in modes:
+                rows = cells.get((drv, size, mode))
                 if not rows:
                     continue
                 med = median_row(rows)
                 med_ops = statistics.median(float(r["ops_per_sec"]) for r in rows)
                 med_bpo = statistics.median(float(r["bytes_per_op"]) for r in rows)
                 print(
-                    f"| {drv} | {size} | {'on' if rw else 'off'} | "
+                    f"| {drv} | {size} | {MODES[mode]} | "
                     f"{med_ops:,.0f} | {med_bpo:,.0f} | {float(med['p99_us']):,.0f} | {len(rows)} |"
                 )
 

@@ -14,7 +14,9 @@
 #
 # Environment (in addition to everything run-pgjava-vs-pgjdbc.sh honors):
 #   BATCH_SIZES  space-separated batch sizes to sweep (default: "1 10 100 500 1000")
-#   REWRITES     space-separated rewrite modes to sweep (default: "off on")
+#   REWRITES     space-separated rewrite modes to sweep (default: "off on";
+#                "arrays" is also accepted: the compat cell only, with pg-java's
+#                array rewrite -- see run-pgjava-vs-pgjdbc.sh)
 #   DURATION     measured length per repeat (default: 10s)
 #   WARMUP       warmup length per cell     (default: 3s)
 #   REPEAT       measured repeats per cell  (default: 3)
