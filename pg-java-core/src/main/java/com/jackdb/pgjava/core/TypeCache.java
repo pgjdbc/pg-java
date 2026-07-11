@@ -144,15 +144,21 @@ final class TypeCache {
 
     private void registerComposite(int oid, String typeName, int relationOid) {
         List<String> names = new ArrayList<>();
-        List<Codec<?>> codecs = new ArrayList<>();
+        List<Integer> fieldOids = new ArrayList<>();
         try (PgResultStream rs = connection.execute("SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
                 + Integer.toUnsignedString(relationOid)
                 + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
             while (rs.next()) {
                 Row row = rs.currentRow();
                 names.add(row.getString(1));
-                codecs.add(resolve(parseOid(row.getString(2))));
+                fieldOids.add(parseOid(row.getString(2)));
             }
+        }
+        // Field codecs resolve only after the attribute stream closes: a user-defined field type
+        // (e.g. a nested composite) needs its own catalog query, which requires the connection idle.
+        List<Codec<?>> codecs = new ArrayList<>(fieldOids.size());
+        for (int fieldOid : fieldOids) {
+            codecs.add(resolve(fieldOid));
         }
         register(oid, UserTypeCodecs.compositeCodec(oid, typeName, names, codecs));
     }
