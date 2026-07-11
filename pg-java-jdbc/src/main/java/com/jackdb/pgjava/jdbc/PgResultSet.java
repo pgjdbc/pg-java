@@ -291,7 +291,39 @@ final class PgResultSet implements ResultSet {
             lastWasNull = currentRow.isNull(column);
             return value;
         } catch (RuntimeException e) {
+            // The core parse only accepts the canonical t/f/1/0/yes/no/on/off spellings, so a value
+            // like "1.0" from a float/numeric column reaches here. JDBC permits getBoolean on the
+            // numeric types (spec Appendix B, Table B-6) even though ResultSet.getBoolean only spells
+            // out the integer/char cases; interpret it by the universal convention (0 => false, any
+            // non-zero => true, matching pgjdbc) before surfacing the strict conversion error.
+            Boolean numeric = booleanFromNumericText(column);
+            if (numeric != null) {
+                lastWasNull = false;
+                return numeric;
+            }
             throw PgSqlExceptions.wrap(e);
+        }
+    }
+
+    /**
+     * Interprets a value the canonical boolean parse rejected as a number for JDBC's getBoolean
+     * numeric conversion (0 => false, non-zero => true). Returns {@code null} when the value is not
+     * numeric, so the caller surfaces the original strict conversion error unchanged.
+     */
+    private Boolean booleanFromNumericText(int column) {
+        String text;
+        try {
+            text = currentRow.getString(column);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        if (text == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text.trim()).signum() != 0;
+        } catch (NumberFormatException notNumeric) {
+            return null;
         }
     }
 
