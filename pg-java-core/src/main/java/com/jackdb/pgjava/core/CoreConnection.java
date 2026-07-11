@@ -663,6 +663,12 @@ public final class CoreConnection implements PgConnection {
      * bound to the same column) are split into consecutive runs, each parsed under its own statement
      * with its own declared OIDs (A9-F2), so a uniform batch stays a single Parse while a
      * heterogeneous one still binds every row through a correctly-typed statement.
+     *
+     * <p>Run statements share the prepared-statement cache (N5.9): once a batch's (SQL, type
+     * profile) reaches {@code prepareThreshold} it is promoted to a cached server statement --
+     * like pgjdbc's promotion -- and later calls bind it directly, with no Parse and no Close on
+     * the wire at all. Below the threshold (or with the cache disabled) each call parses a fresh
+     * per-call statement and frees it via a Close piggybacked on the run's last window.
      */
     public long[] executeBatch(String sql, List<Object[]> parameterSets, int window) {
         requireOpen();
@@ -688,6 +694,13 @@ public final class CoreConnection implements PgConnection {
         // before any send. A resolution error on a later, differently-typed set surfaces mid-batch with
         // the committed prefix counts instead -- consistent with a server error in a later window.
         ParameterEncoder.Deferred carried = encodeDeferred(parameterSets.get(0));
+        // The first run's statement is chosen while the connection is still idle, so a batch whose
+        // use count reaches prepareThreshold can promote it into the shared statement cache with a
+        // synchronous prepare (N5.9): later calls then bind the cached statement with no Parse and
+        // no Close at all, like pgjdbc's promotion. Later runs of a heterogeneous batch cannot
+        // prepare mid-pipeline (the connection is busy), but they still reuse cache hits and count
+        // uses toward their own promotion by a future call's first run.
+        BatchStatement firstRunStatement = batchRunStatement(sql, carried.typeOids(), true);
         PipelinedExchange exchange = new PipelinedExchange(this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
         BatchSectionSink sink = new BatchSectionSink();
         Runnable disarm = armQueryTimeout();
@@ -700,8 +713,11 @@ public final class CoreConnection implements PgConnection {
                 // parsed under its own named statement so no row binds through another row's types (A9-F2).
                 // {@code carried} holds the run's first still-unbound, already-resolved set.
                 int[] profile = carried.typeOids();
-                String name = "pgjava_b" + (++statementCounter);
-                boolean parsed = false;
+                BatchStatement statement =
+                        firstRunStatement != null ? firstRunStatement : batchRunStatement(sql, profile, false);
+                firstRunStatement = null;
+                String name = statement.name();
+                boolean parsed = statement.cached() != null;
                 boolean runEnded = false;
                 while (!runEnded) {
                     exchange.beginWindow();
@@ -761,26 +777,18 @@ public final class CoreConnection implements PgConnection {
                         }
                     }
                     boolean lastWindowOfRun = runEnded;
-                    if (lastWindowOfRun) {
-                        // Piggyback the deallocate on the run's last window so a successful run frees its
-                        // named statement without an extra round trip. (A failing window skips it; F3 issues
-                        // a best-effort Close instead.)
+                    if (lastWindowOfRun && statement.cached() == null) {
+                        // Piggyback the deallocate on a per-call statement's last window so a successful
+                        // run frees it without an extra round trip. A cached statement is never closed
+                        // here: the cache owns its lifecycle (N5.9).
                         exchange.append(Close.statement(name));
                     }
                     exchange.syncAndFlush();
                     sink.startWindow(counts, done, chunk);
                     PipelinedExchange.Section result = exchange.readSection(sink);
                     if (result.error() != null) {
-                        // The failing window skipped its Close (piggybacked or not: the server discards
-                        // everything after the error until Sync), so free the run's named statement with
-                        // a best-effort Close now (analysis-011 F3). Skip it when the transaction is FAILED
-                        // -- an aborted explicit transaction rejects everything until rollback, which frees
-                        // the statement anyway.
-                        TransactionStatus status = result.status();
-                        if (status != TransactionStatus.FAILED) {
-                            status = closeBatchStatement(name, status);
-                        }
-                        onQueryComplete(status);
+                        failedBatchStatement(statement, result);
+                        onQueryComplete(result.status());
                         throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
                     }
                     done += chunk;
@@ -879,18 +887,57 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Frees a failed batch run's named statement with a best-effort Close + Sync (analysis-011 F3),
-     * returning the transaction status afterward. Closing a nonexistent statement is not an error (so
-     * a first-window Parse failure is harmless), and any I/O failure marks the connection broken and
-     * falls back to the pre-close status.
+     * The statement a batch run binds against (N5.9): either a shared-cache entry ({@code cached}
+     * non-null, already parsed and never closed by the batch) or a fresh per-call name (parsed
+     * inline, Close piggybacked on the run's last window).
      */
-    private TransactionStatus closeBatchStatement(String name, TransactionStatus fallback) {
-        try {
-            channel.send(Close.statement(name), Sync.instance());
-            return drainSynchronous();
-        } catch (RuntimeException e) {
-            markBroken();
-            return fallback;
+    private record BatchStatement(String name, String key, CorePreparedStatement cached) {}
+
+    /**
+     * Picks a batch run's statement, mirroring {@link #executeCached}'s promotion policy on the
+     * shared statement cache: a hit reuses the server statement with no Parse and no Close; a miss
+     * counts a use and, at {@code prepareThreshold}, promotes with a synchronous prepare -- but
+     * only for the first run ({@code canPrepare}), which is chosen while the connection is still
+     * idle. Later runs of a heterogeneous batch look up and count client-side only (the busy,
+     * mid-pipeline connection cannot run the prepare exchange); their profiles promote via a
+     * future call's first run. Without a cache (query mode or configuration), every run uses a
+     * fresh per-call {@code pgjava_b} name exactly as before.
+     */
+    private BatchStatement batchRunStatement(String sql, int[] profile, boolean canPrepare) {
+        if (statementCache != null) {
+            String key = cacheKeyMemoized(sql, profile);
+            CorePreparedStatement cached = statementCache.get(key);
+            if (cached == null && statementCache.recordUse(key) >= config.prepareThreshold() && canPrepare) {
+                cached = cacheNewStatement(key, sql, profile);
+            }
+            if (cached != null) {
+                return new BatchStatement(cached.name(), key, cached);
+            }
+        }
+        return new BatchStatement("pgjava_b" + (++statementCounter), null, null);
+    }
+
+    /**
+     * Cleans up after a batch window failed on {@code statement} (analysis-011 F3, N5.9). A
+     * per-call statement's piggybacked Close never ran (the server discards everything after the
+     * error until the Sync), so its name is queued for the deferred-deallocation flush at the next
+     * idle boundary -- no extra round trip here, and rollback already freed it when the failure
+     * aborted the transaction that parsed it. A cached statement is dropped from the cache (and
+     * queued for deallocation) only when the failure says the server-side statement is unusable:
+     * 0A000 (cached plan change) or 26000 (statement does not exist), so the next call re-prepares
+     * instead of failing forever.
+     */
+    private void failedBatchStatement(BatchStatement statement, PipelinedExchange.Section result) {
+        if (statement.cached() == null) {
+            if (result.status() != TransactionStatus.FAILED) {
+                pendingDeallocations.add(statement.name());
+            }
+            return;
+        }
+        String sqlState = result.error().sqlState();
+        if ("0A000".equals(sqlState) || "26000".equals(sqlState)) {
+            statementCache.remove(statement.key());
+            deallocate(statement.cached());
         }
     }
 

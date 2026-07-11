@@ -1118,11 +1118,18 @@ with per-lever detail is `docs/plans/performance.md`.
     `CopyData.decode`).
   - [ ] Cache the bounded-fetch `Execute("", fetchSize)` across
     `PortalSuspended` resumptions.
-- [ ] **N5.9** Reuse the pipelined batch's named statement across
-  `executeBatch` calls (pgjdbc promotes past the threshold; we parse and close
-  a fresh `pgjava_bN` statement per call -- the remaining structural batch
-  gap). Also: piggyback the run's `Close` even when a window errors, so a
-  failed run's named statement does not linger server-side until reset.
+- [x] **N5.9** Reuse the pipelined batch's named statement across
+  `executeBatch` calls. Landed 2026-07-11: batch runs share the
+  prepared-statement cache (same key and `prepareThreshold` promotion as
+  `executeCached`); a promoted (SQL, profile) binds its cached statement with
+  no Parse and no Close on the wire. Promotion happens on a call's first run
+  (chosen while idle, so the prepare exchange can run); later heterogeneous
+  runs reuse hits and count uses client-side. A cached statement failing
+  0A000/26000 is invalidated so the next call re-prepares. The error path's
+  best-effort Close round trip (analysis-011 F3) is gone: a failed per-call
+  statement's name joins the deferred-deallocation queue and flushes at the
+  next idle boundary (nothing lingers past it; rollback covers the
+  FAILED-transaction case).
 
 Exit: a committed, reproducible benchmark report shows parity-or-better on
 every measured path and a decisive win under high virtual-thread concurrency.

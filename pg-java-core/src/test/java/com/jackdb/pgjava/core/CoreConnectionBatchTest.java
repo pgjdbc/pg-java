@@ -29,16 +29,22 @@ class CoreConnectionBatchTest {
     /** Scripts pipelined-batch responses per Sync, optionally erroring one item's Execute. */
     private static final class BatchScript implements MockServer.Reaction {
         final int errorAtItem; // 0-based item index (across the whole batch) whose Execute errors; -1 = none
+        final String errorSqlState;
         int syncs;
         int parses;
-        int closes; // total frontend Close frames seen (piggybacked deallocate + F3 best-effort close)
+        int closes; // total frontend Close frames seen (piggybacked or deferred deallocations)
         private int bindsThisWindow;
         private boolean sawParseThisWindow;
         private boolean sawCloseThisWindow;
         private int globalItem;
 
         BatchScript(int errorAtItem) {
+            this(errorAtItem, "23505");
+        }
+
+        BatchScript(int errorAtItem, String errorSqlState) {
             this.errorAtItem = errorAtItem;
+            this.errorSqlState = errorSqlState;
         }
 
         @Override
@@ -62,7 +68,7 @@ class CoreConnectionBatchTest {
                     for (int i = 0; i < bindsThisWindow; i++) {
                         server.send(BackendWire.bindComplete());
                         if (globalItem == errorAtItem) {
-                            server.send(BackendWire.errorResponse("ERROR", "23505", "duplicate key value"));
+                            server.send(BackendWire.errorResponse("ERROR", errorSqlState, "scripted batch failure"));
                             errored = true;
                             globalItem++;
                             break; // the real server skips the remaining items to the Sync
@@ -86,11 +92,16 @@ class CoreConnectionBatchTest {
     }
 
     private static CoreConnection connect(MockServer server) {
-        PgConnectionConfig config = PgConnectionConfig.builder()
-                .host("h")
-                .user("app")
-                .database("appdb")
-                .build();
+        return connect(
+                server,
+                PgConnectionConfig.builder()
+                        .host("h")
+                        .user("app")
+                        .database("appdb")
+                        .build());
+    }
+
+    private static CoreConnection connect(MockServer server, PgConnectionConfig config) {
         server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
         WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
         StartupResult startup = new StartupOrchestrator(
@@ -175,17 +186,80 @@ class CoreConnectionBatchTest {
     }
 
     @Test
-    void failedWindowClosesItsRunStatement() {
-        // analysis-011 F3: a window that fails before its run's Close is piggybacked must still free the
-        // run's named statement with a best-effort Close, so it does not orphan server-side. window=1 and
-        // an error on item 0 means the failing window is not the run's last, so no piggyback ran -- the
-        // only Close observed here is the F3 best-effort one.
+    void failedWindowDefersItsRunStatementCloseToTheNextIdleBoundary() {
+        // analysis-011 F3 / N5.9: a window that fails before its run's Close is piggybacked must still
+        // free the run's named statement -- but without the old extra Close+Sync round trip on the error
+        // path. The name joins the deferred-deallocation queue and flushes when the connection next
+        // returns to idle. window=1 and an error on item 0 means no piggyback ran.
         BatchScript script = new BatchScript(0);
         CoreConnection connection = connect(new MockServer().onMessage(script));
 
         assertThrows(
                 PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(3), 1));
-        assertEquals(1, script.closes, "the failed run's named statement must be closed best-effort");
+        assertEquals(0, script.closes, "no immediate close round trip on the error path");
+        assertEquals(1, script.syncs, "only the failing window's Sync ran (no close exchange)");
+
+        // The next call's idle boundary flushes the deferred Close (one), then the new run piggybacks
+        // its own (two).
+        long[] counts = connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(1), 10);
+        assertArrayEquals(new long[] {1}, counts);
+        assertEquals(2, script.closes, "deferred deallocation plus the new run's piggybacked close");
+    }
+
+    @Test
+    void repeatedBatchPromotesToACachedStatementAndSkipsParseAndClose() {
+        // N5.9: batch runs share the prepared-statement cache. With prepareThreshold=2, the second
+        // call promotes the (SQL, profile) into a cached server statement via a synchronous prepare;
+        // from then on the batch binds it directly -- no Parse and no Close on the wire at all.
+        BatchScript script = new BatchScript(-1);
+        CoreConnection connection = connect(
+                new MockServer().onMessage(script),
+                PgConnectionConfig.builder()
+                        .host("h")
+                        .user("app")
+                        .database("appdb")
+                        .prepareThreshold(2)
+                        .build());
+
+        assertArrayEquals(new long[] {1, 1}, connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(2), 10));
+        assertEquals(1, script.parses, "call 1 is below the threshold: a fresh per-call statement");
+        assertEquals(1, script.closes, "call 1 piggybacks its Close");
+
+        assertArrayEquals(new long[] {1, 1}, connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(2), 10));
+        assertEquals(2, script.parses, "call 2 promotes: one synchronous prepare Parse, none in the batch");
+        assertEquals(1, script.closes, "the cached statement is never closed by the batch");
+
+        assertArrayEquals(new long[] {1, 1}, connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(2), 10));
+        assertEquals(2, script.parses, "call 3 hits the cache: no Parse at all");
+        assertEquals(1, script.closes);
+    }
+
+    @Test
+    void cachedBatchStatementIsInvalidatedWhenThePlanChanges() {
+        // N5.9: a 0A000 failure on a cached batch statement (cached plan must not change) drops the
+        // cache entry and queues its deallocation, so the next call re-prepares instead of failing
+        // forever. prepareThreshold=1 promotes on the first call.
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .prepareThreshold(1)
+                .build();
+        BatchScript script = new BatchScript(2, "0A000");
+        CoreConnection connection = connect(new MockServer().onMessage(script), config);
+
+        assertArrayEquals(new long[] {1, 1}, connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(2), 10));
+        assertEquals(1, script.parses, "promoted on first use (threshold 1): the prepare's Parse");
+
+        PgBatchException e = assertThrows(
+                PgBatchException.class, () -> connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(1), 10));
+        assertEquals("0A000", e.sqlState());
+
+        // The entry was invalidated: the next call re-promotes with a fresh prepare, and the old
+        // statement's deferred Close flushes at that call's idle boundary.
+        assertArrayEquals(new long[] {1}, connection.executeBatch("INSERT INTO t (v) VALUES ($1)", sets(1), 10));
+        assertEquals(2, script.parses, "the invalidated statement was re-prepared");
+        assertEquals(1, script.closes, "the invalidated statement's deferred deallocation was flushed");
     }
 
     @Test
