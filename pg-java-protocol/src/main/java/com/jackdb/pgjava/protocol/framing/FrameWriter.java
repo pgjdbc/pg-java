@@ -88,6 +88,17 @@ public final class FrameWriter {
         openLengthPosition = -1;
     }
 
+    /**
+     * Rolls the buffer back to {@code mark} (a {@link PgWriteBuffer#length()} observed at a message
+     * boundary), abandoning any message left open by an encode that threw midway. The mark must sit
+     * between messages -- never inside one written before it -- so clearing the open-message state
+     * cannot orphan a frame the caller still means to finish (ADR-0019 queue-time atomicity).
+     */
+    public void truncateTo(int mark) {
+        buf.truncate(mark);
+        openLengthPosition = -1;
+    }
+
     private void requireNoOpenMessage() {
         if (openLengthPosition >= 0) {
             throw new IllegalStateException("a message is already open; call endMessage() first");

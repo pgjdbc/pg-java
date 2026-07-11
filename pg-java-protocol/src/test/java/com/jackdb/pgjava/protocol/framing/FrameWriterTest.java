@@ -119,4 +119,22 @@ class FrameWriterTest {
         writer.message((byte) 'S', b -> {});
         assertEquals(5, writer.toByteArray().length);
     }
+
+    @Test
+    void truncateToDropsBytesAfterTheMarkAndAbandonsAnOpenMessage() {
+        FrameWriter writer = new FrameWriter();
+        writer.message((byte) 'S', b -> {});
+        byte[] firstOnly = writer.toByteArray();
+        int mark = writer.buffer().length();
+
+        // A message whose body encode throws midway leaves the frame open; truncateTo must roll the
+        // bytes back to the mark and clear the open state so the next message can begin (ADR-0019).
+        writer.beginMessage((byte) 'B');
+        writer.buffer().writeInt(42);
+        writer.truncateTo(mark);
+        assertArrayEquals(firstOnly, writer.toByteArray());
+
+        writer.message((byte) 'X', b -> {});
+        assertEquals(mark + 5, writer.buffer().length());
+    }
 }

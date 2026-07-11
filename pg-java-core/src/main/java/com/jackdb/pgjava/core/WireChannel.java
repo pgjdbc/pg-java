@@ -102,6 +102,16 @@ public final class WireChannel implements AutoCloseable {
     }
 
     /**
+     * Rolls the current outbound batch back to {@code mark} (a prior {@link #pendingBytes()} value
+     * taken between messages), dropping only the messages appended after it -- including one left
+     * half-encoded by an {@link #append} whose parameter encode threw. Keeps earlier queued
+     * messages intact, unlike {@link #beginSend} which discards the whole batch (ADR-0019).
+     */
+    public void truncatePending(int mark) {
+        encoder.truncateTo(mark);
+    }
+
+    /**
      * Scrubs the outbound encoder buffer after a sensitive message (an auth secret) has been flushed,
      * so the encoded secret does not linger in the reusable per-connection buffer (ADR-0010, F10).
      */

@@ -44,6 +44,29 @@ class PgWriteBufferTest {
     }
 
     @Test
+    void truncateRollsBackToTheMarkAndResumesWritingThere() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(0x01020304);
+        int mark = buf.length();
+        buf.writeCString("dropped");
+
+        buf.truncate(mark);
+        assertEquals(mark, buf.length());
+        assertArrayEquals(new byte[] {0x01, 0x02, 0x03, 0x04}, buf.toByteArray());
+
+        buf.writeByte(0x05);
+        assertArrayEquals(new byte[] {0x01, 0x02, 0x03, 0x04, 0x05}, buf.toByteArray());
+    }
+
+    @Test
+    void truncateRejectsAMarkOutsideTheWrittenRange() {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeInt(1);
+        assertThrows(IndexOutOfBoundsException.class, () -> buf.truncate(5));
+        assertThrows(IndexOutOfBoundsException.class, () -> buf.truncate(-1));
+    }
+
+    @Test
     void writeCStringEncodesUtf8() {
         // U+00E9 (e with acute) encodes to two UTF-8 bytes; the source stays ASCII.
         String accented = "caf" + (char) 0x00E9;

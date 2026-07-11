@@ -76,6 +76,20 @@ public final class PgWriteBuffer {
         length = 0;
     }
 
+    /**
+     * Rolls the written length back to {@code mark} (a value previously observed via
+     * {@link #length()}), discarding everything appended after it. Capacity and the discarded bytes
+     * are retained exactly as after {@link #reset()}; use {@link #zeroize()} for sensitive material.
+     * Lets a caller that appends speculatively (a pipelined message whose encode fails midway,
+     * ADR-0019) drop only its own bytes instead of the whole buffer.
+     */
+    public void truncate(int mark) {
+        if (mark < 0 || mark > length) {
+            throw new IndexOutOfBoundsException("mark=" + mark + " length=" + length);
+        }
+        length = mark;
+    }
+
     public PgWriteBuffer writeByte(int b) {
         ensureCapacity(1);
         array[length++] = (byte) b;

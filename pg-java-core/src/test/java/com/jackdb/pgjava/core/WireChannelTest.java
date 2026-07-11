@@ -87,6 +87,22 @@ class WireChannelTest {
         assertArrayEquals(encoded(Sync.instance(), Flush.instance()), transport.written.toByteArray());
     }
 
+    @Test
+    void truncatePendingDropsOnlyMessagesAppendedAfterTheMark() {
+        ScriptedTransport transport = new ScriptedTransport();
+        WireChannel channel = new WireChannel(transport, SizeLimits.defaults());
+
+        channel.beginSend();
+        channel.append(Sync.instance());
+        int mark = channel.pendingBytes();
+        channel.append(Flush.instance());
+        channel.truncatePending(mark);
+        channel.append(Sync.instance());
+        channel.flush();
+
+        assertArrayEquals(encoded(Sync.instance(), Sync.instance()), transport.writtenBytes());
+    }
+
     private static byte[] encoded(FrontendMessage... messages) {
         return new ProtocolEncoder().writeAll(messages).toByteArray();
     }

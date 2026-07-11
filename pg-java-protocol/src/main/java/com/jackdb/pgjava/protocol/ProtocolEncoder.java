@@ -58,6 +58,16 @@ public final class ProtocolEncoder {
     }
 
     /**
+     * Rolls the accumulated bytes back to {@code mark} (a prior {@link #pendingBytes()} value taken
+     * at a message boundary), discarding only the messages appended after it -- including a message
+     * left half-encoded by a {@link #write} that threw. Lets a pipelined caller drop one failed
+     * unit's bytes while keeping earlier queued messages intact (ADR-0019).
+     */
+    public void truncateTo(int mark) {
+        writer.truncateTo(mark);
+    }
+
+    /**
      * Scrubs the accumulated bytes (through the buffer's full capacity) rather than merely dropping
      * them, so a flushed auth secret does not linger in the reusable buffer (ADR-0010, F10).
      */
