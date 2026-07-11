@@ -43,13 +43,52 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             st.addBatch("insert into b2 (id) values (2)");
             BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
             assertEquals("23505", e.getSQLState());
-            assertArrayEquals(new int[] {1}, e.getUpdateCounts());
-            // The failed batch was cleared: retrying must not re-run the first entry.
+            // Pipelined statement batches run each window as one implicit transaction (ADR-0019);
+            // all three entries fall in one window, so the duplicate-key failure rolls the whole
+            // window back and no prefix count is reported (window-atomic, matching the prepared
+            // batch's N5.2 chunk-atomic contract), unlike the old per-entry loop. Nothing after
+            // the failing window ever runs: the next window is queued only after this one's
+            // results were read.
+            assertArrayEquals(new int[0], e.getUpdateCounts());
+            // The failed batch was cleared: retrying must not re-run any entry.
             assertArrayEquals(new int[0], st.executeBatch());
             try (ResultSet rs = st.executeQuery("select count(*) from b2")) {
                 assertTrue(rs.next());
-                assertEquals(1, rs.getInt(1));
+                assertEquals(0, rs.getInt(1));
             }
+        }
+    }
+
+    @Test
+    void multiStatementBatchEntriesFallBackToTheSequentialLoop() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2m (id int)");
+            // A multi-statement entry cannot Parse over the extended protocol; the batch runs on
+            // the legacy per-entry simple-query loop (ADR-0019), whose counts reflect the entry's
+            // first result.
+            st.addBatch("insert into b2m (id) values (1); insert into b2m (id) values (2)");
+            st.addBatch("insert into b2m (id) values (3)");
+            int[] counts = st.executeBatch();
+            assertEquals(2, counts.length);
+            try (ResultSet rs = st.executeQuery("select count(*) from b2m")) {
+                assertTrue(rs.next());
+                assertEquals(3, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void rowReturningStatementBatchEntryFailsTheBatch() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2r (id int)");
+            st.addBatch("insert into b2r (id) values (1)");
+            st.addBatch("select id from b2r");
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            assertTrue(
+                    e.getMessage().contains("returned a result set"),
+                    "row-returning entries must fail the batch: " + e.getMessage());
         }
     }
 

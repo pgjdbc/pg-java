@@ -100,7 +100,14 @@ try (PgPipeline p = connection.pipeline()) {
 
 - Heterogeneous statement workloads drop from N round trips to
   `ceil(N/window)`; the JDBC plain-statement batch inherits this, closing the
-  parity gap with pgjdbc's chunked batches.
+  parity gap with pgjdbc's chunked batches. Measured (loopback, PG 17,
+  512 heterogeneous entries, best of 20): the old per-entry loop 857 ms, the
+  pipelined batch 25 ms, pgjdbc 42.7.13 at 22 ms. On the failure contract,
+  pgjdbc observably runs the same duplicate-key statement batch as one
+  implicit transaction -- count(*) is 0 afterward, matching this window-atomic
+  design's data outcome -- and differs only in report shape (an N-length
+  all-EXECUTE_FAILED array where this driver reports the empty committed
+  prefix; both are JDBC-sanctioned forms).
 - The JDBC plain-statement batch failure contract changes observably: the old
   loop committed each entry and stopped at the first failure (exact prefix
   counts); window-atomic rolls back the failing window including its

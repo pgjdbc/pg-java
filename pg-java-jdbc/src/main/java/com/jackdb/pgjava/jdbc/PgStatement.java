@@ -2,6 +2,9 @@ package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.BufferedResultStream;
 import com.jackdb.pgjava.core.CoreConnection;
+import com.jackdb.pgjava.core.PgException;
+import com.jackdb.pgjava.core.PgPipeline;
+import com.jackdb.pgjava.core.PgPipelineStatement;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
@@ -379,27 +382,106 @@ public class PgStatement implements Statement {
         return result;
     }
 
+    /**
+     * Entries per pipelined statement-batch window (ADR-0019): each window is queued with one
+     * trailing Sync, so it runs as one implicit transaction and one round trip; the next window is
+     * queued only after this one's results were read, so nothing past a failing window ever runs.
+     */
+    private static final int STATEMENT_BATCH_WINDOW = 128;
+
     @Override
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
-        long[] counts = new long[sqlBatch.size()];
+        closeCurrentResult();
+        generatedKeys = null;
+        updateCount = -1;
         try {
-            for (int i = 0; i < sqlBatch.size(); i++) {
-                try {
-                    if (execute(sqlBatch.get(i))) {
-                        closeCurrentResult();
-                        throw batchFailure(
-                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
-                    }
-                    counts[i] = updateCount;
-                } catch (SQLException e) {
-                    throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
-                }
+            if (sqlBatch.isEmpty()) {
+                return new long[0];
             }
+            List<String> nativeSqls = new ArrayList<>(sqlBatch.size());
+            boolean anyMultiStatement = false;
+            for (String sql : sqlBatch) {
+                ParsedSql parsed = SqlParser.parse(sql, escapeProcessing, false);
+                nativeSqls.add(parsed.nativeSql());
+                anyMultiStatement |= parsed.multiStatement();
+            }
+            if (anyMultiStatement) {
+                // A multi-statement entry cannot Parse over the extended protocol; keep the whole
+                // batch on the legacy per-entry simple-query loop for identical semantics.
+                return sequentialLargeBatch();
+            }
+            return pipelinedLargeBatch(nativeSqls);
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
         } finally {
             // The batch never survives an execute attempt (JDBC): a caller that catches the
             // BatchUpdateException and retries must not re-run the already-executed entries.
             sqlBatch.clear();
+        }
+    }
+
+    /**
+     * The pipelined statement batch (ADR-0019): entries stream in windows of
+     * {@link #STATEMENT_BATCH_WINDOW}, each window one Sync section -- an implicit transaction and
+     * one round trip -- read fully before the next window is queued. Window-atomic failure
+     * contract: a failing window rolls back entirely (including its pre-failure entries, matching
+     * the prepared-statement batch's chunk-atomic N5.2 semantics), nothing after it ever runs, and
+     * the {@link BatchUpdateException} carries the counts of prior, fully-committed windows.
+     */
+    private long[] pipelinedLargeBatch(List<String> nativeSqls) throws SQLException {
+        applyQueryTimeout();
+        long[] counts = new long[nativeSqls.size()];
+        try (PgPipeline pipeline = core.pipeline()) {
+            int done = 0;
+            while (done < counts.length) {
+                int windowEnd = Math.min(done + STATEMENT_BATCH_WINDOW, counts.length);
+                PgPipelineStatement[] handles = new PgPipelineStatement[windowEnd - done];
+                for (int i = done; i < windowEnd; i++) {
+                    handles[i - done] = pipeline.queue(nativeSqls.get(i));
+                }
+                pipeline.sync();
+                for (int i = done; i < windowEnd; i++) {
+                    try (PgResultStream rs = handles[i - done].results()) {
+                        if (rs.metadata().columnCount() > 0) {
+                            // The offender executed (and its window may commit), but per the JDBC
+                            // contract the batch reports failure; prior windows keep their counts,
+                            // this window's are dropped -- exactly the prepared batch's row
+                            // rejection shape (A9-F1).
+                            throw batchFailure(
+                                    "a batched statement returned a result set",
+                                    null,
+                                    Arrays.copyOf(counts, done),
+                                    null);
+                        }
+                        ResultSummary summary = rs.summary();
+                        counts[i] = summary != null ? summary.affectedRowsOrElse(0L) : 0L;
+                    } catch (PgException e) {
+                        // Window-atomic: the failing window rolled back with its implicit
+                        // transaction, so only prior windows' counts are truthful.
+                        throw batchFailure(e.getMessage(), e.sqlState(), Arrays.copyOf(counts, done), e);
+                    }
+                }
+                done = windowEnd;
+            }
+            return counts;
+        }
+    }
+
+    /** The legacy per-entry loop, kept for entries the extended protocol cannot Parse. */
+    private long[] sequentialLargeBatch() throws SQLException {
+        long[] counts = new long[sqlBatch.size()];
+        for (int i = 0; i < sqlBatch.size(); i++) {
+            try {
+                if (execute(sqlBatch.get(i))) {
+                    closeCurrentResult();
+                    throw batchFailure(
+                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                }
+                counts[i] = updateCount;
+            } catch (SQLException e) {
+                throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+            }
         }
         return counts;
     }
