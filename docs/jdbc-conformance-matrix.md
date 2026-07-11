@@ -59,7 +59,7 @@ greppable in the source.
 | `setQueryTimeout` / `setMaxFieldSize` enforcement | FULL | query timeout applied to core before execute (`PgStatement.java:122`); max field size truncates `String` / `byte[]` columns (`PgStatement.java:144`, `PgResultSet.java:254,332`) |
 | multiple result sets (`getMoreResults`) | DEFERRED (N3.6) | only the first result is surfaced; see `docs/follow-up.md` |
 | named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.java:480` |
-| batch execution | FULL (non-pipelined) | C23.13; pipelining is N5.2 |
+| batch execution | FULL (pipelined) | C23.13; prepared batches pipeline via N5.2, plain statement batches via `PgPipeline` in 128-entry window-atomic sections (ADR-0019); multi-statement entries fall back to the per-entry loop |
 
 ## CallableStatement
 

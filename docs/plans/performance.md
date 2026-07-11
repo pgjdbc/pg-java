@@ -82,7 +82,10 @@ declined INSERT still pays N round-trips.
 - **JDBC wiring**: `PgPreparedStatement.executeLargeBatch` uses the pipelined primitive for the
   non-rewritten path (and the array-rewrite stays as a further INSERT optimization). Preserve
   generated-keys (RETURNING) batches and `BatchUpdateException` semantics.
-- **Shared with the native pipelining API (N6.4)** -- same core primitive.
+- **Shared with the native pipelining API (N6.4)** -- same core primitive. Landed as the
+  package-private `PipelinedExchange` engine (ADR-0019): `executeBatch` (the batch facade,
+  8 MiB row-free budget) and the public `PgPipeline` (64 KiB budget, row-returning statements)
+  are two facades over it.
 
 ### Sub-steps (each: commit + mock/IT test + bench)
 

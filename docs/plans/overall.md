@@ -425,9 +425,11 @@ phase annotation disagree, this section is newer.
 **Where we are:**
 
 - Phases 0-24: code-complete through the MVP cut line and well beyond. Open
-  phase items: C11.4 (general pipelining API; the batch half landed under N5.2),
-  C17.3, C21.x, C22.2/C22.3, C23.15, and C24.1/C24.3/C24.5/C24.6/C24.8. (C0.9
-  and C24.7 -- CI -- are now closed; see below.)
+  phase items: C17.3, C21.x, C22.2/C22.3, C23.15, and
+  C24.1/C24.3/C24.5/C24.6/C24.8. (C0.9 and C24.7 -- CI -- are now closed; see
+  below. C11.4 closed 2026-07-11: the general pipelining API landed as
+  `PgPipeline`, ADR-0019, with the JDBC plain-statement batch as its first
+  consumer.)
 - The 2026-07-10 remediation wave closed, among others: the materialized-result
   fidelity regressions (default JDBC result sets now buffer **raw row bytes
   with lazy per-getter decode**, so getString/decode behavior matches the
@@ -645,11 +647,12 @@ phase annotation disagree, this section is newer.
 - [x] **C11.2** Portals + fetch size (bounded `Execute` + `PortalSuspended`
   resumption). (unit + it)
 - [x] **C11.3** Result format policy (binary vs text per column). (unit + it)
-- [ ] **C11.4** Pipelining / batched extended messages with error-boundary
+- [x] **C11.4** Pipelining / batched extended messages with error-boundary
   semantics. (epic) (unit + it)
-  Status: the windowed pipelined **batch** path landed under N5.2; the open
-  remainder is the general user-facing pipelining API (queueing arbitrary
-  statements outside a batch), with its ergonomics under N6.4.
+  Status: complete. The windowed pipelined **batch** path landed under N5.2;
+  the general user-facing pipelining API landed under N6.4 as `PgPipeline`
+  (ADR-0019), with both paths as facades over the shared `PipelinedExchange`
+  engine and explicit Sync placement as the public error boundary.
 - [x] **C11.5** API-review checkpoint. (no tests)
 
 ## Phase 12 -- Prepared statements and cache (pg-java-core)
@@ -1135,27 +1138,30 @@ every measured path and a decisive win under high virtual-thread concurrency.
 - [ ] **N6.3** Native ergonomics: type-safe row mapping -- implement ADR-0018
   (composite -> Java `record`, enum -> Java `enum`, `registerComposite`/
   `registerEnum`); fluent result adapters; best-in-class error UX.
-- [ ] **N6.4** First-class pipelining ergonomics in the native API (the general
-  half of C11.4; async-free, virtual-thread driven). Design notes (2026-07-11):
-  - Layering: this and the N5.2 batch path should be two facades over the same
-    internal machinery (windowed flow control -- count + 8 MiB byte budget --
-    deferred `Sync`, error-boundary-to-exception mapping). Do NOT rebase the
-    prepared-statement batch onto the public pipeline API: a handle object per
-    queued element allocates per row, directly against the N5.7 write-side
-    allocation work. The batch keeps its zero-per-row fast lane.
-  - Bake in from day one: (a) explicit `Sync` placement as the public
-    error-boundary primitive -- per-statement syncs vs one sync per section is
-    what expresses both JDBC batch contracts; (b) a bulk-bind form (one handle
-    = one statement + N parameter sets -> counts array) so the batch shape is
-    expressible on the public API without per-row handles.
-  - First consumer: plain `Statement.executeBatch` (heterogeneous SQL). Today
-    `PgStatement.executeLargeBatch` is a sequential loop, one round trip per
-    entry -- the shape only general pipelining can cover (N5.2 structurally
-    cannot). With per-statement syncs the JDBC counts-up-to-failure contract
-    falls out of sync placement, and the adapter becomes thin. Likely a parity
-    gap vs pgjdbc (which pipelines this case) -- worth a benchmark check.
+- [x] **N6.4** First-class pipelining ergonomics in the native API (the general
+  half of C11.4; async-free, virtual-thread driven). Landed 2026-07-11 as
+  ADR-0019. Durable notes:
+  - Layering as designed: `PipelinedExchange` (package-private engine) with
+    two facades -- `executeBatch` unchanged in behavior (8 MiB budget, safe
+    because batch responses are row-free; zero per-row allocation kept, N5.7)
+    and the public `PgPipeline` (queue/sync/flush/close + strict-FIFO
+    `PgPipelineStatement.results()`), whose budget is 64 KiB because pipelined
+    statements stream rows back and the blind write must fit kernel socket
+    buffers.
+  - Explicit `Sync` placement is the public error boundary (section = implicit
+    transaction in autocommit; failing section skips to its Sync, recovery
+    Sync injected when none was queued). The bulk-bind form landed as
+    `queueBatch -> PgPipelineBatch.counts()` (window-sized internal chunks,
+    zero per-set allocation, A9-F2 run splits).
+  - First consumer landed: plain `Statement.executeBatch` pipelines in
+    128-entry windows, one Sync per window, window read before the next is
+    queued (window-atomic failure contract; `JdbcBatchIT` updated). Measured
+    512 heterogeneous entries: 857 ms (old loop) -> 25 ms, pgjdbc at 22 ms;
+    pgjdbc's failure data-outcome matches (see ADR-0019 Consequences).
+  - Out of scope, tracked in ADR-0019: fetch-size/PortalSuspended in
+    pipelines, COPY, statement-cache/prepared handles, per-section autosave.
   - Sequencing: N5.9 (named-statement reuse across `executeBatch` calls +
-    piggybacked `Close` on errored runs) stays on the current path and must
+    piggybacked `Close` on errored runs) stays on the batch facade and did
     not wait for this item.
 - [ ] **N6.5** Multi-host/failover polish (CI coverage) and richer
   pooler-compatible-mode policing (ADR-0013 open question).
