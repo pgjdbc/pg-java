@@ -153,6 +153,108 @@ class CompositeParameterIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void arrayOfCompositesRoundTrips() throws Exception {
+        assumeServerAtLeast("to_regtype composite resolution", 9, 4);
+        try (Connection conn = connect();
+                Statement ddl = conn.createStatement()) {
+            ddl.execute("DROP TABLE IF EXISTS t_pts");
+            ddl.execute("DROP TYPE IF EXISTS pt_ca CASCADE");
+            ddl.execute("CREATE TYPE pt_ca AS (x int, label text)");
+            ddl.execute("CREATE TABLE t_pts (ps pt_ca[])");
+
+            // The array type resolves from the element Structs' type name via pg_type.typarray, so
+            // the value binds under the real pt_ca[] OID; a NULL element and a field needing
+            // quoting ride along.
+            Object[] elements = {
+                conn.createStruct("pt_ca", new Object[] {1, "a,b \"c\""}),
+                null,
+                conn.createStruct("pt_ca", new Object[] {3, null}),
+            };
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO t_pts (ps) VALUES (?)")) {
+                ps.setArray(1, conn.createArrayOf("pt_ca", elements));
+                assertEquals(1, ps.executeUpdate());
+            }
+
+            try (PreparedStatement ps = conn.prepareStatement("SELECT array_length(ps, 1), (ps[1]).x, (ps[1]).label,"
+                            + " ps[2] IS NULL, (ps[3]).x, (ps[3]).label FROM t_pts");
+                    ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next(), "expected one row");
+                assertEquals(3, rs.getInt(1), "three elements");
+                assertEquals(1, rs.getInt(2));
+                assertEquals("a,b \"c\"", rs.getString(3));
+                assertTrue(rs.getBoolean(4), "middle element is SQL NULL");
+                assertEquals(3, rs.getInt(5));
+                assertEquals(null, rs.getString(6));
+            }
+        }
+    }
+
+    @Test
+    void batchOfCompositeArraysRoundTrips() throws Exception {
+        assumeServerAtLeast("to_regtype composite resolution", 9, 4);
+        try (Connection conn = connect();
+                Statement ddl = conn.createStatement()) {
+            ddl.execute("DROP TABLE IF EXISTS t_pts_b");
+            ddl.execute("DROP TYPE IF EXISTS pt_cab CASCADE");
+            ddl.execute("CREATE TYPE pt_cab AS (x int, y int)");
+            ddl.execute("CREATE TABLE t_pts_b (id int, ps pt_cab[])");
+
+            // The batch pre-pass resolves the element type and its array type while idle, so every
+            // pipelined row binds under the real pt_cab[] OID.
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO t_pts_b VALUES (?, ?)")) {
+                for (int row = 1; row <= 3; row++) {
+                    ps.setInt(1, row);
+                    Object[] elements = {
+                        conn.createStruct("pt_cab", new Object[] {row, 10 * row}),
+                        conn.createStruct("pt_cab", new Object[] {-row, -10 * row}),
+                    };
+                    ps.setArray(2, conn.createArrayOf("pt_cab", elements));
+                    ps.addBatch();
+                }
+                assertArrayEquals(new int[] {1, 1, 1}, ps.executeBatch());
+            }
+
+            try (PreparedStatement ps =
+                            conn.prepareStatement("SELECT id, (ps[1]).x, (ps[2]).y FROM t_pts_b ORDER BY id");
+                    ResultSet rs = ps.executeQuery()) {
+                for (int row = 1; row <= 3; row++) {
+                    assertTrue(rs.next(), "expected row " + row);
+                    assertEquals(row, rs.getInt(1));
+                    assertEquals(row, rs.getInt(2));
+                    assertEquals(-10 * row, rs.getInt(3));
+                }
+                assertTrue(!rs.next(), "exactly three rows");
+            }
+        }
+    }
+
+    @Test
+    void batchWithUnresolvableCompositeArrayFailsCleanlyAndLeavesConnectionUsable() throws Exception {
+        assumeServerAtLeast("to_regtype composite resolution", 9, 4);
+        try (Connection conn = connect();
+                Statement ddl = conn.createStatement()) {
+            ddl.execute("DROP TABLE IF EXISTS t_junk_a");
+            ddl.execute("CREATE TABLE t_junk_a (v text)");
+
+            // An array whose element composite type does not resolve fails in the batch pre-pass,
+            // before any Bind is streamed.
+            Object[] elements = {conn.createStruct("no_such_composite_arr_zzz", new Object[] {"x"})};
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO t_junk_a (v) VALUES (?)")) {
+                ps.setArray(1, conn.createArrayOf("no_such_composite_arr_zzz", elements));
+                ps.addBatch();
+                assertThrows(SQLException.class, ps::executeBatch);
+            }
+
+            // Nothing was sent, so the connection is still idle and usable.
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery("SELECT 1")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void batchWithUnresolvableCompositeFailsCleanlyAndLeavesConnectionUsable() throws Exception {
         assumeServerAtLeast("to_regtype composite resolution", 9, 4);
         try (Connection conn = connect();

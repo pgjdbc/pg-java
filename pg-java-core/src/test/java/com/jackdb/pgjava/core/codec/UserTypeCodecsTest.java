@@ -122,6 +122,23 @@ class UserTypeCodecsTest {
     }
 
     @Test
+    void arrayOfCompositesEncodesQuotedRecordLiterals() {
+        Codec<PgComposite> element = textPair(99012);
+        @SuppressWarnings("unchecked")
+        Codec<Object> array = (Codec<Object>) UserTypeCodecs.arrayCodec(99013, element);
+        // Each record literal contains structural characters, so the array quoting always wraps it;
+        // a quote/backslash inside a field escapes at both the record and the array level.
+        List<Object> value = Arrays.asList(
+                new PgComposite("pair_t", List.of("plain", "a \"b\"")),
+                null,
+                new PgComposite("pair_t", Arrays.asList(null, "x,y")));
+        String literal = new String(array.encodeText(value, context), StandardCharsets.UTF_8);
+        assertEquals("{\"(plain,\\\"a \\\"\\\"b\\\"\\\"\\\")\",NULL,\"(,\\\"x,y\\\")\"}", literal);
+        // The literal decodes back to the same composites (a NULL element stays null).
+        assertEquals(value, decode(UserTypeCodecs.arrayCodec(99013, element), literal));
+    }
+
+    @Test
     void nestedCompositeEncodesAndDecodes() {
         // A composite field whose codec is itself a composite: encoding nests the record literal
         // (quoted at the outer level), and decoding yields a nested PgComposite.
