@@ -67,6 +67,11 @@ modules together. The modules are:
   `pg-java-bench/README.md`.
 - **`pg-java-coverage`** - Aggregates per-module JaCoCo coverage into one
   combined report. Build-only; not published.
+- **`pg-java-native-smoke`** - A GraalVM native-image smoke gate: it compiles the
+  native-image metadata shipped by `pg-java-jdbc` and `pg-java-pgjdbc-compat` into
+  a native binary and runs it, catching metadata regressions. Off by default (a
+  plain build only compiles the probe); the native build runs under the
+  `native-smoke` profile on a GraalVM JDK. Build-only; not published.
 
 Module names may still change before the first release.
 
