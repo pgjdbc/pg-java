@@ -95,6 +95,130 @@ public final class PgApi {
         }
     }
 
+    private static final String CORE_CONNECTION = "com.jackdb.pgjava.core.CoreConnection";
+
+    /**
+     * Whether the driver behind this connection exposes pg-java's native pipelining API
+     * (ADR-0019): the JDBC connection unwraps to {@code CoreConnection}, which offers
+     * {@code pipeline()}. Only pg-java's own JDBC driver does; pgjdbc and the compat layer are
+     * skipped (there is no pgjdbc equivalent -- that absence is the point of the workload).
+     * Never throws.
+     */
+    public static boolean supportsPipeline(Connection c) {
+        try {
+            Class<?> core = Class.forName(CORE_CONNECTION, true, c.getClass().getClassLoader());
+            return c.isWrapperFor(core) && core.getMethod("pipeline") != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Build a reusable native-pipeline handle bound to the given connection (ADR-0019). */
+    public static PipelineHandle pipelineHandle(Connection c) throws SQLException {
+        try {
+            ClassLoader loader = c.getClass().getClassLoader();
+            Class<?> coreClass = Class.forName(CORE_CONNECTION, true, loader);
+            Object core = c.unwrap(coreClass);
+            Method pipeline = coreClass.getMethod("pipeline");
+            Class<?> pipelineClass = Class.forName("com.jackdb.pgjava.core.PgPipeline", true, loader);
+            Method queue = pipelineClass.getMethod("queue", String.class, java.util.List.class);
+            Method sync = pipelineClass.getMethod("sync");
+            Method closePipeline = pipelineClass.getMethod("close");
+            Class<?> statementClass = Class.forName("com.jackdb.pgjava.core.PgPipelineStatement", true, loader);
+            Method results = statementClass.getMethod("results");
+            Class<?> streamClass = Class.forName("com.jackdb.pgjava.core.PgResultStream", true, loader);
+            Method summary = streamClass.getMethod("summary");
+            Method closeStream = streamClass.getMethod("close");
+            Method affectedRows = Class.forName("com.jackdb.pgjava.core.ResultSummary", true, loader)
+                    .getMethod("affectedRowsOrElse", long.class);
+            for (Method m :
+                    new Method[] {pipeline, queue, sync, closePipeline, results, summary, closeStream, affectedRows}) {
+                m.setAccessible(true);
+            }
+            return new PipelineHandle(
+                    core, pipeline, queue, sync, closePipeline, results, summary, closeStream, affectedRows);
+        } catch (SQLException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SQLException("could not obtain pg-java pipeline API: " + rootMessage(e), e);
+        }
+    }
+
+    /** Cached reflective binding to pg-java's {@code CoreConnection.pipeline()} API. */
+    public static final class PipelineHandle {
+        private final Object core;
+        private final Method pipeline;
+        private final Method queue;
+        private final Method sync;
+        private final Method closePipeline;
+        private final Method results;
+        private final Method summary;
+        private final Method closeStream;
+        private final Method affectedRows;
+
+        private PipelineHandle(
+                Object core,
+                Method pipeline,
+                Method queue,
+                Method sync,
+                Method closePipeline,
+                Method results,
+                Method summary,
+                Method closeStream,
+                Method affectedRows) {
+            this.core = core;
+            this.pipeline = pipeline;
+            this.queue = queue;
+            this.sync = sync;
+            this.closePipeline = closePipeline;
+            this.results = results;
+            this.summary = summary;
+            this.closeStream = closeStream;
+            this.affectedRows = affectedRows;
+        }
+
+        /** Opens a pipeline on the connection ({@code CoreConnection.pipeline()}). */
+        public Object open() throws SQLException {
+            return invoke(pipeline, core);
+        }
+
+        /** Queues one parameterized statement; returns its handle. */
+        public Object queue(Object pipeline, String sql, java.util.List<?> parameters) throws SQLException {
+            return invoke(queue, pipeline, sql, parameters);
+        }
+
+        /** Appends a Sync: the section/commit boundary. */
+        public void sync(Object pipeline) throws SQLException {
+            invoke(sync, pipeline);
+        }
+
+        /** Reads one statement handle's update count (drains its result stream). */
+        public long readCount(Object statementHandle) throws SQLException {
+            Object stream = invoke(results, statementHandle);
+            try {
+                Object resultSummary = invoke(summary, stream);
+                return resultSummary == null ? 0L : (long) invoke(affectedRows, resultSummary, 0L);
+            } finally {
+                invoke(closeStream, stream);
+            }
+        }
+
+        /** Closes the pipeline, releasing the connection. */
+        public void close(Object pipeline) throws SQLException {
+            invoke(closePipeline, pipeline);
+        }
+
+        private static Object invoke(Method m, Object target, Object... args) throws SQLException {
+            try {
+                return m.invoke(target, args);
+            } catch (InvocationTargetException e) {
+                throw asSqlException(e.getCause());
+            } catch (IllegalAccessException e) {
+                throw new SQLException("pipeline invocation failed: " + rootMessage(e), e);
+            }
+        }
+    }
+
     /** Cached reflective binding to a driver {@code CopyManager}. */
     public static final class CopyHandle {
         private final Object copyManager;
