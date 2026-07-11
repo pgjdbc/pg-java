@@ -8,7 +8,6 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.message.BindValues;
 import java.util.List;
-import java.util.function.Function;
 
 /**
  * Encodes query parameters for the extended protocol's {@code Bind} (ADR-0011, ADR-0012). Each
@@ -40,6 +39,19 @@ final class ParameterEncoder {
 
     private static final byte[][] NO_VALUES = new byte[0][];
 
+    /**
+     * Resolves composite (row) types by name at bind time: the row type itself for a
+     * {@link PgComposite} parameter, and its array type for a {@code List} of composites. The
+     * connection supplies a lenient implementation for a single execute (a miss returns {@code null}
+     * and the encoder falls back to a literal under the unspecified OID) and a strict, cache-only one
+     * for the batch path (a miss throws, since the pipelined send cannot query the catalog).
+     */
+    interface CompositeResolver {
+        Codec<?> composite(String typeName);
+
+        Codec<?> compositeArray(String typeName);
+    }
+
     /** The encoded parameters: declared type OIDs and text-format value bytes (null = SQL NULL). */
     record Encoded(int[] typeOids, int[] parameterFormatCodes, byte[][] values) {}
 
@@ -66,7 +78,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         int count = parameters.size();
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
@@ -83,7 +95,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         int count = parameters.length;
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
@@ -104,7 +116,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         if (parameter == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
         } else if (parameter instanceof TypedNull typedNull) {
@@ -119,7 +131,7 @@ final class ParameterEncoder {
         } else if (parameter instanceof PgComposite composite) {
             resolveComposite(registry, context, composite, i, typeOids, slots, codecs, compositeResolver);
         } else if (parameter instanceof List<?> list) {
-            resolveArray(registry, context, list, i, typeOids, slots, codecs);
+            resolveArray(registry, context, list, i, typeOids, slots, codecs, compositeResolver);
         } else {
             resolveWithCodec(registry, context, parameter, i, typeOids, slots, codecs);
         }
@@ -163,7 +175,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         if (parameters.isEmpty()) {
             return EMPTY;
         }
@@ -193,7 +205,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         if (parameters.isEmpty()) {
             return DEFERRED_EMPTY;
         }
@@ -211,7 +223,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         if (parameters.length == 0) {
             return DEFERRED_EMPTY;
         }
@@ -340,8 +352,10 @@ final class ParameterEncoder {
      * (and thus the array OID) is resolved from the runtime class of the first non-null scalar
      * element, recursing into nested lists for multi-dimensional arrays. An empty or all-null list
      * carries no element type, so it is sent with the unspecified OID and a literal of nulls for the
-     * server to infer from context. A list whose element type has no registered array codec is
-     * rejected with a clear error rather than sent with a guessed type.
+     * server to infer from context. A {@link PgComposite} element resolves the composite's array
+     * type by name via {@code compositeResolver} (mirroring a bare composite parameter, C10.9). A
+     * list whose element type has no registered array codec is rejected with a clear error rather
+     * than sent with a guessed type.
      */
     @SuppressWarnings("unchecked")
     private static void resolveArray(
@@ -351,21 +365,56 @@ final class ParameterEncoder {
             int i,
             int[] typeOids,
             Object[] slots,
-            Codec<Object>[] codecs) {
-        Class<?> elementType = arrayElementType(list);
-        if (elementType == null) {
+            Codec<Object>[] codecs,
+            CompositeResolver compositeResolver) {
+        Object leaf = arrayLeafElement(list);
+        if (leaf == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
             slots[i] = nullArrayText(list).getBytes(context.encoding());
             return;
         }
-        Codec<Object> codec = (Codec<Object>) registry.arrayForElementType(elementType);
+        if (leaf instanceof PgComposite composite) {
+            resolveCompositeArray(registry, context, list, composite, i, typeOids, slots, codecs, compositeResolver);
+            return;
+        }
+        Codec<Object> codec = (Codec<Object>) registry.arrayForElementType(leaf.getClass());
         if (codec == null) {
             throw new PgException("cannot bind a List parameter: no array type is registered for element type "
-                    + elementType.getName());
+                    + leaf.getClass().getName());
         }
         typeOids[i] = codec.primaryOid();
         slots[i] = list;
         codecs[i] = codec;
+    }
+
+    /**
+     * Resolves a {@code List} of {@link PgComposite} elements as an array of that row type: the
+     * array codec (and thus the array OID) comes from the first composite element's type name via
+     * {@code compositeResolver}. When the resolver cannot supply it (mid-batch, or the name does not
+     * resolve), the array literal of record literals is sent under the unspecified OID for the
+     * server to infer from context, mirroring the bare-composite fallback.
+     */
+    @SuppressWarnings("unchecked")
+    private static void resolveCompositeArray(
+            CodecRegistry registry,
+            CodecContext context,
+            List<?> list,
+            PgComposite element,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs,
+            CompositeResolver compositeResolver) {
+        Codec<Object> codec =
+                compositeResolver == null ? null : (Codec<Object>) compositeResolver.compositeArray(element.typeName());
+        if (codec != null) {
+            typeOids[i] = codec.primaryOid();
+            slots[i] = list;
+            codecs[i] = codec;
+        } else {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+            slots[i] = renderCompositeArrayLiteral(list, registry, context).getBytes(context.encoding());
+        }
     }
 
     /**
@@ -385,9 +434,9 @@ final class ParameterEncoder {
             int[] typeOids,
             Object[] slots,
             Codec<Object>[] codecs,
-            Function<String, Codec<?>> compositeResolver) {
+            CompositeResolver compositeResolver) {
         Codec<Object> codec =
-                compositeResolver == null ? null : (Codec<Object>) compositeResolver.apply(composite.typeName());
+                compositeResolver == null ? null : (Codec<Object>) compositeResolver.composite(composite.typeName());
         if (codec != null) {
             typeOids[i] = codec.primaryOid();
             slots[i] = composite;
@@ -425,22 +474,65 @@ final class ParameterEncoder {
         return out.append(')').toString();
     }
 
-    /** The runtime class of the first non-null scalar (leaf) element of a possibly nested list. */
-    private static Class<?> arrayElementType(List<?> list) {
+    /**
+     * The first non-null scalar (leaf) element of a possibly nested list, whose runtime class (or
+     * composite type name) selects the array type. Also used by the batch composite pre-pass to spot
+     * arrays of composites in a parameter set.
+     */
+    static Object arrayLeafElement(List<?> list) {
         for (Object element : list) {
             if (element == null) {
                 continue;
             }
             if (element instanceof List<?> nested) {
-                Class<?> nestedType = arrayElementType(nested);
-                if (nestedType != null) {
-                    return nestedType;
+                Object leaf = arrayLeafElement(nested);
+                if (leaf != null) {
+                    return leaf;
                 }
             } else {
-                return element.getClass();
+                return element;
             }
         }
         return null;
+    }
+
+    /**
+     * Renders an array literal of record literals ({@code {"(a,b)",NULL}}) without a resolved array
+     * codec: each composite element is rendered per {@link #renderCompositeLiteral} and then quoted
+     * as an array element (a record literal always contains structural characters, so it is always
+     * quoted). The server-inference fallback for {@link #resolveCompositeArray}.
+     */
+    private static String renderCompositeArrayLiteral(List<?> list, CodecRegistry registry, CodecContext context) {
+        StringBuilder out = new StringBuilder("{");
+        for (int j = 0; j < list.size(); j++) {
+            if (j > 0) {
+                out.append(',');
+            }
+            Object element = list.get(j);
+            if (element == null) {
+                out.append("NULL");
+            } else if (element instanceof List<?> nested) {
+                out.append(renderCompositeArrayLiteral(nested, registry, context));
+            } else if (element instanceof PgComposite composite) {
+                appendQuotedArrayElement(out, renderCompositeLiteral(composite.attributes(), registry, context));
+            } else {
+                appendQuotedArrayElement(out, element.toString());
+            }
+        }
+        return out.append('}').toString();
+    }
+
+    /** Appends an always-quoted array element, doubling the {@code "}/{@code \} escapes. */
+    private static void appendQuotedArrayElement(StringBuilder out, String text) {
+        out.append('"');
+        for (int k = 0; k < text.length(); k++) {
+            char c = text.charAt(k);
+            if (c == '"' || c == '\\') {
+                out.append('\\');
+            }
+            out.append(c);
+        }
+        out.append('"');
     }
 
     /**

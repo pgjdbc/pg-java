@@ -240,7 +240,7 @@ public final class CoreConnection implements PgConnection {
     /** Resolves bind parameters for the write-through path (values encoded straight into the buffer). */
     private ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
         return ParameterEncoder.encodeDeferred(
-                parameters, codecs, codecContext(), config.stringType(), this::resolveCompositeLenient);
+                parameters, codecs, codecContext(), config.stringType(), lenientComposites);
     }
 
     /**
@@ -251,8 +251,34 @@ public final class CoreConnection implements PgConnection {
      */
     private ParameterEncoder.Deferred encodeDeferred(Object[] parameters) {
         return ParameterEncoder.encodeDeferred(
-                parameters, codecs, codecContext(), config.stringType(), this::resolveCompositeStrict);
+                parameters, codecs, codecContext(), config.stringType(), strictComposites);
     }
+
+    /** The single-execute composite resolver: lenient, may run catalog lookups while idle. */
+    private final ParameterEncoder.CompositeResolver lenientComposites = new ParameterEncoder.CompositeResolver() {
+        @Override
+        public Codec<?> composite(String typeName) {
+            return resolveCompositeLenient(typeName);
+        }
+
+        @Override
+        public Codec<?> compositeArray(String typeName) {
+            return resolveCompositeArrayLenient(typeName);
+        }
+    };
+
+    /** The batch composite resolver: strict, cache-only (see {@link #resolveBatchComposites}). */
+    private final ParameterEncoder.CompositeResolver strictComposites = new ParameterEncoder.CompositeResolver() {
+        @Override
+        public Codec<?> composite(String typeName) {
+            return resolveCompositeStrict(typeName);
+        }
+
+        @Override
+        public Codec<?> compositeArray(String typeName) {
+            return resolveCompositeArrayStrict(typeName);
+        }
+    };
 
     /**
      * Resolves a composite (row) type by name for a single-execute bind (C10.9), lenient: it runs a
@@ -274,6 +300,18 @@ public final class CoreConnection implements PgConnection {
         }
     }
 
+    /** The composite-array analogue of {@link #resolveCompositeLenient} (a bound List of composites). */
+    private Codec<?> resolveCompositeArrayLenient(String typeName) {
+        if (busy || !isOpen() || isBroken()) {
+            return typeCache.peekCompositeArray(typeName);
+        }
+        try {
+            return typeCache.resolveCompositeArray(typeName);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     /**
      * Resolves a composite (row) type by name for a batch bind (C10.9), strict: cache-only, because the
      * batch pre-resolves every composite type before streaming ({@link #resolveBatchComposites}) and the
@@ -285,6 +323,16 @@ public final class CoreConnection implements PgConnection {
         Codec<?> codec = typeCache.peekComposite(typeName);
         if (codec == null) {
             throw new PgException("cannot bind composite parameter: type \"" + typeName
+                    + "\" was not resolved before the batch was sent");
+        }
+        return codec;
+    }
+
+    /** The composite-array analogue of {@link #resolveCompositeStrict} (a bound List of composites). */
+    private Codec<?> resolveCompositeArrayStrict(String typeName) {
+        Codec<?> codec = typeCache.peekCompositeArray(typeName);
+        if (codec == null) {
+            throw new PgException("cannot bind composite array parameter: array type over \"" + typeName
                     + "\" was not resolved before the batch was sent");
         }
         return codec;
@@ -302,6 +350,7 @@ public final class CoreConnection implements PgConnection {
      */
     private void resolveBatchComposites(List<Object[]> parameterSets) {
         Set<String> seen = new HashSet<>();
+        Set<String> seenArrays = new HashSet<>();
         for (Object[] set : parameterSets) {
             for (Object value : set) {
                 if (value instanceof PgComposite composite
@@ -309,6 +358,14 @@ public final class CoreConnection implements PgConnection {
                         && typeCache.resolveComposite(composite.typeName()) == null) {
                     throw new PgException("cannot bind composite parameter: type \"" + composite.typeName()
                             + "\" did not resolve to a composite type on this connection");
+                }
+                // An array of composites needs both the element and its array type resolved up front.
+                if (value instanceof List<?> list
+                        && ParameterEncoder.arrayLeafElement(list) instanceof PgComposite element
+                        && seenArrays.add(element.typeName())
+                        && typeCache.resolveCompositeArray(element.typeName()) == null) {
+                    throw new PgException("cannot bind composite array parameter: array type over \""
+                            + element.typeName() + "\" did not resolve on this connection");
                 }
             }
         }

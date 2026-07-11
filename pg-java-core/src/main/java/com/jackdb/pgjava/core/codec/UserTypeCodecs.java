@@ -42,6 +42,11 @@ public final class UserTypeCodecs {
         return codec instanceof CompositeCodec;
     }
 
+    /** Whether {@code codec} is an array codec, for the composite-array bind path (C10.9). */
+    public static boolean isArray(Codec<?> codec) {
+        return codec instanceof ArrayCodecs.ArrayCodec;
+    }
+
     /**
      * An array codec over a resolved element codec, for user-defined element types whose array is not
      * globally registered (enum[]/composite[]/domain[], C10.8). Decodes the server array text format

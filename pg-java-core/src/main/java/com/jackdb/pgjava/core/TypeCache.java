@@ -34,6 +34,7 @@ final class TypeCache {
     private final Set<Integer> attempted = new HashSet<>();
     private final Set<Integer> registered = new HashSet<>();
     private final Map<String, Integer> compositeOidByName = new HashMap<>();
+    private final Map<String, Integer> compositeArrayOidByName = new HashMap<>();
 
     TypeCache(CoreConnection connection, CodecRegistry registry) {
         this.connection = connection;
@@ -82,12 +83,57 @@ final class TypeCache {
         return UserTypeCodecs.isComposite(codec) ? codec : null;
     }
 
+    /**
+     * Resolves the array type over the composite (row) type named {@code typeName} to its codec, for
+     * a bound {@code List} of composites (C10.9): the element resolves via
+     * {@link #resolveComposite}, the array OID comes from {@code pg_type.typarray}, and resolving
+     * that OID registers an array codec over the composite element codec. Returns {@code null} when
+     * the name does not resolve to a composite or its array type cannot be resolved, so the encoder
+     * falls back to the literal/inference path.
+     */
+    Codec<?> resolveCompositeArray(String typeName) {
+        Codec<?> element = resolveComposite(typeName);
+        if (element == null) {
+            return null;
+        }
+        Integer arrayOid = compositeArrayOidByName.get(typeName);
+        if (arrayOid == null) {
+            arrayOid = lookupArrayOid(element.primaryOid());
+            if (arrayOid == 0) {
+                return null;
+            }
+            compositeArrayOidByName.put(typeName, arrayOid);
+        }
+        Codec<?> codec = resolve(arrayOid);
+        return UserTypeCodecs.isArray(codec) ? codec : null;
+    }
+
+    /** The already-resolved composite-array codec for {@code typeName}, or {@code null} if not cached. */
+    Codec<?> peekCompositeArray(String typeName) {
+        Integer arrayOid = compositeArrayOidByName.get(typeName);
+        if (arrayOid == null || !registry.hasOid(arrayOid)) {
+            return null;
+        }
+        Codec<?> codec = registry.forOid(arrayOid);
+        return UserTypeCodecs.isArray(codec) ? codec : null;
+    }
+
     /** Drops all cache-registered user codecs so they are re-resolved (DDL/search_path invalidation). */
     void clear() {
         registered.forEach(registry::remove);
         registered.clear();
         attempted.clear();
         compositeOidByName.clear();
+        compositeArrayOidByName.clear();
+    }
+
+    /** The OID of {@code pg_type.typarray} for an element OID, or 0 when it has no array type. */
+    private int lookupArrayOid(int elementOid) {
+        String[] row = queryRow("SELECT typarray FROM pg_type WHERE oid = " + Integer.toUnsignedString(elementOid), 1);
+        if (row == null || row[0] == null) {
+            return 0;
+        }
+        return parseOid(row[0]);
     }
 
     /** Resolves a (possibly schema-qualified) type name to its OID, or 0 when it does not exist. */
