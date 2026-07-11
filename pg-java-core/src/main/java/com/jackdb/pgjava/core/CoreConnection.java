@@ -275,7 +275,7 @@ public final class CoreConnection implements PgConnection {
      * composite type name while the connection was idle, so a miss here is a hard error rather than a
      * silent literal fallback that would mis-type a row against its resolvable peers.
      */
-    private ParameterEncoder.Deferred encodeDeferred(Object[] parameters) {
+    ParameterEncoder.Deferred encodeDeferred(Object[] parameters) {
         return ParameterEncoder.encodeDeferred(
                 parameters, codecs, codecContext(), config.stringType(), strictComposites);
     }

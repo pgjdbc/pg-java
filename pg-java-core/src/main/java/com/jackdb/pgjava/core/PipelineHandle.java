@@ -12,7 +12,7 @@ import java.util.ArrayDeque;
  * ({@link PgPipelineStatement}) expose only their read method; everything here is driven by
  * {@link PgPipeline}'s reader on the connection's single thread (ADR-0005).
  */
-abstract sealed class PipelineHandle permits PgPipelineStatement {
+abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatch, BulkPipelineChunk {
 
     enum State {
         /** Appended to the outbound buffer; not yet written to the socket. */
@@ -47,6 +47,11 @@ abstract sealed class PipelineHandle permits PgPipelineStatement {
         this.section = section;
     }
 
+    /** Whether the reader is done with this unit (nothing more arrives for it on the wire). */
+    boolean resolved() {
+        return state == State.COMPLETE || state == State.FAILED || state == State.SKIPPED || state == State.ABANDONED;
+    }
+
     void onMetadata(RowDescription description) {
         metadata = SimpleRowMetadata.of(description);
     }
@@ -69,9 +74,11 @@ abstract sealed class PipelineHandle permits PgPipelineStatement {
         return true;
     }
 
-    void onEmptyQuery() {
+    /** Handles an EmptyQueryResponse; returns true when the unit's responses are complete. */
+    boolean onEmptyQuery() {
         summary = SimpleResultSummary.emptyQuery();
         state = State.COMPLETE;
+        return true;
     }
 
     void onError(PgServerMessage serverError) {
@@ -89,11 +96,6 @@ abstract sealed class PipelineHandle permits PgPipelineStatement {
     void markAbandoned() {
         state = State.ABANDONED;
         bufferedRows.clear();
-    }
-
-    /** Whether the reader is done with this unit (nothing more arrives for it on the wire). */
-    boolean resolved() {
-        return state == State.COMPLETE || state == State.FAILED || state == State.SKIPPED || state == State.ABANDONED;
     }
 
     /** Throws the unit's failure for a read: its own server error, or the section's skip cause. */

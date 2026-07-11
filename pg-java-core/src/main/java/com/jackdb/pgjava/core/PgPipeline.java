@@ -18,6 +18,7 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
 import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -61,6 +62,9 @@ import java.util.List;
  * statement handles and the statement cache, and LISTEN-dedicated connections.
  */
 public final class PgPipeline implements AutoCloseable {
+
+    /** Bulk-bind Binds declare no result columns (rows are rejected anyway, A9-F1). */
+    private static final int[] NO_RESULT_FORMATS = new int[0];
 
     private final CoreConnection connection;
     private final WireChannel channel;
@@ -138,6 +142,92 @@ public final class PgPipeline implements AutoCloseable {
     /** Queues a parameterless statement. */
     public PgPipelineStatement queue(String sql) {
         return queue(sql, List.of());
+    }
+
+    /**
+     * Queues one statement bound over N parameter sets -- the bulk-bind form (ADR-0019): one
+     * handle resolving to one update count per set, streamed with zero per-set allocation. Sets
+     * whose declared type-OID profiles differ are split into consecutive runs, each parsed under
+     * its own declared OIDs, exactly like {@link CoreConnection#executeBatch} (A9-F2). Rows are
+     * discarded server-side ({@code Bind} declares no result columns) and row-returning sets fail
+     * the unit. Composite parameters resolve strictly from the per-database type cache -- the busy
+     * connection cannot run a catalog query -- so resolve composite types beforehand (for example
+     * by running the statement once) or the queueing fails here, with nothing sent.
+     *
+     * <p>Commit boundaries are the caller's {@link #sync()} placement; unlike
+     * {@code executeBatch}, no Sync is implied by the unit itself.
+     */
+    public PgPipelineBatch queueBatch(String sql, List<Object[]> parameterSets) {
+        requireUsable();
+        int totalSets = parameterSets.size();
+        PgPipelineBatch handle = new PgPipelineBatch(this, currentSection, totalSets);
+        if (failedSection == currentSection) {
+            handle.markSkipped(failedSectionError);
+            unread.add(handle);
+            return handle;
+        }
+        if (totalSets == 0) {
+            unread.add(handle); // zero chunks: already resolved; counts() returns an empty array
+            return handle;
+        }
+        connection.invalidateCachesForSessionCommand(sql);
+        int mark = channel.pendingBytes();
+        boolean flushedMidBulk = false;
+        try {
+            ParameterEncoder.Deferred carried = connection.encodeDeferred(parameterSets.get(0));
+            BulkPipelineChunk chunk = handle.newChunk();
+            unflushed.add(chunk);
+            unread.add(handle);
+            int index = 0;
+            while (carried != null) {
+                int[] profile = carried.typeOids();
+                exchange.append(new Parse("", sql, profile));
+                boolean runEnded = false;
+                while (!runEnded) {
+                    exchange.append(
+                            new Bind("", "", carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                    exchange.append(Execute.UNNAMED_UNLIMITED);
+                    chunk.addSet();
+                    index++;
+                    if (index >= totalSets) {
+                        carried = null;
+                        break;
+                    }
+                    carried = connection.encodeDeferred(parameterSets.get(index));
+                    runEnded = !Arrays.equals(carried.typeOids(), profile);
+                    if (runEnded || channel.pendingBytes() >= PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET) {
+                        // Seal this chunk at a run boundary (the next run re-Parses) or a full
+                        // window (flush + drain keeps the outbound buffer and the server's
+                        // pending acks bounded; the unnamed statement stays parsed across a
+                        // run's chunks, so no re-Parse happens mid-run).
+                        if (!runEnded) {
+                            flushOutbound();
+                            drainAll();
+                            flushedMidBulk = true;
+                        }
+                        chunk = handle.newChunk();
+                        unflushed.add(chunk);
+                    }
+                }
+            }
+        } catch (RuntimeException encodeError) {
+            // Queue-time atomicity (ADR-0019): drop this unit's unflushed bytes and pieces. After
+            // a mid-bulk flush the outbound buffer holds only this unit's bytes (mark is stale);
+            // otherwise roll back to the pre-bulk mark. Chunks already flushed have run
+            // server-side, so -- like a mid-batch resolution failure in executeBatch
+            // (analysis-011 F1) -- the completed prefix is reported, not silently dropped.
+            channel.truncatePending(flushedMidBulk ? 0 : mark);
+            unflushed.removeIf(piece -> piece instanceof BulkPipelineChunk chunk && chunk.parent() == handle);
+            unread.remove(handle);
+            if (!flushedMidBulk) {
+                throw encodeError;
+            }
+            drainAll();
+            String sqlState = encodeError instanceof PgException pg && pg.sqlState() != null ? pg.sqlState() : "22000";
+            throw new PgBatchException(ServerErrors.client(sqlState, encodeError.getMessage()), handle.countedPrefix());
+        }
+        maybeAutoFlush();
+        return handle;
     }
 
     /**
@@ -231,6 +321,46 @@ public final class PgPipeline implements AutoCloseable {
     }
 
     // -- Reading (FIFO). --
+
+    /** Resolves a bulk-bind unit's counts: the {@link PgPipelineBatch#counts()} implementation. */
+    long[] countsFor(PgPipelineBatch target) {
+        requireNoOpenStream();
+        if (target.consumed) {
+            target.throwReadFailure();
+            throw new PgException("this pipeline batch's counts were already consumed (handles are one-shot)");
+        }
+        if (closed) {
+            target.throwReadFailure();
+            throw new PgException("pipeline is closed");
+        }
+        while (unread.peek() != null && unread.peek() != target) {
+            PipelineHandle earlier = unread.poll();
+            earlier.discardRows = true;
+            earlier.bufferedRows.clear();
+            earlier.consumed = true;
+        }
+        if (unread.peek() == target) {
+            unread.poll();
+        }
+        target.consumed = true;
+        if (!target.resolved()) {
+            flushOutbound();
+            Runnable disarm = connection.armQueryTimeout();
+            try {
+                while (!target.resolved()) {
+                    if (inFlight.isEmpty()) {
+                        throw protocolDesync("pipeline lost track of bulk responses");
+                    }
+                    step(null);
+                }
+            } finally {
+                if (disarm != null) {
+                    disarm.run();
+                }
+            }
+        }
+        return target.finishCounts();
+    }
 
     /** Serves {@code target}'s result: the {@link PgPipelineStatement#results()} implementation. */
     PgResultStream resultsFor(PipelineHandle target) {
@@ -365,9 +495,10 @@ public final class PgPipeline implements AutoCloseable {
             }
             case EmptyQueryResponse ignored -> {
                 PipelineHandle handle = requireFront(front);
-                handle.onEmptyQuery();
-                inFlight.poll();
-                atSyncBoundary = false;
+                if (handle.onEmptyQuery()) {
+                    inFlight.poll();
+                    atSyncBoundary = false;
+                }
             }
             default ->
                 throw protocolDesync("unexpected message in pipeline response: "

@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -449,6 +450,118 @@ class PgPipelineTest {
             }
             assertTrue(script.frames.length() > framesAfterFailure);
         }
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void bulkBindResolvesOneCountPerSetWithASingleParse() {
+        PipelineScript script = new PipelineScript()
+                .expect(
+                        PipelineScript.Outcome.command("INSERT 0 1"),
+                        PipelineScript.Outcome.command("INSERT 0 2"),
+                        PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            PgPipelineBatch bulk = pipeline.queueBatch(
+                    "INSERT INTO t (v) VALUES ($1)", List.of(new Object[] {1}, new Object[] {2}, new Object[] {3}));
+            pipeline.sync();
+            assertArrayEquals(new long[] {1, 2, 1}, bulk.counts());
+        }
+        assertEquals(1, script.parses, "one type profile means one Parse");
+        assertEquals(1, script.syncs);
+        assertTrue(script.frames.toString().startsWith("PBEBEBES"), script.frames.toString());
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void bulkBindFailureCarriesThePrefixCounts() {
+        PipelineScript script = new PipelineScript()
+                .expect(
+                        PipelineScript.Outcome.command("INSERT 0 1"),
+                        PipelineScript.Outcome.error("23505"),
+                        PipelineScript.Outcome.command("DISCARDED"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            PgPipelineBatch bulk = pipeline.queueBatch(
+                    "INSERT INTO t (id) VALUES ($1)", List.of(new Object[] {1}, new Object[] {1}, new Object[] {2}));
+            pipeline.sync();
+            PgBatchException failure = assertThrows(PgBatchException.class, bulk::counts);
+            assertEquals("23505", failure.sqlState());
+            assertArrayEquals(new long[] {1}, failure.updateCounts(), "only the completed prefix is reported");
+        }
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void bulkBindSplitsTypeProfilesIntoSeparateParses() {
+        PipelineScript script = new PipelineScript()
+                .expect(PipelineScript.Outcome.command("INSERT 0 1"), PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            // Integer (int4) then Long (int8): each profile must parse under its own OIDs (A9-F2).
+            PgPipelineBatch bulk =
+                    pipeline.queueBatch("INSERT INTO t (v) VALUES ($1)", List.of(new Object[] {1}, new Object[] {2L}));
+            pipeline.sync();
+            assertArrayEquals(new long[] {1, 1}, bulk.counts());
+        }
+        assertEquals(2, script.parses, "each type profile is parsed separately");
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void bulkBindRejectsRowReturningSets() {
+        PipelineScript script = new PipelineScript()
+                .expect(PipelineScript.Outcome.command("INSERT 0 1"), PipelineScript.Outcome.rows("SELECT 1", "oops"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            PgPipelineBatch bulk = pipeline.queueBatch(
+                    "INSERT INTO t (v) VALUES ($1) RETURNING v", List.of(new Object[] {1}, new Object[] {2}));
+            pipeline.sync();
+            PgBatchException failure = assertThrows(PgBatchException.class, bulk::counts);
+            assertEquals("0100E", failure.sqlState());
+            assertArrayEquals(new long[] {1}, failure.updateCounts());
+        }
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void bulkBindInterleavesWithStatements() {
+        PipelineScript script = new PipelineScript()
+                .expect(
+                        PipelineScript.Outcome.rows("SELECT 1", "before"),
+                        PipelineScript.Outcome.command("INSERT 0 1"),
+                        PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            PgPipelineStatement select = pipeline.queue("SELECT v FROM t");
+            PgPipelineBatch bulk =
+                    pipeline.queueBatch("INSERT INTO t (v) VALUES ($1)", List.of(new Object[] {1}, new Object[] {2}));
+            pipeline.sync();
+
+            try (PgResultStream rs = select.results()) {
+                assertTrue(rs.next());
+                assertEquals("before", rs.currentRow().getString(1));
+            }
+            assertArrayEquals(new long[] {1, 1}, bulk.counts());
+        }
+        assertReusable(connection, script);
+    }
+
+    @Test
+    void emptyBulkBindResolvesImmediately() {
+        PipelineScript script = new PipelineScript();
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            PgPipelineBatch bulk = pipeline.queueBatch("INSERT INTO t (v) VALUES ($1)", List.of());
+            assertArrayEquals(new long[0], bulk.counts());
+        }
+        assertEquals(0, script.frames.length(), "an empty bulk sends nothing");
         assertReusable(connection, script);
     }
 
