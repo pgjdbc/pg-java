@@ -446,6 +446,9 @@ final class PgResultSet implements ResultSet {
             return cursorName == null ? null : openRefCursor(pg.core, cursorName);
         }
         Object value = read(columnIndex, Row::getObject);
+        // A composite column decodes to the core PgComposite carrier; surface it (and any composite
+        // inside a user-defined array's List) as java.sql.Struct per the JDBC contract (C23.16).
+        value = PgStruct.convertComposites(value);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
         if (value instanceof List<?> list && PgTypes.arrayElementOid(typeOid) != 0) {
             return new PgArray(list, PgTypes.arrayElementOid(typeOid));
@@ -1406,8 +1409,11 @@ final class PgResultSet implements ResultSet {
             return null;
         }
         if (value instanceof List<?> list) {
+            // A composite[] column's elements decode to core PgComposite values; convert them to
+            // java.sql.Struct so the array's materialized elements stay within JDBC types.
             return new PgArray(
-                    list, PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+                    (List<?>) PgStruct.convertComposites(list),
+                    PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
         }
         throw new SQLException("column " + columnIndex + " is not an array");
     }

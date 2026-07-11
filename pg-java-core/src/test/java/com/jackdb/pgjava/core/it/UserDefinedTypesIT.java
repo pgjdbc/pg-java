@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.CoreConnection;
+import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgResultStream;
 import java.util.List;
@@ -19,8 +20,8 @@ import org.junit.jupiter.api.Timeout;
  * test creates its type, looks up its OID via {@code regtype}, calls {@link CoreConnection#resolveType(int)}
  * while the connection is idle to register a codec, and only then runs the query and reads with
  * {@code getObject(1)}. The decoded Java shapes mirror {@code UserTypeCodecs}: an enum decodes to its
- * label String, a domain decodes exactly as its base type, and a composite decodes to a {@code List}
- * of the ordered field values.
+ * label String, a domain decodes exactly as its base type, and a composite decodes to a
+ * {@code PgComposite} carrying the type name and the ordered field values.
  *
  * <p>Each test uses distinct type names (and drops them first) so the shared container stays clean and
  * tests do not collide. A fresh connection is opened per test.
@@ -84,10 +85,11 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS point2d").close();
             c.execute("CREATE TYPE point2d AS (x int4, y int4)").close();
-            // UserTypeCodecs.CompositeCodec decodes the record text format to a List of field values,
-            // each decoded by its field codec (int4 -> Integer), in order.
+            // UserTypeCodecs.CompositeCodec decodes the record text format to a PgComposite: the
+            // catalog type name plus the field values, each decoded by its field codec (int4 ->
+            // Integer), in order.
             Object decoded = resolveAndSelect(c, "point2d", "SELECT ROW(3,4)::point2d");
-            assertEquals(List.of(3, 4), decoded);
+            assertEquals(new PgComposite("point2d", List.of(3, 4)), decoded);
         }
     }
 
@@ -109,7 +111,9 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
             c.execute("DROP TYPE IF EXISTS pt_arr CASCADE").close();
             c.execute("CREATE TYPE pt_arr AS (x int4, y int4)").close();
             Object decoded = resolveAndSelect(c, "pt_arr[]", "SELECT ARRAY[ROW(1,2)::pt_arr, ROW(3,4)::pt_arr]");
-            assertEquals(List.of(List.of(1, 2), List.of(3, 4)), decoded);
+            assertEquals(
+                    List.of(new PgComposite("pt_arr", List.of(1, 2)), new PgComposite("pt_arr", List.of(3, 4))),
+                    decoded);
         }
     }
 
@@ -118,14 +122,18 @@ class UserDefinedTypesIT extends AbstractPostgresIT {
         try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS pt_evolve CASCADE").close();
             c.execute("CREATE TYPE pt_evolve AS (x int4)").close();
-            assertEquals(List.of(1), resolveAndSelect(c, "pt_evolve", "SELECT ROW(1)::pt_evolve"));
+            assertEquals(
+                    new PgComposite("pt_evolve", List.of(1)),
+                    resolveAndSelect(c, "pt_evolve", "SELECT ROW(1)::pt_evolve"));
 
             // ALTER TYPE ADD ATTRIBUTE keeps the OID but changes the field list; the type cache must
             // re-describe so the second decode sees both fields instead of reusing the stale
             // single-field composite codec (A7-F4). The DDL runs on this connection, so the cache is
             // invalidated automatically at submission time.
             c.execute("ALTER TYPE pt_evolve ADD ATTRIBUTE y int4").close();
-            assertEquals(List.of(1, 2), resolveAndSelect(c, "pt_evolve", "SELECT ROW(1,2)::pt_evolve"));
+            assertEquals(
+                    new PgComposite("pt_evolve", List.of(1, 2)),
+                    resolveAndSelect(c, "pt_evolve", "SELECT ROW(1,2)::pt_evolve"));
         }
     }
 

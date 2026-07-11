@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
@@ -23,13 +24,13 @@ class UserTypeCodecsTest {
         return codec.decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
-    private String encode(Codec<List> codec, List<Object> attributes) {
-        return new String(codec.encodeText(attributes, context), StandardCharsets.UTF_8);
+    private String encode(Codec<PgComposite> codec, PgComposite value) {
+        return new String(codec.encodeText(value, context), StandardCharsets.UTF_8);
     }
 
-    private Codec<List> textPair(int oid) {
+    private Codec<PgComposite> textPair(int oid) {
         return UserTypeCodecs.compositeCodec(
-                oid, List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
+                oid, "pair_t", List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
     }
 
     @Test
@@ -46,8 +47,13 @@ class UserTypeCodecsTest {
     @Test
     void compositeDecodesFields() {
         Codec<?> composite = UserTypeCodecs.compositeCodec(
-                99003, List.of("id", "name"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.TEXT)));
-        assertEquals(List.of(1, "hello"), decode(composite, "(1,hello)"));
+                99003,
+                "point_t",
+                List.of("id", "name"),
+                List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.TEXT)));
+        // A composite decodes to the PgComposite carrier: the catalog type name plus the ordered
+        // field values, the same shape the bind path accepts.
+        assertEquals(new PgComposite("point_t", List.of(1, "hello")), decode(composite, "(1,hello)"));
     }
 
     @Test
@@ -61,56 +67,73 @@ class UserTypeCodecsTest {
     @Test
     void arrayDecodesUserCompositeElementsWithNulls() {
         Codec<?> element = UserTypeCodecs.compositeCodec(
-                99003, List.of("x", "y"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.INT4)));
+                99003, "pt_t", List.of("x", "y"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.INT4)));
         Codec<?> compositeArray = UserTypeCodecs.arrayCodec(99011, element);
         @SuppressWarnings("unchecked")
         List<Object> rows = (List<Object>) decode(compositeArray, "{\"(1,2)\",NULL}");
-        assertEquals(List.of(1, 2), rows.get(0));
+        assertEquals(new PgComposite("pt_t", List.of(1, 2)), rows.get(0));
         assertNull(rows.get(1));
     }
 
     @Test
     void compositeEncodesFieldsViaFieldCodecs() {
-        Codec<List> composite = UserTypeCodecs.compositeCodec(
-                99003, List.of("id", "name"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.TEXT)));
-        assertEquals("(1,hello)", encode(composite, List.of(1, "hello")));
+        Codec<PgComposite> composite = UserTypeCodecs.compositeCodec(
+                99003,
+                "point_t",
+                List.of("id", "name"),
+                List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.TEXT)));
+        assertEquals("(1,hello)", encode(composite, new PgComposite("point_t", List.of(1, "hello"))));
     }
 
     @Test
     void compositeEncodeQuotesAndRoundTrips() {
-        Codec<List> composite = textPair(99004);
+        Codec<PgComposite> composite = textPair(99004);
         // A comma, quote, backslash, whitespace, and the empty string all require quoting/escaping.
-        String literal = encode(composite, List.of("x,y \"z\" \\w", ""));
+        String literal = encode(composite, new PgComposite("pair_t", List.of("x,y \"z\" \\w", "")));
         assertEquals("(\"x,y \"\"z\"\" \\\\w\",\"\")", literal);
-        // The encoded literal decodes back to the original attribute values.
-        assertEquals(List.of("x,y \"z\" \\w", ""), decode(composite, literal));
+        // The encoded literal decodes back to the original composite value.
+        assertEquals(new PgComposite("pair_t", List.of("x,y \"z\" \\w", "")), decode(composite, literal));
     }
 
     @Test
     void compositeEncodesNullFieldAsEmptyToken() {
-        Codec<List> composite = UserTypeCodecs.compositeCodec(
-                99005, List.of("label", "n"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.INT4)));
-        assertEquals("(,7)", encode(composite, Arrays.asList(null, 7)));
+        Codec<PgComposite> composite = UserTypeCodecs.compositeCodec(
+                99005, "opt_t", List.of("label", "n"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.INT4)));
+        assertEquals("(,7)", encode(composite, new PgComposite("opt_t", Arrays.asList(null, 7))));
     }
 
     @Test
     void compositeEncodeRejectsWrongAttributeCount() {
-        Codec<List> composite = textPair(99006);
-        assertThrows(PgException.class, () -> encode(composite, List.of("only-one")));
+        Codec<PgComposite> composite = textPair(99006);
+        assertThrows(PgException.class, () -> encode(composite, new PgComposite("pair_t", List.of("only-one"))));
     }
 
     @Test
     void compositeHandlesQuotingAndNull() {
         Codec<?> composite = UserTypeCodecs.compositeCodec(
-                99004, List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
-        @SuppressWarnings("unchecked")
-        List<Object> withComma = (List<Object>) decode(composite, "(\"a,b\",x)");
-        assertEquals("a,b", withComma.get(0));
-        assertEquals("x", withComma.get(1));
+                99004, "pair_t", List.of("a", "b"), List.of(registry.forOid(Oids.TEXT), registry.forOid(Oids.TEXT)));
+        PgComposite withComma = (PgComposite) decode(composite, "(\"a,b\",x)");
+        assertEquals("a,b", withComma.attributes().get(0));
+        assertEquals("x", withComma.attributes().get(1));
 
-        @SuppressWarnings("unchecked")
-        List<Object> withNull = (List<Object>) decode(composite, "(,present)");
-        assertNull(withNull.get(0));
-        assertEquals("present", withNull.get(1));
+        PgComposite withNull = (PgComposite) decode(composite, "(,present)");
+        assertNull(withNull.attributes().get(0));
+        assertEquals("present", withNull.attributes().get(1));
+    }
+
+    @Test
+    void nestedCompositeEncodesAndDecodes() {
+        // A composite field whose codec is itself a composite: encoding nests the record literal
+        // (quoted at the outer level), and decoding yields a nested PgComposite.
+        Codec<PgComposite> inner = UserTypeCodecs.compositeCodec(
+                99007, "pt_t", List.of("x", "y"), List.of(registry.forOid(Oids.INT4), registry.forOid(Oids.INT4)));
+        Codec<PgComposite> outer = UserTypeCodecs.compositeCodec(
+                99008, "seg_t", List.of("label", "p"), List.of(registry.forOid(Oids.TEXT), inner));
+        PgComposite value = new PgComposite("seg_t", List.of("s1", new PgComposite("pt_t", List.of(1, 2))));
+        String literal = encode(outer, value);
+        assertEquals("(s1,\"(1,2)\")", literal);
+        assertEquals(value, decode(outer, literal));
+        // A bare attribute List for the nested field (no type name) is accepted and encodes the same.
+        assertEquals(literal, encode(outer, new PgComposite("seg_t", List.of("s1", List.of(1, 2)))));
     }
 }

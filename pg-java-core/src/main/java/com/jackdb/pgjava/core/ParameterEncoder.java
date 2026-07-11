@@ -390,7 +390,7 @@ final class ParameterEncoder {
                 compositeResolver == null ? null : (Codec<Object>) compositeResolver.apply(composite.typeName());
         if (codec != null) {
             typeOids[i] = codec.primaryOid();
-            slots[i] = composite.attributes();
+            slots[i] = composite;
             codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;

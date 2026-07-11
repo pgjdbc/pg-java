@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core.codec;
 
+import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
@@ -26,9 +27,14 @@ public final class UserTypeCodecs {
         return new DomainCodec(oid, base);
     }
 
-    /** A composite (row) codec decoding the record text format into the ordered field values. */
-    public static Codec<List> compositeCodec(int oid, List<String> fieldNames, List<Codec<?>> fieldCodecs) {
-        return new CompositeCodec(oid, fieldNames, fieldCodecs);
+    /**
+     * A composite (row) codec decoding the record text format into a {@link PgComposite} carrying
+     * the type name and the ordered field values, the same shape the bind path accepts -- so a
+     * decoded composite can be bound back as a parameter unchanged.
+     */
+    public static Codec<PgComposite> compositeCodec(
+            int oid, String typeName, List<String> fieldNames, List<Codec<?>> fieldCodecs) {
+        return new CompositeCodec(oid, typeName, fieldNames, fieldCodecs);
     }
 
     /** Whether {@code codec} is a composite (row-type) codec, for the composite bind path (C10.9). */
@@ -88,15 +94,22 @@ public final class UserTypeCodecs {
         }
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    static final class CompositeCodec extends AbstractCodec<List> {
+    @SuppressWarnings("unchecked")
+    static final class CompositeCodec extends AbstractCodec<PgComposite> {
+        private final String typeName;
         private final List<String> fieldNames;
         private final List<Codec<?>> fieldCodecs;
 
-        CompositeCodec(int oid, List<String> fieldNames, List<Codec<?>> fieldCodecs) {
-            super(List.class, oid);
+        CompositeCodec(int oid, String typeName, List<String> fieldNames, List<Codec<?>> fieldCodecs) {
+            super(PgComposite.class, oid);
+            this.typeName = typeName;
             this.fieldNames = List.copyOf(fieldNames);
             this.fieldCodecs = List.copyOf(fieldCodecs);
+        }
+
+        /** The composite's type name, as reported by the catalog ({@code regtype} form). */
+        public String typeName() {
+            return typeName;
         }
 
         /** The composite's field names, in order (parallel to a decoded value's elements). */
@@ -105,12 +118,12 @@ public final class UserTypeCodecs {
         }
 
         @Override
-        protected List decodeText(String text, CodecContext context) {
+        protected PgComposite decodeText(String text, CodecContext context) {
             String trimmed = text.trim();
             if (trimmed.length() < 2 || trimmed.charAt(0) != '(' || trimmed.charAt(trimmed.length() - 1) != ')') {
                 throw new PgException("malformed composite value: " + text);
             }
-            return parseFields(trimmed.substring(1, trimmed.length() - 1), context);
+            return new PgComposite(typeName, parseFields(trimmed.substring(1, trimmed.length() - 1), context));
         }
 
         private List<Object> parseFields(String inner, CodecContext context) {
@@ -162,25 +175,30 @@ public final class UserTypeCodecs {
         }
 
         /**
-         * Renders the ordered attribute values as the record text form {@code (f0,f1,...)}: a null
-         * attribute is the empty (unquoted) NULL token, every other field is encoded via its own
-         * codec's text form and quoted per {@link CompositeText}. Nested composites compose, since a
-         * composite field's codec is itself a {@code CompositeCodec}.
+         * Renders the attribute values as the record text form {@code (f0,f1,...)}: a null attribute
+         * is the empty (unquoted) NULL token, every other field is encoded via its own codec's text
+         * form and quoted per {@link CompositeText}. Nested composites compose, since a composite
+         * field's codec is itself a {@code CompositeCodec}; a nested field given as a bare attribute
+         * {@code List} (without a type name) is accepted and wrapped as this field's row type.
          */
         @Override
-        protected String encodeAsText(List value, CodecContext context) {
-            if (value.size() != fieldCodecs.size()) {
+        protected String encodeAsText(PgComposite value, CodecContext context) {
+            List<Object> attributes = value.attributes();
+            if (attributes.size() != fieldCodecs.size()) {
                 throw new PgException(
-                        "composite expects " + fieldCodecs.size() + " attributes but got " + value.size());
+                        "composite expects " + fieldCodecs.size() + " attributes but got " + attributes.size());
             }
             StringBuilder out = new StringBuilder().append('(');
             for (int field = 0; field < fieldCodecs.size(); field++) {
                 if (field > 0) {
                     out.append(',');
                 }
-                Object attribute = value.get(field);
+                Object attribute = attributes.get(field);
                 if (attribute == null) {
                     continue; // an empty, unquoted field is read back as SQL NULL
+                }
+                if (fieldCodecs.get(field) instanceof CompositeCodec nested && attribute instanceof List<?> bare) {
+                    attribute = new PgComposite(nested.typeName(), (List<Object>) bare);
                 }
                 Codec<Object> codec = (Codec<Object>) fieldCodecs.get(field);
                 CompositeText.appendField(out, new String(codec.encodeText(attribute, context), context.encoding()));

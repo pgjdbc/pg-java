@@ -101,10 +101,12 @@ final class TypeCache {
     }
 
     private void queryAndRegister(int oid) {
+        // oid::regtype::text is the search_path-aware type name (qualified/quoted only when needed),
+        // so a decoded composite's name round-trips through the to_regtype bind lookup.
         String[] type = queryRow(
-                "SELECT typtype, typbasetype, typrelid, typelem, typcategory FROM pg_type WHERE oid = "
-                        + Integer.toUnsignedString(oid),
-                5);
+                "SELECT typtype, typbasetype, typrelid, typelem, typcategory, oid::regtype::text"
+                        + " FROM pg_type WHERE oid = " + Integer.toUnsignedString(oid),
+                6);
         if (type == null) {
             return; // unknown OID: leave the text/raw fallback in place
         }
@@ -122,7 +124,7 @@ final class TypeCache {
                 Codec<?> base = resolve(baseOid);
                 register(oid, UserTypeCodecs.domainCodec(oid, base));
             }
-            case "c" -> registerComposite(oid, parseOid(type[2]));
+            case "c" -> registerComposite(oid, type[5], parseOid(type[2]));
             default -> {
                 // a plain base type with no specific codec keeps the text/raw fallback
             }
@@ -140,7 +142,7 @@ final class TypeCache {
         }
     }
 
-    private void registerComposite(int oid, int relationOid) {
+    private void registerComposite(int oid, String typeName, int relationOid) {
         List<String> names = new ArrayList<>();
         List<Codec<?>> codecs = new ArrayList<>();
         try (PgResultStream rs = connection.execute("SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
@@ -152,7 +154,7 @@ final class TypeCache {
                 codecs.add(resolve(parseOid(row.getString(2))));
             }
         }
-        register(oid, UserTypeCodecs.compositeCodec(oid, names, codecs));
+        register(oid, UserTypeCodecs.compositeCodec(oid, typeName, names, codecs));
     }
 
     private void register(int oid, Codec<?> codec) {
