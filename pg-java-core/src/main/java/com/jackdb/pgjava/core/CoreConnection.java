@@ -612,17 +612,6 @@ public final class CoreConnection implements PgConnection {
     private static final int[] NO_RESULT_FORMATS = new int[0];
 
     /**
-     * Per-window byte budget for a pipelined batch: a window closes early once its bound parameter
-     * bytes reach this, so a batch of a few huge parameters cannot balloon the outbound buffer or
-     * fill both socket buffers before we read (the pipelining deadlock). A window always holds at
-     * least one item even if that item alone exceeds the budget.
-     */
-    private static final long BATCH_WINDOW_BYTE_BUDGET = 8L * 1024 * 1024;
-
-    /** The ReadyForQuery status and any server error captured while reading one pipelined window. */
-    private record BatchWindow(TransactionStatus status, PgServerMessage error) {}
-
-    /**
      * Executes {@code sql} once per parameter set over a pipelined exchange (N5.2). The statement is
      * parsed once as a named statement, then {@code Bind}+{@code Execute} are streamed in windows of
      * up to {@code window} items, each window terminated by a single {@code Sync}, so N executions
@@ -663,6 +652,8 @@ public final class CoreConnection implements PgConnection {
         // before any send. A resolution error on a later, differently-typed set surfaces mid-batch with
         // the committed prefix counts instead -- consistent with a server error in a later window.
         ParameterEncoder.Deferred carried = encodeDeferred(parameterSets.get(0));
+        PipelinedExchange exchange = new PipelinedExchange(this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
+        BatchSectionSink sink = new BatchSectionSink();
         Runnable disarm = armQueryTimeout();
         busy = true;
         try {
@@ -677,9 +668,9 @@ public final class CoreConnection implements PgConnection {
                 boolean parsed = false;
                 boolean runEnded = false;
                 while (!runEnded) {
-                    channel.beginSend();
+                    exchange.beginWindow();
                     if (!parsed) {
-                        channel.append(new Parse(name, sql, profile));
+                        exchange.append(new Parse(name, sql, profile));
                         parsed = true;
                     }
                     // Append Bind+Execute per item, encoding its parameters straight into the buffer, then
@@ -696,13 +687,13 @@ public final class CoreConnection implements PgConnection {
                             // window is flushed. The window never ran and the connection sits at
                             // ReadyForQuery from the prior window; release it and report the committed
                             // prefix rather than leaving it busy forever (A12-M11).
-                            channel.append(new Bind(
+                            exchange.append(new Bind(
                                     "", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
                         } catch (RuntimeException encodeError) {
                             onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
                             throw batchResolutionFailure(encodeError, counts, done);
                         }
-                        channel.append(Execute.UNNAMED_UNLIMITED);
+                        exchange.append(Execute.UNNAMED_UNLIMITED);
                         chunk++;
                         int nextIndex = done + chunk;
                         if (nextIndex >= n) {
@@ -729,7 +720,7 @@ public final class CoreConnection implements PgConnection {
                             break;
                         }
                         carried = next;
-                        if (chunk >= windowSize || channel.pendingBytes() >= BATCH_WINDOW_BYTE_BUDGET) {
+                        if (exchange.windowFull(chunk, windowSize)) {
                             break; // window full; the run continues in the next window (not its last)
                         }
                     }
@@ -738,11 +729,11 @@ public final class CoreConnection implements PgConnection {
                         // Piggyback the deallocate on the run's last window so a successful run frees its
                         // named statement without an extra round trip. (A failing window skips it; F3 issues
                         // a best-effort Close instead.)
-                        channel.append(Close.statement(name));
+                        exchange.append(Close.statement(name));
                     }
-                    channel.append(Sync.instance());
-                    channel.flush();
-                    BatchWindow result = readBatchWindow(counts, done, chunk);
+                    exchange.syncAndFlush();
+                    sink.startWindow(counts, done, chunk);
+                    PipelinedExchange.Section result = exchange.readSection(sink);
                     if (result.error() != null) {
                         // The failing window skipped its Close (piggybacked or not: the server discards
                         // everything after the error until Sync), so free the run's named statement with
@@ -787,19 +778,30 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Reads one pipelined batch window to its ReadyForQuery, recording each item's update count into
-     * {@code counts[offset..offset+chunk)}. Returns the transaction status and the first server error
-     * (null on success); on error the server skips the remaining items to the Sync, so fewer than
-     * {@code chunk} CommandCompletes arrive and the window's items are left uncounted.
+     * The batch facade's per-window message handler for {@link PipelinedExchange#readSection}:
+     * records each item's update count into {@code counts[offset..offset+chunk)}. On error the
+     * server skips the remaining items to the Sync, so fewer than {@code chunk} CommandCompletes
+     * arrive and the window's items are left uncounted. One sink serves a whole {@code executeBatch}
+     * call, re-pointed per window via {@link #startWindow} (no per-row allocation, N5.7).
      */
-    private BatchWindow readBatchWindow(long[] counts, int offset, int chunk) {
-        int filled = 0;
-        PgServerMessage error = null;
-        while (true) {
-            BackendMessage message = pullNonAsync();
+    private final class BatchSectionSink implements PipelinedExchange.SectionSink {
+        private long[] counts;
+        private int offset;
+        private int chunk;
+        private int filled;
+
+        void startWindow(long[] counts, int offset, int chunk) {
+            this.counts = counts;
+            this.offset = offset;
+            this.chunk = chunk;
+            this.filled = 0;
+        }
+
+        @Override
+        public PgServerMessage onMessage(BackendMessage message, boolean errored) {
             switch (message) {
                 case ParseComplete ignored -> {
-                    /* statement parsed (first window only) */
+                    /* statement parsed (first window of the run only) */
                 }
                 case BindComplete ignored -> {
                     /* one per item */
@@ -807,27 +809,24 @@ public final class CoreConnection implements PgConnection {
                 case CloseComplete ignored -> {
                     /* the piggybacked deallocate on the last window */
                 }
-                case RowDescription ignored -> error = batchRowError(error);
+                case RowDescription ignored -> {
+                    return errored ? null : batchRowError();
+                }
                 case NoData ignored -> {
                     /* no Describe was sent; ignore defensively */
                 }
-                case DataRow ignored -> error = batchRowError(error);
+                case DataRow ignored -> {
+                    return errored ? null : batchRowError();
+                }
                 case CommandComplete complete -> {
-                    if (error == null && filled < chunk) {
+                    if (!errored && filled < chunk) {
                         counts[offset + filled] = complete.hasAffectedRows() ? complete.affectedRows() : 0L;
                     }
                     filled++;
                 }
-                case ErrorResponse failure -> {
-                    if (error == null) {
-                        error = ServerErrors.toServerMessage(failure.fields());
-                    }
-                }
-                case ReadyForQuery ready -> {
-                    return new BatchWindow(ready.status(), error);
-                }
                 default -> throw unexpectedSynchronous(message);
             }
+            return null;
         }
     }
 
@@ -835,13 +834,12 @@ public final class CoreConnection implements PgConnection {
      * The error recorded when a batch element returns a result set (a RowDescription or DataRow):
      * {@code executeBatch} entries must be row-count statements (JDBC contract), so a batched
      * {@code SELECT ?} or {@code INSERT ... RETURNING} off the generated-keys path fails the batch
-     * rather than silently discarding its rows (A9-F1). The first error wins, and the window still
-     * drains to ReadyForQuery. The SQLSTATE/message mirror pgjdbc's for drop-in parity.
+     * rather than silently discarding its rows (A9-F1). The first error wins (the sink checks
+     * {@code errored} before building one), and the window still drains to ReadyForQuery. The
+     * SQLSTATE/message mirror pgjdbc's for drop-in parity.
      */
-    private static PgServerMessage batchRowError(PgServerMessage existing) {
-        return existing != null
-                ? existing
-                : ServerErrors.client("0100E", "A result was returned when none was expected.");
+    private static PgServerMessage batchRowError() {
+        return ServerErrors.client("0100E", "A result was returned when none was expected.");
     }
 
     /**
