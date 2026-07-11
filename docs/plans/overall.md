@@ -1136,7 +1136,27 @@ every measured path and a decisive win under high virtual-thread concurrency.
   (composite -> Java `record`, enum -> Java `enum`, `registerComposite`/
   `registerEnum`); fluent result adapters; best-in-class error UX.
 - [ ] **N6.4** First-class pipelining ergonomics in the native API (the general
-  half of C11.4; async-free, virtual-thread driven).
+  half of C11.4; async-free, virtual-thread driven). Design notes (2026-07-11):
+  - Layering: this and the N5.2 batch path should be two facades over the same
+    internal machinery (windowed flow control -- count + 8 MiB byte budget --
+    deferred `Sync`, error-boundary-to-exception mapping). Do NOT rebase the
+    prepared-statement batch onto the public pipeline API: a handle object per
+    queued element allocates per row, directly against the N5.7 write-side
+    allocation work. The batch keeps its zero-per-row fast lane.
+  - Bake in from day one: (a) explicit `Sync` placement as the public
+    error-boundary primitive -- per-statement syncs vs one sync per section is
+    what expresses both JDBC batch contracts; (b) a bulk-bind form (one handle
+    = one statement + N parameter sets -> counts array) so the batch shape is
+    expressible on the public API without per-row handles.
+  - First consumer: plain `Statement.executeBatch` (heterogeneous SQL). Today
+    `PgStatement.executeLargeBatch` is a sequential loop, one round trip per
+    entry -- the shape only general pipelining can cover (N5.2 structurally
+    cannot). With per-statement syncs the JDBC counts-up-to-failure contract
+    falls out of sync placement, and the adapter becomes thin. Likely a parity
+    gap vs pgjdbc (which pipelines this case) -- worth a benchmark check.
+  - Sequencing: N5.9 (named-statement reuse across `executeBatch` calls +
+    piggybacked `Close` on errored runs) stays on the current path and must
+    not wait for this item.
 - [ ] **N6.5** Multi-host/failover polish (CI coverage) and richer
   pooler-compatible-mode policing (ADR-0013 open question).
 - [ ] **N6.6** JSON: implement ADR-0017 (`PgJson` marker type + codec +
