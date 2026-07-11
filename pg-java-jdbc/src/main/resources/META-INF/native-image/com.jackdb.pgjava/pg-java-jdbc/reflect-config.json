@@ -1,0 +1,14 @@
+[
+  {
+    "condition": {
+      "typeReachable": "com.jackdb.pgjava.jdbc.PgDriver"
+    },
+    "name": "com.jackdb.pgjava.jdbc.PgDriver",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": []
+      }
+    ]
+  }
+]

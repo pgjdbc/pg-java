@@ -1,0 +1,38 @@
+[
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgConnections"
+    },
+    "interfaces": [
+      "java.sql.Connection",
+      "org.postgresql.PGConnection"
+    ]
+  },
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgStatements"
+    },
+    "interfaces": [
+      "java.sql.Statement",
+      "org.postgresql.PGStatement"
+    ]
+  },
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgStatements"
+    },
+    "interfaces": [
+      "java.sql.PreparedStatement",
+      "org.postgresql.PGStatement"
+    ]
+  },
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgStatements"
+    },
+    "interfaces": [
+      "java.sql.CallableStatement",
+      "org.postgresql.PGStatement"
+    ]
+  }
+]

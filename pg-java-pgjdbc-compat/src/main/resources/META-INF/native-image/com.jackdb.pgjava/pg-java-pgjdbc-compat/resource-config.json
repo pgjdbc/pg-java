@@ -1,0 +1,9 @@
+{
+  "resources": {
+    "includes": [
+      {
+        "pattern": "\\Qorg/postgresql/Driver.class\\E"
+      }
+    ]
+  }
+}

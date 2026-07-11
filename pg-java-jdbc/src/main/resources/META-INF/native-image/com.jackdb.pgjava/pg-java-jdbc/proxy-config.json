@@ -1,0 +1,10 @@
+[
+  {
+    "condition": {
+      "typeReachable": "com.jackdb.pgjava.jdbc.PgPooledConnection"
+    },
+    "interfaces": [
+      "java.sql.Connection"
+    ]
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.Driver"
+    },
+    "name": "org.postgresql.Driver",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": []
+      }
+    ]
+  }
+]
