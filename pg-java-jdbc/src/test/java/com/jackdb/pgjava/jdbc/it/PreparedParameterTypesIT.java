@@ -21,10 +21,13 @@ class PreparedParameterTypesIT extends AbstractJdbcPostgresIT {
     void setShortAndSetByteResolveTheSmallintOverload() throws SQLException {
         try (Connection con = connect()) {
             try (Statement ddl = con.createStatement()) {
+                // Cast the literals to text: an unknown-typed literal is not coerced to the
+                // declared return type on older servers (observed on PostgreSQL 9.x), which
+                // reject the body with "return type mismatch ... Actual return type is unknown".
                 ddl.execute("create or replace function pgjava_a9f4(smallint) returns text"
-                        + " as $$ select 'smallint' $$ language sql");
+                        + " as $$ select 'smallint'::text $$ language sql");
                 ddl.execute("create or replace function pgjava_a9f4(integer) returns text"
-                        + " as $$ select 'integer' $$ language sql");
+                        + " as $$ select 'integer'::text $$ language sql");
             }
             try (PreparedStatement ps = con.prepareStatement("select pgjava_a9f4(?)")) {
                 ps.setShort(1, (short) 5);
