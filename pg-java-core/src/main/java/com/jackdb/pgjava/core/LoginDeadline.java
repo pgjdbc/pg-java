@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.transport.Transport;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -23,6 +24,20 @@ final class LoginDeadline {
 
     private final Thread worker;
     private final AtomicBoolean expired = new AtomicBoolean(false);
+
+    /**
+     * Won exactly once, by whichever of {@link #trip()} or {@link #finish()} CASes {@code false ->
+     * true} first. The winner owns the outcome: if {@code trip()} wins it raises the interrupt and
+     * counts down {@link #done}; if {@code finish()} wins, {@code trip()} becomes a no-op and never
+     * touches the worker. This makes the race deterministic in a way the {@link ScheduledFuture}
+     * cannot -- a {@code FutureTask} stays {@code NEW} for the whole duration of the callable, so
+     * {@code cancel(false)} can return {@code true} while {@code trip()} is mid-flight.
+     */
+    private final AtomicBoolean disarmed = new AtomicBoolean(false);
+
+    /** Counted down by {@link #trip()} once it has finished raising the interrupt. */
+    private final CountDownLatch done = new CountDownLatch(1);
+
     private final ScheduledFuture<?> future;
     private volatile Transport transport;
 
@@ -54,12 +69,21 @@ final class LoginDeadline {
     }
 
     private void trip() {
-        expired.set(true);
-        Transport current = transport;
-        if (current != null) {
-            current.close();
+        if (!disarmed.compareAndSet(false, true)) {
+            // finish() got here first and took ownership: do nothing, and in particular never
+            // interrupt the worker -- it has already moved on.
+            return;
         }
-        worker.interrupt();
+        try {
+            expired.set(true);
+            Transport current = transport;
+            if (current != null) {
+                current.close();
+            }
+            worker.interrupt();
+        } finally {
+            done.countDown();
+        }
     }
 
     /**
@@ -67,20 +91,43 @@ final class LoginDeadline {
      * timer raised is cleared first so the flag does not leak onto the caller's thread. Returns
      * {@code true} exactly when the deadline expired; the caller then maps the handshake failure
      * to a {@link PgTimeoutException}. Call once from the connecting thread.
+     *
+     * <p>The trip/finish race is resolved by {@link #disarmed}, not by the {@link ScheduledFuture}:
+     * {@code cancel(false)} is only a best-effort attempt to keep a not-yet-started task from
+     * dispatching. Whoever CASes {@code disarmed} first owns the outcome. If {@code finish()} wins,
+     * {@code trip()} will never run its body, so the deadline did not expire. If {@code trip()} won
+     * (it is running now or already ran) we await {@link #done} so the interrupt it raises has
+     * definitely landed before we clear it -- otherwise a {@code trip()} preempted just before
+     * {@code worker.interrupt()} would post the flag after our clear and leak it to the caller.
      */
     boolean finish() {
-        if (!future.cancel(false)) {
-            // The task already started; wait for it to finish raising the interrupt before clearing.
-            try {
-                future.get();
-            } catch (Exception ignored) {
-                // a one-shot task: any completion (including an exception) means trip() has returned
+        // Best effort: stop a task that has not begun from ever dispatching. If it has begun (or
+        // already finished), disarmed decides the outcome below.
+        future.cancel(false);
+        if (!disarmed.compareAndSet(false, true)) {
+            // trip() won the CAS: it is raising (or has raised) the interrupt. Wait for it to finish
+            // so we clear a flag that has actually been posted. The wait must be uninterruptible --
+            // an interrupt seen here is exactly the one trip() is delivering, so we swallow it and
+            // let the final Thread.interrupted() clear it.
+            boolean interruptedWhileWaiting = false;
+            while (true) {
+                try {
+                    done.await();
+                    break;
+                } catch (InterruptedException e) {
+                    interruptedWhileWaiting = true;
+                }
             }
+            boolean tripped = expired.get();
+            if (tripped) {
+                Thread.interrupted();
+            } else if (interruptedWhileWaiting) {
+                // Defensive: preserve an interrupt that was not the deadline's doing.
+                Thread.currentThread().interrupt();
+            }
+            return tripped;
         }
-        boolean tripped = expired.get();
-        if (tripped) {
-            Thread.interrupted();
-        }
-        return tripped;
+        // finish() won the CAS: trip() will never run its body, so the deadline did not expire.
+        return expired.get();
     }
 }
