@@ -425,9 +425,9 @@ phase annotation disagree, this section is newer.
 **Where we are:**
 
 - Phases 0-24: code-complete through the MVP cut line and well beyond. Open
-  phase items: C0.9 (CI green run), C11.4 (general pipelining API; the batch
-  half landed under N5.2), C17.3, C21.x, C22.2/C22.3, C23.15, and
-  C24.1/C24.3/C24.5-C24.8.
+  phase items: C11.4 (general pipelining API; the batch half landed under N5.2),
+  C17.3, C21.x, C22.2/C22.3, C23.15, and C24.1/C24.3/C24.5/C24.6/C24.8. (C0.9
+  and C24.7 -- CI -- are now closed; see below.)
 - The 2026-07-10 remediation wave closed, among others: the materialized-result
   fidelity regressions (default JDBC result sets now buffer **raw row bytes
   with lazy per-getter decode**, so getString/decode behavior matches the
@@ -463,36 +463,36 @@ phase annotation disagree, this section is newer.
   allocates ~3x less than pgjdbc; select throughput leads by ~6-15%; write-side
   allocation is ~2-2.8x pgjdbc (the N5.7 gap). There is still no JMH
   micro-harness (N5.1).
-- **CI:** the workflow (`.github/workflows/ci.yml`) is written and the repo is
-  now pushed to GitHub, but a green hosted run has not been confirmed -- N1.6
-  remains the single biggest trust gap.
+- **CI:** live on GitHub Actions and **green** (N1.6 closed). The workflow
+  (`.github/workflows/ci.yml`) runs three jobs on every push/PR: `unit + gates`,
+  the GraalVM `native-image smoke`, and the `integration` matrix across postgres
+  14/15/16/17/18 (Testcontainers, including the PgBouncer transaction-pooling
+  ITs). Every claim in this plan now has an automated safety net.
 - N6 (observability/resilience), N7 (release), N8 (advanced): not started, by
   design. ADR-0017 (PgJson) and ADR-0018 (record mapping) are accepted designs
   awaiting implementation.
 
 **Priority queue (work top to bottom):**
 
-1. **P0 -- N1.6: one green hosted CI run** (unit + IT matrix + PgBouncer).
-   Every other claim in this plan gains a safety net.
-2. **P0 -- N1.22: re-baseline.** Fresh benchmark run + committed report and a
+1. **P0 -- N1.22: re-baseline.** Fresh benchmark run + committed report and a
    pgjdbc-suite baseline refresh, now that the remediation wave landed; update
    the numbers quoted in this plan.
-3. **P1 -- correctness residuals.** N1.19 (fail-loudly charset decoding) and
+2. **P1 -- correctness residuals.** N1.19 (fail-loudly charset decoding) and
    the N1.21 low-severity sweep.
-4. **P1 -- N1.18: verify what we ship.** DatabaseMetaData catalog ITs,
+3. **P1 -- N1.18: verify what we ship.** DatabaseMetaData catalog ITs,
    DataSource functional test, targetServerType selection tests, XA/pooled
    DataSource tests, the TLS negative matrix, unix-socket and trust-auth ITs.
-5. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
+4. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
    semantics next, then quoting, dates, metadata, PGobject); N4.3 remainder
    (addDataType, getObject->PGobject); N1.20 doc/metadata honesty.
-6. **P2 -- JDBC breadth residuals (N3).** Multiple result sets (N3.8), CALL +
+5. **P2 -- JDBC breadth residuals (N3).** Multiple result sets (N3.8), CALL +
    INOUT (N3.9), generated-keys-by-index (N3.10), secondary metadata methods
    (N3.11).
-7. **P3 -- performance (N5).** JMH micro-harness (N5.1), write-side allocation
+6. **P3 -- performance (N5).** JMH micro-harness (N5.1), write-side allocation
    (N5.7), batch statement reuse (N5.9), then quantification (N5.5) and the
    differential harness (N5.6).
-8. **P3 -- pre-1.0 API lockdown (N7.3).**
-9. **P4 -- N6 observability/resilience/ergonomics, then N7 release
+7. **P3 -- pre-1.0 API lockdown (N7.3).**
+8. **P4 -- N6 observability/resilience/ergonomics, then N7 release
    engineering, then N8.**
 
 ---
@@ -509,10 +509,9 @@ phase annotation disagree, this section is newer.
 - [x] **C0.7** Dependency license gate (`docs/dependencies.md`). (no tests)
 - [x] **C0.8** Code style: Spotless (palantir-java-format) + `.editorconfig`;
   the ASCII-only policy is gated by `AsciiSourcePolicyTest` (N1.8). (no tests)
-- [ ] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
-  18/17/16/15/14 + a PgBouncer job). (no tests)
-  Status: `.github/workflows/ci.yml` is written and the repo is pushed to a
-  GitHub remote; the checkbox stays open until a hosted run goes green (= N1.6).
+- [x] **C0.9** CI workflow: build + unit on push/PR; integration matrix (PG
+  18/17/16/15/14 + a PgBouncer job). Live on GitHub Actions and green (= N1.6).
+  (no tests)
 - [x] **C0.10** Test-support: Testcontainers base class + smoke test. (it)
 
 ## Phase 1 -- Protocol primitives (pg-java-protocol)
@@ -797,7 +796,7 @@ phase annotation disagree, this section is newer.
   `docs/follow-up.md` N1.9 section). (no tests)
 - [ ] **C24.5** Expanded fuzzing. (unit)
 - [ ] **C24.6** Javadoc, user guide, docs site (= N7.2). (no tests)
-- [ ] **C24.7** PostgreSQL version matrix + PgBouncer job in CI (= N1.6). (it)
+- [x] **C24.7** PostgreSQL version matrix + PgBouncer job in CI (= N1.6). (it)
 - [ ] **C24.8** Release engineering (= N7.1; the reproducible-build timestamp
   is already set). (no tests)
 
@@ -838,11 +837,11 @@ Convert every claim into something fixed or verified by automation.
   encoding; cache bookkeeping pruned on eviction.
 - [x] **N1.5** Low cluster: `PgConnection` interface, `execute(List<?>)`,
   bounded `isValid(Duration)`.
-- [ ] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix
-  across postgres 14..18 + the PgBouncer job. The workflow file is written,
-  version-gated suites skip on older servers, and the repo is pushed to
-  GitHub. Remaining: watch a hosted run go green, fix what breaks, check the
-  box. Longer term the matrix extends below 14 (toward 9.1) using the
+- [x] **N1.6** Stand up CI (C0.9 + C24.7): unit on push/PR; integration matrix
+  across postgres 14..18 + the PgBouncer job. Live on GitHub Actions and green
+  (manually confirmed): the `unit + gates`, GraalVM `native-image smoke`, and
+  per-version `integration` jobs all pass, with version-gated suites skipping on
+  older servers. Longer term the matrix extends below 14 (toward 9.1) using the
   capability gating that already exists.
 - [x] **N1.7** Virtual-thread non-pinning load test (C24.2).
 - [x] **N1.8** ASCII-only policy gated by `AsciiSourcePolicyTest`.
@@ -931,9 +930,9 @@ Convert every claim into something fixed or verified by automation.
   a pgjdbc-suite baseline/KNOWN-FAILURES refresh; update the figures quoted in
   this plan.
 
-Exit: green CI on the full PG matrix + PgBouncer; non-pinning test passing;
-zero known High/Medium correctness findings; the shipped-but-untested surfaces
-closed (N1.18); coverage and ASCII gates enforced.
+Exit: green CI on the full PG matrix + PgBouncer (done, N1.6); non-pinning test
+passing; zero known High/Medium correctness findings; the shipped-but-untested
+surfaces closed (N1.18); coverage and ASCII gates enforced.
 
 ### N2 -- Secure by default, for real
 
