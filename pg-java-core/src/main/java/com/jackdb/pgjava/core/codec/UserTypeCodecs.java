@@ -31,6 +31,11 @@ public final class UserTypeCodecs {
         return new CompositeCodec(oid, fieldNames, fieldCodecs);
     }
 
+    /** Whether {@code codec} is a composite (row-type) codec, for the composite bind path (C10.9). */
+    public static boolean isComposite(Codec<?> codec) {
+        return codec instanceof CompositeCodec;
+    }
+
     /**
      * An array codec over a resolved element codec, for user-defined element types whose array is not
      * globally registered (enum[]/composite[]/domain[], C10.8). Decodes the server array text format
@@ -154,6 +159,33 @@ public final class UserTypeCodecs {
             return fieldCodecs
                     .get(field)
                     .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+        }
+
+        /**
+         * Renders the ordered attribute values as the record text form {@code (f0,f1,...)}: a null
+         * attribute is the empty (unquoted) NULL token, every other field is encoded via its own
+         * codec's text form and quoted per {@link CompositeText}. Nested composites compose, since a
+         * composite field's codec is itself a {@code CompositeCodec}.
+         */
+        @Override
+        protected String encodeAsText(List value, CodecContext context) {
+            if (value.size() != fieldCodecs.size()) {
+                throw new PgException(
+                        "composite expects " + fieldCodecs.size() + " attributes but got " + value.size());
+            }
+            StringBuilder out = new StringBuilder().append('(');
+            for (int field = 0; field < fieldCodecs.size(); field++) {
+                if (field > 0) {
+                    out.append(',');
+                }
+                Object attribute = value.get(field);
+                if (attribute == null) {
+                    continue; // an empty, unquoted field is read back as SQL NULL
+                }
+                Codec<Object> codec = (Codec<Object>) fieldCodecs.get(field);
+                CompositeText.appendField(out, new String(codec.encodeText(attribute, context), context.encoding()));
+            }
+            return out.append(')').toString();
         }
     }
 }

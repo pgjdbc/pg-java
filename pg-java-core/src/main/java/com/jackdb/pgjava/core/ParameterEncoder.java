@@ -3,10 +3,12 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.CompositeText;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.message.BindValues;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Encodes query parameters for the extended protocol's {@code Bind} (ADR-0011, ADR-0012). Each
@@ -60,26 +62,34 @@ final class ParameterEncoder {
 
     @SuppressWarnings("unchecked")
     private static Resolved resolve(
-            List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+            List<?> parameters,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         int count = parameters.size();
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
         Codec<Object>[] codecs = new Codec[count];
         for (int i = 0; i < count; i++) {
-            resolveOne(parameters.get(i), i, typeOids, slots, codecs, registry, context, stringType);
+            resolveOne(parameters.get(i), i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }
         return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
     }
 
     @SuppressWarnings("unchecked")
     private static Resolved resolve(
-            Object[] parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+            Object[] parameters,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         int count = parameters.length;
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
         Codec<Object>[] codecs = new Codec[count];
         for (int i = 0; i < count; i++) {
-            resolveOne(parameters[i], i, typeOids, slots, codecs, registry, context, stringType);
+            resolveOne(parameters[i], i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }
         return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
     }
@@ -93,7 +103,8 @@ final class ParameterEncoder {
             Codec<Object>[] codecs,
             CodecRegistry registry,
             CodecContext context,
-            StringType stringType) {
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         if (parameter == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
         } else if (parameter instanceof TypedNull typedNull) {
@@ -105,6 +116,8 @@ final class ParameterEncoder {
             resolveRange(registry, context, range, i, typeOids, slots, codecs);
         } else if (parameter instanceof PgMultirange<?> multirange) {
             resolveMultirange(registry, context, multirange, i, typeOids, slots, codecs);
+        } else if (parameter instanceof PgComposite composite) {
+            resolveComposite(registry, context, composite, i, typeOids, slots, codecs, compositeResolver);
         } else if (parameter instanceof List<?> list) {
             resolveArray(registry, context, list, i, typeOids, slots, codecs);
         } else {
@@ -142,10 +155,19 @@ final class ParameterEncoder {
     }
 
     static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        return encode(parameters, registry, context, stringType, null);
+    }
+
+    static Encoded encode(
+            List<?> parameters,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         if (parameters.isEmpty()) {
             return EMPTY;
         }
-        Resolved resolved = resolve(parameters, registry, context, stringType);
+        Resolved resolved = resolve(parameters, registry, context, stringType, compositeResolver);
         int count = resolved.slots.length;
         byte[][] values = new byte[count][];
         for (int i = 0; i < count; i++) {
@@ -163,19 +185,37 @@ final class ParameterEncoder {
 
     static Deferred encodeDeferred(
             List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        return encodeDeferred(parameters, registry, context, stringType, null);
+    }
+
+    static Deferred encodeDeferred(
+            List<?> parameters,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         if (parameters.isEmpty()) {
             return DEFERRED_EMPTY;
         }
-        return deferred(resolve(parameters, registry, context, stringType), context);
+        return deferred(resolve(parameters, registry, context, stringType, compositeResolver), context);
     }
 
     /** Write-through resolution over a parameter array (the batch path, no per-set list wrapper -- task 10/6d). */
     static Deferred encodeDeferred(
             Object[] parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
+        return encodeDeferred(parameters, registry, context, stringType, null);
+    }
+
+    static Deferred encodeDeferred(
+            Object[] parameters,
+            CodecRegistry registry,
+            CodecContext context,
+            StringType stringType,
+            Function<String, Codec<?>> compositeResolver) {
         if (parameters.length == 0) {
             return DEFERRED_EMPTY;
         }
-        return deferred(resolve(parameters, registry, context, stringType), context);
+        return deferred(resolve(parameters, registry, context, stringType, compositeResolver), context);
     }
 
     private static Deferred deferred(Resolved resolved, CodecContext context) {
@@ -326,6 +366,63 @@ final class ParameterEncoder {
         typeOids[i] = codec.primaryOid();
         slots[i] = list;
         codecs[i] = codec;
+    }
+
+    /**
+     * Resolves a bound composite (row) parameter. The composite codec (and thus the row-type OID) is
+     * resolved from the value's type name via {@code compositeResolver} (the connection's type cache),
+     * which returns {@code null} when the connection cannot run the catalog lookup (mid-batch) or the
+     * name does not resolve to a composite. In that case the record literal is rendered from each
+     * attribute's own codec and sent under the unspecified OID for the server to infer from context
+     * (an INSERT column or an explicit {@code ::type} cast).
+     */
+    @SuppressWarnings("unchecked")
+    private static void resolveComposite(
+            CodecRegistry registry,
+            CodecContext context,
+            PgComposite composite,
+            int i,
+            int[] typeOids,
+            Object[] slots,
+            Codec<Object>[] codecs,
+            Function<String, Codec<?>> compositeResolver) {
+        Codec<Object> codec =
+                compositeResolver == null ? null : (Codec<Object>) compositeResolver.apply(composite.typeName());
+        if (codec != null) {
+            typeOids[i] = codec.primaryOid();
+            slots[i] = composite.attributes();
+            codecs[i] = codec;
+        } else {
+            typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
+            slots[i] = renderCompositeLiteral(composite.attributes(), registry, context)
+                    .getBytes(context.encoding());
+        }
+    }
+
+    /**
+     * Renders a composite literal {@code (f0,f1,...)} without a resolved row-type codec: each non-null
+     * attribute is encoded via the codec registered for its own Java type (or its {@code toString} when
+     * none is registered), then quoted per {@link CompositeText}. The server-inference fallback for
+     * {@link #resolveComposite}.
+     */
+    @SuppressWarnings("unchecked")
+    private static String renderCompositeLiteral(List<?> attributes, CodecRegistry registry, CodecContext context) {
+        StringBuilder out = new StringBuilder().append('(');
+        for (int field = 0; field < attributes.size(); field++) {
+            if (field > 0) {
+                out.append(',');
+            }
+            Object attribute = attributes.get(field);
+            if (attribute == null) {
+                continue;
+            }
+            Codec<Object> codec = (Codec<Object>) registry.forType(attribute.getClass());
+            String text = codec != null
+                    ? new String(codec.encodeText(attribute, context), context.encoding())
+                    : attribute.toString();
+            CompositeText.appendField(out, text);
+        }
+        return out.append(')').toString();
     }
 
     /** The runtime class of the first non-null scalar (leaf) element of a possibly nested list. */

@@ -4,8 +4,10 @@ import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.UserTypeCodecs;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -31,6 +33,7 @@ final class TypeCache {
     private final CodecRegistry registry;
     private final Set<Integer> attempted = new HashSet<>();
     private final Set<Integer> registered = new HashSet<>();
+    private final Map<String, Integer> compositeOidByName = new HashMap<>();
 
     TypeCache(CoreConnection connection, CodecRegistry registry) {
         this.connection = connection;
@@ -48,11 +51,53 @@ final class TypeCache {
         return registry.forOid(oid);
     }
 
+    /**
+     * Resolves a composite (row) type by name to its codec for a bind parameter, querying the catalog
+     * on first use and caching the name-to-OID mapping (C10.9). Returns {@code null} when the name does
+     * not resolve to a composite type, so the encoder falls back to the record literal under the
+     * unspecified OID (server type inference). The lookup uses {@code to_regtype} (never throwing, so it
+     * cannot abort a caller's transaction); on servers without it (before 9.4) the fallback still binds
+     * a composite that has column or cast context.
+     */
+    Codec<?> resolveComposite(String typeName) {
+        Integer oid = compositeOidByName.get(typeName);
+        if (oid == null) {
+            oid = lookupOid(typeName);
+            if (oid == 0) {
+                return null; // unknown name: leave the literal/inference fallback in place
+            }
+            compositeOidByName.put(typeName, oid);
+        }
+        Codec<?> codec = resolve(oid);
+        return UserTypeCodecs.isComposite(codec) ? codec : null;
+    }
+
+    /** The already-resolved composite codec for {@code typeName}, or {@code null} if not yet cached. */
+    Codec<?> peekComposite(String typeName) {
+        Integer oid = compositeOidByName.get(typeName);
+        if (oid == null || !registry.hasOid(oid)) {
+            return null;
+        }
+        Codec<?> codec = registry.forOid(oid);
+        return UserTypeCodecs.isComposite(codec) ? codec : null;
+    }
+
     /** Drops all cache-registered user codecs so they are re-resolved (DDL/search_path invalidation). */
     void clear() {
         registered.forEach(registry::remove);
         registered.clear();
         attempted.clear();
+        compositeOidByName.clear();
+    }
+
+    /** Resolves a (possibly schema-qualified) type name to its OID, or 0 when it does not exist. */
+    private int lookupOid(String typeName) {
+        String literal = "'" + typeName.replace("'", "''") + "'";
+        String[] row = queryRow("SELECT to_regtype(" + literal + ")::oid", 1);
+        if (row == null || row[0] == null) {
+            return 0;
+        }
+        return parseOid(row[0]);
     }
 
     private void queryAndRegister(int oid) {

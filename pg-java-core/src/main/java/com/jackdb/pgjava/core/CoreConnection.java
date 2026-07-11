@@ -35,9 +35,11 @@ import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -237,12 +239,79 @@ public final class CoreConnection implements PgConnection {
 
     /** Resolves bind parameters for the write-through path (values encoded straight into the buffer). */
     private ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
-        return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
+        return ParameterEncoder.encodeDeferred(
+                parameters, codecs, codecContext(), config.stringType(), this::resolveCompositeLenient);
     }
 
-    /** Write-through resolution over a batch set's parameter array (no per-set list wrapper -- task 6d). */
+    /**
+     * Write-through resolution over a batch set's parameter array (no per-set list wrapper -- task 6d).
+     * Uses the strict composite resolver: {@link #resolveBatchComposites} has already resolved every
+     * composite type name while the connection was idle, so a miss here is a hard error rather than a
+     * silent literal fallback that would mis-type a row against its resolvable peers.
+     */
     private ParameterEncoder.Deferred encodeDeferred(Object[] parameters) {
-        return ParameterEncoder.encodeDeferred(parameters, codecs, codecContext(), config.stringType());
+        return ParameterEncoder.encodeDeferred(
+                parameters, codecs, codecContext(), config.stringType(), this::resolveCompositeStrict);
+    }
+
+    /**
+     * Resolves a composite (row) type by name for a single-execute bind (C10.9), lenient: it runs a
+     * catalog lookup while the connection is idle and returns {@code null} when the name does not
+     * resolve to a composite, so the encoder falls back to the record literal under the unspecified OID
+     * for the server to infer from column or cast context. A single execute is one Bind with one type
+     * profile, so this fallback is deterministic for a given statement -- not the cross-row hazard the
+     * batch path guards against. Best-effort: any lookup failure yields {@code null} and the same
+     * literal/inference fallback.
+     */
+    private Codec<?> resolveCompositeLenient(String typeName) {
+        if (busy || !isOpen() || isBroken()) {
+            return typeCache.peekComposite(typeName);
+        }
+        try {
+            return typeCache.resolveComposite(typeName);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves a composite (row) type by name for a batch bind (C10.9), strict: cache-only, because the
+     * batch pre-resolves every composite type before streaming ({@link #resolveBatchComposites}) and the
+     * pipelined send cannot run a catalog query on the busy connection. A miss is a hard error, never a
+     * silent literal fallback, so a batch never binds one statement's rows under inconsistent parameter
+     * types.
+     */
+    private Codec<?> resolveCompositeStrict(String typeName) {
+        Codec<?> codec = typeCache.peekComposite(typeName);
+        if (codec == null) {
+            throw new PgException("cannot bind composite parameter: type \"" + typeName
+                    + "\" was not resolved before the batch was sent");
+        }
+        return codec;
+    }
+
+    /**
+     * Resolves every composite type name referenced by a batch while the connection is idle, before any
+     * Bind is streamed, so the pipelined per-set encode always finds a cached codec (C10.9,
+     * {@link #resolveCompositeStrict}). A name that does not resolve to a composite fails here -- before
+     * the first send, with the connection still idle and nothing committed -- rather than being silently
+     * sent as a record literal under the unspecified OID, which would mis-type the row relative to its
+     * resolvable peers. Unlike the single-execute path there is no literal fallback: a batch reuses one
+     * parsed statement across every set, so a row that could not declare its composite OID must not bind
+     * against it.
+     */
+    private void resolveBatchComposites(List<Object[]> parameterSets) {
+        Set<String> seen = new HashSet<>();
+        for (Object[] set : parameterSets) {
+            for (Object value : set) {
+                if (value instanceof PgComposite composite
+                        && seen.add(composite.typeName())
+                        && typeCache.resolveComposite(composite.typeName()) == null) {
+                    throw new PgException("cannot bind composite parameter: type \"" + composite.typeName()
+                            + "\" did not resolve to a composite type on this connection");
+                }
+            }
+        }
     }
 
     /** The unnamed statement/portal fast path: Parse and Bind in one batch, no server-side state. */
@@ -524,6 +593,11 @@ public final class CoreConnection implements PgConnection {
             return counts;
         }
         int windowSize = Math.max(window, 1);
+        // Resolve every composite (row) type referenced by the batch up front, while the connection is
+        // idle (C10.9): the pipelined per-set encode below runs on a busy connection and cannot issue a
+        // catalog query, so a composite must be resolved before streaming or the batch fails cleanly here
+        // rather than silently mis-typing a row. No-op for a batch with no composite parameters.
+        resolveBatchComposites(parameterSets);
         // Resolve one set at a time, keeping only the current window's parameters live rather than the
         // whole batch (analysis-011 F1): the value bytes are written straight into the outbound buffer
         // as each Bind is appended (write-through, task 10), so a resolved set is dropped as soon as it
