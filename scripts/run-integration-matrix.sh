@@ -5,7 +5,7 @@
 # as a plain bash loop.
 #
 # Usage:
-#   scripts/run-integration-matrix.sh              # default matrix: 14 15 16 17 18
+#   scripts/run-integration-matrix.sh              # default matrix: 9.1 .. 18
 #   scripts/run-integration-matrix.sh 16 18        # only these versions
 #   scripts/run-integration-matrix.sh postgres:17  # full image refs work too
 #
@@ -34,7 +34,7 @@ main() {
 
     local versions=("$@")
     if [ ${#versions[@]} -eq 0 ]; then
-        versions=(14 15 16 17 18)
+        versions=(9.1 9.2 9.3 9.4 9.5 9.6 10 11 12 13 14 15 16 17 18)
     fi
 
     local log_dir="target/it-matrix/$(date +%Y%m%d-%H%M%S)"
