@@ -15,7 +15,9 @@
 #
 # Like the CI matrix (fail-fast: false), a failing leg does not stop the loop;
 # all legs run and a summary is printed at the end. Exits nonzero if any leg
-# failed. Logs for each leg are written to target/it-matrix/.
+# failed. Each run's logs go to a unique, timestamped directory under
+# target/it-matrix/ (e.g. target/it-matrix/20260711-142530/), so repeated runs
+# never clobber each other. A "latest" symlink points at the most recent run.
 
 set -euo pipefail
 
@@ -35,8 +37,10 @@ main() {
         versions=(14 15 16 17 18)
     fi
 
-    local log_dir="target/it-matrix"
+    local log_dir="target/it-matrix/$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$log_dir"
+    ln -sfn "$(basename "$log_dir")" "target/it-matrix/latest"
+    echo "==> Logs for this run: $log_dir"
 
     declare -A results
     local failed=0
