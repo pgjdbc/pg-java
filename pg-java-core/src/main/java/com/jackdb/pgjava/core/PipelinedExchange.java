@@ -28,6 +28,15 @@ final class PipelinedExchange {
      */
     static final long BATCH_WINDOW_BYTE_BUDGET = 8L * 1024 * 1024;
 
+    /**
+     * Per-window byte budget for the general pipeline ({@link PgPipeline}), sized to fit kernel
+     * socket buffers: pipeline statements may return rows, which the server streams immediately,
+     * so a blind write larger than the combined socket buffers can deadlock against the unread
+     * response backlog. 64 KiB always completes; the batch's larger budget is safe only because
+     * batch responses are row-free (ADR-0019).
+     */
+    static final long PIPELINE_WINDOW_BYTE_BUDGET = 64L * 1024;
+
     /** The ReadyForQuery status and any error (server or client-detected) captured for one section. */
     record Section(TransactionStatus status, PgServerMessage error) {}
 

@@ -237,8 +237,34 @@ public final class CoreConnection implements PgConnection {
                 : executeUnnamed(sql, parameters, fetchSize);
     }
 
+    /**
+     * Opens a protocol pipeline (ADR-0019, C11.4/N6.4): queue statements without waiting for
+     * results, place explicit Sync error boundaries, read results in queue order. The connection
+     * is busy until the pipeline is closed. Requires the extended protocol: the SIMPLE query mode
+     * has nothing to pipeline and is rejected. Statements run on the unnamed statement/portal, so
+     * every query mode that allows the extended protocol works, including UNNAMED_ONLY.
+     */
+    public PgPipeline pipeline() {
+        if (config.queryMode() == QueryMode.SIMPLE) {
+            throw new PgException("query mode SIMPLE does not support pipelining: "
+                    + "the simple protocol has no extended-query messages to pipeline (ADR-0019)");
+        }
+        requireOpen();
+        requireIdle();
+        requireUsableTransaction();
+        ensureTransactionOpen();
+        PgPipeline pipeline = new PgPipeline(this);
+        busy = true;
+        return pipeline;
+    }
+
+    /** The uniform result formats for statements whose columns are unknown until Describe. */
+    int[] unknownColumnFormats() {
+        return resultFormatPolicy.forUnknownColumns();
+    }
+
     /** Resolves bind parameters for the write-through path (values encoded straight into the buffer). */
-    private ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
+    ParameterEncoder.Deferred encodeDeferred(List<?> parameters) {
         return ParameterEncoder.encodeDeferred(
                 parameters, codecs, codecContext(), config.stringType(), lenientComposites);
     }
@@ -490,7 +516,7 @@ public final class CoreConnection implements PgConnection {
      * re-resolve, never correctness. Server-side changes the client cannot see (function SET clauses,
      * set_config in queries) are backstopped by the server's own plan revalidation (PostgreSQL 9.3+).
      */
-    private void invalidateCachesForSessionCommand(String sql) {
+    void invalidateCachesForSessionCommand(String sql) {
         if (statementCache != null && SessionCommands.invalidatesStatementCache(sql)) {
             for (CorePreparedStatement statement : statementCache.all()) {
                 deallocate(statement);
@@ -909,7 +935,7 @@ public final class CoreConnection implements PgConnection {
      * cancelled); a 0A000 re-prepare retry arms a fresh, attempt-scoped timer. The server
      * {@code statement_timeout} is a separate, server-side mechanism a caller may set via SET.
      */
-    private Runnable armQueryTimeout() {
+    Runnable armQueryTimeout() {
         java.time.Duration timeout = queryTimeoutOverride != null ? queryTimeoutOverride : config.queryTimeout();
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return null;

@@ -1,0 +1,493 @@
+package com.jackdb.pgjava.core;
+
+import com.jackdb.pgjava.protocol.message.BackendMessage;
+import com.jackdb.pgjava.protocol.message.Bind;
+import com.jackdb.pgjava.protocol.message.BindComplete;
+import com.jackdb.pgjava.protocol.message.CommandComplete;
+import com.jackdb.pgjava.protocol.message.DataRow;
+import com.jackdb.pgjava.protocol.message.Describe;
+import com.jackdb.pgjava.protocol.message.EmptyQueryResponse;
+import com.jackdb.pgjava.protocol.message.ErrorResponse;
+import com.jackdb.pgjava.protocol.message.Execute;
+import com.jackdb.pgjava.protocol.message.Flush;
+import com.jackdb.pgjava.protocol.message.NoData;
+import com.jackdb.pgjava.protocol.message.Parse;
+import com.jackdb.pgjava.protocol.message.ParseComplete;
+import com.jackdb.pgjava.protocol.message.ReadyForQuery;
+import com.jackdb.pgjava.protocol.message.RowDescription;
+import com.jackdb.pgjava.protocol.message.Sync;
+import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import java.util.ArrayDeque;
+import java.util.List;
+
+/**
+ * A protocol pipeline over one connection (ADR-0019, C11.4/N6.4): queue extended-protocol
+ * statements without waiting for their results, place explicit {@link #sync()} error boundaries,
+ * and read results strictly in queue order. Blocking and virtual-thread friendly; there are no
+ * futures (ADR-0001).
+ *
+ * <pre>{@code
+ * try (PgPipeline p = connection.pipeline()) {
+ *     PgPipelineStatement a = p.queue("insert into t (v) values ($1)", List.of(1));
+ *     PgPipelineStatement b = p.queue("select v from t");
+ *     p.sync();                                  // error boundary; commits in autocommit
+ *     a.results().summary();                     // results resolve in queue order
+ *     try (PgResultStream rs = b.results()) {
+ *         while (rs.next()) { ... }
+ *     }
+ * }
+ * }</pre>
+ *
+ * <p>Each {@link #sync()} closes a <em>section</em>: in autocommit the section is one implicit
+ * transaction, and on a server error the failing statement's read throws while every later
+ * statement in the same section reads as skipped (the server discards them until the Sync); later
+ * sections are unaffected. Inside an explicit transaction Syncs do not commit; the first error
+ * aborts the transaction and every later section fails with 25P02 until the caller rolls back.
+ * Every unit runs on the unnamed statement and portal -- the server executes messages strictly in
+ * order, so nothing collides in flight (libpq does the same) and the pipeline works under the
+ * {@code UNNAMED_ONLY} query mode.
+ *
+ * <p>The connection is busy for the pipeline's whole lifetime; {@link #close()} drains every
+ * outstanding response and releases it. Writes are windowed under a byte budget sized to kernel
+ * socket buffers ({@link PipelinedExchange#PIPELINE_WINDOW_BYTE_BUDGET}): filling the window
+ * flushes it and reads every outstanding response into the queued handles' buffers (rows
+ * detached), so the client never writes unboundedly while responses back up -- the pipelining
+ * deadlock. A pipeline that queues a row-heavy SELECT and keeps writing past the budget therefore
+ * buffers that result in memory; prefer reading results between sections for row-heavy workloads
+ * (ADR-0019).
+ *
+ * <p>Out of scope in this version (ADR-0019): fetch-size/portal suspension (every Execute is
+ * unlimited, as libpq mandates in pipeline mode), COPY, multi-statement SQL strings, prepared
+ * statement handles and the statement cache, and LISTEN-dedicated connections.
+ */
+public final class PgPipeline implements AutoCloseable {
+
+    private final CoreConnection connection;
+    private final WireChannel channel;
+    private final PipelinedExchange exchange;
+
+    /** Queue-ordered pieces appended but not yet written to the socket. */
+    private final ArrayDeque<Object> unflushed = new ArrayDeque<>();
+    /** Queue-ordered pieces on the wire whose responses have not been fully consumed. */
+    private final ArrayDeque<Object> inFlight = new ArrayDeque<>();
+    /** Statement handles not yet consumed by a read, in queue order (FIFO auto-completion). */
+    private final ArrayDeque<PipelineHandle> unread = new ArrayDeque<>();
+
+    private int currentSection;
+    /** The section whose first error is still unrecovered (no ReadyForQuery yet), or -1. */
+    private int failedSection = -1;
+
+    private PgServerMessage failedSectionError;
+    private TransactionStatus lastStatus;
+    /** False once a flushed statement resolved after the last ReadyForQuery: close() must Sync. */
+    private boolean atSyncBoundary = true;
+
+    private boolean closed;
+    private PipelineResultStream openStream;
+
+    /** One Sync's expected ReadyForQuery; {@code section} is the section the Sync closes. */
+    private record SyncPoint(int section) {}
+
+    PgPipeline(CoreConnection connection) {
+        this.connection = connection;
+        this.channel = connection.channelForExecutor();
+        this.exchange = new PipelinedExchange(connection, PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET);
+        exchange.beginWindow();
+    }
+
+    /**
+     * Queues one parameterized statement (unnamed Parse/Bind/Describe/Execute appended to the
+     * outbound window; nothing waits for the server) and returns its handle. Parameters encode
+     * write-through at queue time; an encoding failure rolls back only this statement's bytes, so
+     * the pipeline stays usable. Composite parameters resolve from the per-database type cache
+     * only (the busy connection cannot run a catalog query); an unresolved composite falls back to
+     * the record literal exactly like a single execute on a busy connection (C10.9).
+     */
+    public PgPipelineStatement queue(String sql, List<?> parameters) {
+        requireUsable();
+        if (failedSection == currentSection) {
+            // The section already failed server-side: the server would discard this statement, so
+            // resolve it as skipped without encoding or sending anything.
+            PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
+            handle.markSkipped(failedSectionError);
+            unread.add(handle);
+            return handle;
+        }
+        connection.invalidateCachesForSessionCommand(sql);
+        ParameterEncoder.Deferred encoded = connection.encodeDeferred(parameters);
+        int mark = channel.pendingBytes();
+        try {
+            exchange.append(new Parse("", sql, encoded.typeOids()));
+            exchange.append(new Bind(
+                    "", "", encoded.parameterFormatCodes(), encoded.values(), connection.unknownColumnFormats()));
+            exchange.append(Describe.UNNAMED_PORTAL);
+            exchange.append(Execute.UNNAMED_UNLIMITED);
+        } catch (RuntimeException encodeError) {
+            // Write-through Bind: a codec that throws midway leaves partial bytes and an open
+            // frame; drop exactly this statement's bytes and keep the earlier queued ones.
+            channel.truncatePending(mark);
+            throw encodeError;
+        }
+        PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
+        unflushed.add(handle);
+        unread.add(handle);
+        maybeAutoFlush();
+        return handle;
+    }
+
+    /** Queues a parameterless statement. */
+    public PgPipelineStatement queue(String sql) {
+        return queue(sql, List.of());
+    }
+
+    /**
+     * Appends a Sync, closing the current section: the explicit error boundary, and in autocommit
+     * the commit point for the section's implicit transaction. Like {@link #queue}, this only
+     * buffers; the Sync reaches the server on the next flush (a full window, {@link #flush()}, a
+     * handle read, or {@link #close()}).
+     */
+    public void sync() {
+        requireUsable();
+        exchange.append(Sync.instance());
+        unflushed.add(new SyncPoint(currentSection));
+        currentSection++;
+        maybeAutoFlush();
+    }
+
+    /**
+     * Writes everything queued to the server and reads every outstanding response into the queued
+     * handles' buffers (rows detached and retained until their handle is read). Useful to overlap
+     * server work with client-side work before the first {@code results()} call; reads and
+     * {@link #close()} flush on their own, so calling this is never required for progress.
+     */
+    public void flush() {
+        requireUsable();
+        Runnable disarm = connection.armQueryTimeout();
+        try {
+            flushOutbound();
+            drainAll();
+        } finally {
+            if (disarm != null) {
+                disarm.run();
+            }
+        }
+    }
+
+    /**
+     * Discards the queued-but-unwritten tail (those handles read as never-flushed), drains every
+     * outstanding response (unread results are discarded, like {@link PgResultStream#close()}),
+     * restores the connection to protocol alignment with a final Sync when one is due, and
+     * releases it. Idempotent.
+     */
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        if (openStream != null) {
+            openStream.close();
+            openStream = null;
+        }
+        try {
+            if (!connection.isBroken()) {
+                // The unflushed tail was never sent; drop its bytes and mark its handles.
+                for (Object piece : unflushed) {
+                    if (piece instanceof PipelineHandle handle) {
+                        handle.markAbandoned();
+                    }
+                }
+                unflushed.clear();
+                exchange.beginWindow();
+                for (PipelineHandle handle : unread) {
+                    handle.discardRows = true;
+                    handle.bufferedRows.clear();
+                }
+                Runnable disarm = connection.armQueryTimeout();
+                try {
+                    drainAll();
+                    if (!atSyncBoundary) {
+                        // Statements ran after the last Sync: their implicit transaction is still
+                        // open server-side and the next request would join this pipeline. A final
+                        // Sync realigns the protocol (and commits them in autocommit, ADR-0019).
+                        exchange.append(Sync.instance());
+                        unflushed.add(new SyncPoint(currentSection));
+                        flushOutbound();
+                        drainAll();
+                    }
+                } finally {
+                    if (disarm != null) {
+                        disarm.run();
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            connection.markBroken();
+            throw e;
+        } finally {
+            unread.clear();
+            connection.onQueryComplete(lastStatus != null ? lastStatus : connection.transactionStatus());
+        }
+    }
+
+    // -- Reading (FIFO). --
+
+    /** Serves {@code target}'s result: the {@link PgPipelineStatement#results()} implementation. */
+    PgResultStream resultsFor(PipelineHandle target) {
+        requireNoOpenStream();
+        if (target.consumed) {
+            target.throwReadFailure(); // a failed/skipped handle re-throws its failure on re-read
+            throw new PgException("this pipeline statement's results were already consumed (handles are one-shot)");
+        }
+        if (closed) {
+            target.throwReadFailure();
+            throw new PgException("pipeline is closed");
+        }
+        // FIFO: everything queued before the target completes first, its rows discarded (the
+        // close() philosophy); the target's own read-ahead rows are kept.
+        while (unread.peek() != null && unread.peek() != target) {
+            PipelineHandle earlier = unread.poll();
+            earlier.discardRows = true;
+            earlier.bufferedRows.clear();
+            earlier.consumed = true;
+        }
+        if (unread.peek() == target) {
+            unread.poll();
+        }
+        target.consumed = true;
+        if (unflushed.contains(target)) {
+            flushOutbound();
+        }
+        Runnable disarm = connection.armQueryTimeout();
+        boolean handedToStream = false;
+        try {
+            // Drain earlier pieces (their rows discard via the FIFO marking above) until the
+            // target is resolved (buffered/failed/skipped) or is the front of the wire.
+            while (!target.resolved() && inFlight.peek() != target) {
+                if (inFlight.isEmpty()) {
+                    throw protocolDesync("pipeline lost track of statement responses");
+                }
+                step(null);
+            }
+            // Consume the target's acks: through RowDescription when rows follow (the stream
+            // starts at the row phase), or all the way to the terminal for a command-only result
+            // (NoData never sets ackConsumed), mirroring PullResultStream's priming.
+            while (!target.resolved() && !target.ackConsumed) {
+                step(target);
+            }
+            target.throwReadFailure();
+            PipelineResultStream stream = new PipelineResultStream(connection, this, target, disarm);
+            if (!stream.finished()) {
+                openStream = stream;
+                handedToStream = true; // the stream's close/terminal disarms via its hook
+            }
+            return stream;
+        } finally {
+            if (!handedToStream && disarm != null) {
+                disarm.run();
+            }
+        }
+    }
+
+    /**
+     * Serves the open stream's next live row off the wire, or {@code null} when the statement
+     * completed. The returned row is the decoder's transient instance, valid until the next pull
+     * (the {@link Row} lifetime contract, ADR-0005).
+     */
+    DataRow nextLiveRow(PipelineHandle target) {
+        // resultsFor() drained every earlier piece before handing out a live stream, so while the
+        // target is unresolved it is the front piece and step() attributes rows to it directly.
+        while (!target.resolved()) {
+            BackendMessage message = step(target);
+            if (message instanceof DataRow row) {
+                return row;
+            }
+        }
+        target.throwReadFailure();
+        return null;
+    }
+
+    void streamClosed(PipelineResultStream stream) {
+        if (openStream == stream) {
+            openStream = null;
+        }
+    }
+
+    // -- The reader: attributes one backend message to the front in-flight piece. --
+
+    /**
+     * Pulls one backend message and routes it to the front in-flight piece. When {@code liveFor}
+     * is the front piece, its DataRows are returned to the caller (transient) instead of being
+     * buffered. Returns the pulled message.
+     */
+    private BackendMessage step(PipelineHandle liveFor) {
+        BackendMessage message = connection.pullNonAsync();
+        Object front = inFlight.peek();
+        switch (message) {
+            case ReadyForQuery ready -> {
+                if (!(front instanceof SyncPoint)) {
+                    throw protocolDesync("ReadyForQuery arrived while a statement's responses were pending");
+                }
+                inFlight.poll();
+                lastStatus = ready.status();
+                atSyncBoundary = true;
+                failedSection = -1;
+                failedSectionError = null;
+            }
+            case ErrorResponse error -> {
+                PipelineHandle handle = requireFront(front);
+                inFlight.poll();
+                atSyncBoundary = false;
+                PgServerMessage serverError = ServerErrors.toServerMessage(error.fields());
+                handle.onError(serverError);
+                failSection(handle.section, serverError);
+            }
+            case ParseComplete ignored -> requireFront(front);
+            case BindComplete ignored -> requireFront(front);
+            case RowDescription description -> {
+                PipelineHandle handle = requireFront(front);
+                handle.onMetadata(description);
+                handle.ackConsumed = true;
+            }
+            case NoData ignored -> requireFront(front); // command-only: CommandComplete follows
+            case DataRow row -> {
+                PipelineHandle handle = requireFront(front);
+                if (handle != liveFor) {
+                    handle.onBufferedRow(row);
+                }
+            }
+            case CommandComplete complete -> {
+                PipelineHandle handle = requireFront(front);
+                if (handle.onCommandComplete(complete)) {
+                    inFlight.poll();
+                    atSyncBoundary = false;
+                }
+            }
+            case EmptyQueryResponse ignored -> {
+                PipelineHandle handle = requireFront(front);
+                handle.onEmptyQuery();
+                inFlight.poll();
+                atSyncBoundary = false;
+            }
+            default ->
+                throw protocolDesync("unexpected message in pipeline response: "
+                        + message.getClass().getSimpleName());
+        }
+        return message;
+    }
+
+    /** Reads until every flushed piece's responses are consumed (read-ahead buffering mode). */
+    private void drainAll() {
+        while (!inFlight.isEmpty()) {
+            step(null);
+        }
+    }
+
+    /**
+     * Records a section failure: the server discards this section's remaining messages until its
+     * Sync, so every later in-flight piece of the section resolves as skipped without any wire
+     * traffic. If the section's Sync is still client-side, the section's queued statements are
+     * skipped before they are sent and a Sync is put on the wire -- injected if the caller never
+     * queued one (the deferred-Sync precedent) -- so a ReadyForQuery arrives to recover on.
+     */
+    private void failSection(int section, PgServerMessage cause) {
+        failedSection = section;
+        failedSectionError = cause;
+        while (inFlight.peek() instanceof PipelineHandle handle && handle.section == section) {
+            inFlight.poll();
+            handle.markSkipped(cause);
+        }
+        if (inFlight.peek() instanceof SyncPoint) {
+            return; // the section's Sync is already on the wire; its ReadyForQuery recovers
+        }
+        while (unflushed.peek() instanceof PipelineHandle handle && handle.section == section) {
+            unflushed.poll();
+            handle.markSkipped(cause);
+        }
+        if (!(unflushed.peek() instanceof SyncPoint)) {
+            exchange.append(Sync.instance());
+            unflushed.addFirst(new SyncPoint(section));
+            if (section == currentSection) {
+                currentSection++; // the injected Sync closed the caller's current section
+            }
+        }
+        flushOutbound();
+    }
+
+    // -- Writing. --
+
+    /** Flushes the window once the byte budget fills, buffering every outstanding response. */
+    private void maybeAutoFlush() {
+        if (channel.pendingBytes() >= PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET) {
+            Runnable disarm = connection.armQueryTimeout();
+            try {
+                flushOutbound();
+                drainAll();
+            } finally {
+                if (disarm != null) {
+                    disarm.run();
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes the buffered window to the socket, moving its pieces in flight. A window whose last
+     * piece is not a Sync gets a protocol Flush appended so the server emits the responses now
+     * instead of buffering them. Statements queued for an already-failed section resolve as
+     * skipped instead of expecting responses (the server discards them).
+     */
+    private void flushOutbound() {
+        if (unflushed.isEmpty()) {
+            return;
+        }
+        if (!(unflushed.peekLast() instanceof SyncPoint)) {
+            exchange.append(Flush.instance());
+        }
+        channel.flush();
+        exchange.beginWindow();
+        for (Object piece : unflushed) {
+            if (piece instanceof PipelineHandle handle) {
+                if (failedSection >= 0 && handle.section == failedSection) {
+                    handle.markSkipped(failedSectionError);
+                    continue;
+                }
+                handle.state = PipelineHandle.State.IN_FLIGHT;
+                inFlight.add(handle);
+            } else {
+                inFlight.add(piece);
+            }
+        }
+        unflushed.clear();
+    }
+
+    // -- Guards and helpers. --
+
+    private void requireUsable() {
+        if (closed) {
+            throw new PgException("pipeline is closed");
+        }
+        requireNoOpenStream();
+        if (connection.isBroken()) {
+            throw new PgConnectionException("connection is broken");
+        }
+    }
+
+    private void requireNoOpenStream() {
+        if (openStream != null) {
+            throw new PgException("a pipeline result stream is open: drain or close it first");
+        }
+    }
+
+    private PipelineHandle requireFront(Object front) {
+        if (front instanceof PipelineHandle handle) {
+            return handle;
+        }
+        throw protocolDesync("statement response arrived with no statement in flight");
+    }
+
+    private PgException protocolDesync(String message) {
+        connection.markBroken();
+        return new PgConnectionException(message);
+    }
+}
