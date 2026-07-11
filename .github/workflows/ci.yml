@@ -6,19 +6,19 @@
 #     Needs no Docker; a plain `./mvnw verify` never touches Testcontainers.
 #   - integration: the Testcontainers suite (real PostgreSQL, the TLS-enabled
 #     derived image, and the PgBouncer transaction-pooling ITs, which start their
-#     own pgbouncer container) across the supported server matrix (ADR-0004:
-#     PostgreSQL 14-18). The matrix leg is selected with the `pg.it.image` system
-#     property, which every IT harness honors; version-gated tests (for example
-#     direct TLS, PG17+) skip themselves on older servers via JUnit assumptions.
+#     own pgbouncer container) across the full supported server matrix (ADR-0004
+#     "Supported servers": PostgreSQL 9.1-18). The matrix leg is selected with the
+#     `pg.it.image` system property, which every IT harness honors; version-gated
+#     tests (for example direct TLS, PG17+) skip themselves on older servers via
+#     JUnit assumptions.
 #
-# The default CI matrix stops at 14, the ADR-0004 *maintained*-matrix floor run on
-# every build. The driver is capability-gated further down to PostgreSQL 9.1 (ADR-0004
-# "Supported servers"), and `scripts/run-integration-matrix.sh` can drive those 9.1-13
-# legs on demand. The eventual goal is to run much older servers (down to 8.4). When
-# extending the default matrix, add entries to `matrix.pg` below -- but note Docker Hub's
-# official `postgres` images only reach back to 9.x, so pre-9 legs will need a pinned
-# third-party or self-built image; switch the matrix values to full image references
-# (e.g. `someorg/postgres:8.4`) at that point, since the property takes the whole image.
+# The default CI matrix spans the whole supported range, 9.1 through 18;
+# `scripts/run-integration-matrix.sh` drives the same set locally. The eventual goal
+# is to run much older servers (down to 8.4). When extending the matrix, add entries
+# to `matrix.pg` below -- but note Docker Hub's official `postgres` images only reach
+# back to 9.x, so pre-9 legs will need a pinned third-party or self-built image;
+# switch the matrix values to full image references (e.g. `someorg/postgres:8.4`) at
+# that point, since the property takes the whole image.
 
 name: ci
 
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pg: [14, 15, 16, 17, 18]
+        pg: ['9.1', '9.2', '9.3', '9.4', '9.5', '9.6', 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
