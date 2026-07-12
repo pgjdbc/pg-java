@@ -390,6 +390,7 @@ class PipelineIT extends AbstractPostgresIT {
     void zeroColumnResultDeliversRowsWithoutNpe() {
         // A zero-column result is legal PostgreSQL: RowDescription declares no columns yet real
         // DataRows follow. The stream must expose them (a 0-column currentRow) instead of NPEing.
+        assumeServerAtLeast("SELECT with an empty target list", 9, 4);
         try (CoreConnection connection = connect()) {
             try (PgPipeline pipeline = connection.pipeline()) {
                 PgPipelineStatement zeroCols = pipeline.queue("select from generate_series(1, 3)");
