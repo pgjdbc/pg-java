@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -451,12 +452,54 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void decodesBinaryTimestamptz() {
+        // Binary timestamptz is offset-less UTC micros since 2000-01-01; the default context's UTC
+        // session zone renders it at +00.
+        assertEquals(
+                OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC),
+                decodeBinary(Oids.TIMESTAMPTZ, longBytes(0L)));
+        assertEquals(
+                OffsetDateTime.of(2024, 1, 15, 12, 34, 56, 0, ZoneOffset.UTC),
+                decodeBinary(Oids.TIMESTAMPTZ, longBytes(epochMicros(LocalDateTime.of(2024, 1, 15, 12, 34, 56)))));
+        // +/-infinity sentinels.
+        assertEquals(OffsetDateTime.MAX, decodeBinary(Oids.TIMESTAMPTZ, longBytes(Long.MAX_VALUE)));
+        assertEquals(OffsetDateTime.MIN, decodeBinary(Oids.TIMESTAMPTZ, longBytes(Long.MIN_VALUE)));
+    }
+
+    @Test
+    void binaryTimestamptzRendersInSessionZone() {
+        // The binary form carries no offset; the decoder renders the instant in the session zone so
+        // the OffsetDateTime matches the offset the server prints in its session-timezone text form.
+        CodecContext newYork = new CodecContext(StandardCharsets.UTF_8, true, ZoneId.of("America/New_York"));
+        Codec<?> codec = registry.forOid(Oids.TIMESTAMPTZ);
+        // 2024-07-01 12:00:00Z is 08:00-04:00 in New York (EDT).
+        byte[] summer = longBytes(epochMicros(LocalDateTime.of(2024, 7, 1, 12, 0, 0)));
+        assertEquals(
+                OffsetDateTime.of(2024, 7, 1, 8, 0, 0, 0, ZoneOffset.ofHours(-4)),
+                codec.decode(new ByteSlice(summer, 0, 8), ProtocolConstants.FORMAT_BINARY, newYork));
+        // 2024-01-01 12:00:00Z is 07:00-05:00 in New York (EST).
+        byte[] winter = longBytes(epochMicros(LocalDateTime.of(2024, 1, 1, 12, 0, 0)));
+        assertEquals(
+                OffsetDateTime.of(2024, 1, 1, 7, 0, 0, 0, ZoneOffset.ofHours(-5)),
+                codec.decode(new ByteSlice(winter, 0, 8), ProtocolConstants.FORMAT_BINARY, newYork));
+    }
+
+    @Test
     void rejectsWrongLengthBinaryFixedWidthValue() {
         assertThrows(PgException.class, () -> decodeBinary(Oids.INT4, new byte[] {0, 1}));
     }
 
     private static byte[] intBytes(int v) {
         return new byte[] {(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    /** Microseconds from the 2000-01-01 UTC epoch to the given UTC wall-clock time (binary timestamptz). */
+    private static long epochMicros(LocalDateTime utcWallTime) {
+        return Duration.between(
+                                LocalDateTime.of(2000, 1, 1, 0, 0).toInstant(ZoneOffset.UTC),
+                                utcWallTime.toInstant(ZoneOffset.UTC))
+                        .toNanos()
+                / 1_000L;
     }
 
     private static byte[] longBytes(long v) {
