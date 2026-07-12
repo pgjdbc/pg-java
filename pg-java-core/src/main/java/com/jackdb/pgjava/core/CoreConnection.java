@@ -33,6 +33,8 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
 import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -1784,10 +1786,28 @@ public final class CoreConnection implements PgConnection {
             return CodecContext.defaults();
         }
         if (s != codecContextSource) {
-            cachedCodecContext = new CodecContext(s.clientEncoding(), s.integerDatetimes());
+            cachedCodecContext = new CodecContext(s.clientEncoding(), s.integerDatetimes(), sessionZone(s));
             codecContextSource = s;
         }
         return cachedCodecContext;
+    }
+
+    /**
+     * The session {@code TimeZone} as a {@link ZoneId}, for rendering binary {@code timestamptz}
+     * instants with the session's offset. Falls back to UTC when the server did not report a zone
+     * or reported a name Java does not recognize -- the instant is preserved either way; only the
+     * displayed offset of a returned {@code OffsetDateTime} would differ from the text form.
+     */
+    private static ZoneId sessionZone(SessionState s) {
+        String tz = s.timeZone();
+        if (tz != null) {
+            try {
+                return ZoneId.of(tz);
+            } catch (RuntimeException ignored) {
+                // Unrecognized server TimeZone name; UTC keeps the instant correct.
+            }
+        }
+        return ZoneOffset.UTC;
     }
 
     /** The protocol version negotiated for this connection. */

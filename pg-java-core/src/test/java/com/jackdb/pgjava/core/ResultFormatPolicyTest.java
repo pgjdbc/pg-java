@@ -31,8 +31,9 @@ class ResultFormatPolicyTest {
 
     @Test
     void fixedWidthUuidAndTemporalsPreferBinary() {
-        // Types with a direct binary decoder added by misc-improvements #9.
-        int[] binaryOids = {Oids.UUID, Oids.DATE, Oids.TIME, Oids.TIMESTAMP};
+        // uuid/date/time/timestamp have a direct binary decoder; timestamptz decodes binary too,
+        // rendered in the session zone to match the text offset (its binary form is offset-less UTC).
+        int[] binaryOids = {Oids.UUID, Oids.DATE, Oids.TIME, Oids.TIMESTAMP, Oids.TIMESTAMPTZ};
         for (int oid : binaryOids) {
             assertEquals(
                     ProtocolConstants.FORMAT_BINARY,
@@ -43,8 +44,8 @@ class ResultFormatPolicyTest {
 
     @Test
     void offsetAndCompositeTemporalsStayText() {
-        // timetz/timestamptz/interval keep text (composite/offset forms; timestamptz offset semantics).
-        int[] textOids = {Oids.TIMETZ, Oids.TIMESTAMPTZ, Oids.INTERVAL};
+        // timetz/interval keep text (offset/composite forms with no binary decoder yet).
+        int[] textOids = {Oids.TIMETZ, Oids.INTERVAL};
         for (int oid : textOids) {
             assertEquals(
                     ProtocolConstants.FORMAT_TEXT,

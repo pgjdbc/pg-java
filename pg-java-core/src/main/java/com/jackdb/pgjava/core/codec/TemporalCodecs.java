@@ -5,6 +5,7 @@ import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -22,9 +23,10 @@ import java.time.temporal.ChronoUnit;
  * The built-in temporal codecs (ADR-0011), decoding the server's ISO text format (DateStyle=ISO,
  * IntervalStyle=iso_8601 are forced by default): date, time, timetz, timestamp, timestamptz, and
  * interval. {@code +/-infinity} maps to the {@code java.time} MIN/MAX sentinels. The fixed-width
- * types date, time, and timestamp also decode the {@code integer_datetimes} binary form and prefer
- * binary; timetz, timestamptz, and interval stay text (composite/offset forms, and timestamptz's
- * binary offset would differ from the session-timezone text offset).
+ * types date, time, timestamp, and timestamptz decode the {@code integer_datetimes} binary form and
+ * prefer binary; timetz and interval stay text (offset/composite forms). timestamptz's binary form
+ * is an offset-less UTC instant, so its binary decoder renders it in the session zone
+ * ({@link CodecContext#sessionZone()}) to reproduce the session-timezone offset of the text form.
  */
 final class TemporalCodecs {
 
@@ -37,6 +39,9 @@ final class TemporalCodecs {
     private static final long MICROS_24_00 = 86_400_000_000L;
 
     private static final LocalDateTime PG_EPOCH_TIMESTAMP = LocalDateTime.of(2000, 1, 1, 0, 0, 0);
+
+    /** The date/timestamp binary epoch (2000-01-01 00:00:00) as a UTC instant, for timestamptz. */
+    private static final Instant PG_EPOCH_INSTANT = PG_EPOCH_TIMESTAMP.toInstant(ZoneOffset.UTC);
 
     /** PostgreSQL ISO date, unsigned proleptic year 4-10 digits (BC is carried by a trailing " BC"). */
     private static final DateTimeFormatter LOCAL_DATE = new DateTimeFormatterBuilder()
@@ -230,6 +235,25 @@ final class TemporalCodecs {
                     yield OffsetDateTime.of(local, parseOffset(body.substring(split)));
                 }
             };
+        }
+
+        @Override
+        protected OffsetDateTime decodeBinary(ByteSlice value, CodecContext context) {
+            // timestamptz binary form is int8 microseconds since 2000-01-01 UTC (offset-less), with
+            // MAX/MIN as +/-infinity. Render in the session zone so the offset matches the text form.
+            long micros = binaryInt64(value);
+            if (micros == Long.MAX_VALUE) {
+                return OffsetDateTime.MAX;
+            }
+            if (micros == Long.MIN_VALUE) {
+                return OffsetDateTime.MIN;
+            }
+            return OffsetDateTime.ofInstant(PG_EPOCH_INSTANT.plus(micros, ChronoUnit.MICROS), context.sessionZone());
+        }
+
+        @Override
+        public int preferredFormat() {
+            return ProtocolConstants.FORMAT_BINARY;
         }
 
         @Override
