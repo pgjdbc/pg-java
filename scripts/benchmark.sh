@@ -11,7 +11,11 @@
 #      batch-insert swept over the rewrite modes: DEFAULT (no rewrite), rewrite ON
 #      (pgjdbc-style: native arrays, compat/pgjdbc multi-row VALUES), and ARRAYS
 #      (the compat driver with the native array rewrite passed through) --
-#      rewrite only affects batching, so the other workloads run once,
+#      rewrite only affects batching, so the other workloads run once, plus the
+#      native-only pipeline workloads (ADR-0019): pipeline-insert and pipeline-bulk
+#      at the same sizing as batch-insert (apples-to-apples over the three insert
+#      APIs), pipeline-select (vs select-by-id) and pipeline-mixed. These skip on
+#      compat/pgjdbc, which have no pipelining API,
 #   4. aggregates the per-repeat CSVs into a summary table on stdout.
 #
 # Usage:
@@ -42,6 +46,10 @@
 #   BATCH_REWRITES rewrite modes swept in the batch phase  (off on arrays)
 #                  off/on run all three drivers; arrays runs only the compat cell
 #                  with pg-java's array rewrite (rewriteBatchUsingArrays=on)
+#   PIPELINE_WORKLOAD native-only pipeline workloads run in the pipeline phase
+#                  (pipeline-insert,pipeline-bulk,pipeline-select,pipeline-mixed).
+#                  Run once at the batch-phase sizing (BATCH_SIZE/BATCH_REPEAT/...)
+#                  so pipeline-insert lines up with batch-insert; set empty to skip.
 #
 #   PGJDBC_JAR / PGJDBC_VERSION are passed through to the underlying runner
 #   (scripts/run-pgjava-vs-pgjdbc.sh) to control the real-pgjdbc comparison cell.
@@ -86,6 +94,13 @@ BATCH_DURATION="${BATCH_DURATION:-${DURATION:-8s}}"
 BATCH_WARMUP="${BATCH_WARMUP:-${WARMUP:-3s}}"
 BATCH_SIZE="${BATCH_SIZE:-100}"
 BATCH_REWRITES="${BATCH_REWRITES:-off on arrays}"
+
+# Native-only pipeline phase (ADR-0019). Runs at the batch-phase sizing so
+# pipeline-insert is directly comparable to batch-insert (same rows, same commit
+# cadence); pipeline-bulk is the third insert leg, pipeline-select pairs with
+# select-by-id, and pipeline-mixed is the heterogeneous section. compat/pgjdbc
+# have no pipelining API, so those cells skip. Set empty to skip the phase.
+PIPELINE_WORKLOAD="${PIPELINE_WORKLOAD:-pipeline-insert,pipeline-bulk,pipeline-select,pipeline-mixed}"
 
 # Narration to stderr; the aggregated results table is the script's stdout output.
 log() { echo "$*" >&2; }
@@ -136,6 +151,21 @@ main() {
             OUTPUT=csv RESULTS_DIR="${results_dir}" \
             "${ROOT}/scripts/run-pgjava-vs-pgjdbc.sh"
     done
+
+    # 3c. The native-only pipeline workloads (ADR-0019), once at the batch-phase
+    # sizing (rewrite does not apply, so REWRITE=off). Native runs them; the
+    # compat/pgjdbc cells skip (no pipelining API). Skipped when PIPELINE_WORKLOAD
+    # is empty.
+    if [ -n "${PIPELINE_WORKLOAD}" ]; then
+        log "  - pipeline workloads (${PIPELINE_WORKLOAD})..."
+        REWRITE=off BUILD=0 \
+            URL="${URL}" DB_USER="${DB_USER}" DB_PASSWORD="${DB_PASSWORD}" \
+            WORKLOAD="${PIPELINE_WORKLOAD}" BATCH_SIZE="${BATCH_SIZE}" REPEAT="${BATCH_REPEAT}" \
+            DURATION="${BATCH_DURATION}" WARMUP="${BATCH_WARMUP}" \
+            THREADS="${THREADS}" ROWS="${ROWS}" \
+            OUTPUT=csv RESULTS_DIR="${results_dir}" \
+            "${ROOT}/scripts/run-pgjava-vs-pgjdbc.sh"
+    fi
 
     # 4. Aggregate the per-repeat CSVs into a median summary (to stdout).
     log "[4/4] results (median across repeats):"
