@@ -117,6 +117,47 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void rowReturningEntryInACommittedWindowReportsRealCounts() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2c (id int)");
+            st.addBatch("insert into b2c (id) values (1)");
+            st.addBatch("select id from b2c"); // row-returning offender, mid-window
+            st.addBatch("insert into b2c (id) values (2)");
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            assertTrue(e.getMessage().contains("returned a result set"), e.getMessage());
+            // The window has no failing statement, so it commits at its Sync: both inserts applied.
+            // Their real counts are reported with EXECUTE_FAILED for the SELECT, so a caller's
+            // recovery does not re-run (and duplicate) the entries the server already committed.
+            assertArrayEquals(new long[] {1, Statement.EXECUTE_FAILED, 1}, e.getLargeUpdateCounts());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2c")) {
+                assertTrue(rs.next());
+                assertEquals(2, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void serverErrorAfterARowReturningEntryRollsTheWholeWindowBack() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2e (id int primary key)");
+            st.addBatch("insert into b2e (id) values (1)");
+            st.addBatch("select id from b2e"); // row-returning
+            st.addBatch("insert into b2e (id) values (1)"); // duplicate key -> server error
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            // The server error wins over the row-returning signal: the whole window rolled back, so
+            // no in-window count is reported and nothing committed.
+            assertEquals("23505", e.getSQLState());
+            assertArrayEquals(new long[0], e.getLargeUpdateCounts());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2e")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void preparedBatchClearsParametersBatchOnFailure() throws Exception {
         try (Connection conn = connect()) {
             try (Statement st = conn.createStatement()) {

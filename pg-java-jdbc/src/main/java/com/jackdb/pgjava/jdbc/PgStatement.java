@@ -425,10 +425,19 @@ public class PgStatement implements Statement {
     /**
      * The pipelined statement batch (ADR-0019): entries stream in windows of
      * {@link #STATEMENT_BATCH_WINDOW}, each window one Sync section -- an implicit transaction and
-     * one round trip -- read fully before the next window is queued. Window-atomic failure
-     * contract: a failing window rolls back entirely (including its pre-failure entries, matching
-     * the prepared-statement batch's chunk-atomic N5.2 semantics), nothing after it ever runs, and
-     * the {@link BatchUpdateException} carries the counts of prior, fully-committed windows.
+     * one round trip -- read fully before the next window is queued, so nothing after a failing
+     * window ever runs. Failure contract by cause:
+     *
+     * <ul>
+     *   <li>A server error rolls the whole window back with its implicit transaction (matching the
+     *       prepared-statement batch's chunk-atomic N5.2 semantics), so the
+     *       {@link BatchUpdateException} carries only the counts of prior, fully-committed windows.
+     *   <li>A row-returning entry is not a server error: its window has no failing statement and so
+     *       commits at the Sync. The batch still fails (JDBC forbids result-set entries), but the
+     *       window's real counts are reported -- {@link Statement#EXECUTE_FAILED} for the offending
+     *       entries, the true update count for the rest -- so a caller's recovery does not re-run
+     *       entries the server already committed.
+     * </ul>
      */
     private long[] pipelinedLargeBatch(List<String> nativeSqls) throws SQLException {
         applyQueryTimeout();
@@ -442,26 +451,42 @@ public class PgStatement implements Statement {
                     handles[i - done] = pipeline.queue(nativeSqls.get(i));
                 }
                 pipeline.sync();
+                // Read every handle in the window before deciding its outcome: a server error
+                // anywhere in the window rolled it back (its effects, and any earlier entry's, are
+                // gone), whereas a window that only produced result sets committed at its Sync. We
+                // cannot tell which from the first offender alone, so collect both signals.
+                boolean rowReturning = false;
+                PgException serverError = null;
                 for (int i = done; i < windowEnd; i++) {
                     try (PgResultStream rs = handles[i - done].results()) {
                         if (rs.metadata().columnCount() > 0) {
-                            // The offender executed (and its window may commit), but per the JDBC
-                            // contract the batch reports failure; prior windows keep their counts,
-                            // this window's are dropped -- exactly the prepared batch's row
-                            // rejection shape (A9-F1).
-                            throw batchFailure(
-                                    "a batched statement returned a result set",
-                                    null,
-                                    Arrays.copyOf(counts, done),
-                                    null);
+                            // JDBC forbids result-set entries in a batch (A9-F1). Mark the offender
+                            // and keep reading -- if the window commits, the rest carry real counts.
+                            rowReturning = true;
+                            counts[i] = Statement.EXECUTE_FAILED;
+                        } else {
+                            ResultSummary summary = rs.summary();
+                            counts[i] = summary != null ? summary.affectedRowsOrElse(0L) : 0L;
                         }
-                        ResultSummary summary = rs.summary();
-                        counts[i] = summary != null ? summary.affectedRowsOrElse(0L) : 0L;
                     } catch (PgException e) {
-                        // Window-atomic: the failing window rolled back with its implicit
-                        // transaction, so only prior windows' counts are truthful.
-                        throw batchFailure(e.getMessage(), e.sqlState(), Arrays.copyOf(counts, done), e);
+                        // The first server error rolled the window back; later entries read as
+                        // skipped (their throws are redundant, so keep only the first).
+                        if (serverError == null) {
+                            serverError = e;
+                        }
                     }
+                }
+                if (serverError != null) {
+                    // Window-atomic: the failing window rolled back, so only prior windows' counts
+                    // are truthful -- the in-window counts collected above are discarded.
+                    throw batchFailure(
+                            serverError.getMessage(), serverError.sqlState(), Arrays.copyOf(counts, done), serverError);
+                }
+                if (rowReturning) {
+                    // No server error: the window committed. Report its real counts through
+                    // windowEnd (offenders EXECUTE_FAILED) so recovery does not re-run them.
+                    throw batchFailure(
+                            "a batched statement returned a result set", null, Arrays.copyOf(counts, windowEnd), null);
                 }
                 done = windowEnd;
             }
