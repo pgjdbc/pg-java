@@ -204,6 +204,15 @@ public final class PgPipeline implements AutoCloseable {
                             flushOutbound();
                             drainAll();
                             flushedMidBulk = true;
+                            if (handle.hasFailed()) {
+                                // A flushed chunk failed (or was skipped) server-side during this
+                                // drain: the server discarded the rest of the section and
+                                // failSection's recovery Sync opened a fresh implicit transaction.
+                                // Stop encoding so the remaining sets are not silently applied in
+                                // that new transaction; counts() reports the completed prefix.
+                                carried = null;
+                                break;
+                            }
                         }
                         chunk = handle.newChunk();
                         unflushed.add(chunk);

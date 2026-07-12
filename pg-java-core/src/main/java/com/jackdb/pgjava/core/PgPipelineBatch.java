@@ -80,6 +80,17 @@ public final class PgPipelineBatch extends PipelineHandle {
         return Arrays.copyOf(counts, counted);
     }
 
+    /**
+     * Whether a flushed chunk has already failed -- a server error or a row-returning set on this
+     * unit, or an earlier statement failing the section (chunk skip). The queueing loop checks this
+     * after every mid-bulk drain: once it is true the server has discarded the rest of the section
+     * and a recovery Sync has opened a fresh implicit transaction, so any set still to be encoded
+     * must not be sent (it would apply silently and uncounted).
+     */
+    boolean hasFailed() {
+        return failure != null || chunkSkipCause != null;
+    }
+
     @Override
     boolean resolved() {
         if (state == State.SKIPPED || state == State.ABANDONED) {

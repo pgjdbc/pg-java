@@ -323,6 +323,39 @@ class PipelineIT extends AbstractPostgresIT {
     }
 
     @Test
+    void bulkBindStopsEncodingAfterAMidBulkWindowFailure() {
+        // A failure observed during a mid-bulk window flush must halt encoding: the remaining sets
+        // must not run in the fresh implicit transaction the recovery Sync opens. Before the fix
+        // the queueing loop resumed after the recovery Sync and silently applied every later set,
+        // uncounted, while the exception claimed the batch stopped at the duplicate.
+        try (CoreConnection connection = connect()) {
+            connection
+                    .execute("create temporary table pl9 (id int primary key)", List.of())
+                    .close();
+            try (PgPipeline pipeline = connection.pipeline()) {
+                List<Object[]> sets = new ArrayList<>();
+                sets.add(new Object[] {0});
+                for (int i = 1; i < 5; i++) {
+                    sets.add(new Object[] {i});
+                }
+                sets.add(new Object[] {0}); // duplicate of set 0: a unique violation early in window 1
+                // Thousands of further distinct ids spill into later windows; without the fix they
+                // would be silently applied after the recovery Sync.
+                for (int i = 100; i < 8000; i++) {
+                    sets.add(new Object[] {i});
+                }
+                PgPipelineBatch bulk = pipeline.queueBatch("insert into pl9 (id) values ($1)", sets);
+                pipeline.sync();
+
+                PgBatchException failure = assertThrows(PgBatchException.class, bulk::counts);
+                assertEquals("23505", failure.sqlState());
+            }
+            // Nothing after the failure was applied: the later-window ids never reached the server.
+            assertEquals(0, countRows(connection, "pl9"));
+        }
+    }
+
+    @Test
     void unnamedOnlyQueryModePipelines() {
         try (CoreConnection connection = PgConnections.connect(
                 connectionConfig().queryMode(QueryMode.UNNAMED_ONLY).build())) {
