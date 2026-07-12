@@ -353,6 +353,38 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void encodesBcYearsInEraForm() { // N1.21: PostgreSQL rejects ISO signed/zero years
+        assertEquals("0044-03-15 BC", encode(LocalDate.of(-43, 3, 15)));
+        // ISO proleptic year 0 is 1 BC.
+        assertEquals("0001-01-01 BC", encode(LocalDate.of(0, 1, 1)));
+        // Wide BC years keep their full digits.
+        assertEquals("10000-06-01 BC", encode(LocalDate.of(-9999, 6, 1)));
+        assertEquals("0044-03-15 12:00 BC", encode(LocalDateTime.of(-43, 3, 15, 12, 0, 0)));
+        assertEquals("0044-03-15 12:00:30.500 BC", encode(LocalDateTime.of(-43, 3, 15, 12, 0, 30, 500_000_000)));
+        assertEquals(
+                "0044-03-15 12:00+02:00 BC",
+                encode(OffsetDateTime.of(LocalDateTime.of(-43, 3, 15, 12, 0, 0), ZoneOffset.ofHours(2))));
+        // The UTC offset renders as an explicit +00:00, not ISO's bare 'Z'.
+        assertEquals(
+                "0001-12-31 23:59+00:00 BC",
+                encode(OffsetDateTime.of(LocalDateTime.of(0, 12, 31, 23, 59, 0), ZoneOffset.UTC)));
+    }
+
+    @Test
+    void bcValuesRoundTripThroughEncodeAndDecode() { // N1.21: read-modify-write must not fail
+        LocalDate date = LocalDate.of(-43, 3, 15);
+        assertEquals(date, decode(Oids.DATE, encode(date)));
+        LocalDate yearZero = LocalDate.of(0, 1, 1);
+        assertEquals(yearZero, decode(Oids.DATE, encode(yearZero)));
+        LocalDateTime timestamp = LocalDateTime.of(-43, 3, 15, 12, 0, 56);
+        assertEquals(timestamp, decode(Oids.TIMESTAMP, encode(timestamp)));
+        OffsetDateTime timestamptz = OffsetDateTime.of(LocalDateTime.of(-43, 3, 15, 12, 0, 56), ZoneOffset.ofHours(2));
+        assertEquals(timestamptz, decode(Oids.TIMESTAMPTZ, encode(timestamptz)));
+        // AD values keep the plain ISO fast path.
+        assertEquals("2024-01-15", encode(LocalDate.of(2024, 1, 15)));
+    }
+
+    @Test
     void temporalInfinityRoundTripsThroughEncode() { // analysis-004 F14(c)
         assertEquals("infinity", encode(LocalDate.MAX));
         assertEquals("-infinity", encode(LocalDate.MIN));
