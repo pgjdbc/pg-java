@@ -399,18 +399,22 @@ public class PgStatement implements Statement {
             if (sqlBatch.isEmpty()) {
                 return new long[0];
             }
+            if (!core.supportsPipeline()) {
+                // The SIMPLE query mode has no extended-query messages to pipeline, so the batch
+                // runs on the legacy per-entry simple-query loop -- skip the native-SQL pre-parse
+                // entirely (that path re-parses each entry as it executes it).
+                return sequentialLargeBatch();
+            }
             List<String> nativeSqls = new ArrayList<>(sqlBatch.size());
-            boolean anyMultiStatement = false;
             for (String sql : sqlBatch) {
                 ParsedSql parsed = SqlParser.parse(sql, escapeProcessing, false);
+                if (parsed.multiStatement()) {
+                    // A multi-statement entry cannot Parse over the extended protocol; keep the
+                    // whole batch on the per-entry loop. Stop pre-parsing here -- the sequential
+                    // path re-parses, so the work done so far would be discarded anyway.
+                    return sequentialLargeBatch();
+                }
                 nativeSqls.add(parsed.nativeSql());
-                anyMultiStatement |= parsed.multiStatement();
-            }
-            if (anyMultiStatement || !core.supportsPipeline()) {
-                // A multi-statement entry cannot Parse over the extended protocol, and the SIMPLE
-                // query mode has no extended-query messages to pipeline at all; keep the whole batch
-                // on the legacy per-entry simple-query loop for identical semantics.
-                return sequentialLargeBatch();
             }
             return pipelinedLargeBatch(nativeSqls);
         } catch (RuntimeException e) {

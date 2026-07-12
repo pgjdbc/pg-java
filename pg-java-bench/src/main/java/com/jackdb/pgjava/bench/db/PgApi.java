@@ -107,7 +107,11 @@ public final class PgApi {
     public static boolean supportsPipeline(Connection c) {
         try {
             Class<?> core = Class.forName(CORE_CONNECTION, true, c.getClass().getClassLoader());
-            return c.isWrapperFor(core) && core.getMethod("pipeline") != null;
+            if (!c.isWrapperFor(core)) {
+                return false;
+            }
+            core.getMethod("pipeline"); // present on CoreConnection; throws (caught below) if absent
+            return true;
         } catch (Exception e) {
             return false;
         }
