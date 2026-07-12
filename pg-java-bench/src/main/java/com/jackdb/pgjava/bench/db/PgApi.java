@@ -136,6 +136,11 @@ public final class PgApi {
             Class<?> streamClass = Class.forName("com.jackdb.pgjava.core.PgResultStream", true, loader);
             Method summary = streamClass.getMethod("summary");
             Method closeStream = streamClass.getMethod("close");
+            Method next = streamClass.getMethod("next");
+            Method currentRow = streamClass.getMethod("currentRow");
+            Class<?> rowClass = Class.forName("com.jackdb.pgjava.core.Row", true, loader);
+            Method columnCount = rowClass.getMethod("columnCount");
+            Method getObject = rowClass.getMethod("getObject", int.class);
             Method affectedRows = Class.forName("com.jackdb.pgjava.core.ResultSummary", true, loader)
                     .getMethod("affectedRowsOrElse", long.class);
             for (Method m : new Method[] {
@@ -148,6 +153,10 @@ public final class PgApi {
                 batchCounts,
                 summary,
                 closeStream,
+                next,
+                currentRow,
+                columnCount,
+                getObject,
                 affectedRows
             }) {
                 m.setAccessible(true);
@@ -163,6 +172,10 @@ public final class PgApi {
                     batchCounts,
                     summary,
                     closeStream,
+                    next,
+                    currentRow,
+                    columnCount,
+                    getObject,
                     affectedRows);
         } catch (SQLException e) {
             throw e;
@@ -183,6 +196,10 @@ public final class PgApi {
         private final Method batchCounts;
         private final Method summary;
         private final Method closeStream;
+        private final Method next;
+        private final Method currentRow;
+        private final Method columnCount;
+        private final Method getObject;
         private final Method affectedRows;
 
         private PipelineHandle(
@@ -196,6 +213,10 @@ public final class PgApi {
                 Method batchCounts,
                 Method summary,
                 Method closeStream,
+                Method next,
+                Method currentRow,
+                Method columnCount,
+                Method getObject,
                 Method affectedRows) {
             this.core = core;
             this.pipeline = pipeline;
@@ -207,6 +228,10 @@ public final class PgApi {
             this.batchCounts = batchCounts;
             this.summary = summary;
             this.closeStream = closeStream;
+            this.next = next;
+            this.currentRow = currentRow;
+            this.columnCount = columnCount;
+            this.getObject = getObject;
             this.affectedRows = affectedRows;
         }
 
@@ -242,6 +267,29 @@ public final class PgApi {
             try {
                 Object resultSummary = invoke(summary, stream);
                 return resultSummary == null ? 0L : (long) invoke(affectedRows, resultSummary, 0L);
+            } finally {
+                invoke(closeStream, stream);
+            }
+        }
+
+        /**
+         * Streams one statement handle's rows, decoding every column of each (via {@code getObject},
+         * exercising the row/codec path like the non-pipelined selects), and returns the row count.
+         * A command-only result yields zero rows.
+         */
+        public int readRows(Object statementHandle) throws SQLException {
+            Object stream = invoke(results, statementHandle);
+            try {
+                int rowCount = 0;
+                while ((boolean) invoke(next, stream)) {
+                    Object row = invoke(currentRow, stream);
+                    int cols = (int) invoke(columnCount, row);
+                    for (int i = 1; i <= cols; i++) {
+                        invoke(getObject, row, i);
+                    }
+                    rowCount++;
+                }
+                return rowCount;
             } finally {
                 invoke(closeStream, stream);
             }
