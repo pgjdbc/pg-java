@@ -23,6 +23,12 @@ import java.util.List;
  * performs {@code --batch-size} operations and reports that as its logical op total. Writes the
  * write table and mutates the read table, so requires the schema and the read rows
  * (run with --setup --rows N).
+ *
+ * <p>A section batches many UPDATEs into one implicit transaction, so if concurrent workers updated
+ * random rows across the whole table they would grab overlapping row locks in different orders and
+ * deadlock -- a benchmark artifact, not a driver behavior. Each worker therefore updates only its
+ * own disjoint id partition ({@link ThreadState#workerId}), so workers never contend; the SELECTs
+ * and write-table INSERTs take no conflicting locks, so they stay full-range.
  */
 public final class PipelineMixedWorkload implements Workload {
 
@@ -36,6 +42,8 @@ public final class PipelineMixedWorkload implements Workload {
     private int executeEvery;
     private int textLength;
     private int rows;
+    private int threads;
+    private int updateSpan;
 
     @Override
     public String name() {
@@ -63,6 +71,10 @@ public final class PipelineMixedWorkload implements Workload {
         this.executeEvery = Math.max(ctx.batchExecuteEvery, 1);
         this.textLength = ctx.textLength;
         this.rows = Math.max(ctx.rows, 1);
+        this.threads = Math.max(ctx.threads, 1);
+        // Each worker owns a contiguous id partition for its UPDATEs, so concurrent workers never
+        // lock the same row (which would deadlock inside a multi-UPDATE section).
+        this.updateSpan = Math.max(rows / threads, 1);
         this.pipeline = PgApi.pipelineHandle(c);
         this.insertSql = "INSERT INTO " + SchemaManager.WRITE_TABLE + " (val1, val2, ts) VALUES ($1, $2, $3)";
         this.selectSql = "SELECT id, val1, val2, val3 FROM " + SchemaManager.READ_TABLE + " WHERE id = $1";
@@ -88,7 +100,10 @@ public final class PipelineMixedWorkload implements Workload {
                 } else if (kind == 1) {
                     handle = pipeline.queue(p, selectSql, List.of(s.random.nextInt(rows)));
                 } else {
-                    handle = pipeline.queue(p, updateSql, List.of(s.random.nextLong(), s.random.nextInt(rows)));
+                    // Update within this worker's own id partition so concurrent sections never
+                    // lock the same row (avoids a benchmark-only deadlock, not a driver limitation).
+                    int id = (s.workerId % threads) * updateSpan + s.random.nextInt(updateSpan);
+                    handle = pipeline.queue(p, updateSql, List.of(s.random.nextLong(), id));
                 }
                 chunk[pending] = handle;
                 kinds[pending] = kind;
