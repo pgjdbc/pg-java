@@ -258,6 +258,42 @@ class PipelineIT extends AbstractPostgresIT {
     }
 
     @Test
+    void commitTimeErrorAtSyncBoundaryKeepsConnectionUsable() {
+        // A DEFERRABLE INITIALLY DEFERRED constraint fires at the implicit COMMIT, so the
+        // ErrorResponse arrives at the Sync boundary with no statement in flight. The pipeline must
+        // record it and recover on the following ReadyForQuery, not mark the connection broken.
+        try (CoreConnection connection = connect()) {
+            connection
+                    .execute(
+                            "create temporary table pl8 "
+                                    + "(id int, constraint pl8_uq unique (id) deferrable initially deferred)",
+                            List.of())
+                    .close();
+            try (PgPipeline pipeline = connection.pipeline()) {
+                PgPipelineStatement first = pipeline.queue("insert into pl8 (id) values ($1)", List.of(1));
+                PgPipelineStatement dup = pipeline.queue("insert into pl8 (id) values ($1)", List.of(1));
+                pipeline.sync();
+                // Both inserts execute without error -- the unique check is deferred to COMMIT.
+                try (PgResultStream rs = first.results()) {
+                    assertEquals(1, rs.summary().affectedRowsOrElse(-1));
+                }
+                try (PgResultStream rs = dup.results()) {
+                    assertEquals(1, rs.summary().affectedRowsOrElse(-1));
+                }
+                // close() drains the commit-time ErrorResponse at the Sync boundary; before the fix
+                // this desynced and threw, breaking the connection.
+            }
+            // The failed COMMIT rolled the whole implicit transaction back.
+            assertEquals(0, countRows(connection, "pl8"));
+            // The connection is still usable for a fresh query.
+            try (PgResultStream rs = connection.execute("select 1", List.of())) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.currentRow().getInt(1));
+            }
+        }
+    }
+
+    @Test
     void zeroColumnResultDeliversRowsWithoutNpe() {
         // A zero-column result is legal PostgreSQL: RowDescription declares no columns yet real
         // DataRows follow. The stream must expose them (a 0-column currentRow) instead of NPEing.

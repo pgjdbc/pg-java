@@ -465,12 +465,24 @@ public final class PgPipeline implements AutoCloseable {
                 failedSectionError = null;
             }
             case ErrorResponse error -> {
-                PipelineHandle handle = requireFront(front);
-                inFlight.poll();
-                atSyncBoundary = false;
                 PgServerMessage serverError = ServerErrors.toServerMessage(error.fields());
-                handle.onError(serverError);
-                failSection(handle.section, serverError);
+                if (front instanceof SyncPoint sync) {
+                    // A commit-time error at the section's Sync boundary: e.g. a DEFERRABLE
+                    // INITIALLY DEFERRED constraint firing at the implicit COMMIT, or a
+                    // serialization failure raised by COMMIT itself. No statement piece is in
+                    // flight -- the section's statements already resolved (that is why the
+                    // SyncPoint is the front) -- so there is nothing to attribute the error to and
+                    // desyncing here would wrongly mark the connection broken. Record it against
+                    // the section (like readSection's first-error-wins capture) and leave the
+                    // SyncPoint in flight; the following ReadyForQuery polls it and recovers.
+                    failSection(sync.section(), serverError);
+                } else {
+                    PipelineHandle handle = requireFront(front);
+                    inFlight.poll();
+                    atSyncBoundary = false;
+                    handle.onError(serverError);
+                    failSection(handle.section, serverError);
+                }
             }
             case ParseComplete ignored -> requireFront(front);
             case BindComplete ignored -> requireFront(front);
