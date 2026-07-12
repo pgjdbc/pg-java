@@ -92,11 +92,10 @@ final class SimpleRow implements Row {
         }
         // Text format: decode straight from the shared row payload with the live session
         // client_encoding (ADR-0011), no ByteSlice allocation; the codec path uses the same context.
-        return new String(
-                dataRow.payload(),
-                dataRow.columnOffset(idx),
-                dataRow.columnLength(idx),
-                connection.codecContext().encoding());
+        // The context decode fails loudly on bytes the encoding cannot represent (N1.19).
+        return connection
+                .codecContext()
+                .decode(dataRow.payload(), dataRow.columnOffset(idx), dataRow.columnLength(idx));
     }
 
     @Override

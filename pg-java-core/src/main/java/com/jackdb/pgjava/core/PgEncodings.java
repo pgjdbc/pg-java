@@ -6,33 +6,45 @@ import java.util.Locale;
 
 /**
  * Maps PostgreSQL client encoding names to Java {@link Charset}s. The driver forces UTF8 by
- * default (ADR-0011); this covers the common alternatives a caller may opt into and falls back
- * to UTF-8 for an unknown name rather than failing.
+ * default (ADR-0011); this covers the common alternatives a caller may opt into. A name that
+ * maps to no Java charset fails loudly (N1.19): decoding with a guessed charset silently
+ * corrupts data, which is strictly worse than refusing.
  */
 final class PgEncodings {
 
     private PgEncodings() {}
 
-    /** The Java charset for a PostgreSQL {@code client_encoding} name (UTF-8 when unknown/null). */
+    /**
+     * The Java charset for a PostgreSQL {@code client_encoding} name (UTF-8 when null, i.e. the
+     * server never reported one).
+     *
+     * @throws PgConfigurationException when the name maps to no charset in this JVM
+     */
     static Charset toCharset(String encoding) {
         if (encoding == null) {
             return StandardCharsets.UTF_8;
         }
         return switch (encoding.toUpperCase(Locale.ROOT)) {
             case "UTF8", "UTF-8", "UNICODE" -> StandardCharsets.UTF_8;
+            // SQL_ASCII means "no encoding": only 7-bit ASCII is defined. Mapping to US_ASCII
+            // makes any high byte a loud decode failure instead of silent mojibake (N1.19).
             case "SQL_ASCII" -> StandardCharsets.US_ASCII;
             case "LATIN1", "ISO88591" -> StandardCharsets.ISO_8859_1;
-            case "LATIN9", "ISO885915" -> tryCharset("ISO-8859-15");
-            case "WIN1252" -> tryCharset("windows-1252");
-            default -> tryCharset(encoding);
+            case "LATIN9", "ISO885915" -> requireCharset(encoding, "ISO-8859-15");
+            case "WIN1252" -> requireCharset(encoding, "windows-1252");
+            default -> requireCharset(encoding, encoding);
         };
     }
 
-    private static Charset tryCharset(String name) {
+    private static Charset requireCharset(String encoding, String name) {
         try {
             return Charset.forName(name);
         } catch (RuntimeException e) {
-            return StandardCharsets.UTF_8;
+            throw new PgConfigurationException(
+                    "client_encoding '" + encoding + "' maps to no charset in this JVM; the driver"
+                            + " cannot decode text it cannot represent. Use client_encoding=UTF8"
+                            + " (the driver default) or an encoding this JVM supports.",
+                    e);
         }
     }
 }

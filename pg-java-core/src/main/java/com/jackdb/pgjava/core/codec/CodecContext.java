@@ -1,5 +1,8 @@
 package com.jackdb.pgjava.core.codec;
 
+import com.jackdb.pgjava.core.PgException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
@@ -25,5 +28,44 @@ public record CodecContext(Charset encoding, boolean integerDatetimes, ZoneId se
     /** A default context: UTF-8 text, integer datetimes, UTC session zone. */
     public static CodecContext defaults() {
         return new CodecContext(StandardCharsets.UTF_8, true, ZoneOffset.UTC);
+    }
+
+    /**
+     * Decodes server bytes as session-encoding text, failing loudly on bytes the encoding cannot
+     * represent instead of substituting U+FFFD (ADR-0011, N1.19). Malformed input typically means
+     * the session's claimed encoding does not match the stored bytes -- most often a SQL_ASCII
+     * database holding non-ASCII data -- and silently replacing it corrupts on read.
+     */
+    public String decode(byte[] bytes, int offset, int length) {
+        if (encoding == StandardCharsets.ISO_8859_1) {
+            // Latin-1 is total: every byte maps to a character, so String's own decode is exact.
+            return new String(bytes, offset, length, encoding);
+        }
+        if (encoding == StandardCharsets.UTF_8 || encoding == StandardCharsets.US_ASCII) {
+            // High-bit-free bytes are valid and identical in both, and Latin-1 construction is the
+            // cheapest total decode the JDK offers (straight byte copy under compact strings).
+            boolean ascii = true;
+            for (int i = offset, end = offset + length; i < end; i++) {
+                if (bytes[i] < 0) {
+                    ascii = false;
+                    break;
+                }
+            }
+            if (ascii) {
+                return new String(bytes, offset, length, StandardCharsets.ISO_8859_1);
+            }
+        }
+        try {
+            // newDecoder() reports malformed/unmappable input rather than replacing it.
+            return encoding.newDecoder()
+                    .decode(ByteBuffer.wrap(bytes, offset, length))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            throw new PgException(
+                    "server sent bytes that are not valid " + encoding.name()
+                            + " text; the session encoding does not match the stored data"
+                            + " (a SQL_ASCII database holding non-ASCII bytes?)",
+                    e);
+        }
     }
 }

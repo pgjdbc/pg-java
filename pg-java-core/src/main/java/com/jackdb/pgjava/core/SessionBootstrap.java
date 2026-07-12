@@ -3,6 +3,8 @@ package com.jackdb.pgjava.core;
 import java.nio.charset.Charset;
 import java.util.Locale;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Resolves and enforces session defaults immediately after authentication (ADR-0011).
@@ -17,10 +19,22 @@ import java.util.Map;
  */
 final class SessionBootstrap {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SessionBootstrap.class);
+
     private SessionBootstrap() {}
 
     static SessionState bootstrap(CoreConnection connection, PgConnectionConfig config) {
         Map<String, String> parameters = connection.parameters();
+        // A SQL_ASCII server neither validates nor converts text: it hands the client whatever
+        // bytes were stored, regardless of the session client_encoding. Any stored non-ASCII data
+        // will fail the strict decode (N1.19) at read time; warn up front so the failure is
+        // attributable to the database encoding rather than to the driver.
+        String serverEncoding = parameters.get("server_encoding");
+        if ("SQL_ASCII".equalsIgnoreCase(serverEncoding)) {
+            LOG.warn("server_encoding is SQL_ASCII: the server stores and returns text bytes without"
+                    + " validation or conversion, so non-ASCII data will fail to decode. Consider"
+                    + " migrating the database to a real encoding (for example UTF8).");
+        }
         if (config.forceSessionDefaults()) {
             ensure(connection, parameters, "client_encoding", "UTF8", value -> value.equalsIgnoreCase("UTF8"));
             ensure(connection, parameters, "DateStyle", "ISO", value -> value.toUpperCase(Locale.ROOT)

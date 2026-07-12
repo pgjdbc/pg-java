@@ -53,7 +53,7 @@ public interface Codec<T> {
     default String textValue(ByteSlice value, int formatCode, CodecContext context) {
         Object decoded = decode(value, formatCode, context);
         if (decoded instanceof byte[] bytes) {
-            return new String(bytes, context.encoding());
+            return context.decode(bytes, 0, bytes.length);
         }
         return String.valueOf(decoded);
     }

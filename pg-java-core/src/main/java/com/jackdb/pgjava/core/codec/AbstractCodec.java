@@ -65,9 +65,9 @@ public abstract class AbstractCodec<T> implements Codec<T> {
                 "binary decoding for " + javaType.getSimpleName() + " is not yet implemented");
     }
 
-    /** Converts a wire slice to a String in the session encoding. */
+    /** Converts a wire slice to a String in the session encoding (fails loudly on invalid bytes). */
     protected static String asText(ByteSlice value, CodecContext context) {
-        return new String(value.array(), value.offset(), value.length(), context.encoding());
+        return context.decode(value.array(), value.offset(), value.length());
     }
 
     /** Reads a big-endian 16-bit binary value, requiring exactly two bytes. */
