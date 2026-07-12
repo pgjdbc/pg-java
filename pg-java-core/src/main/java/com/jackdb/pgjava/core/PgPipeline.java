@@ -195,7 +195,7 @@ public final class PgPipeline implements AutoCloseable {
                     }
                     carried = connection.encodeDeferred(parameterSets.get(index));
                     runEnded = !Arrays.equals(carried.typeOids(), profile);
-                    if (runEnded || channel.pendingBytes() >= PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET) {
+                    if (runEnded || exchange.windowFull()) {
                         // Seal this chunk at a run boundary (the next run re-Parses) or a full
                         // window (flush + drain keeps the outbound buffer and the server's
                         // pending acks bounded; the unnamed statement stays parsed across a
@@ -261,15 +261,10 @@ public final class PgPipeline implements AutoCloseable {
      */
     public void flush() {
         requireUsable();
-        Runnable disarm = connection.armQueryTimeout();
-        try {
+        underQueryTimeout(() -> {
             flushOutbound();
             drainAll();
-        } finally {
-            if (disarm != null) {
-                disarm.run();
-            }
-        }
+        });
     }
 
     /**
@@ -302,8 +297,7 @@ public final class PgPipeline implements AutoCloseable {
                     handle.discardRows = true;
                     handle.bufferedRows.clear();
                 }
-                Runnable disarm = connection.armQueryTimeout();
-                try {
+                underQueryTimeout(() -> {
                     drainAll();
                     if (!atSyncBoundary) {
                         // Statements ran after the last Sync: their implicit transaction is still
@@ -314,11 +308,7 @@ public final class PgPipeline implements AutoCloseable {
                         flushOutbound();
                         drainAll();
                     }
-                } finally {
-                    if (disarm != null) {
-                        disarm.run();
-                    }
-                }
+                });
             }
         } catch (RuntimeException e) {
             connection.markBroken();
@@ -333,57 +323,38 @@ public final class PgPipeline implements AutoCloseable {
 
     /** Resolves a bulk-bind unit's counts: the {@link PgPipelineBatch#counts()} implementation. */
     long[] countsFor(PgPipelineBatch target) {
-        requireNoOpenStream();
-        if (target.consumed) {
-            target.throwReadFailure();
-            throw new PgException("this pipeline batch's counts were already consumed (handles are one-shot)");
-        }
-        if (closed) {
-            target.throwReadFailure();
-            throw new PgException("pipeline is closed");
-        }
-        while (unread.peek() != null && unread.peek() != target) {
-            PipelineHandle earlier = unread.poll();
-            earlier.discardRows = true;
-            earlier.bufferedRows.clear();
-            earlier.consumed = true;
-        }
-        if (unread.peek() == target) {
-            unread.poll();
-        }
-        target.consumed = true;
+        beginRead(target, "batch's counts were");
         if (!target.resolved()) {
             flushOutbound();
-            Runnable disarm = connection.armQueryTimeout();
-            try {
+            underQueryTimeout(() -> {
                 while (!target.resolved()) {
                     if (inFlight.isEmpty()) {
                         throw protocolDesync("pipeline lost track of bulk responses");
                     }
                     step(null);
                 }
-            } finally {
-                if (disarm != null) {
-                    disarm.run();
-                }
-            }
+            });
         }
         return target.finishCounts();
     }
 
-    /** Serves {@code target}'s result: the {@link PgPipelineStatement#results()} implementation. */
-    PgResultStream resultsFor(PipelineHandle target) {
+    /**
+     * Shared read preamble for {@link #countsFor}/{@link #resultsFor}: rejects a re-read (a
+     * failed/skipped handle re-throws its failure) or a closed pipeline, then auto-completes every
+     * earlier unread handle -- draining and discarding its rows, the {@link PgResultStream#close()}
+     * philosophy -- so the target is next in FIFO order, and marks the target consumed. {@code what}
+     * names the handle's result for the one-shot error message.
+     */
+    private void beginRead(PipelineHandle target, String what) {
         requireNoOpenStream();
         if (target.consumed) {
-            target.throwReadFailure(); // a failed/skipped handle re-throws its failure on re-read
-            throw new PgException("this pipeline statement's results were already consumed (handles are one-shot)");
+            target.throwReadFailure();
+            throw new PgException("this pipeline " + what + " already consumed (handles are one-shot)");
         }
         if (closed) {
             target.throwReadFailure();
             throw new PgException("pipeline is closed");
         }
-        // FIFO: everything queued before the target completes first, its rows discarded (the
-        // close() philosophy); the target's own read-ahead rows are kept.
         while (unread.peek() != null && unread.peek() != target) {
             PipelineHandle earlier = unread.poll();
             earlier.discardRows = true;
@@ -394,7 +365,13 @@ public final class PgPipeline implements AutoCloseable {
             unread.poll();
         }
         target.consumed = true;
-        if (unflushed.contains(target)) {
+    }
+
+    /** Serves {@code target}'s result: the {@link PgPipelineStatement#results()} implementation. */
+    PgResultStream resultsFor(PipelineHandle target) {
+        beginRead(target, "statement's results were");
+        if (target.state == PipelineHandle.State.QUEUED) {
+            // Still in the unflushed tail (QUEUED encodes exactly that): write it to the server.
             flushOutbound();
         }
         Runnable disarm = connection.armQueryTimeout();
@@ -570,15 +547,22 @@ public final class PgPipeline implements AutoCloseable {
 
     /** Flushes the window once the byte budget fills, buffering every outstanding response. */
     private void maybeAutoFlush() {
-        if (channel.pendingBytes() >= PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET) {
-            Runnable disarm = connection.armQueryTimeout();
-            try {
+        if (exchange.windowFull()) {
+            underQueryTimeout(() -> {
                 flushOutbound();
                 drainAll();
-            } finally {
-                if (disarm != null) {
-                    disarm.run();
-                }
+            });
+        }
+    }
+
+    /** Runs {@code body} with the query timeout armed, disarming it afterward (may be a no-op). */
+    private void underQueryTimeout(Runnable body) {
+        Runnable disarm = connection.armQueryTimeout();
+        try {
+            body.run();
+        } finally {
+            if (disarm != null) {
+                disarm.run();
             }
         }
     }

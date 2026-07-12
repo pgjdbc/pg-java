@@ -80,6 +80,15 @@ final class PipelinedExchange {
         return items >= windowLimit || channel.pendingBytes() >= byteBudget;
     }
 
+    /**
+     * Whether the buffered window reached the byte budget alone (no item-count limit). The general
+     * pipeline flushes purely by bytes -- it has no per-window item cap -- so it checks this instead
+     * of comparing {@link #PIPELINE_WINDOW_BYTE_BUDGET} against the channel by hand.
+     */
+    boolean windowFull() {
+        return channel.pendingBytes() >= byteBudget;
+    }
+
     /** Terminates the window with a Sync and writes it to the socket. */
     void syncAndFlush() {
         channel.append(Sync.instance());
