@@ -81,6 +81,31 @@ final class TemporalCodecs {
         return bc ? local.with(ChronoField.ERA, IsoEra.BCE.getValue()) : local;
     }
 
+    /**
+     * The date body of a BC (ISO year {@code <= 0}) value as PostgreSQL's unsigned era form
+     * ({@code 0044-03-15} for ISO year -43). PostgreSQL rejects ISO-8601's signed/zero years
+     * ({@code 0000-01-01}, {@code -0043-03-15}), so era-aware text encode is required for BC
+     * values to round-trip (N1.21); ISO proleptic year 0 is 1 BC, -1 is 2 BC, and so on.
+     */
+    private static StringBuilder bcDateBody(LocalDate value) {
+        StringBuilder sb = new StringBuilder(13);
+        int bcYear = 1 - value.getYear();
+        String year = Integer.toString(bcYear);
+        for (int pad = 4 - year.length(); pad > 0; pad--) {
+            sb.append('0');
+        }
+        sb.append(year).append('-');
+        appendTwoDigits(sb, value.getMonthValue()).append('-');
+        return appendTwoDigits(sb, value.getDayOfMonth());
+    }
+
+    private static StringBuilder appendTwoDigits(StringBuilder sb, int value) {
+        if (value < 10) {
+            sb.append('0');
+        }
+        return sb.append(value);
+    }
+
     static void register(CodecRegistry registry) {
         registry.register(new DateCodec());
         registry.register(new TimeCodec());
@@ -129,6 +154,9 @@ final class TemporalCodecs {
             }
             if (value.equals(LocalDate.MIN)) {
                 return "-infinity";
+            }
+            if (value.getYear() <= 0) {
+                return bcDateBody(value).append(" BC").toString();
             }
             return value.toString();
         }
@@ -229,6 +257,14 @@ final class TemporalCodecs {
             if (value.equals(LocalDateTime.MIN)) {
                 return "-infinity";
             }
+            if (value.getYear() <= 0) {
+                // Space separator (not ISO 'T') to match the era form PostgreSQL emits and accepts.
+                return bcDateBody(value.toLocalDate())
+                        .append(' ')
+                        .append(value.toLocalTime())
+                        .append(" BC")
+                        .toString();
+            }
             return value.toString();
         }
     }
@@ -297,6 +333,17 @@ final class TemporalCodecs {
             }
             if (value.equals(OffsetDateTime.MIN)) {
                 return "-infinity";
+            }
+            if (value.getYear() <= 0) {
+                // "Z" spelled as an explicit offset: PostgreSQL's parser is surest with
+                // "<date> <time><offset> BC", the shape it emits itself.
+                String offset = value.getOffset().getId();
+                return bcDateBody(value.toLocalDate())
+                        .append(' ')
+                        .append(value.toLocalTime())
+                        .append("Z".equals(offset) ? "+00:00" : offset)
+                        .append(" BC")
+                        .toString();
             }
             return value.toString();
         }
