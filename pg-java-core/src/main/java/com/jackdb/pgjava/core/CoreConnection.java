@@ -909,6 +909,21 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
+     * Queues a closing pipeline's named statements for deallocation. They cannot be Closed now (the
+     * pipeline still holds the connection busy), so like {@link #deallocate} they are drained at the
+     * next idle boundary ({@link #requireIdle}), which also runs before the next pipeline -- so the
+     * next pipeline's identically-named statements never collide with these. A closed connection
+     * needs nothing (the session drops them).
+     */
+    void deallocatePipelineStatements(java.util.List<String> names) {
+        if (!isOpen() || names.isEmpty()) {
+            return;
+        }
+        pendingDeallocations.addAll(names);
+        flushPendingDeallocations(); // a no-op while the pipeline is busy; the next idle drains them
+    }
+
+    /**
      * Sends a Close for every queued deallocation in one Sync-terminated exchange and drains it. A
      * no-op while busy/listening (the queue is drained at the next idle boundary) or when empty; any
      * I/O failure marks the connection broken.

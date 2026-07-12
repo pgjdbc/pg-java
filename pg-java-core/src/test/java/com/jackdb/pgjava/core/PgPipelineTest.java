@@ -378,7 +378,9 @@ class PgPipelineTest {
     }
 
     @Test
-    void statementsAcrossASyncBoundaryEachReparse() {
+    void namedCacheReusesOneParseAcrossSyncBoundaries() {
+        // The default (named-statement) cache prepares each SQL once and reuses it for the whole
+        // pipeline, including across Sync boundaries.
         PipelineScript script = new PipelineScript()
                 .expect(PipelineScript.Outcome.command("INSERT 0 1"), PipelineScript.Outcome.command("INSERT 0 1"));
         CoreConnection connection = connect(new MockServer().onMessage(script));
@@ -390,9 +392,33 @@ class PgPipelineTest {
             pipeline.sync();
             pipeline.flush();
         }
-        // Reuse never crosses a Sync: a Parse only survives until the next Parse, and a failed Parse
-        // in an earlier section never loaded the statement, so each section re-parses.
-        assertEquals(2, script.parses, "each section re-parses even for identical SQL");
+        assertEquals(1, script.parses, "a named statement is parsed once and reused across the Sync");
+    }
+
+    @Test
+    void unnamedPathReparsesAcrossASyncBoundary() {
+        // Under UNNAMED_ONLY the pipeline uses the unnamed statement, whose reuse cannot cross a Sync
+        // (a Parse survives only until the next Parse, and a failed Parse never loaded it), so each
+        // section re-parses even identical SQL.
+        PipelineScript script = new PipelineScript()
+                .expect(PipelineScript.Outcome.command("INSERT 0 1"), PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(
+                new MockServer().onMessage(script),
+                PgConnectionConfig.builder()
+                        .host("h")
+                        .user("app")
+                        .database("appdb")
+                        .queryMode(QueryMode.UNNAMED_ONLY)
+                        .build());
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(1));
+            pipeline.sync();
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(2));
+            pipeline.sync();
+            pipeline.flush();
+        }
+        assertEquals(2, script.parses, "the unnamed statement re-parses in each section");
     }
 
     @Test

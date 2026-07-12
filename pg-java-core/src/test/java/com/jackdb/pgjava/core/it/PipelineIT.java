@@ -118,6 +118,58 @@ class PipelineIT extends AbstractPostgresIT {
     }
 
     @Test
+    void namedCacheReusesAcrossSectionsAndSkipsDescribeOnceKnown() {
+        // A row-returning statement read in section 0 caches its row shape; the same statement in a
+        // later section skips the Describe and decodes against the cached metadata. The rows must
+        // still come back correct and correctly typed.
+        try (CoreConnection connection = connect()) {
+            try (PgPipeline pipeline = connection.pipeline()) {
+                PgPipelineStatement s0 = pipeline.queue("select $1::int as n, $2::text as t", List.of(1, "a"));
+                pipeline.sync();
+                try (PgResultStream rs = s0.results()) {
+                    assertTrue(rs.next());
+                    assertEquals(2, rs.metadata().columnCount());
+                    assertEquals(1, rs.currentRow().getInt(1));
+                    assertEquals("a", rs.currentRow().getString(2));
+                }
+                // New section, same statement: its shape is cached now, so no Describe is sent and
+                // the handle reads against the cached metadata.
+                PgPipelineStatement s1 = pipeline.queue("select $1::int as n, $2::text as t", List.of(2, "b"));
+                pipeline.sync();
+                try (PgResultStream rs = s1.results()) {
+                    assertTrue(rs.next());
+                    assertEquals(2, rs.metadata().columnCount());
+                    assertEquals(2, rs.currentRow().getInt(1));
+                    assertEquals("b", rs.currentRow().getString(2));
+                    assertFalse(rs.next());
+                }
+            }
+        }
+    }
+
+    @Test
+    void namedStatementsAreDeallocatedSoTheNextPipelineReusesTheirNames() {
+        // A pipeline names its statements pgpl_1, pgpl_2, ...; a later pipeline on the same
+        // connection generates the same names. They must not collide (42P05), which they only avoid
+        // if the first pipeline's statements were deallocated before the second parses them.
+        try (CoreConnection connection = connect()) {
+            connection
+                    .execute("create temporary table pl11 (id int)", List.of())
+                    .close();
+            for (int round = 1; round <= 3; round++) {
+                try (PgPipeline pipeline = connection.pipeline()) {
+                    PgPipelineStatement insert = pipeline.queue("insert into pl11 (id) values ($1)", List.of(round));
+                    pipeline.sync();
+                    try (PgResultStream rs = insert.results()) {
+                        assertEquals(1, rs.summary().affectedRowsOrElse(-1));
+                    }
+                }
+            }
+            assertEquals(3, countRows(connection, "pl11"));
+        }
+    }
+
+    @Test
     void autocommitSectionsCommitIndependentlyAndAFailedSectionRollsBackWhole() {
         try (CoreConnection connection = connect()) {
             connection

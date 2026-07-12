@@ -43,6 +43,14 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
     ResultSummary summary;
     final ArrayDeque<DataRow> bufferedRows = new ArrayDeque<>();
 
+    /**
+     * The named-statement cache entry this unit was bound against, or null when the pipeline uses the
+     * unnamed statement (statements only). The reader caches the statement's row shape into it, and
+     * invalidation (0A000/26000, or a Parse that never confirmed) evicts it (ADR-0019 statement
+     * cache).
+     */
+    PgPipeline.Prepared prepared;
+
     PipelineHandle(int section) {
         this.section = section;
     }

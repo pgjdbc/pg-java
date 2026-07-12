@@ -18,8 +18,11 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
 import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A protocol pipeline over one connection (ADR-0019, C11.4/N6.4): queue extended-protocol
@@ -44,9 +47,12 @@ import java.util.List;
  * statement in the same section reads as skipped (the server discards them until the Sync); later
  * sections are unaffected. Inside an explicit transaction Syncs do not commit; the first error
  * aborts the transaction and every later section fails with 25P02 until the caller rolls back.
- * Every unit runs on the unnamed statement and portal -- the server executes messages strictly in
- * order, so nothing collides in flight (libpq does the same) and the pipeline works under the
- * {@code UNNAMED_ONLY} query mode.
+ * Every unit runs on the unnamed portal -- the server executes messages strictly in order, so
+ * nothing collides in flight (libpq does the same). By default each distinct SQL is prepared once as
+ * a named statement and reused for the pipeline's lifetime (Closed at {@link #close()}), so
+ * interleaved statements re-plan once, not per statement; under the {@code UNNAMED_ONLY} query mode
+ * or with server-prepare disabled ({@code prepareThreshold = 0}) the pipeline instead runs on the
+ * unnamed statement (reused within a section), keeping it transaction-pooler friendly.
  *
  * <p>The connection is busy for the pipeline's whole lifetime; {@link #close()} drains every
  * outstanding response and releases it. Writes are windowed under a byte budget sized to kernel
@@ -58,8 +64,9 @@ import java.util.List;
  * (ADR-0019).
  *
  * <p>Out of scope in this version (ADR-0019): fetch-size/portal suspension (every Execute is
- * unlimited, as libpq mandates in pipeline mode), COPY, multi-statement SQL strings, prepared
- * statement handles and the statement cache, and LISTEN-dedicated connections.
+ * unlimited, as libpq mandates in pipeline mode), COPY, multi-statement SQL strings, public
+ * prepared-statement handles, sharing the named statements with the connection's server-prepared
+ * cache across pipelines (they are Closed at pipeline end), and LISTEN-dedicated connections.
  */
 public final class PgPipeline implements AutoCloseable {
 
@@ -106,16 +113,72 @@ public final class PgPipeline implements AutoCloseable {
 
     private int[] unnamedOids;
 
+    /**
+     * When true, {@link #queue} prepares each distinct SQL as a <em>named</em> server statement and
+     * reuses it for the pipeline's whole lifetime (across Syncs), instead of the unnamed-statement
+     * within-section reuse. Enabled only when the query mode speaks named statements (not
+     * {@code UNNAMED_ONLY}, which the pipeline still supports on the unnamed path for pooler
+     * friendliness) and server-prepare is on ({@code prepareThreshold > 0}); this mirrors how single
+     * executes decide to server-prepare, so a pooler that disabled either already opts out.
+     */
+    private final boolean namedCacheEnabled;
+
+    /** SQL profile -> named statement, reused for the pipeline's lifetime when {@link #namedCacheEnabled}. */
+    private final Map<StatementKey, Prepared> statementCache = new HashMap<>();
+    /** Named statements whose Parse has been flushed to the server, for the piggybacked Close at close(). */
+    private final List<String> sentNames = new ArrayList<>();
+    /** Named statements whose first-sight Parse is buffered but not yet flushed (nothing to Close if dropped). */
+    private final List<String> pendingNames = new ArrayList<>();
+
+    private int statementCounter;
+
     private boolean closed;
     private PipelineResultStream openStream;
 
     /** One Sync's expected ReadyForQuery; {@code section} is the section the Sync closes. */
     private record SyncPoint(int section) {}
 
+    /** A named server statement cached for the pipeline's lifetime, with its row shape once known. */
+    static final class Prepared {
+        final String name;
+        /** True once the statement's Describe response has been seen, so {@link #metadata} is set. */
+        boolean shapeKnown;
+
+        RowMetadata metadata = SimpleRowMetadata.EMPTY;
+        boolean returnsRows;
+
+        Prepared(String name) {
+            this.name = name;
+        }
+    }
+
+    /** Cache key: the SQL text plus its declared parameter type-OID profile (A9-F2). */
+    private static final class StatementKey {
+        private final String sql;
+        private final int[] oids;
+
+        StatementKey(String sql, int[] oids) {
+            this.sql = sql;
+            this.oids = oids;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof StatementKey k && sql.equals(k.sql) && Arrays.equals(oids, k.oids);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * sql.hashCode() + Arrays.hashCode(oids);
+        }
+    }
+
     PgPipeline(CoreConnection connection) {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
         this.exchange = new PipelinedExchange(connection, PipelinedExchange.PIPELINE_WINDOW_BYTE_BUDGET);
+        this.namedCacheEnabled = connection.config().queryMode().allowsNamedStatements()
+                && connection.config().prepareThreshold() > 0;
         exchange.beginWindow();
     }
 
@@ -142,7 +205,25 @@ public final class PgPipeline implements AutoCloseable {
         }
         connection.invalidateCachesForSessionCommand(sql);
         ParameterEncoder.Deferred encoded = connection.encodeDeferred(parameters);
+        PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
         int mark = channel.pendingBytes();
+        if (namedCacheEnabled) {
+            appendNamedStatement(sql, encoded, handle, mark);
+        } else {
+            appendUnnamedStatement(sql, encoded, mark);
+        }
+        unflushed.add(handle);
+        unread.add(handle);
+        maybeAutoFlush();
+        return handle;
+    }
+
+    /**
+     * Appends a statement on the <em>unnamed</em> server statement, skipping the Parse when the
+     * unnamed statement already holds this SQL/profile within the current section (reset at each
+     * Sync). The pooler-friendly path, used under {@code UNNAMED_ONLY} or when server-prepare is off.
+     */
+    private void appendUnnamedStatement(String sql, ParameterEncoder.Deferred encoded, int mark) {
         String priorSql = unnamedSql;
         int[] priorOids = unnamedOids;
         try {
@@ -168,11 +249,58 @@ public final class PgPipeline implements AutoCloseable {
             unnamedOids = priorOids;
             throw encodeError;
         }
-        PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
-        unflushed.add(handle);
-        unread.add(handle);
-        maybeAutoFlush();
-        return handle;
+    }
+
+    /**
+     * Appends a statement on a <em>named</em> server statement cached for the pipeline's lifetime:
+     * the first sight of a SQL/profile parses it under a fresh name; every later sight (in any
+     * section) skips the Parse and re-Binds it, and -- once the statement's row shape has been seen
+     * (the Describe-once path) -- skips the Describe too, reading rows against the cached metadata.
+     * The named statements are Closed at {@link #close()}.
+     */
+    private void appendNamedStatement(
+            String sql, ParameterEncoder.Deferred encoded, PgPipelineStatement handle, int mark) {
+        StatementKey key = new StatementKey(sql, encoded.typeOids());
+        Prepared prepared = statementCache.get(key);
+        boolean firstSight = prepared == null;
+        if (firstSight) {
+            prepared = new Prepared("pgpl_" + (++statementCounter));
+            statementCache.put(new StatementKey(sql, encoded.typeOids().clone()), prepared);
+            pendingNames.add(prepared.name); // promoted to sentNames once flushed
+        }
+        handle.prepared = prepared;
+        boolean describeSkipped = prepared.shapeKnown;
+        try {
+            if (firstSight) {
+                exchange.append(new Parse(prepared.name, sql, encoded.typeOids()));
+            }
+            exchange.append(new Bind(
+                    "",
+                    prepared.name,
+                    encoded.parameterFormatCodes(),
+                    encoded.values(),
+                    connection.unknownColumnFormats()));
+            if (!describeSkipped) {
+                exchange.append(Describe.UNNAMED_PORTAL);
+            }
+            exchange.append(Execute.UNNAMED_UNLIMITED);
+        } catch (RuntimeException encodeError) {
+            channel.truncatePending(mark);
+            handle.prepared = null;
+            if (firstSight) {
+                // The Parse was rolled back with the bytes; the statement was never created, so drop
+                // the entry entirely (nothing to Close later either).
+                statementCache.values().remove(prepared);
+                pendingNames.remove(prepared.name);
+            }
+            throw encodeError;
+        }
+        if (describeSkipped) {
+            // No Describe was sent, so no RowDescription/NoData will arrive; seed the handle from the
+            // cached shape so the reader decodes rows (or resolves a command) against it.
+            handle.metadata = prepared.metadata;
+            handle.ackConsumed = prepared.returnsRows;
+        }
     }
 
     /** Queues a parameterless statement. */
@@ -356,6 +484,7 @@ public final class PgPipeline implements AutoCloseable {
                 }
                 unflushed.clear();
                 exchange.beginWindow();
+                pendingNames.clear(); // their Parses were in the dropped tail; never sent, never Close
                 for (PipelineHandle handle : unread) {
                     handle.discardRows = true;
                     handle.bufferedRows.clear();
@@ -372,12 +501,18 @@ public final class PgPipeline implements AutoCloseable {
                         drainAll();
                     }
                 });
+                // Hand the pipeline's named statements to the connection for lazy deallocation at its
+                // next idle boundary (batched with any other pending Closes; no dedicated round trip
+                // here). The next pipeline's requireIdle drains these before it reuses the names.
+                connection.deallocatePipelineStatements(sentNames);
             }
         } catch (RuntimeException e) {
             connection.markBroken();
             throw e;
         } finally {
             unread.clear();
+            sentNames.clear();
+            statementCache.clear();
             connection.onQueryComplete(lastStatus != null ? lastStatus : connection.transactionStatus());
         }
     }
@@ -536,6 +671,7 @@ public final class PgPipeline implements AutoCloseable {
                     inFlight.poll();
                     atSyncBoundary = false;
                     handle.onError(serverError);
+                    evictOnInvalidation(handle, serverError);
                     failSection(handle.section, serverError);
                 }
             }
@@ -545,8 +681,9 @@ public final class PgPipeline implements AutoCloseable {
                 PipelineHandle handle = requireFront(front);
                 handle.onMetadata(description);
                 handle.ackConsumed = true;
+                cachePreparedShape(handle, true);
             }
-            case NoData ignored -> requireFront(front); // command-only: CommandComplete follows
+            case NoData ignored -> cachePreparedShape(requireFront(front), false); // command-only
             case DataRow row -> {
                 PipelineHandle handle = requireFront(front);
                 if (handle != liveFor) {
@@ -653,6 +790,12 @@ public final class PgPipeline implements AutoCloseable {
             exchange.append(Flush.instance());
         }
         channel.flush();
+        // The buffered first-sight Parses are now on the wire, so their statements exist server-side
+        // and must be Closed at the end (a still-buffered name would be dropped, not Closed).
+        if (!pendingNames.isEmpty()) {
+            sentNames.addAll(pendingNames);
+            pendingNames.clear();
+        }
         exchange.beginWindow();
         for (Object piece : unflushed) {
             if (piece instanceof PipelineHandle handle) {
@@ -675,6 +818,38 @@ public final class PgPipeline implements AutoCloseable {
     private void forgetUnnamedStatement() {
         unnamedSql = null;
         unnamedOids = null;
+    }
+
+    /**
+     * Records a named statement's row shape the first time its Describe response is seen, so later
+     * sights of the same statement can skip the Describe and read against this cached metadata
+     * (the Describe-once path). No-op for unnamed statements or once the shape is known.
+     */
+    private void cachePreparedShape(PipelineHandle handle, boolean returnsRows) {
+        Prepared prepared = handle.prepared;
+        if (prepared != null && !prepared.shapeKnown) {
+            prepared.metadata = handle.metadata; // EMPTY for a command (NoData never set it)
+            prepared.returnsRows = returnsRows;
+            prepared.shapeKnown = true;
+        }
+    }
+
+    /**
+     * Stops reusing a named statement whose entry is no longer trustworthy: a Parse that never
+     * confirmed a shape (it may have failed, so the statement does not exist), or a runtime
+     * {@code 0A000}/{@code 26000} that invalidated the cached statement or plan. A later queue of the
+     * same SQL then re-parses under a fresh name; the evicted name still gets a (harmless, idempotent)
+     * Close at {@link #close()}.
+     */
+    private void evictOnInvalidation(PipelineHandle handle, PgServerMessage error) {
+        Prepared prepared = handle.prepared;
+        if (prepared == null) {
+            return;
+        }
+        String state = error.sqlState();
+        if (!prepared.shapeKnown || "0A000".equals(state) || "26000".equals(state)) {
+            statementCache.values().remove(prepared);
+        }
     }
 
     private void requireUsable() {
