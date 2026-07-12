@@ -9,6 +9,7 @@ import com.jackdb.pgjava.bench.workload.impl.InsertWorkload;
 import com.jackdb.pgjava.bench.workload.impl.ListenNotifyWorkload;
 import com.jackdb.pgjava.bench.workload.impl.MetadataWorkload;
 import com.jackdb.pgjava.bench.workload.impl.MixedWorkload;
+import com.jackdb.pgjava.bench.workload.impl.PipelineBulkWorkload;
 import com.jackdb.pgjava.bench.workload.impl.PipelineWorkload;
 import com.jackdb.pgjava.bench.workload.impl.PreparedWorkload;
 import com.jackdb.pgjava.bench.workload.impl.ReturningWorkload;
@@ -45,6 +46,7 @@ public final class WorkloadRegistry {
         register(BatchInsertWorkload::new);
         register(StatementBatchWorkload::new);
         register(PipelineWorkload::new);
+        register(PipelineBulkWorkload::new);
         register(CopyWorkload::new);
         register(CopyOutWorkload::new);
         register(ListenNotifyWorkload::new);

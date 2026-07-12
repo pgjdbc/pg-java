@@ -82,6 +82,12 @@ final class BulkPipelineChunk extends PipelineHandle {
         notifyResolved();
     }
 
+    @Override
+    void markAbandoned() {
+        super.markAbandoned();
+        notifyResolved(); // keep the parent's unresolved-chunk count consistent on pipeline close
+    }
+
     /** Signals the parent that this chunk reached a terminal state, at most once. */
     private void notifyResolved() {
         if (!notified) {

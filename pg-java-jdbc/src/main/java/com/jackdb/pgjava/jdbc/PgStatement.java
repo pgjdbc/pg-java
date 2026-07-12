@@ -492,6 +492,16 @@ public class PgStatement implements Statement {
                     throw batchFailure(
                             "a batched statement returned a result set", null, Arrays.copyOf(counts, windowEnd), null);
                 }
+                try {
+                    // The window's entries all reported CommandComplete, but its implicit COMMIT
+                    // runs at the Sync placed above; a commit-time error (e.g. a DEFERRABLE INITIALLY
+                    // DEFERRED constraint) rolls the window back after the entries looked successful.
+                    // Confirm the commit before trusting these counts, so the window stays atomic.
+                    pipeline.completeSection();
+                } catch (PgException e) {
+                    // The window rolled back at COMMIT; only prior windows' counts are truthful.
+                    throw batchFailure(e.getMessage(), e.sqlState(), Arrays.copyOf(counts, done), e);
+                }
                 done = windowEnd;
             }
             return counts;

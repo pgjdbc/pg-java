@@ -126,21 +126,26 @@ public final class PgApi {
             Method pipeline = coreClass.getMethod("pipeline");
             Class<?> pipelineClass = Class.forName("com.jackdb.pgjava.core.PgPipeline", true, loader);
             Method queue = pipelineClass.getMethod("queue", String.class, java.util.List.class);
+            Method queueBatch = pipelineClass.getMethod("queueBatch", String.class, java.util.List.class);
             Method sync = pipelineClass.getMethod("sync");
             Method closePipeline = pipelineClass.getMethod("close");
             Class<?> statementClass = Class.forName("com.jackdb.pgjava.core.PgPipelineStatement", true, loader);
             Method results = statementClass.getMethod("results");
+            Method batchCounts = Class.forName("com.jackdb.pgjava.core.PgPipelineBatch", true, loader)
+                    .getMethod("counts");
             Class<?> streamClass = Class.forName("com.jackdb.pgjava.core.PgResultStream", true, loader);
             Method summary = streamClass.getMethod("summary");
             Method closeStream = streamClass.getMethod("close");
             Method affectedRows = Class.forName("com.jackdb.pgjava.core.ResultSummary", true, loader)
                     .getMethod("affectedRowsOrElse", long.class);
-            for (Method m :
-                    new Method[] {pipeline, queue, sync, closePipeline, results, summary, closeStream, affectedRows}) {
+            for (Method m : new Method[] {
+                pipeline, queue, queueBatch, sync, closePipeline, results, batchCounts, summary, closeStream, affectedRows
+            }) {
                 m.setAccessible(true);
             }
             return new PipelineHandle(
-                    core, pipeline, queue, sync, closePipeline, results, summary, closeStream, affectedRows);
+                    core, pipeline, queue, queueBatch, sync, closePipeline, results, batchCounts, summary, closeStream,
+                    affectedRows);
         } catch (SQLException e) {
             throw e;
         } catch (Exception e) {
@@ -153,9 +158,11 @@ public final class PgApi {
         private final Object core;
         private final Method pipeline;
         private final Method queue;
+        private final Method queueBatch;
         private final Method sync;
         private final Method closePipeline;
         private final Method results;
+        private final Method batchCounts;
         private final Method summary;
         private final Method closeStream;
         private final Method affectedRows;
@@ -164,18 +171,22 @@ public final class PgApi {
                 Object core,
                 Method pipeline,
                 Method queue,
+                Method queueBatch,
                 Method sync,
                 Method closePipeline,
                 Method results,
+                Method batchCounts,
                 Method summary,
                 Method closeStream,
                 Method affectedRows) {
             this.core = core;
             this.pipeline = pipeline;
             this.queue = queue;
+            this.queueBatch = queueBatch;
             this.sync = sync;
             this.closePipeline = closePipeline;
             this.results = results;
+            this.batchCounts = batchCounts;
             this.summary = summary;
             this.closeStream = closeStream;
             this.affectedRows = affectedRows;
@@ -189,6 +200,17 @@ public final class PgApi {
         /** Queues one parameterized statement; returns its handle. */
         public Object queue(Object pipeline, String sql, java.util.List<?> parameters) throws SQLException {
             return invoke(queue, pipeline, sql, parameters);
+        }
+
+        /** Queues one statement bound over N parameter sets (the bulk-bind form); returns its handle. */
+        public Object queueBatch(Object pipeline, String sql, java.util.List<Object[]> parameterSets)
+                throws SQLException {
+            return invoke(queueBatch, pipeline, sql, parameterSets);
+        }
+
+        /** Reads a bulk-bind unit's per-set update counts, blocking until every set resolves. */
+        public long[] readBatchCounts(Object batchHandle) throws SQLException {
+            return (long[]) invoke(batchCounts, batchHandle);
         }
 
         /** Appends a Sync: the section/commit boundary. */

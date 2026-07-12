@@ -103,6 +103,30 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void statementBatchWindowFailingAtCommitReportsFailure() throws Exception {
+        // The window's entries all report CommandComplete, but a DEFERRABLE INITIALLY DEFERRED
+        // constraint fires at the window's implicit COMMIT. The batch must surface that as a
+        // failure -- not silently return success counts for a window that rolled back.
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2d "
+                    + "(id int, constraint b2d_uq unique (id) deferrable initially deferred)");
+            st.addBatch("insert into b2d (id) values (1)");
+            st.addBatch("insert into b2d (id) values (1)"); // duplicate, deferred to COMMIT
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            assertEquals("23505", e.getSQLState());
+            assertArrayEquals(new long[0], e.getLargeUpdateCounts());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2d")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
+            // The connection stays usable for a fresh batch.
+            st.addBatch("insert into b2d (id) values (5)");
+            assertArrayEquals(new int[] {1}, st.executeBatch());
+        }
+    }
+
+    @Test
     void rowReturningStatementBatchEntryFailsTheBatch() throws Exception {
         try (Connection conn = connect();
                 Statement st = conn.createStatement()) {

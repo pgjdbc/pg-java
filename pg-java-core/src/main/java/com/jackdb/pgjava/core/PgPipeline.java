@@ -82,6 +82,13 @@ public final class PgPipeline implements AutoCloseable {
     private int failedSection = -1;
 
     private PgServerMessage failedSectionError;
+    /**
+     * A commit-time error that arrived at a Sync boundary (no statement in flight), pending until a
+     * caller confirms the section via {@link #completeSection()}. Kept separate from
+     * {@code failedSectionError} because the recovering ReadyForQuery clears that one immediately.
+     */
+    private PgServerMessage pendingCommitError;
+
     private TransactionStatus lastStatus;
     /** False once a flushed statement resolved after the last ReadyForQuery: close() must Sync. */
     private boolean atSyncBoundary = true;
@@ -265,6 +272,29 @@ public final class PgPipeline implements AutoCloseable {
             flushOutbound();
             drainAll();
         });
+    }
+
+    /**
+     * Drains everything outstanding through the last flushed Sync's ReadyForQuery and throws any
+     * commit-time error that arrived at that Sync boundary -- a {@code DEFERRABLE INITIALLY
+     * DEFERRED} constraint firing at the implicit COMMIT, or a serialization failure raised by
+     * COMMIT itself. A section's statements report their {@code CommandComplete} <em>before</em> the
+     * Sync commits, so their reads look successful even when the COMMIT then rolls the section back;
+     * a caller that needs the commit outcome (the JDBC window-atomic statement batch) calls this
+     * after reading a section's statements to make the section truly atomic. The connection stays
+     * usable whether or not this throws. No-op when nothing is outstanding.
+     */
+    public void completeSection() {
+        requireUsable();
+        underQueryTimeout(() -> {
+            flushOutbound();
+            drainAll();
+        });
+        if (pendingCommitError != null) {
+            PgServerMessage error = pendingCommitError;
+            pendingCommitError = null;
+            throw PgExceptions.fromServerMessage(error);
+        }
     }
 
     /**
@@ -460,7 +490,13 @@ public final class PgPipeline implements AutoCloseable {
                     // SyncPoint is the front) -- so there is nothing to attribute the error to and
                     // desyncing here would wrongly mark the connection broken. Record it against
                     // the section (like readSection's first-error-wins capture) and leave the
-                    // SyncPoint in flight; the following ReadyForQuery polls it and recovers.
+                    // SyncPoint in flight; the following ReadyForQuery polls it and recovers. Also
+                    // stash it as a pending commit error so a caller that needs the section's commit
+                    // outcome (the JDBC window-atomic batch) can observe it via completeSection()
+                    // rather than have the recovery silently swallow it.
+                    if (pendingCommitError == null) {
+                        pendingCommitError = serverError;
+                    }
                     failSection(sync.section(), serverError);
                 } else {
                     PipelineHandle handle = requireFront(front);
