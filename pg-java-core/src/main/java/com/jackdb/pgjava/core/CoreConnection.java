@@ -244,8 +244,18 @@ public final class CoreConnection implements PgConnection {
      * has nothing to pipeline and is rejected. Statements run on the unnamed statement/portal, so
      * every query mode that allows the extended protocol works, including UNNAMED_ONLY.
      */
+    /**
+     * Whether {@link #pipeline()} works on this connection: true for every query mode that speaks
+     * the extended protocol, false only for {@link QueryMode#SIMPLE}, which has no extended-query
+     * messages to pipeline. Callers that fall back to a non-pipelined path (e.g. a statement batch
+     * under SIMPLE) check this instead of catching the rejection from {@link #pipeline()}.
+     */
+    public boolean supportsPipeline() {
+        return config.queryMode() != QueryMode.SIMPLE;
+    }
+
     public PgPipeline pipeline() {
-        if (config.queryMode() == QueryMode.SIMPLE) {
+        if (!supportsPipeline()) {
             throw new PgException("query mode SIMPLE does not support pipelining: "
                     + "the simple protocol has no extended-query messages to pipeline (ADR-0019)");
         }

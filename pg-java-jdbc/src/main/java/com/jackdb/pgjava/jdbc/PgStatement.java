@@ -406,9 +406,10 @@ public class PgStatement implements Statement {
                 nativeSqls.add(parsed.nativeSql());
                 anyMultiStatement |= parsed.multiStatement();
             }
-            if (anyMultiStatement) {
-                // A multi-statement entry cannot Parse over the extended protocol; keep the whole
-                // batch on the legacy per-entry simple-query loop for identical semantics.
+            if (anyMultiStatement || !core.supportsPipeline()) {
+                // A multi-statement entry cannot Parse over the extended protocol, and the SIMPLE
+                // query mode has no extended-query messages to pipeline at all; keep the whole batch
+                // on the legacy per-entry simple-query loop for identical semantics.
                 return sequentialLargeBatch();
             }
             return pipelinedLargeBatch(nativeSqls);

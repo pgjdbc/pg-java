@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -72,6 +74,28 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             int[] counts = st.executeBatch();
             assertEquals(2, counts.length);
             try (ResultSet rs = st.executeQuery("select count(*) from b2m")) {
+                assertTrue(rs.next());
+                assertEquals(3, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void statementBatchUnderSimpleQueryModeRunsSequentially() throws Exception {
+        // SIMPLE query mode has no extended-query messages to pipeline, so a statement batch must
+        // fall back to the per-entry loop instead of routing through the (rejected) pipeline.
+        Properties props = new Properties();
+        props.setProperty("user", POSTGRES.getUsername());
+        props.setProperty("password", POSTGRES.getPassword());
+        props.setProperty("sslmode", "disable");
+        props.setProperty("preferQueryMode", "simple");
+        try (Connection conn = DriverManager.getConnection(jdbcUrl(), props);
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2s (v text)");
+            st.addBatch("insert into b2s (v) values ('a')");
+            st.addBatch("insert into b2s (v) values ('b'), ('c')");
+            assertArrayEquals(new int[] {1, 2}, st.executeBatch());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2s")) {
                 assertTrue(rs.next());
                 assertEquals(3, rs.getInt(1));
             }
