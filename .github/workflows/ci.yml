@@ -83,7 +83,12 @@ jobs:
         # feedback fast and cheap; pushes to main run the full supported range
         # (9.1-18). GitHub Actions can't put `if:` on a matrix, so select the leg
         # list with a fromJSON ternary on the event name.
-        pg: ${{ github.event_name == 'pull_request' && fromJSON('[14, 15, 16, 17, 18]') || fromJSON('["9.1", "9.2", "9.3", "9.4", "9.5", "9.6", 10, 11, 12, 13, 14, 15, 16, 17, 18]') }}
+        pg: >-
+          ${{
+            github.event_name == 'pull_request'
+            && fromJSON('[14, 15, 16, 17, 18]')
+            || fromJSON('["9.1", "9.2", "9.3", "9.4", "9.5", "9.6", 10, 11, 12, 13, 14, 15, 16, 17, 18]')
+          }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
