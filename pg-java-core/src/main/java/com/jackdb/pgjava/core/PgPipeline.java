@@ -93,6 +93,19 @@ public final class PgPipeline implements AutoCloseable {
     /** False once a flushed statement resolved after the last ReadyForQuery: close() must Sync. */
     private boolean atSyncBoundary = true;
 
+    /**
+     * SQL currently loaded into the unnamed prepared statement, or null. When the next {@link #queue}
+     * targets the same SQL and type-OID profile within the current section, its Parse is skipped --
+     * the server still holds the statement parsed, so it re-Binds instead of re-planning, exactly as
+     * {@link CoreConnection#executeBatch} streams a run (A9-F2). Reset at every Sync boundary and by
+     * {@link #queueBatch}: a Parse only survives until the next Parse or session end, and reuse
+     * across a Sync is unsafe -- a Parse that failed in an earlier section never loaded the statement
+     * (a failure only discards the rest of its own section), so a later section must re-Parse.
+     */
+    private String unnamedSql;
+
+    private int[] unnamedOids;
+
     private boolean closed;
     private PipelineResultStream openStream;
 
@@ -108,11 +121,14 @@ public final class PgPipeline implements AutoCloseable {
 
     /**
      * Queues one parameterized statement (unnamed Parse/Bind/Describe/Execute appended to the
-     * outbound window; nothing waits for the server) and returns its handle. Parameters encode
-     * write-through at queue time; an encoding failure rolls back only this statement's bytes, so
-     * the pipeline stays usable. Composite parameters resolve from the per-database type cache
-     * only (the busy connection cannot run a catalog query); an unresolved composite falls back to
-     * the record literal exactly like a single execute on a busy connection (C10.9).
+     * outbound window; nothing waits for the server) and returns its handle. Consecutive statements
+     * in the same section that share the SQL and type-OID profile skip the redundant Parse and
+     * re-Bind the already-parsed unnamed statement, so a section of identical statements re-plans
+     * once, not per statement. Parameters encode write-through at queue time; an encoding failure
+     * rolls back only this statement's bytes, so the pipeline stays usable. Composite parameters
+     * resolve from the per-database type cache only (the busy connection cannot run a catalog
+     * query); an unresolved composite falls back to the record literal exactly like a single execute
+     * on a busy connection (C10.9).
      */
     public PgPipelineStatement queue(String sql, List<?> parameters) {
         requireUsable();
@@ -127,16 +143,29 @@ public final class PgPipeline implements AutoCloseable {
         connection.invalidateCachesForSessionCommand(sql);
         ParameterEncoder.Deferred encoded = connection.encodeDeferred(parameters);
         int mark = channel.pendingBytes();
+        String priorSql = unnamedSql;
+        int[] priorOids = unnamedOids;
         try {
-            exchange.append(new Parse("", sql, encoded.typeOids()));
+            if (!(sql.equals(unnamedSql) && Arrays.equals(encoded.typeOids(), unnamedOids))) {
+                // The unnamed statement does not already hold this SQL and profile (a different
+                // statement, or the first in this section): parse it. Consecutive identical
+                // statements in the same section then skip this Parse and re-Bind the still-parsed
+                // statement -- the per-statement re-plan is the pipeline's main per-row cost.
+                exchange.append(new Parse("", sql, encoded.typeOids()));
+                unnamedSql = sql;
+                unnamedOids = encoded.typeOids().clone();
+            }
             exchange.append(new Bind(
                     "", "", encoded.parameterFormatCodes(), encoded.values(), connection.unknownColumnFormats()));
             exchange.append(Describe.UNNAMED_PORTAL);
             exchange.append(Execute.UNNAMED_UNLIMITED);
         } catch (RuntimeException encodeError) {
             // Write-through Bind: a codec that throws midway leaves partial bytes and an open
-            // frame; drop exactly this statement's bytes and keep the earlier queued ones.
+            // frame; drop exactly this statement's bytes (including any Parse appended just above)
+            // and restore the loaded-statement marker so a later queue re-parses.
             channel.truncatePending(mark);
+            unnamedSql = priorSql;
+            unnamedOids = priorOids;
             throw encodeError;
         }
         PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
@@ -178,6 +207,9 @@ public final class PgPipeline implements AutoCloseable {
             return handle;
         }
         connection.invalidateCachesForSessionCommand(sql);
+        // The bulk form re-parses the unnamed statement per run (its own SQL/profile), overwriting
+        // whatever queue() last loaded; drop the reuse marker so a following queue() re-parses.
+        forgetUnnamedStatement();
         int mark = channel.pendingBytes();
         boolean flushedMidBulk = false;
         try {
@@ -257,6 +289,7 @@ public final class PgPipeline implements AutoCloseable {
         exchange.append(Sync.instance());
         unflushed.add(new SyncPoint(currentSection));
         currentSection++;
+        forgetUnnamedStatement(); // no Parse reuse across a Sync boundary
         maybeAutoFlush();
     }
 
@@ -558,6 +591,9 @@ public final class PgPipeline implements AutoCloseable {
     private void failSection(int section, PgServerMessage cause) {
         failedSection = section;
         failedSectionError = cause;
+        // A statement in this section may have failed at Parse, so the unnamed statement's parsed
+        // state is now unknown; drop the reuse marker so the recovered next section re-parses.
+        forgetUnnamedStatement();
         while (inFlight.peek() instanceof PipelineHandle handle && handle.section == section) {
             inFlight.poll();
             handle.markSkipped(cause);
@@ -634,6 +670,12 @@ public final class PgPipeline implements AutoCloseable {
     }
 
     // -- Guards and helpers. --
+
+    /** Drops the unnamed-statement Parse-reuse marker so the next {@link #queue} re-parses. */
+    private void forgetUnnamedStatement() {
+        unnamedSql = null;
+        unnamedOids = null;
+    }
 
     private void requireUsable() {
         if (closed) {

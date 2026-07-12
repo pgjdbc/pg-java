@@ -355,6 +355,47 @@ class PgPipelineTest {
     }
 
     @Test
+    void consecutiveIdenticalStatementsReuseOneParse() {
+        PipelineScript script = new PipelineScript()
+                .expect(
+                        PipelineScript.Outcome.command("INSERT 0 1"),
+                        PipelineScript.Outcome.command("INSERT 0 1"),
+                        PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(1));
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(2));
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(3));
+            pipeline.sync();
+            pipeline.flush();
+        }
+        // One Parse for the whole run; each following statement re-Binds the unnamed statement.
+        assertEquals(1, script.parses, "three identical statements in one section share one Parse");
+        assertTrue(
+                script.frames.toString().startsWith("PBDEBDEBDES"),
+                "parse once, then bind/describe/execute per statement: " + script.frames);
+    }
+
+    @Test
+    void statementsAcrossASyncBoundaryEachReparse() {
+        PipelineScript script = new PipelineScript()
+                .expect(PipelineScript.Outcome.command("INSERT 0 1"), PipelineScript.Outcome.command("INSERT 0 1"));
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgPipeline pipeline = connection.pipeline()) {
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(1));
+            pipeline.sync();
+            pipeline.queue("INSERT INTO t (v) VALUES ($1)", List.of(2));
+            pipeline.sync();
+            pipeline.flush();
+        }
+        // Reuse never crosses a Sync: a Parse only survives until the next Parse, and a failed Parse
+        // in an earlier section never loaded the statement, so each section re-parses.
+        assertEquals(2, script.parses, "each section re-parses even for identical SQL");
+    }
+
+    @Test
     void flushPushesWorkAndBuffersResultsBeforeAnyRead() {
         PipelineScript script = new PipelineScript().expect(PipelineScript.Outcome.rows("SELECT 1", "early"));
         CoreConnection connection = connect(new MockServer().onMessage(script));
@@ -399,7 +440,13 @@ class PgPipelineTest {
                 assertEquals(1, rs.summary().affectedRowsOrElse(-1));
             }
         }
-        assertEquals(2, script.parses, "the bombed statement was never sent");
+        // All three statements share one SQL, so the section sends a single Parse (before parses;
+        // after reuses the still-loaded unnamed statement) and the bombed statement -- truncated at
+        // its Bind -- contributes no frames at all: PBDE (before) + BDE (after, reused) + S.
+        assertEquals(1, script.parses, "same-SQL statements share one Parse; the bombed one added none");
+        assertTrue(
+                script.frames.toString().startsWith("PBDEBDES"),
+                "the bombed statement was truncated and after reused the parse: " + script.frames);
         assertReusable(connection, script);
     }
 

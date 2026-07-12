@@ -77,6 +77,47 @@ class PipelineIT extends AbstractPostgresIT {
     }
 
     @Test
+    void repeatedIdenticalStatementsReuseTheParsedStatement() {
+        // Consecutive identical statements in one section skip the redundant Parse (the server keeps
+        // the unnamed statement parsed and each re-Binds it); every one must still bind its own
+        // parameters. An interleaved different statement forces a re-Parse, then back again.
+        try (CoreConnection connection = connect()) {
+            connection
+                    .execute("create temporary table pl10 (id int primary key, v text)", List.of())
+                    .close();
+            try (PgPipeline pipeline = connection.pipeline()) {
+                List<PgPipelineStatement> inserts = new ArrayList<>();
+                for (int i = 0; i < 50; i++) {
+                    inserts.add(pipeline.queue("insert into pl10 (id, v) values ($1, $2)", List.of(i, "v" + i)));
+                }
+                PgPipelineStatement count = pipeline.queue("select count(*) from pl10"); // re-Parse
+                PgPipelineStatement more =
+                        pipeline.queue("insert into pl10 (id, v) values ($1, $2)", List.of(1000, "x")); // re-Parse
+                pipeline.sync();
+
+                for (PgPipelineStatement insert : inserts) {
+                    try (PgResultStream rs = insert.results()) {
+                        assertEquals(1, rs.summary().affectedRowsOrElse(-1));
+                    }
+                }
+                try (PgResultStream rs = count.results()) {
+                    assertTrue(rs.next());
+                    assertEquals(50, rs.currentRow().getLong(1)); // the 50 inserts, same uncommitted tx
+                }
+                try (PgResultStream rs = more.results()) {
+                    assertEquals(1, rs.summary().affectedRowsOrElse(-1));
+                }
+            }
+            assertEquals(51, countRows(connection, "pl10"));
+            // A statement that skipped its Parse still bound its own parameters (no cross-binding).
+            try (PgResultStream rs = connection.execute("select v from pl10 where id = 25", List.of())) {
+                assertTrue(rs.next());
+                assertEquals("v25", rs.currentRow().getString(1));
+            }
+        }
+    }
+
+    @Test
     void autocommitSectionsCommitIndependentlyAndAFailedSectionRollsBackWhole() {
         try (CoreConnection connection = connect()) {
             connection
