@@ -139,12 +139,30 @@ public final class PgApi {
             Method affectedRows = Class.forName("com.jackdb.pgjava.core.ResultSummary", true, loader)
                     .getMethod("affectedRowsOrElse", long.class);
             for (Method m : new Method[] {
-                pipeline, queue, queueBatch, sync, closePipeline, results, batchCounts, summary, closeStream, affectedRows
+                pipeline,
+                queue,
+                queueBatch,
+                sync,
+                closePipeline,
+                results,
+                batchCounts,
+                summary,
+                closeStream,
+                affectedRows
             }) {
                 m.setAccessible(true);
             }
             return new PipelineHandle(
-                    core, pipeline, queue, queueBatch, sync, closePipeline, results, batchCounts, summary, closeStream,
+                    core,
+                    pipeline,
+                    queue,
+                    queueBatch,
+                    sync,
+                    closePipeline,
+                    results,
+                    batchCounts,
+                    summary,
+                    closeStream,
                     affectedRows);
         } catch (SQLException e) {
             throw e;
