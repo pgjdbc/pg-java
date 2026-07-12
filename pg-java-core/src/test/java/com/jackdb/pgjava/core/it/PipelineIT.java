@@ -258,6 +258,35 @@ class PipelineIT extends AbstractPostgresIT {
     }
 
     @Test
+    void zeroColumnResultDeliversRowsWithoutNpe() {
+        // A zero-column result is legal PostgreSQL: RowDescription declares no columns yet real
+        // DataRows follow. The stream must expose them (a 0-column currentRow) instead of NPEing.
+        try (CoreConnection connection = connect()) {
+            try (PgPipeline pipeline = connection.pipeline()) {
+                PgPipelineStatement zeroCols = pipeline.queue("select from generate_series(1, 3)");
+                PgPipelineStatement after = pipeline.queue("select 7");
+                pipeline.sync();
+
+                try (PgResultStream rs = zeroCols.results()) {
+                    assertEquals(0, rs.metadata().columnCount());
+                    int rows = 0;
+                    while (rs.next()) {
+                        assertEquals(0, rs.currentRow().columnCount());
+                        rows++;
+                    }
+                    assertEquals(3, rows);
+                }
+                // The following statement still reads cleanly: the zero-column rows were fully
+                // consumed, so the wire stayed aligned.
+                try (PgResultStream rs = after.results()) {
+                    assertTrue(rs.next());
+                    assertEquals(7, rs.currentRow().getInt(1));
+                }
+            }
+        }
+    }
+
+    @Test
     void unnamedOnlyQueryModePipelines() {
         try (CoreConnection connection = PgConnections.connect(
                 connectionConfig().queryMode(QueryMode.UNNAMED_ONLY).build())) {

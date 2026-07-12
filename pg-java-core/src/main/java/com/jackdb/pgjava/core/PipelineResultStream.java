@@ -30,7 +30,13 @@ final class PipelineResultStream implements PgResultStream {
         this.handle = handle;
         this.sizeLimits = connection.config().sizeLimits();
         this.onCloseHook = onCloseHook;
-        if (handle.metadata.columnCount() > 0) {
+        // Allocate the transient row whenever a row phase exists -- signalled by a RowDescription
+        // having been consumed (ackConsumed), not by a positive column count. A zero-column result
+        // is legal PostgreSQL (e.g. SELECT FROM generate_series(1,3)): its RowDescription declares
+        // no columns yet real DataRows follow, so gating on columnCount() > 0 left row null and
+        // next() NPEd on row.update(). A command-only result (NoData, never ackConsumed) yields no
+        // DataRow, so it still skips the allocation (task 13a).
+        if (handle.ackConsumed) {
             this.row = new SimpleRow(handle.metadata, connection);
         }
         // A command-only or already-buffered-empty result has nothing to read; finish immediately
