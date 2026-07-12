@@ -19,6 +19,7 @@ final class BulkPipelineChunk extends PipelineHandle {
     private final PgPipelineBatch parent;
     private int expectedSets;
     private int seen;
+    private boolean notified;
 
     BulkPipelineChunk(PgPipelineBatch parent, int section) {
         super(section);
@@ -46,23 +47,22 @@ final class BulkPipelineChunk extends PipelineHandle {
 
     @Override
     boolean onCommandComplete(CommandComplete complete) {
-        parent.recordSetComplete(complete.hasAffectedRows() ? complete.affectedRows() : 0L);
-        seen++;
-        if (seen >= expectedSets) {
-            state = State.COMPLETE;
-            return true;
-        }
-        return false;
+        return completeSet(complete.hasAffectedRows() ? complete.affectedRows() : 0L);
     }
 
     @Override
     boolean onEmptyQuery() {
-        // An empty-SQL set completes with no update count; count it as zero like the terminal
-        // handling above so the chunk's accounting stays aligned.
-        parent.recordSetComplete(0L);
+        // An empty-SQL set completes with no update count; count it as zero.
+        return completeSet(0L);
+    }
+
+    /** Records one set's completion; returns true (and resolves the chunk) once every set is seen. */
+    private boolean completeSet(long affectedRows) {
+        parent.recordSetComplete(affectedRows);
         seen++;
         if (seen >= expectedSets) {
             state = State.COMPLETE;
+            notifyResolved();
             return true;
         }
         return false;
@@ -72,11 +72,21 @@ final class BulkPipelineChunk extends PipelineHandle {
     void onError(PgServerMessage serverError) {
         super.onError(serverError);
         parent.recordChunkFailure(serverError);
+        notifyResolved();
     }
 
     @Override
     void markSkipped(PgServerMessage cause) {
         super.markSkipped(cause);
         parent.recordChunkSkipped(cause);
+        notifyResolved();
+    }
+
+    /** Signals the parent that this chunk reached a terminal state, at most once. */
+    private void notifyResolved() {
+        if (!notified) {
+            notified = true;
+            parent.chunkResolved();
+        }
     }
 }

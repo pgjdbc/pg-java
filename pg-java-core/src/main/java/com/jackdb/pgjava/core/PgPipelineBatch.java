@@ -20,6 +20,9 @@ public final class PgPipelineBatch extends PipelineHandle {
     private final PgPipeline pipeline;
     private final long[] counts;
     private final List<BulkPipelineChunk> chunks = new ArrayList<>();
+    /** Chunks queued but not yet resolved; the read loop polls {@link #resolved()} per message. */
+    private int unresolvedChunks;
+
     private int counted;
     private PgServerMessage failure;
     private PgServerMessage chunkSkipCause;
@@ -72,7 +75,13 @@ public final class PgPipelineBatch extends PipelineHandle {
     BulkPipelineChunk newChunk() {
         BulkPipelineChunk chunk = new BulkPipelineChunk(this, section);
         chunks.add(chunk);
+        unresolvedChunks++;
         return chunk;
+    }
+
+    /** A chunk reached a terminal state (complete/failed/skipped); called exactly once per chunk. */
+    void chunkResolved() {
+        unresolvedChunks--;
     }
 
     /** The counts recorded so far (for a queue-time failure after flushed chunks already ran). */
@@ -96,12 +105,9 @@ public final class PgPipelineBatch extends PipelineHandle {
         if (state == State.SKIPPED || state == State.ABANDONED) {
             return true; // resolved before any chunk was queued (failed section / closed pipeline)
         }
-        for (BulkPipelineChunk chunk : chunks) {
-            if (!chunk.resolved()) {
-                return false;
-            }
-        }
-        return true;
+        // Chunks resolve FIFO and each decrements the counter once, so this is O(1) per poll rather
+        // than an O(chunks) scan on every pulled message (an O(sets x chunks) bulk read otherwise).
+        return unresolvedChunks == 0;
     }
 
     /** The read outcome once every chunk resolved: the counts, or the aggregated failure. */
