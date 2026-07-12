@@ -54,8 +54,8 @@ jobs:
     timeout-minutes: 20
     needs: unit
     # Native-image compilation is by far the slowest job, so it runs only on
-    # pushes to the default branch, not on every pull request.
-    if: github.event_name == 'push'
+    # pushes to main, not on every pull request.
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - uses: graalvm/setup-graalvm@v1
