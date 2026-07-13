@@ -8,7 +8,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Driver-identification metadata (N4.2). These methods do not touch the connection, so a null one is
- * fine; catalog/server-version methods that dereference the connection are exercised by the ITs.
+ * fine; this class covers only that constant/shape surface. The hand-written catalog queries are
+ * covered end-to-end against a real server by {@code DatabaseMetaDataCatalogIT} (N1.18).
  */
 class PgDatabaseMetaDataTest {
 
