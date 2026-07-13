@@ -88,6 +88,15 @@ class PgUpdatableResultSetTest {
     }
 
     @Test
+    void refreshRowIsHonestlyUnsupported() throws SQLException { // N1.21: no silent stale no-op
+        FakeDb db = accountsDb();
+        PgResultSet rs = updatableAccounts(db, row(1, "Alice"));
+
+        assertTrue(rs.next());
+        assertThrows(java.sql.SQLFeatureNotSupportedException.class, rs::refreshRow);
+    }
+
+    @Test
     void readOnlyResultSetRejectsUpdates() throws SQLException {
         FakeDb db = accountsDb();
         PgResultSet rs = new PgResultSet(
