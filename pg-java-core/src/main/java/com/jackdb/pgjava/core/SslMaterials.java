@@ -169,7 +169,8 @@ final class SslMaterials {
                 throw new PgConfigurationException(
                         "PKCS#1 private keys are not supported; convert " + keyFile + " to PKCS#8");
             }
-            encrypted = text.contains("ENCRYPTED");
+            // Match the marker line, not the whole file: leading commentary must not misdetect.
+            encrypted = text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----");
             der = decodePem(text);
         } else {
             encrypted = false;
@@ -207,14 +208,26 @@ final class SslMaterials {
         throw new PgTlsException("unsupported client private key algorithm (expected RSA, EC, DSA, or EdDSA)");
     }
 
+    /**
+     * Decodes the base64 body between the first PEM BEGIN/END markers, ignoring any text outside
+     * the envelope: openssl-style "Bag Attributes" and {@code #} comments commonly precede the
+     * block, and libpq's key loading tolerates them (N1.18 residual).
+     */
     private static byte[] decodePem(String text) {
         StringBuilder base64 = new StringBuilder();
+        boolean inEnvelope = false;
         for (String line : text.split("\\R")) {
             String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("-----")) {
+            if (trimmed.startsWith("-----BEGIN")) {
+                inEnvelope = true;
                 continue;
             }
-            base64.append(trimmed);
+            if (trimmed.startsWith("-----END")) {
+                break;
+            }
+            if (inEnvelope && !trimmed.isEmpty()) {
+                base64.append(trimmed);
+            }
         }
         return Base64.getDecoder().decode(base64.toString());
     }
