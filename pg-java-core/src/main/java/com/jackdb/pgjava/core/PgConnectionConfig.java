@@ -15,8 +15,9 @@ import java.util.Map;
  * policies, timeouts, and size limits. Secrets are never revealed by
  * {@link #toString()} (ADR-0010).
  *
- * <p>Multi-host configurations parse, but connecting to more than one host is rejected
- * later until multi-host support lands (Phase 20); the config itself just records them.
+ * <p>Multi-host configurations are supported: the hosts are tried in order (optionally
+ * shuffled when {@code loadBalanceHosts} is set) with failover, filtered by
+ * {@code targetServerType}. See {@link PgConnections#connect}.
  */
 public final class PgConnectionConfig {
 

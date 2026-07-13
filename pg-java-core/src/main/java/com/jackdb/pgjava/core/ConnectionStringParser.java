@@ -19,8 +19,9 @@ import java.util.Set;
  * {@code PG*} environment variables as defaults. Precedence: values in the connection
  * string override environment variables override built-in defaults.
  *
- * <p>Multi-host strings parse and are recorded, but connecting to more than one host is
- * rejected later until multi-host support lands (Phase 20).
+ * <p>Multi-host strings are supported end to end: the parsed hosts are tried in order
+ * (optionally shuffled when {@code loadBalanceHosts} is set) with failover, filtered by
+ * {@code targetServerType}. See {@link PgConnections#connect}.
  */
 public final class ConnectionStringParser {
 
