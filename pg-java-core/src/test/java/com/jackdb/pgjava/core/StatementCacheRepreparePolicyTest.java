@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
@@ -68,6 +69,112 @@ class StatementCacheRepreparePolicyTest {
                 PgException.class,
                 () -> connection.execute("SELECT $1", List.of(1)).close());
         assertEquals("0A000", error.sqlState(), "the original 0A000 must surface, not a masking 25P02");
+        assertEquals(1, parseCount.get(), "must not re-Parse inside the failed transaction");
+    }
+
+    @Test
+    void retriesOnceOn26000InAutocommit() { // N1.21
+        AtomicInteger parseCount = new AtomicInteger();
+        AtomicInteger executeCount = new AtomicInteger();
+        MockServer.Reaction script = new MockServer.Reaction() {
+            private boolean sawParse;
+            private boolean sawBind;
+
+            @Override
+            public void react(MockServer server, Frame frame) {
+                switch ((char) frame.type()) {
+                    case 'P' -> {
+                        parseCount.incrementAndGet();
+                        sawParse = true;
+                    }
+                    case 'B' -> sawBind = true;
+                    case 'S' -> {
+                        if (sawParse && !sawBind) {
+                            // prepare(): Parse + Describe.statement + Sync
+                            server.send(
+                                    BackendWire.parseComplete(),
+                                    BackendWire.parameterDescription(),
+                                    BackendWire.rowDescription("c"),
+                                    BackendWire.readyForQuery('I'));
+                        } else if (sawBind) {
+                            if (executeCount.incrementAndGet() == 1) {
+                                // The named statement vanished server-side (e.g. a function ran
+                                // DISCARD ALL); autocommit, so the session stays usable ('I').
+                                server.send(
+                                        BackendWire.errorResponse(
+                                                "ERROR", "26000", "prepared statement \"s_1\" does not exist"),
+                                        BackendWire.readyForQuery('I'));
+                            } else {
+                                server.send(
+                                        BackendWire.bindComplete(),
+                                        BackendWire.dataRow("1"),
+                                        BackendWire.commandComplete("SELECT 1"),
+                                        BackendWire.readyForQuery('I'));
+                            }
+                        }
+                        sawParse = false;
+                        sawBind = false;
+                    }
+                    default -> {
+                        /* Describe/Execute answered on Sync */
+                    }
+                }
+            }
+        };
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        try (PgResultStream rs = connection.execute("SELECT $1", List.of(1))) {
+            assertTrue(rs.next(), "the transparent retry must deliver the row");
+            assertEquals(1, rs.currentRow().getInt(1));
+        }
+        assertEquals(2, parseCount.get(), "exactly one re-Parse for the retry");
+        assertEquals(2, executeCount.get(), "exactly one retry execute");
+    }
+
+    @Test
+    void doesNotRetry26000InsideAFailedTransaction() { // N1.21: same guard as 0A000 (A12-M9)
+        AtomicInteger parseCount = new AtomicInteger();
+        MockServer.Reaction script = new MockServer.Reaction() {
+            private boolean sawParse;
+            private boolean sawBind;
+
+            @Override
+            public void react(MockServer server, Frame frame) {
+                switch ((char) frame.type()) {
+                    case 'P' -> {
+                        parseCount.incrementAndGet();
+                        sawParse = true;
+                    }
+                    case 'B' -> sawBind = true;
+                    case 'S' -> {
+                        if (sawParse && !sawBind) {
+                            server.send(
+                                    BackendWire.parseComplete(),
+                                    BackendWire.parameterDescription(),
+                                    BackendWire.rowDescription("c"),
+                                    BackendWire.readyForQuery('I'));
+                        } else if (sawBind) {
+                            // The enclosing transaction is now FAILED (ReadyForQuery reports 'E').
+                            server.send(
+                                    BackendWire.errorResponse(
+                                            "ERROR", "26000", "prepared statement \"s_1\" does not exist"),
+                                    BackendWire.readyForQuery('E'));
+                        }
+                        sawParse = false;
+                        sawBind = false;
+                    }
+                    default -> {
+                        /* Describe/Execute answered on Sync */
+                    }
+                }
+            }
+        };
+        CoreConnection connection = connect(new MockServer().onMessage(script));
+
+        PgException error = assertThrows(
+                PgException.class,
+                () -> connection.execute("SELECT $1", List.of(1)).close());
+        assertEquals("26000", error.sqlState(), "the original 26000 must surface, not a masking 25P02");
         assertEquals(1, parseCount.get(), "must not re-Parse inside the failed transaction");
     }
 
