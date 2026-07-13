@@ -1,11 +1,10 @@
 package org.postgresql.largeobject;
 
 import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
-import org.postgresql.util.PSQLException;
+import org.postgresql.internal.PSQLExceptions;
 
 /**
  * pgjdbc-compatible large-object API (N4.3), a shim over the core {@code lo_*} fastpath
@@ -39,11 +38,7 @@ public class LargeObjectManager {
 
     /** Creates a new large object and returns its OID. */
     public long createLO() throws SQLException {
-        try {
-            return core.createLargeObject();
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(core::createLargeObject);
     }
 
     /**
@@ -61,20 +56,12 @@ public class LargeObjectManager {
 
     /** Opens the large object {@code oid} with the given access mode ({@link #READ}/{@link #WRITE}). */
     public LargeObject open(long oid, int mode) throws SQLException {
-        try {
-            return new LargeObject(core.openLargeObject(oid, mode), oid);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(() -> new LargeObject(core.openLargeObject(oid, mode), oid));
     }
 
     /** Deletes (unlinks) the large object {@code oid}. */
     public void unlink(long oid) throws SQLException {
-        try {
-            core.unlinkLargeObject(oid);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> core.unlinkLargeObject(oid));
     }
 
     /** Alias for {@link #unlink(long)}, matching pgjdbc. */

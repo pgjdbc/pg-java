@@ -1,13 +1,12 @@
 package org.postgresql.largeobject;
 
-import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgLargeObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.sql.SQLException;
 import java.util.Arrays;
-import org.postgresql.util.PSQLException;
+import org.postgresql.internal.PSQLExceptions;
 
 /**
  * pgjdbc-compatible handle to an open large object (N4.3), wrapping the core {@link PgLargeObject}.
@@ -42,11 +41,7 @@ public class LargeObject implements AutoCloseable {
 
     /** Reads up to {@code len} bytes from the current position. */
     public byte[] read(int len) throws SQLException {
-        try {
-            return lo.read(len);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(() -> lo.read(len));
     }
 
     /** Reads up to {@code len} bytes into {@code buf} at {@code off}; returns the count read. */
@@ -58,11 +53,7 @@ public class LargeObject implements AutoCloseable {
 
     /** Writes all of {@code buf} at the current position. */
     public void write(byte[] buf) throws SQLException {
-        try {
-            lo.write(buf);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> lo.write(buf));
     }
 
     /** Writes {@code len} bytes of {@code buf} starting at {@code off}. */
@@ -72,11 +63,7 @@ public class LargeObject implements AutoCloseable {
 
     /** Seeks to {@code pos} relative to {@code ref} ({@link #SEEK_SET}/{@link #SEEK_CUR}/{@link #SEEK_END}). */
     public void seek(int pos, int ref) throws SQLException {
-        try {
-            lo.seek(pos, ref);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> lo.seek(pos, ref));
     }
 
     /** Seeks to absolute position {@code pos}. */
@@ -86,29 +73,17 @@ public class LargeObject implements AutoCloseable {
 
     /** The current read/write position. */
     public int tell() throws SQLException {
-        try {
-            return lo.tell();
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(lo::tell);
     }
 
     /** Seeks to {@code pos} relative to {@code ref} via {@code lo_lseek64}, exact past 2 GB. */
     public void seek64(long pos, int ref) throws SQLException {
-        try {
-            lo.seek64(pos, ref);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> lo.seek64(pos, ref));
     }
 
     /** The current read/write position via {@code lo_tell64}, exact past 2 GB. */
     public long tell64() throws SQLException {
-        try {
-            return lo.tell64();
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(lo::tell64);
     }
 
     /**
@@ -134,20 +109,12 @@ public class LargeObject implements AutoCloseable {
 
     /** Truncates (or zero-extends) the object to {@code len} bytes. */
     public void truncate(int len) throws SQLException {
-        try {
-            lo.truncate(len);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> lo.truncate(len));
     }
 
     /** Truncates (or zero-extends) the object to {@code len} bytes, exact past 2 GB. */
     public void truncate64(long len) throws SQLException {
-        try {
-            lo.truncate64(len);
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(() -> lo.truncate64(len));
     }
 
     /** An {@link InputStream} over the object from its current position to its end. */
@@ -256,10 +223,6 @@ public class LargeObject implements AutoCloseable {
 
     @Override
     public void close() throws SQLException {
-        try {
-            lo.close();
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        PSQLExceptions.run(lo::close);
     }
 }

@@ -164,10 +164,12 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### High
 
-- [ ] **P1.** `catch (PgException e) { throw PSQLException.from(e); }` hand-written ~25×
+- [x] **P1.** `catch (PgException e) { throw PSQLException.from(e); }` hand-written ~25×
   across `LargeObject` (9×), `LargeObjectManager`, `CopyManager`, `CopyInImpl`,
   `CopyOutImpl`, `PgConnectionImpl` — one `PSQLExceptions.call/run(throwing lambda)`
-  helper.
+  helper. *(Done for the 15 pure-translation sites via the non-exported
+  `org.postgresql.internal.PSQLExceptions`; the `CopyInImpl`/`CopyOutImpl` catches also
+  flip their `active` flag and deliberately keep explicit catches.)*
 - [ ] **P2.** Single-source `PGProperty` / `PgPropertyMappings` (see T5a — already
   diverging).
 - [ ] **P3.** URL query-string parsing + percent-coding duplicated 3× with two different

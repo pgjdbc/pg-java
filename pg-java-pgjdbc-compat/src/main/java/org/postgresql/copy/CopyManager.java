@@ -1,7 +1,6 @@
 package org.postgresql.copy;
 
 import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -11,8 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import org.postgresql.internal.PSQLExceptions;
 import org.postgresql.util.ByteStreamWriter;
-import org.postgresql.util.PSQLException;
 
 /**
  * pgjdbc-compatible bulk-copy API (N4.3), a shim over the core COPY streams
@@ -43,11 +42,7 @@ public class CopyManager {
 
     /** Starts a {@code COPY ... FROM STDIN} and returns a handle for streaming rows in. */
     public CopyIn copyIn(String sql) throws SQLException {
-        try {
-            return new CopyInImpl(core.copyIn(sql));
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(() -> new CopyInImpl(core.copyIn(sql)));
     }
 
     /** Copies all of {@code from} (encoded as UTF-8, the pg-java client encoding) into a copy. */
@@ -115,11 +110,7 @@ public class CopyManager {
 
     /** Starts a {@code COPY ... TO STDOUT} and returns a handle for streaming rows out. */
     public CopyOut copyOut(String sql) throws SQLException {
-        try {
-            return new CopyOutImpl(core.copyOut(sql));
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        return PSQLExceptions.call(() -> new CopyOutImpl(core.copyOut(sql)));
     }
 
     /** Writes all of a {@code COPY ... TO STDOUT} to {@code to}; returns the row count. */

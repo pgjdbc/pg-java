@@ -1,7 +1,6 @@
 package org.postgresql;
 
 import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgNotification;
 import java.lang.reflect.Array;
 import java.sql.Connection;
@@ -10,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.postgresql.copy.CopyManager;
+import org.postgresql.internal.PSQLExceptions;
 import org.postgresql.largeobject.LargeObjectManager;
 import org.postgresql.util.PGobject;
 import org.postgresql.util.PSQLException;
@@ -68,17 +68,16 @@ final class PgConnectionImpl implements PGConnection {
 
     @Override
     public PGNotification[] getNotifications() throws SQLException {
-        try {
-            List<PgNotification> pending = core().pollNotifications();
+        CoreConnection core = core();
+        return PSQLExceptions.call(() -> {
+            List<PgNotification> pending = core.pollNotifications();
             PGNotification[] out = new PGNotification[pending.size()];
             for (int i = 0; i < out.length; i++) {
                 PgNotification n = pending.get(i);
                 out[i] = new Notification(n.channel(), n.processId(), n.payload());
             }
             return out;
-        } catch (PgException e) {
-            throw PSQLException.from(e);
-        }
+        });
     }
 
     @Override
