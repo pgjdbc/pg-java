@@ -124,8 +124,9 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
                 ps.addBatch();
 
                 BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
-                // The one committed chunk (2 rows) is reported; the failing chunk applied nothing.
-                assertArrayEquals(new int[] {1, 1}, e.getUpdateCounts());
+                // Counts span the full batch length (JDBC contract): the committed chunk's 2 rows carry
+                // real counts; the failing chunk's element is EXECUTE_FAILED.
+                assertArrayEquals(new int[] {1, 1, Statement.EXECUTE_FAILED}, e.getUpdateCounts());
 
                 // The failed batch must not survive: a second executeBatch runs an empty batch.
                 assertArrayEquals(new int[0], ps.executeBatch());

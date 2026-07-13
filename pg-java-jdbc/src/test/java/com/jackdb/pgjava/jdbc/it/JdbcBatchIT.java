@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Batch execution semantics against a real server (C23.13, analysis-005 F2): counts, failure
- * behavior (prefix counts, batch cleared so a retry cannot re-run entries), and generated keys
- * accumulated across the whole batch.
+ * behavior (full-length counts with EXECUTE_FAILED for uncommitted entries, batch cleared so a retry
+ * cannot re-run entries), and generated keys accumulated across the whole batch.
  */
 class JdbcBatchIT extends AbstractJdbcPostgresIT {
 
@@ -47,11 +47,14 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             assertEquals("23505", e.getSQLState());
             // Pipelined statement batches run each window as one implicit transaction (ADR-0019);
             // all three entries fall in one window, so the duplicate-key failure rolls the whole
-            // window back and no prefix count is reported (window-atomic, matching the prepared
-            // batch's N5.2 chunk-atomic contract), unlike the old per-entry loop. Nothing after
-            // the failing window ever runs: the next window is queued only after this one's
-            // results were read.
-            assertArrayEquals(new int[0], e.getUpdateCounts());
+            // window back (window-atomic, matching the prepared batch's N5.2 chunk-atomic contract).
+            // The JDBC contract still reports one count per entry over the full batch length: with the
+            // window rolled back and nothing committed, every entry is EXECUTE_FAILED. Nothing after
+            // the failing window ever runs: the next window is queued only after this one's results
+            // were read.
+            assertArrayEquals(
+                    new int[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED},
+                    e.getUpdateCounts());
             // The failed batch was cleared: retrying must not re-run any entry.
             assertArrayEquals(new int[0], st.executeBatch());
             try (ResultSet rs = st.executeQuery("select count(*) from b2")) {
@@ -115,7 +118,10 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             st.addBatch("insert into b2d (id) values (1)"); // duplicate, deferred to COMMIT
             BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
             assertEquals("23505", e.getSQLState());
-            assertArrayEquals(new long[0], e.getLargeUpdateCounts());
+            // The window rolled back at COMMIT, so its two entries are both EXECUTE_FAILED (reported
+            // over the full batch length per the JDBC contract).
+            assertArrayEquals(
+                    new long[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED}, e.getLargeUpdateCounts());
             try (ResultSet rs = st.executeQuery("select count(*) from b2d")) {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1));
@@ -171,9 +177,12 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             st.addBatch("insert into b2e (id) values (1)"); // duplicate key -> server error
             BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
             // The server error wins over the row-returning signal: the whole window rolled back, so
-            // no in-window count is reported and nothing committed.
+            // nothing committed and every entry (including the SELECT) is EXECUTE_FAILED across the
+            // full batch length.
             assertEquals("23505", e.getSQLState());
-            assertArrayEquals(new long[0], e.getLargeUpdateCounts());
+            assertArrayEquals(
+                    new long[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED},
+                    e.getLargeUpdateCounts());
             try (ResultSet rs = st.executeQuery("select count(*) from b2e")) {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1));
@@ -193,10 +202,11 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
                 ps.setInt(1, 1); // duplicate key
                 ps.addBatch();
                 // Pipelined batches run each window as one implicit transaction (N5.2); both entries
-                // fall in one window, so the duplicate-key failure rolls the whole window back and no
-                // prefix count is reported (chunk-atomic), unlike the old per-row loop.
+                // fall in one window, so the duplicate-key failure rolls the whole window back
+                // (chunk-atomic). Per the JDBC contract the counts span the full batch length; with
+                // nothing committed both entries are EXECUTE_FAILED.
                 BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
-                assertArrayEquals(new int[0], e.getUpdateCounts());
+                assertArrayEquals(new int[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED}, e.getUpdateCounts());
                 // The failed batch was cleared: retrying must not re-run the entries.
                 assertArrayEquals(new int[0], ps.executeBatch());
             }
@@ -269,8 +279,10 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     @Test
     void pipelinedBatchFailureCommitsPriorWindowsAndLeavesConnectionUsable() throws Exception {
         // A duplicate key well past the first window fails its (rolled-back) window, but earlier
-        // fully-committed windows persist. The reported prefix counts must match exactly the rows
-        // that committed, and the connection must remain usable afterward.
+        // fully-committed windows persist. The counts span the full batch length (JDBC contract): the
+        // committed entries carry real counts and the rolled-back/never-run tail is EXECUTE_FAILED, so
+        // the number of committed entries must match exactly the rows that committed, and the
+        // connection must remain usable afterward.
         int n = 400;
         try (Connection conn = connect()) {
             try (Statement st = conn.createStatement()) {
@@ -283,13 +295,21 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
                 }
                 BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
                 assertEquals("23505", e.getSQLState());
-                int committed = e.getUpdateCounts().length;
+                int[] counts = e.getUpdateCounts();
+                assertEquals(n, counts.length, "counts cover the whole batch");
+                int committed = 0;
+                for (int c : counts) {
+                    if (c != Statement.EXECUTE_FAILED) {
+                        committed++;
+                    }
+                }
+                assertTrue(committed > 0, "prior windows must commit");
                 assertTrue(committed < n, "the failing window must not all commit");
                 try (Statement st = conn.createStatement();
                         ResultSet rs = st.executeQuery("select count(*) from bp2")) {
                     assertTrue(rs.next());
-                    // The rows that committed are exactly the reported prefix counts (pipelining
-                    // preserves the count/commit invariant across windows).
+                    // The committed (non-EXECUTE_FAILED) entries are exactly the rows that committed
+                    // (pipelining preserves the count/commit invariant across windows).
                     assertEquals(committed, rs.getInt(1));
                 }
                 // Batch was cleared and the connection is still usable for a fresh statement.
