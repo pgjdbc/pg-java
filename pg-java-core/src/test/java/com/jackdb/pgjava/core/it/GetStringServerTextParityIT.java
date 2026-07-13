@@ -15,9 +15,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * getString parity against the server's own text output (N1.21), across every codec family. For
- * each (type, expression) sample one query returns {@code CAST(v AS text)} -- the oracle, always
- * text on the wire -- next to the typed value itself, and getString of both columns must match
- * within that single execution. The query runs twice: over the simple protocol (the typed column
+ * each (type, expression) sample one query returns the oracle -- {@code CAST(v AS text)} by
+ * default, or the type's output function where the cast diverges from the wire form (bool) --
+ * always text on the wire, next to the typed value itself, and getString of both columns must
+ * match within that single execution. The query runs twice: over the simple protocol (the typed column
  * arrives as text, so getString is a passthrough) and over the prepared/named path (binary wire
  * format wherever the codec prefers it, exercising the textValue renderings). Comparing inside
  * one execution keeps volatile expressions like {@code now()} valid samples.
@@ -47,9 +48,13 @@ class GetStringServerTextParityIT extends AbstractPostgresIT {
         }
     }
 
-    private record Sample(String type, String expression) {
+    private record Sample(String type, String expression, String oracle) {
+        Sample(String type, String expression) {
+            this(type, expression, "cast(v as text)");
+        }
+
         String sql() {
-            return "select cast(v as text), v from (select cast(" + expression + " as " + type + ") as v) s";
+            return "select " + oracle + ", v from (select cast(" + expression + " as " + type + ") as v) s";
         }
 
         @Override
@@ -60,8 +65,12 @@ class GetStringServerTextParityIT extends AbstractPostgresIT {
 
     private static List<Sample> samples() {
         List<Sample> samples = new ArrayList<>(List.of(
-                new Sample("bool", "'true'"),
-                new Sample("bool", "'false'"),
+                // bool is the one common type whose cast to text ('true'/'false') differs from
+                // its output function ('t'/'f'). The wire text format -- what psql shows and
+                // what getString reports, matching pgjdbc -- is the output function, so the
+                // oracle asks for boolout explicitly.
+                new Sample("bool", "'true'", "boolout(v)::text"),
+                new Sample("bool", "'false'", "boolout(v)::text"),
                 new Sample("int2", "'0'"),
                 new Sample("int2", "'-32768'"),
                 new Sample("int4", "'2147483647'"),
