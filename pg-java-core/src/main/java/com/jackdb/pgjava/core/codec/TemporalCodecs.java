@@ -5,6 +5,7 @@ import com.jackdb.pgjava.core.PgInterval;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -205,6 +206,22 @@ final class TemporalCodecs {
         }
 
         @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, LocalDateTime value, CodecContext context) {
+            // int8 microseconds since 2000-01-01, the inverse of decodeBinary; MAX/MIN are +/-infinity.
+            long micros = value.equals(LocalDateTime.MAX)
+                    ? Long.MAX_VALUE
+                    : value.equals(LocalDateTime.MIN)
+                            ? Long.MIN_VALUE
+                            : ChronoUnit.MICROS.between(PG_EPOCH_TIMESTAMP, value);
+            writeBinaryInt64(buf, micros);
+        }
+
+        @Override
         protected String encodeAsText(LocalDateTime value, CodecContext context) {
             if (value.equals(LocalDateTime.MAX)) {
                 return "infinity";
@@ -254,6 +271,23 @@ final class TemporalCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, OffsetDateTime value, CodecContext context) {
+            // int8 microseconds since 2000-01-01 UTC (offset-less), the inverse of decodeBinary;
+            // toInstant() collapses the offset so any equal instant encodes identically.
+            long micros = value.equals(OffsetDateTime.MAX)
+                    ? Long.MAX_VALUE
+                    : value.equals(OffsetDateTime.MIN)
+                            ? Long.MIN_VALUE
+                            : ChronoUnit.MICROS.between(PG_EPOCH_INSTANT, value.toInstant());
+            writeBinaryInt64(buf, micros);
         }
 
         @Override
