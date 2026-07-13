@@ -20,11 +20,12 @@ final class BatchMultiValuesExecution {
     static final int MAX_BIND_PARAMETERS = 65535;
 
     /**
-     * One multi-row {@code VALUES} statement covering a run of consecutive batch rows: the SQL (still
-     * with {@code ?} placeholders, to run through the normal parser), its flattened row-major parameters,
-     * and how many batch rows it inserts.
+     * One multi-row {@code VALUES} statement covering a run of consecutive batch rows: its flattened
+     * row-major parameters and how many batch rows it inserts. The statement text is not stored here --
+     * it depends only on the (cached) template and {@code rowCount}, so the executor resolves it through
+     * {@link #chunkSql} and caches it per row count rather than rebuilding it per flush (N5.7).
      */
-    record Chunk(String sql, List<Object> parameters, int rowCount) {}
+    record Chunk(List<Object> parameters, int rowCount) {}
 
     /** A ready-to-run multi-values batch: the per-chunk statements and the update-count semantics. */
     record Plan(List<Chunk> chunks, int totalElements, CountSemantics countSemantics) {}
@@ -48,11 +49,10 @@ final class BatchMultiValuesExecution {
         if (maxRowsPerChunk == 0) {
             return Optional.empty(); // a single row already exceeds the parameter cap
         }
-        String tuple = tuple(sources.length);
         List<Chunk> chunks = new ArrayList<>();
         int offset = 0;
         for (int size : chunkSizes(batch.size(), maxRowsPerChunk)) {
-            chunks.add(buildChunk(template, sources, tuple, batch, offset, size));
+            chunks.add(buildChunk(sources, batch, offset, size));
             offset += size;
         }
         return Optional.of(new Plan(chunks, batch.size(), template.countSemantics()));
@@ -77,16 +77,9 @@ final class BatchMultiValuesExecution {
         return sizes;
     }
 
-    private static Chunk buildChunk(
-            ValuesTemplate template, int[] sources, String tuple, List<Object[]> batch, int offset, int rows) {
-        StringBuilder sql = new StringBuilder(template.prefix().length()
-                + rows * (tuple.length() + 2)
-                + template.suffix().length()
-                + 2);
-        sql.append(template.prefix());
+    private static Chunk buildChunk(int[] sources, List<Object[]> batch, int offset, int rows) {
         List<Object> parameters = new ArrayList<>(rows * sources.length);
         for (int r = 0; r < rows; r++) {
-            sql.append(r == 0 ? " " : ", ").append(tuple);
             // Bind each tuple slot from its source parameter, verbatim: a setNull TypedNull sentinel is
             // passed through as-is (unlike the array path, each scalar carries its own type), so a column
             // that is null across the whole batch is fine here.
@@ -95,10 +88,31 @@ final class BatchMultiValuesExecution {
                 parameters.add(row[source]);
             }
         }
+        return new Chunk(parameters, rows);
+    }
+
+    /**
+     * The multi-row {@code VALUES} SQL for a chunk of {@code rowCount} rows, still with {@code ?}
+     * placeholders (to run through the normal parser): {@code prefix + " " + tuple + ", " + tuple +
+     * ... + suffix}, one {@code (?, ?, ...)} tuple per row. It depends only on the (per-statement
+     * cached) template and the row count, so the executor caches it -- and its parse -- per row count
+     * instead of rebuilding both on every flush (N5.7). Row counts are powers of two, so a statement
+     * sees only a handful of distinct values.
+     */
+    static String chunkSql(ValuesTemplate template, int rowCount) {
+        String tuple = tuple(template.tupleParameterCount());
+        StringBuilder sql = new StringBuilder(template.prefix().length()
+                + rowCount * (tuple.length() + 2)
+                + template.suffix().length()
+                + 2);
+        sql.append(template.prefix());
+        for (int r = 0; r < rowCount; r++) {
+            sql.append(r == 0 ? " " : ", ").append(tuple);
+        }
         if (!template.suffix().isEmpty()) {
             sql.append(' ').append(template.suffix());
         }
-        return new Chunk(sql.toString(), parameters, rows);
+        return sql.toString();
     }
 
     private static String tuple(int placeholders) {

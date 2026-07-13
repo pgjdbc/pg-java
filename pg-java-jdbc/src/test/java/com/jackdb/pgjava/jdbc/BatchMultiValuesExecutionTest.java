@@ -45,32 +45,38 @@ class BatchMultiValuesExecutionTest {
 
     @Test
     void buildsOneMultiRowStatementForAPowerOfTwoBatch() {
+        ValuesTemplate tmpl = template("INSERT INTO t (a, b) VALUES (?, ?)", 2);
         List<Object[]> batch = List.of(new Object[] {1, "x"}, new Object[] {2, "y"});
-        Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(template("INSERT INTO t (a, b) VALUES (?, ?)", 2), 2, batch);
+        Optional<BatchMultiValuesExecution.Plan> plan = BatchMultiValuesExecution.plan(tmpl, 2, batch);
 
         assertTrue(plan.isPresent());
         assertEquals(CountSemantics.ONE_PER_ELEMENT, plan.get().countSemantics());
         assertEquals(2, plan.get().totalElements());
         List<BatchMultiValuesExecution.Chunk> chunks = plan.get().chunks();
         assertEquals(1, chunks.size());
-        assertEquals("INSERT INTO t (a, b) VALUES (?, ?), (?, ?)", chunks.get(0).sql());
+        assertEquals(
+                "INSERT INTO t (a, b) VALUES (?, ?), (?, ?)",
+                BatchMultiValuesExecution.chunkSql(tmpl, chunks.get(0).rowCount()));
         assertEquals(List.of(1, "x", 2, "y"), chunks.get(0).parameters()); // row-major
         assertEquals(2, chunks.get(0).rowCount());
     }
 
     @Test
     void splitsANonPowerOfTwoBatchIntoChunks() {
+        ValuesTemplate tmpl = template("INSERT INTO t (a, b) VALUES (?, ?)", 2);
         List<Object[]> batch = List.of(new Object[] {1, "a"}, new Object[] {2, "b"}, new Object[] {3, "c"});
-        Optional<BatchMultiValuesExecution.Plan> plan =
-                BatchMultiValuesExecution.plan(template("INSERT INTO t (a, b) VALUES (?, ?)", 2), 2, batch);
+        Optional<BatchMultiValuesExecution.Plan> plan = BatchMultiValuesExecution.plan(tmpl, 2, batch);
 
         assertTrue(plan.isPresent());
         List<BatchMultiValuesExecution.Chunk> chunks = plan.get().chunks();
         assertEquals(2, chunks.size()); // 3 = 2 + 1
-        assertEquals("INSERT INTO t (a, b) VALUES (?, ?), (?, ?)", chunks.get(0).sql());
+        assertEquals(
+                "INSERT INTO t (a, b) VALUES (?, ?), (?, ?)",
+                BatchMultiValuesExecution.chunkSql(tmpl, chunks.get(0).rowCount()));
         assertEquals(List.of(1, "a", 2, "b"), chunks.get(0).parameters());
-        assertEquals("INSERT INTO t (a, b) VALUES (?, ?)", chunks.get(1).sql());
+        assertEquals(
+                "INSERT INTO t (a, b) VALUES (?, ?)",
+                BatchMultiValuesExecution.chunkSql(tmpl, chunks.get(1).rowCount()));
         assertEquals(List.of(3, "c"), chunks.get(1).parameters());
         assertEquals(3, plan.get().totalElements());
     }

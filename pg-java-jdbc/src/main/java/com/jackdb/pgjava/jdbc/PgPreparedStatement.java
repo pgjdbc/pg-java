@@ -72,6 +72,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     private String placeholderSql;
     private Optional<RewriteResult> arrayRewrite;
     private Optional<ValuesTemplate> multiValuesRewrite;
+    // Multi-values chunk SQL (built + parsed to native form), cached per row count so a repeated flush
+    // reuses it instead of rebuilding and re-parsing the multi-row VALUES statement (N5.7). Row counts
+    // are powers of two, so this holds only a handful of entries; lazily created.
+    private java.util.Map<Integer, String> multiValuesChunkNativeSql;
 
     PgPreparedStatement(
             PgConnection connection,
@@ -912,7 +916,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         }
         Optional<BatchMultiValuesExecution.Plan> plan =
                 BatchMultiValuesExecution.plan(rewrite.get(), parameterCount, parameterBatch);
-        return plan.isEmpty() ? Optional.empty() : Optional.of(executeMultiValuesBatch(plan.get()));
+        return plan.isEmpty() ? Optional.empty() : Optional.of(executeMultiValuesBatch(rewrite.get(), plan.get()));
     }
 
     /** The multi-values rewrite for this statement's fixed SQL + parameter count, resolved once and cached. */
@@ -930,15 +934,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
      * statement and applies nothing. The batch is cleared on every attempt so a caught failure cannot
      * re-run it.
      */
-    private long[] executeMultiValuesBatch(BatchMultiValuesExecution.Plan plan) throws SQLException {
+    private long[] executeMultiValuesBatch(ValuesTemplate template, BatchMultiValuesExecution.Plan plan)
+            throws SQLException {
         long elementCount =
                 plan.countSemantics() == CountSemantics.ONE_PER_ELEMENT ? 1L : java.sql.Statement.SUCCESS_NO_INFO;
         applyQueryTimeout();
         int committed = 0;
         try {
             for (BatchMultiValuesExecution.Chunk chunk : plan.chunks()) {
-                String nativeRewritten =
-                        SqlParser.parse(chunk.sql(), false, true).nativeSql();
+                String nativeRewritten = multiValuesChunkNativeSql(template, chunk.rowCount());
                 try {
                     PgResultStream stream = core.execute(nativeRewritten, chunk.parameters());
                     stream.close(); // an INSERT returns no rows; closing drains to ReadyForQuery
@@ -956,6 +960,21 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         long[] counts = new long[plan.totalElements()];
         Arrays.fill(counts, elementCount);
         return counts;
+    }
+
+    /**
+     * The native ({@code $n}-placeholder) SQL for a {@code rowCount}-row multi-values chunk, built and
+     * parsed once and cached per row count (N5.7). Chunk row counts are powers of two, so this holds a
+     * handful of entries; a repeated flush of the same batch size reuses the same statement text (and
+     * so the same server-side prepared plan via the statement cache) with no rebuild or re-parse.
+     */
+    private String multiValuesChunkNativeSql(ValuesTemplate template, int rowCount) {
+        if (multiValuesChunkNativeSql == null) {
+            multiValuesChunkNativeSql = new java.util.HashMap<>();
+        }
+        return multiValuesChunkNativeSql.computeIfAbsent(
+                rowCount, rows -> SqlParser.parse(BatchMultiValuesExecution.chunkSql(template, rows), false, true)
+                        .nativeSql());
     }
 
     @Override
