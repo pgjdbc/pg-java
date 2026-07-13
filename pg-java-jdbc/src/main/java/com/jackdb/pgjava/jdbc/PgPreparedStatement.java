@@ -36,6 +36,13 @@ import java.sql.Struct;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -428,13 +435,75 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 case Types.FLOAT, Types.DOUBLE -> Double.valueOf(x.toString().trim());
                 case Types.NUMERIC, Types.DECIMAL -> new BigDecimal(x.toString().trim());
                 case Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR -> x.toString();
-                // DATE/TIME/BINARY/etc. are already handled by convert(); unknown -> pass through.
+                // Coerce to the java.time type the temporal codecs expect so the parameter is
+                // bound with the matching PG OID (date/time/timestamp/...) rather than as varchar;
+                // PG's assignment casts then reconcile any date<->timestamp column difference.
+                case Types.DATE -> toLocalDate(x);
+                case Types.TIME -> toLocalTime(x);
+                case Types.TIME_WITH_TIMEZONE -> toOffsetTime(x);
+                case Types.TIMESTAMP -> toLocalDateTime(x);
+                case Types.TIMESTAMP_WITH_TIMEZONE -> toOffsetDateTime(x);
+                // BINARY/etc. are already handled by convert(); unknown -> pass through.
                 default -> x;
             };
-        } catch (NumberFormatException e) {
+        } catch (IllegalArgumentException | DateTimeException e) {
             throw new SQLException(
                     "cannot convert " + x.getClass().getName() + " value to SQL type " + targetSqlType, e);
         }
+    }
+
+    private static LocalDate toLocalDate(Object x) {
+        return switch (x) {
+            case LocalDate d -> d;
+            case Date d -> d.toLocalDate();
+            case Timestamp ts -> ts.toLocalDateTime().toLocalDate();
+            case LocalDateTime dt -> dt.toLocalDate();
+            case java.util.Date d ->
+                new Timestamp(d.getTime()).toLocalDateTime().toLocalDate();
+            case CharSequence s -> Date.valueOf(s.toString().trim()).toLocalDate();
+            default -> throw new IllegalArgumentException(x.getClass().getName());
+        };
+    }
+
+    private static LocalTime toLocalTime(Object x) {
+        return switch (x) {
+            case LocalTime t -> t;
+            case Time t -> t.toLocalTime();
+            case Timestamp ts -> ts.toLocalDateTime().toLocalTime();
+            case LocalDateTime dt -> dt.toLocalTime();
+            case CharSequence s -> Time.valueOf(s.toString().trim()).toLocalTime();
+            default -> throw new IllegalArgumentException(x.getClass().getName());
+        };
+    }
+
+    private static OffsetTime toOffsetTime(Object x) {
+        return switch (x) {
+            case OffsetTime t -> t;
+            case CharSequence s -> OffsetTime.parse(s.toString().trim());
+            default -> throw new IllegalArgumentException(x.getClass().getName());
+        };
+    }
+
+    private static LocalDateTime toLocalDateTime(Object x) {
+        return switch (x) {
+            case LocalDateTime dt -> dt;
+            case Timestamp ts -> ts.toLocalDateTime();
+            case Date d -> d.toLocalDate().atStartOfDay();
+            case LocalDate d -> d.atStartOfDay();
+            case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
+            case CharSequence s -> Timestamp.valueOf(s.toString().trim()).toLocalDateTime();
+            default -> throw new IllegalArgumentException(x.getClass().getName());
+        };
+    }
+
+    private static OffsetDateTime toOffsetDateTime(Object x) {
+        return switch (x) {
+            case OffsetDateTime dt -> dt;
+            case Timestamp ts -> OffsetDateTime.ofInstant(ts.toInstant(), ZoneId.systemDefault());
+            case java.util.Date d -> OffsetDateTime.ofInstant(d.toInstant(), ZoneId.systemDefault());
+            case CharSequence s -> OffsetDateTime.parse(s.toString().trim());
+            default -> throw new IllegalArgumentException(x.getClass().getName());
+        };
     }
 
     /**
