@@ -117,6 +117,30 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void binaryTemporalParameterEncoding() {
+        // timestamp: exact microsecond round-trip through the codec's own binary decoder.
+        assertBinaryRoundTrip(Oids.TIMESTAMP, LocalDateTime.of(2024, 1, 15, 12, 34, 56, 123_456_000));
+        assertBinaryRoundTrip(Oids.TIMESTAMP, LocalDateTime.of(1999, 12, 31, 23, 59, 59)); // before the epoch
+        assertBinaryRoundTrip(Oids.TIMESTAMP, LocalDateTime.MAX);
+        assertBinaryRoundTrip(Oids.TIMESTAMP, LocalDateTime.MIN);
+        // timestamptz round-trips exactly at a UTC offset (the default context's zone): the binary form
+        // is offset-less and decode renders in the session zone.
+        assertBinaryRoundTrip(Oids.TIMESTAMPTZ, OffsetDateTime.of(2024, 1, 15, 12, 34, 56, 0, ZoneOffset.UTC));
+        assertBinaryRoundTrip(Oids.TIMESTAMPTZ, OffsetDateTime.MAX);
+        assertBinaryRoundTrip(Oids.TIMESTAMPTZ, OffsetDateTime.MIN);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void binaryTimestamptzEncodeIsOffsetIndependent() {
+        // The same instant in two offsets must encode to identical bytes -- the server stores UTC.
+        Codec<Object> codec = (Codec<Object>) registry.forOid(Oids.TIMESTAMPTZ);
+        OffsetDateTime utc = OffsetDateTime.of(2024, 7, 1, 12, 0, 0, 0, ZoneOffset.UTC);
+        OffsetDateTime edt = utc.withOffsetSameInstant(ZoneOffset.ofHours(-4));
+        assertArrayEquals(codec.encodeBinary(utc, context), codec.encodeBinary(edt, context));
+    }
+
+    @Test
     void complexTypesDoNotPreferBinaryParameters() { // task 10
         // Only the stable fixed-width scalars bind in binary; everything else stays text.
         assertFalse(registry.forType(String.class).prefersBinaryParameter());
