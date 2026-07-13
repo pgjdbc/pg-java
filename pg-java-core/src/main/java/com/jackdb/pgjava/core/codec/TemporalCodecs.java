@@ -123,9 +123,8 @@ final class TemporalCodecs {
             return "-infinity";
         }
         boolean bc = value.getYear() <= 0;
-        StringBuilder sb = bc
-                ? bcDateBody(value)
-                : dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth());
+        StringBuilder sb =
+                bc ? bcDateBody(value) : dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth());
         return (bc ? sb.append(" BC") : sb).toString();
     }
 

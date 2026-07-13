@@ -154,16 +154,17 @@ class GetStringServerTextParityIT extends AbstractPostgresIT {
                 }
             }
         }
-        assertTrue(failures.isEmpty(), () -> failures.size() + " getString parity mismatches:\n  "
-                + String.join("\n  ", failures));
+        assertTrue(
+                failures.isEmpty(),
+                () -> failures.size() + " getString parity mismatches:\n  " + String.join("\n  ", failures));
     }
 
     @Test
     void timestamptzParityHoldsInNonUtcSessionZones() {
         // The binary timestamptz render depends on the session zone; sweep a DST zone in both
         // winter and summer, a half-hour zone, and a plain positive-offset zone.
-        List<String> expressions = List.of(
-                "'2024-01-15 12:34:56+00'", "'2024-07-15 12:34:56+00'", "'2024-03-10 06:30:00.5+00'", "now()");
+        List<String> expressions =
+                List.of("'2024-01-15 12:34:56+00'", "'2024-07-15 12:34:56+00'", "'2024-03-10 06:30:00.5+00'", "now()");
         try {
             for (String zone : List.of("America/New_York", "Asia/Kolkata", "Europe/Berlin")) {
                 connection.execute("SET TimeZone TO '" + zone + "'").close();

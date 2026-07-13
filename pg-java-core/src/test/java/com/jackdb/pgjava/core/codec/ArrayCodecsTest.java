@@ -83,7 +83,13 @@ class ArrayCodecsTest {
     void binaryArrayDimsProductOverflowFailsLoudly() { // N1.21
         // 65536 x 65536 elements overflows an int before any element is read.
         ByteBuffer buf = ByteBuffer.allocate(28);
-        buf.putInt(2).putInt(0).putInt(Oids.INT4).putInt(65536).putInt(1).putInt(65536).putInt(1);
+        buf.putInt(2)
+                .putInt(0)
+                .putInt(Oids.INT4)
+                .putInt(65536)
+                .putInt(1)
+                .putInt(65536)
+                .putInt(1);
         PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
         assertTrue(e.getMessage().contains("overflows"), e.getMessage());
     }
@@ -93,7 +99,13 @@ class ArrayCodecsTest {
         // One element claiming 100 bytes when only 4 remain: an unchecked length would slice
         // into the neighboring bytes of the shared frame buffer.
         ByteBuffer buf = ByteBuffer.allocate(28);
-        buf.putInt(1).putInt(0).putInt(Oids.INT4).putInt(1).putInt(1).putInt(100).putInt(42);
+        buf.putInt(1)
+                .putInt(0)
+                .putInt(Oids.INT4)
+                .putInt(1)
+                .putInt(1)
+                .putInt(100)
+                .putInt(42);
         PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
         assertTrue(e.getMessage().contains("exceeds the remaining"), e.getMessage());
     }

@@ -592,8 +592,7 @@ public final class PgConnection implements Connection {
                     Map.of(name, ClientInfoStatus.REASON_UNKNOWN_PROPERTY));
         }
         if (closed) {
-            throw new SQLClientInfoException(
-                    "connection is closed", Map.of(name, ClientInfoStatus.REASON_UNKNOWN));
+            throw new SQLClientInfoException("connection is closed", Map.of(name, ClientInfoStatus.REASON_UNKNOWN));
         }
         if (value == null) {
             return;
@@ -623,8 +622,7 @@ public final class PgConnection implements Connection {
             }
         }
         if (!failures.isEmpty()) {
-            throw new SQLClientInfoException(
-                    "unsupported client info properties: " + failures.keySet(), failures);
+            throw new SQLClientInfoException("unsupported client info properties: " + failures.keySet(), failures);
         }
     }
 

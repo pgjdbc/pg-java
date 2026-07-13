@@ -203,8 +203,8 @@ final class ArrayCodecs {
             // Every element carries at least its 4-byte length word, so a dims product the
             // remaining bytes cannot hold is corrupt; checking here bounds the list allocation.
             if (total * 4L > slice.length() - pos) {
-                throw new PgException("binary array claims " + total + " elements but only "
-                        + (slice.length() - pos) + " bytes remain");
+                throw new PgException("binary array claims " + total + " elements but only " + (slice.length() - pos)
+                        + " bytes remain");
             }
             return buildDimension(dims, 0);
         }

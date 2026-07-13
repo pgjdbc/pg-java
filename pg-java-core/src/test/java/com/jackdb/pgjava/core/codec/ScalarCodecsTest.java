@@ -428,8 +428,7 @@ class ScalarCodecsTest {
         assertEquals(
                 "2024-01-15 12:34:56.5",
                 textValueBinary(
-                        Oids.TIMESTAMP,
-                        timestampBinary(LocalDateTime.of(2024, 1, 15, 12, 34, 56, 500_000_000))));
+                        Oids.TIMESTAMP, timestampBinary(LocalDateTime.of(2024, 1, 15, 12, 34, 56, 500_000_000))));
         assertEquals(
                 "0044-03-15 12:00:00 BC",
                 textValueBinary(Oids.TIMESTAMP, timestampBinary(LocalDateTime.of(-43, 3, 15, 12, 0))));

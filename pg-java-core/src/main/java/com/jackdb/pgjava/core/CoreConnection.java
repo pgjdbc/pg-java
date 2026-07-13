@@ -1054,8 +1054,8 @@ public final class CoreConnection implements PgConnection {
                     // Second stage (N1.21): the CancelRequest is advisory. If the query is still
                     // in flight after the grace period, close the socket so the blocked read
                     // fails loudly and the connection reports broken, instead of waiting forever.
-                    escalation.set(QueryTimers.scheduleBlocking(
-                            () -> escalateStuckCancel(inFlight), CANCEL_ESCALATION_GRACE));
+                    escalation.set(
+                            QueryTimers.scheduleBlocking(() -> escalateStuckCancel(inFlight), CANCEL_ESCALATION_GRACE));
                     // A disarm racing the scheduling above may have missed the reference; it
                     // already cleared inFlight, so the task no-ops -- just stop the timer.
                     if (!inFlight.get()) {

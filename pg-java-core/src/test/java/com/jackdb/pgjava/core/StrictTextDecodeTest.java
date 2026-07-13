@@ -58,11 +58,12 @@ class StrictTextDecodeTest {
     void connectionStaysUsableAfterADecodeFailure() {
         // The decode failure is client-side only: the wire is aligned, so draining the stream
         // and running the next query works.
-        MockServer server = new MockServer().onMessage((s, f) -> s.send(
-                BackendWire.rowDescription("v"),
-                BackendWire.dataRowBinary(new byte[] {(byte) 0xFF}),
-                BackendWire.commandComplete("SELECT 1"),
-                BackendWire.readyForQuery('I')));
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.rowDescription("v"),
+                        BackendWire.dataRowBinary(new byte[] {(byte) 0xFF}),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.readyForQuery('I')));
         CoreConnection connection = connect(server);
 
         try (PgResultStream rs = connection.execute("SELECT v FROM t")) {
