@@ -241,9 +241,9 @@ public final class SqlParser {
         if (j < end && sql.charAt(j) == '$') {
             return j; // empty tag $$
         }
-        if (j < end && (Character.isLetter(sql.charAt(j)) || sql.charAt(j) == '_')) {
+        if (j < end && isDollarTagStart(sql.charAt(j))) {
             j++;
-            while (j < end && isIdentifierPart(sql.charAt(j))) {
+            while (j < end && isDollarTagPart(sql.charAt(j))) {
                 j++;
             }
             if (j < end && sql.charAt(j) == '$') {
@@ -251,6 +251,22 @@ public final class SqlParser {
             }
         }
         return -1;
+    }
+
+    /**
+     * Whether {@code c} may start a dollar-quote tag. PostgreSQL treats the tag as an identifier,
+     * whose start class is {@code [A-Za-z\200-\377_]} -- a letter, an underscore, or any non-ASCII
+     * character (byte with the high bit set). Notably this admits characters such as U+203F that
+     * {@link Character#isLetter} rejects, so the shared {@link #isIdentifierPart} (used by keyword
+     * scanning) is deliberately not reused here.
+     */
+    private static boolean isDollarTagStart(char c) {
+        return Character.isLetter(c) || c == '_' || c >= 0x80;
+    }
+
+    /** Whether {@code c} may continue a dollar-quote tag: a start character or an ASCII digit. */
+    private static boolean isDollarTagPart(char c) {
+        return isDollarTagStart(c) || (c >= '0' && c <= '9');
     }
 
     /**
