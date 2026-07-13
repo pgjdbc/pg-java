@@ -899,12 +899,18 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getColumns(String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern)
             throws SQLException {
+        // pg_attribute.attidentity appeared in PostgreSQL 10 and attgenerated in 12; selecting
+        // them unconditionally errored the whole method on older supported servers (N1.18
+        // residual). Below each floor the feature cannot exist, so select an empty literal.
+        int major = getDatabaseMajorVersion();
+        String identityExpr = major >= 10 ? "a.attidentity" : "''";
+        String generatedExpr = major >= 12 ? "a.attgenerated" : "''";
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
                 + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
                 + "pg_catalog.format_type(a.atttypid, a.atttypmod) AS typname, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
                 + "pg_catalog.col_description(c.oid, a.attnum) AS remarks, "
-                + "a.attidentity AS identity, a.attgenerated AS generated "
+                + identityExpr + " AS identity, " + generatedExpr + " AS generated "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
                 + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
