@@ -135,8 +135,9 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   (`intExact`/`longExact`, MaterializedRow :284-304) — shared helper.
 - [x] **J6.** `zoneOf(Calendar)` copied verbatim (`PgResultSet:686`,
   `PgPreparedStatement:377`). *(Done: `JdbcTemporals.zoneOf`, seeding the J2 helper.)*
-- [ ] **J7.** `PgDriver` lists the four JDBC-only property keys twice, incl. 4-deep
+- [x] **J7.** `PgDriver` lists the four JDBC-only property keys twice, incl. 4-deep
   nested `stripQueryParam(...)` (:384-405) — one `JDBC_ONLY_KEYS` set, loop it.
+  *(Done: `JDBC_ONLY_PROPERTIES`.)*
 - [ ] **J8.** `BatchArrayExecution`/`BatchMultiValuesExecution` live in `jdbc` while all
   collaborators (`InsertShape`, `ValuesTemplate`, `RewriteResult`, `CountSemantics`)
   live in `jdbc.batch` — move them into `batch`.

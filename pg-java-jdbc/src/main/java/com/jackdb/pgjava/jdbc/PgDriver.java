@@ -98,6 +98,10 @@ public final class PgDriver implements Driver {
      */
     private static final String REWRITE_BATCH_MULTIVALUES_PROPERTY = "rewriteBatchUsingMultipleValues";
 
+    /** Properties consumed by the JDBC layer and never forwarded as core connection-string keys. */
+    private static final java.util.Set<String> JDBC_ONLY_PROPERTIES = java.util.Set.of(
+            AUTH_PLUGIN_PROPERTY, REWRITE_BATCH_PROPERTY, REWRITE_BATCH_MULTIVALUES_PROPERTY, CLAIM_SCHEME_PROPERTY);
+
     /** Guards the one-time warning emitted when both batch-rewrite properties are enabled at once. */
     private static final java.util.concurrent.atomic.AtomicBoolean SUPERSEDE_WARNED =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -381,10 +385,7 @@ public final class PgDriver implements Driver {
         StringBuilder uri = new StringBuilder(normalizeUri(url.substring("jdbc:".length())));
         char separator = uri.indexOf("?") >= 0 ? '&' : '?';
         for (String name : info.stringPropertyNames()) {
-            if (name.equals(AUTH_PLUGIN_PROPERTY)
-                    || name.equals(REWRITE_BATCH_PROPERTY)
-                    || name.equals(REWRITE_BATCH_MULTIVALUES_PROPERTY)
-                    || name.equals(CLAIM_SCHEME_PROPERTY)) {
+            if (JDBC_ONLY_PROPERTIES.contains(name)) {
                 continue; // JDBC-only: consumed by the driver, not a core connection-string key
             }
             String value = info.getProperty(name);
@@ -397,12 +398,10 @@ public final class PgDriver implements Driver {
         }
         // JDBC-only names may also have arrived in the URL query; drop them so core never sees them.
         try {
-            String stripped = stripQueryParam(
-                    stripQueryParam(
-                            stripQueryParam(
-                                    stripQueryParam(uri.toString(), AUTH_PLUGIN_PROPERTY), REWRITE_BATCH_PROPERTY),
-                            REWRITE_BATCH_MULTIVALUES_PROPERTY),
-                    CLAIM_SCHEME_PROPERTY);
+            String stripped = uri.toString();
+            for (String name : JDBC_ONLY_PROPERTIES) {
+                stripped = stripQueryParam(stripped, name);
+            }
             return ConnectionStringParser.parse(stripped);
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
