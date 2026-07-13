@@ -13,6 +13,11 @@ import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.RequireAuth;
 import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -32,30 +37,61 @@ import org.testcontainers.utility.DockerImageName;
  * the end-to-end proof.
  *
  * <p>A dedicated container is used (not the shared {@link AbstractPostgresIT} one, which uses
- * password auth) and is reaped by Testcontainers' Ryuk on JVM exit, matching {@link Md5AuthIT}.
- * Testcontainers still sets {@code POSTGRES_PASSWORD} on the container, which is harmless: the
- * hba method is trust, so the server never asks for it.
+ * password auth). Testcontainers still sets {@code POSTGRES_PASSWORD} on the container, which is
+ * harmless: the hba method is trust, so the server never asks for it.
+ *
+ * <p>The whole class is skipped on images older than 9.4: {@code POSTGRES_HOST_AUTH_METHOD} is a
+ * feature of the official image's entrypoint added in February 2020 (docker-library/postgres#658),
+ * and images for versions already EOL by then (9.3 and older, last built 2016--2018) silently
+ * ignore it and write an md5 hba line instead because {@code POSTGRES_PASSWORD} is set.
  */
 @Timeout(120)
 class TrustAuthIT {
 
-    private static final PostgreSQLContainer<?> POSTGRES = startTrustContainer();
+    private static PostgreSQLContainer<?> postgres;
 
-    private static PostgreSQLContainer<?> startTrustContainer() {
+    @BeforeAll
+    static void startTrustContainer() {
         String image = System.getProperty(AbstractPostgresIT.IMAGE_PROPERTY, "postgres:17");
-        PostgreSQLContainer<?> container =
-                new PostgreSQLContainer<>(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"));
-        container.withEnv("POSTGRES_HOST_AUTH_METHOD", "trust");
-        container.start();
-        return container;
+        Assumptions.assumeFalse(
+                imagePredatesHostAuthMethod(image),
+                "trust auth via POSTGRES_HOST_AUTH_METHOD needs an image entrypoint from 2020+;" + " the " + image
+                        + " entrypoint ignores it and forces md5");
+        postgres = new PostgreSQLContainer<>(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"));
+        postgres.withEnv("POSTGRES_HOST_AUTH_METHOD", "trust");
+        postgres.start();
+    }
+
+    @AfterAll
+    static void stopContainer() {
+        if (postgres != null) {
+            postgres.stop();
+        }
+    }
+
+    /**
+     * Whether the image tag names a PostgreSQL older than 9.4, the oldest version whose final
+     * official image (built just before its February 2020 EOL) includes the entrypoint's
+     * {@code POSTGRES_HOST_AUTH_METHOD} support. Tags without a leading version number (custom
+     * images, {@code latest}) are assumed modern and run.
+     */
+    private static boolean imagePredatesHostAuthMethod(String image) {
+        Matcher version = Pattern.compile("^(\\d+)(?:\\.(\\d+))?")
+                .matcher(DockerImageName.parse(image).getVersionPart());
+        if (!version.find()) {
+            return false;
+        }
+        int major = Integer.parseInt(version.group(1));
+        int minor = version.group(2) == null ? 0 : Integer.parseInt(version.group(2));
+        return major < 9 || (major == 9 && minor < 4);
     }
 
     /** A config with NO password: trust must authenticate without any credential to send. */
     private static PgConnectionConfig.Builder connectionConfig() {
         return PgConnectionConfig.builder()
-                .host(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT))
-                .user(POSTGRES.getUsername())
-                .database(POSTGRES.getDatabaseName())
+                .host(postgres.getHost(), postgres.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT))
+                .user(postgres.getUsername())
+                .database(postgres.getDatabaseName())
                 .sslMode(SslMode.DISABLE)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
