@@ -16,13 +16,31 @@ import com.jackdb.pgjava.protocol.message.DataRow;
  */
 final class SimpleRow implements Row {
 
+    private static final byte[] EMPTY = new byte[0];
+
     private final RowMetadata metadata;
     private final CoreConnection connection;
     private DataRow dataRow;
 
+    /**
+     * A slice reused across {@link #getObject}/{@link #get}/{@link #getBytes} so decoding a non-scalar
+     * value re-aims one instance instead of allocating a fresh {@link ByteSlice} per value. Safe
+     * because the codecs copy out what they retain and no two column decodes overlap on a row.
+     */
+    private final ByteSlice reusableSlice = new ByteSlice(EMPTY, 0, 0);
+
     SimpleRow(RowMetadata metadata, CoreConnection connection) {
         this.metadata = metadata;
         this.connection = connection;
+    }
+
+    /** Re-points {@link #reusableSlice} at column {@code idx} (0-based), or returns null for SQL NULL. */
+    private ByteSlice sliceOf(int idx) {
+        int length = dataRow.columnLength(idx);
+        if (length < 0) {
+            return null;
+        }
+        return reusableSlice.set(dataRow.payload(), dataRow.columnOffset(idx), length);
     }
 
     /** Points this row at the next DataRow (reused across rows; transient per ADR-0005). */
@@ -64,13 +82,13 @@ final class SimpleRow implements Row {
             if (typeOid == Oids.BYTEA) {
                 // A bytea column stringifies to PostgreSQL's hex literal (\x...), matching the
                 // text-format wire form, not the raw bytes reinterpreted as characters.
-                byte[] bytes = (byte[])
-                        codec.decode(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
+                byte[] bytes =
+                        (byte[]) codec.decode(sliceOf(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
                 return toHexLiteral(bytes);
             }
             // Other types render through the codec's text form, which succeeds even for a wire value
             // with no representation in the codec's Java type (numeric NaN/Infinity; analysis-013 F2).
-            return codec.textValue(dataRow.column(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
+            return codec.textValue(sliceOf(idx), ProtocolConstants.FORMAT_BINARY, connection.codecContext());
         }
         // Text format: decode straight from the shared row payload with the live session
         // client_encoding (ADR-0011), no ByteSlice allocation; the codec path uses the same context.
@@ -225,7 +243,7 @@ final class SimpleRow implements Row {
             throw new PgException("getBytes is only supported for bytea columns; column " + columnIndex
                     + " has type OID " + metadata.columnTypeOid(columnIndex));
         }
-        ByteSlice slice = dataRow.column(columnIndex - 1);
+        ByteSlice slice = sliceOf(columnIndex - 1);
         if (slice == null) {
             return null;
         }
@@ -240,7 +258,7 @@ final class SimpleRow implements Row {
 
     @Override
     public Object getObject(int columnIndex) {
-        ByteSlice slice = dataRow.column(columnIndex - 1);
+        ByteSlice slice = sliceOf(columnIndex - 1);
         if (slice == null) {
             return null;
         }
@@ -250,7 +268,7 @@ final class SimpleRow implements Row {
 
     @Override
     public <T> T get(int columnIndex, Class<T> type) {
-        ByteSlice slice = dataRow.column(columnIndex - 1);
+        ByteSlice slice = sliceOf(columnIndex - 1);
         if (slice == null) {
             return null;
         }
