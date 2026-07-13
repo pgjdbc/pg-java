@@ -23,6 +23,7 @@ public final class LoopbackPgServer implements AutoCloseable {
     }
 
     private final ServerSocket serverSocket;
+    private final java.util.concurrent.atomic.AtomicInteger accepted = new java.util.concurrent.atomic.AtomicInteger();
     private volatile Handler onStartup = (frame, out) -> {};
     private volatile Handler onMessage = (frame, out) -> {};
 
@@ -57,30 +58,44 @@ public final class LoopbackPgServer implements AutoCloseable {
         return serverSocket.getLocalPort();
     }
 
+    /** The number of client connections accepted so far (multi-host selection tests). */
+    public int connections() {
+        return accepted.get();
+    }
+
     private void serve() {
-        try (Socket client = serverSocket.accept()) {
-            OutputStream out = client.getOutputStream();
-            FrameReader frames = new FrameReader();
-            boolean startupPhase = true;
-            byte[] buffer = new byte[4096];
-            int n;
-            while ((n = client.getInputStream().read(buffer)) >= 0) {
-                frames.feed(buffer, 0, n);
-                Frame frame;
-                while ((frame = startupPhase ? frames.nextTypelessFrame() : frames.nextTypedFrame()) != null) {
-                    if (startupPhase) {
-                        onStartup.handle(frame, out);
-                        if (!MockServer.isEncryptionRequest(frame)) {
-                            startupPhase = false;
-                        }
-                    } else {
-                        onMessage.handle(frame, out);
-                    }
-                    out.flush();
-                }
+        // Sequential accept loop: multi-host selection reconnects to the same server (the
+        // preferred-type second pass), so one accept per server lifetime is not enough.
+        while (!serverSocket.isClosed()) {
+            try (Socket client = serverSocket.accept()) {
+                accepted.incrementAndGet();
+                serveClient(client);
+            } catch (IOException ignored) {
+                // client closed or server shut down; the loop exits once the socket is closed
             }
-        } catch (IOException ignored) {
-            // client closed or server shut down
+        }
+    }
+
+    private void serveClient(Socket client) throws IOException {
+        OutputStream out = client.getOutputStream();
+        FrameReader frames = new FrameReader();
+        boolean startupPhase = true;
+        byte[] buffer = new byte[4096];
+        int n;
+        while ((n = client.getInputStream().read(buffer)) >= 0) {
+            frames.feed(buffer, 0, n);
+            Frame frame;
+            while ((frame = startupPhase ? frames.nextTypelessFrame() : frames.nextTypedFrame()) != null) {
+                if (startupPhase) {
+                    onStartup.handle(frame, out);
+                    if (!MockServer.isEncryptionRequest(frame)) {
+                        startupPhase = false;
+                    }
+                } else {
+                    onMessage.handle(frame, out);
+                }
+                out.flush();
+            }
         }
     }
 
