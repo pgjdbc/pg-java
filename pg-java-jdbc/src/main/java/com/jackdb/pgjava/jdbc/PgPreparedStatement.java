@@ -452,7 +452,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         }
     }
 
-    private static LocalDate toLocalDate(Object x) {
+    // The temporal coercions convert the input types that would otherwise be bound as varchar (a
+    // String, or a java.sql/java.util value that needs a different temporal shape); any other value --
+    // in particular a java.time value already matching the target -- passes through unchanged so its
+    // registered codec binds it, preserving the pre-coercion behavior.
+
+    private static Object toLocalDate(Object x) {
         return switch (x) {
             case LocalDate d -> d;
             case Date d -> d.toLocalDate();
@@ -461,30 +466,29 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case java.util.Date d ->
                 new Timestamp(d.getTime()).toLocalDateTime().toLocalDate();
             case CharSequence s -> Date.valueOf(s.toString().trim()).toLocalDate();
-            default -> throw new IllegalArgumentException(x.getClass().getName());
+            default -> x;
         };
     }
 
-    private static LocalTime toLocalTime(Object x) {
+    private static Object toLocalTime(Object x) {
         return switch (x) {
             case LocalTime t -> t;
             case Time t -> t.toLocalTime();
             case Timestamp ts -> ts.toLocalDateTime().toLocalTime();
             case LocalDateTime dt -> dt.toLocalTime();
             case CharSequence s -> Time.valueOf(s.toString().trim()).toLocalTime();
-            default -> throw new IllegalArgumentException(x.getClass().getName());
+            default -> x;
         };
     }
 
-    private static OffsetTime toOffsetTime(Object x) {
+    private static Object toOffsetTime(Object x) {
         return switch (x) {
-            case OffsetTime t -> t;
             case CharSequence s -> OffsetTime.parse(s.toString().trim());
-            default -> throw new IllegalArgumentException(x.getClass().getName());
+            default -> x;
         };
     }
 
-    private static LocalDateTime toLocalDateTime(Object x) {
+    private static Object toLocalDateTime(Object x) {
         return switch (x) {
             case LocalDateTime dt -> dt;
             case Timestamp ts -> ts.toLocalDateTime();
@@ -492,17 +496,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case LocalDate d -> d.atStartOfDay();
             case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
             case CharSequence s -> Timestamp.valueOf(s.toString().trim()).toLocalDateTime();
-            default -> throw new IllegalArgumentException(x.getClass().getName());
+            default -> x;
         };
     }
 
-    private static OffsetDateTime toOffsetDateTime(Object x) {
+    private static Object toOffsetDateTime(Object x) {
         return switch (x) {
-            case OffsetDateTime dt -> dt;
             case Timestamp ts -> OffsetDateTime.ofInstant(ts.toInstant(), ZoneId.systemDefault());
-            case java.util.Date d -> OffsetDateTime.ofInstant(d.toInstant(), ZoneId.systemDefault());
             case CharSequence s -> OffsetDateTime.parse(s.toString().trim());
-            default -> throw new IllegalArgumentException(x.getClass().getName());
+            default -> x;
         };
     }
 
