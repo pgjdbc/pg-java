@@ -47,6 +47,29 @@ class ScalarCodecsTest {
                 .decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_BINARY, context);
     }
 
+    private String textValueBinary(int oid, byte[] bytes) {
+        return registry.forOid(oid)
+                .textValue(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_BINARY, context);
+    }
+
+    private static byte[] int4(int value) {
+        return java.nio.ByteBuffer.allocate(4).putInt(value).array();
+    }
+
+    private static byte[] int8(long value) {
+        return java.nio.ByteBuffer.allocate(8).putLong(value).array();
+    }
+
+    /** The binary date wire form: int4 days since 2000-01-01. */
+    private static byte[] dateBinary(LocalDate value) {
+        return int4((int) java.time.temporal.ChronoUnit.DAYS.between(LocalDate.of(2000, 1, 1), value));
+    }
+
+    /** The binary timestamp wire form: int8 microseconds since 2000-01-01 00:00:00. */
+    private static byte[] timestampBinary(LocalDateTime value) {
+        return int8(java.time.temporal.ChronoUnit.MICROS.between(LocalDateTime.of(2000, 1, 1, 0, 0), value));
+    }
+
     @SuppressWarnings("unchecked")
     private byte[] encodeTextTo(Codec<?> codec, Object value) {
         PgWriteBuffer buf = new PgWriteBuffer();
@@ -382,6 +405,53 @@ class ScalarCodecsTest {
         assertEquals(timestamptz, decode(Oids.TIMESTAMPTZ, encode(timestamptz)));
         // AD values keep the plain ISO fast path.
         assertEquals("2024-01-15", encode(LocalDate.of(2024, 1, 15)));
+    }
+
+    @Test
+    void binaryTextValueMatchesTextWireForm() { // N1.21: getString parity across wire formats
+        // bool renders the text wire token, not Boolean.toString().
+        assertEquals("t", textValueBinary(Oids.BOOL, new byte[] {1}));
+        assertEquals("f", textValueBinary(Oids.BOOL, new byte[] {0}));
+        // date: plain ISO for AD, unsigned wide years, era BC, infinity tokens.
+        assertEquals("2024-01-15", textValueBinary(Oids.DATE, dateBinary(LocalDate.of(2024, 1, 15))));
+        assertEquals("10000-01-01", textValueBinary(Oids.DATE, dateBinary(LocalDate.of(10000, 1, 1))));
+        assertEquals("0044-03-15 BC", textValueBinary(Oids.DATE, dateBinary(LocalDate.of(-43, 3, 15))));
+        assertEquals("infinity", textValueBinary(Oids.DATE, int4(Integer.MAX_VALUE)));
+        assertEquals("-infinity", textValueBinary(Oids.DATE, int4(Integer.MIN_VALUE)));
+        // timestamp: space separator, seconds always present, micros fraction trimmed.
+        assertEquals(
+                "2024-01-15 12:34:56",
+                textValueBinary(Oids.TIMESTAMP, timestampBinary(LocalDateTime.of(2024, 1, 15, 12, 34, 56))));
+        assertEquals(
+                "2024-01-15 12:00:00",
+                textValueBinary(Oids.TIMESTAMP, timestampBinary(LocalDateTime.of(2024, 1, 15, 12, 0))));
+        assertEquals(
+                "2024-01-15 12:34:56.5",
+                textValueBinary(
+                        Oids.TIMESTAMP,
+                        timestampBinary(LocalDateTime.of(2024, 1, 15, 12, 34, 56, 500_000_000))));
+        assertEquals(
+                "0044-03-15 12:00:00 BC",
+                textValueBinary(Oids.TIMESTAMP, timestampBinary(LocalDateTime.of(-43, 3, 15, 12, 0))));
+        assertEquals("infinity", textValueBinary(Oids.TIMESTAMP, int8(Long.MAX_VALUE)));
+        assertEquals("-infinity", textValueBinary(Oids.TIMESTAMP, int8(Long.MIN_VALUE)));
+        // time: seconds always present, fraction trimmed, 24:00:00 preserved.
+        assertEquals("12:00:00", textValueBinary(Oids.TIME, int8(12L * 3600 * 1_000_000)));
+        assertEquals(
+                "12:34:56.789", textValueBinary(Oids.TIME, int8(((12L * 3600 + 34 * 60 + 56) * 1_000_000) + 789_000)));
+        assertEquals("24:00:00", textValueBinary(Oids.TIME, int8(86_400_000_000L)));
+    }
+
+    @Test
+    void textFormatTextValuePassesServerTextThrough() { // N1.21: the text branch stays untouched
+        Codec<?> bool = registry.forOid(Oids.BOOL);
+        byte[] t = "t".getBytes(StandardCharsets.US_ASCII);
+        assertEquals("t", bool.textValue(new ByteSlice(t, 0, t.length), ProtocolConstants.FORMAT_TEXT, context));
+        Codec<?> timestamp = registry.forOid(Oids.TIMESTAMP);
+        byte[] ts = "2024-01-15 12:34:56".getBytes(StandardCharsets.US_ASCII);
+        assertEquals(
+                "2024-01-15 12:34:56",
+                timestamp.textValue(new ByteSlice(ts, 0, ts.length), ProtocolConstants.FORMAT_TEXT, context));
     }
 
     @Test
