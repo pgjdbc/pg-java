@@ -472,6 +472,24 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void intervalComponentsOutsideIntRangeFailLoudly() { // N1.21: no silent clamp, no raw NFE
+        // PostgreSQL's int8-microsecond time field can exceed the int hour range this driver holds.
+        PgException hours = assertThrows(PgException.class, () -> decode(Oids.INTERVAL, "PT2562047788H"));
+        assertTrue(hours.getMessage().contains("2562047788H"), hours.getMessage());
+        // The old double-based seconds parse silently clamped this to Integer.MAX_VALUE.
+        assertThrows(PgException.class, () -> decode(Oids.INTERVAL, "PT99999999999S"));
+        assertThrows(PgException.class, () -> decode(Oids.INTERVAL, "P99999999999Y"));
+        assertThrows(PgException.class, () -> decode(Oids.INTERVAL, "PT1.2.3S"));
+        // In-range values still parse, including fractions and negatives.
+        assertEquals(
+                new PgInterval(0, 0, 0, Integer.MAX_VALUE, 0, 0, 0),
+                decode(Oids.INTERVAL, "PT" + Integer.MAX_VALUE + "H"));
+        assertEquals(new PgInterval(0, 0, 0, 0, 0, -1, -500_000), decode(Oids.INTERVAL, "PT-1.5S"));
+        // A seventh fractional digit rounds into the microseconds.
+        assertEquals(new PgInterval(0, 0, 0, 0, 0, 0, 123_457), decode(Oids.INTERVAL, "PT0.12345678S"));
+    }
+
+    @Test
     void encodesIntervalAsIso8601() {
         assertEquals("P1Y2M3DT4H5M6S", encode(new PgInterval(1, 2, 3, 4, 5, 6, 0)));
         assertEquals("P0Y0M0DT0H0M0S", encode(PgInterval.ZERO));
