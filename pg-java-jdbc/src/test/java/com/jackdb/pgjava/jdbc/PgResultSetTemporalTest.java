@@ -160,6 +160,27 @@ class PgResultSetTemporalTest {
         assertEquals(Timestamp.from(odt.toInstant()), inUtc);
     }
 
+    @Test
+    void labelGettersHonorTheCalendarZone() throws SQLException {
+        // Regression (cleanup-001): getDate/getTime/getTimestamp(String, Calendar) used to drop the
+        // calendar and delegate to the no-calendar index forms. The label form must match the
+        // index+calendar form exactly.
+        LocalDateTime wall = LocalDateTime.of(2026, 7, 2, 12, 0, 0);
+        Calendar plus2 = Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT+2"));
+
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, wall);
+        assertTrue(rs.next());
+        assertEquals(rs.getTimestamp(1, plus2), rs.getTimestamp("c", plus2));
+        assertEquals(rs.getDate(1, plus2), rs.getDate("c", plus2));
+        assertEquals(rs.getTime(1, plus2), rs.getTime("c", plus2));
+        // And the calendar actually shifts the instant vs the default-zone getter (unless the JVM
+        // default happens to be GMT+2's offset at this wall clock).
+        if (!java.time.ZoneId.systemDefault().getRules().getOffset(wall).equals(ZoneOffset.ofHours(2))) {
+            assertTrue(rs.getTimestamp("c").getTime()
+                    != rs.getTimestamp("c", plus2).getTime());
+        }
+    }
+
     private static Timestamp withTimestampCalendar(LocalDateTime value, String zoneId) throws SQLException {
         return resultSetGetTs(Oids.TIMESTAMP, value, zoneId);
     }

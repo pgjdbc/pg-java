@@ -22,7 +22,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ## Bug found in passing (behavior change — not part of this backlog)
 
-- [ ] **`PgResultSet` label+Calendar getters ignore the Calendar.**
+- [x] **`PgResultSet` label+Calendar getters ignore the Calendar.**
   `getDate/getTime/getTimestamp(String, Calendar)` (`PgResultSet.java:874-886`) delegate
   to the *non*-Calendar index forms, so the caller's zone is dropped; the index+Calendar
   forms (:668-683) honor it. Fix is one line each (`getDate(findColumn(label), cal)`),
