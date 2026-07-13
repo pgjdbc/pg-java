@@ -442,7 +442,9 @@ public final class CoreConnection implements PgConnection {
      * Promotes a statement to a server-prepared (named) statement once it has been executed
      * {@code prepareThreshold} times, caching it per (SQL, search_path); below the threshold the
      * unnamed fast path is used. Transparently re-prepares on a "cached plan must not change result
-     * type" error (SQLSTATE 0A000) after DDL (ADR-0012).
+     * type" error (SQLSTATE 0A000) after DDL (ADR-0012), and on "prepared statement does not exist"
+     * (26000) when the statement vanished server-side in a way the session-command detector cannot
+     * see, e.g. a function running DISCARD ALL (N1.21, pgjdbc parity).
      */
     private PgResultStream executeCached(String sql, List<?> parameters, int fetchSize) {
         // Encode once so the declared parameter-type OIDs feed both the cache key (ADR-0012: SQL +
@@ -465,14 +467,21 @@ public final class CoreConnection implements PgConnection {
             return executePreparedInternal(statement, encoded, fetchSize);
         } catch (PgException e) {
             // A cached plan invalidated by DDL fails 0A000 ("cached plan must not change result
-            // type"): drop it and re-prepare. But only retry the Execute when the transaction is
-            // still usable -- inside a now-FAILED transaction the retry fails 25P02 and masks the
-            // real 0A000 cause (A12-M9). There, surface the original error so the caller can roll back.
-            if (!"0A000".equals(e.sqlState()) || transactionStatus == TransactionStatus.FAILED) {
+            // type"), and a statement deallocated behind the driver's back (e.g. a function running
+            // DISCARD) fails 26000 ("prepared statement does not exist"): drop it and re-prepare.
+            // But only retry the Execute when the transaction is still usable -- inside a now-FAILED
+            // transaction the retry fails 25P02 and masks the real cause (A12-M9). There, surface
+            // the original error so the caller can roll back.
+            String sqlState = e.sqlState();
+            boolean retryable = "0A000".equals(sqlState) || "26000".equals(sqlState);
+            if (!retryable || transactionStatus == TransactionStatus.FAILED) {
                 throw e;
             }
             statementCache.remove(key);
-            deallocate(statement);
+            if ("0A000".equals(sqlState)) {
+                // On 26000 the server-side statement is already gone; only 0A000 leaves one behind.
+                deallocate(statement);
+            }
             return executePreparedInternal(cacheNewStatement(key, sql, parameterOids), encoded, fetchSize);
         }
     }

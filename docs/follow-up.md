@@ -109,10 +109,10 @@ Two adjacent defects observed while fixing analysis-004 F6, both small but needi
   aborted") -- the caller sees a confusing error instead of a transparent retry. Correct
   search_path keying (F6 fix) avoids the common trigger, but DDL can still cause it. A fix
   would detect the in-transaction case and rethrow the original 0A000 as-is (or document).
-- **26000 is not retried:** if a cached statement disappears server-side for a reason the
-  SessionCommands detector cannot see (e.g. a function running DISCARD), the next execute
-  fails with 26000 "prepared statement does not exist" and is not retried. Retrying once
-  (drop from cache, re-prepare) mirrors the 0A000 path and pgjdbc behavior.
+- **26000 retry -- DONE (N1.21):** a cached statement that disappears server-side for a reason
+  the SessionCommands detector cannot see (e.g. a function running DISCARD) now retries once
+  (drop from cache, re-prepare), mirroring the 0A000 path and pgjdbc behavior; like 0A000, the
+  retry is skipped inside a FAILED transaction.
 
 ## N2.9 -- default TLS gate for cleartext/MD5 (and bearer-token) credentials
 
