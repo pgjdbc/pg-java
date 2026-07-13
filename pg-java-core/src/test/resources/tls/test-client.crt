@@ -4,8 +4,8 @@
 # test never rots:
 #   openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 \
 #     -keyout test-client.key -out test-client.crt -subj '/CN=pg-java-test-client'
-# Tests strip these '#' comment lines before feeding the file to the driver,
-# whose PEM decoding (like libpq's key loading) does not skip comments.
+# The driver tolerates this comment header (text outside the PEM envelope is
+# skipped, like libpq), and the tests feed this file both raw and stripped.
 -----BEGIN CERTIFICATE-----
 MIIDHzCCAgegAwIBAgIUMgTbiGsksAYbSRlkfWdvOtoTYV8wDQYJKoZIhvcNAQEL
 BQAwHjEcMBoGA1UEAwwTcGctamF2YS10ZXN0LWNsaWVudDAgFw0yNjA3MTMxMzU3

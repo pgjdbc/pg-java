@@ -58,9 +58,9 @@ class SslMaterialsClientKeyTest {
     }
 
     /**
-     * Copies a classpath PEM resource to a plain file, dropping the {@code #} comment header:
-     * the driver's PEM decoding (like libpq's) skips only blank and {@code -----} lines, so
-     * the explanatory header checked in with the resource must not reach it.
+     * Copies a classpath PEM resource to a plain file, dropping the {@code #} comment header.
+     * The driver tolerates the header ({@link #pemFilesWithLeadingCommentaryLoadDirectly}
+     * proves it); the stripped copy keeps this class's own {@link #decodePem} helper simple.
      */
     private static Path copyResource(String resource, String name) throws IOException {
         try (InputStream in = SslMaterialsClientKeyTest.class.getResourceAsStream(resource)) {
@@ -72,6 +72,14 @@ class SslMaterialsClientKeyTest {
                 }
             }
             return Files.writeString(tempDir.resolve(name), out.toString(), StandardCharsets.US_ASCII);
+        }
+    }
+
+    /** Copies a classpath PEM resource verbatim, explanatory comment header and all. */
+    private static Path copyRawResource(String resource, String name) throws IOException {
+        try (InputStream in = SslMaterialsClientKeyTest.class.getResourceAsStream(resource)) {
+            assertNotNull(in, "missing test resource " + resource);
+            return Files.write(tempDir.resolve(name), in.readAllBytes());
         }
     }
 
@@ -123,6 +131,27 @@ class SslMaterialsClientKeyTest {
     @Test
     void plaintextPkcs8KeyLoads() {
         SslConfig ssl = SslConfig.builder().certFile(certFile).keyFile(keyFile).build();
+        assertHoldsClientCredentials(SslMaterials.keyManagers(ssl));
+    }
+
+    @Test
+    void pemFilesWithLeadingCommentaryLoadDirectly() throws IOException {
+        // libpq tolerates text outside the PEM envelope ('#' comments, openssl Bag
+        // Attributes); the checked-in resources keep their explanatory headers and must
+        // load as-is, for the key (driver decodePem) and the cert (CertificateFactory) alike.
+        Path rawCert = copyRawResource("/tls/test-client.crt", "raw.crt");
+        Path rawKey = copyRawResource("/tls/test-client.key", "raw.key");
+        SslConfig ssl = SslConfig.builder().certFile(rawCert).keyFile(rawKey).build();
+        assertHoldsClientCredentials(SslMaterials.keyManagers(ssl));
+    }
+
+    @Test
+    void commentMentioningEncryptedDoesNotMisdetectAPlaintextKey() throws IOException {
+        // Encryption detection keys on the BEGIN marker line, not the word appearing anywhere.
+        String commented = "# this comment mentions ENCRYPTED but the key below is not\n"
+                + Files.readString(keyFile, StandardCharsets.US_ASCII);
+        Path tricky = Files.writeString(tempDir.resolve("tricky.key"), commented, StandardCharsets.US_ASCII);
+        SslConfig ssl = SslConfig.builder().certFile(certFile).keyFile(tricky).build();
         assertHoldsClientCredentials(SslMaterials.keyManagers(ssl));
     }
 
