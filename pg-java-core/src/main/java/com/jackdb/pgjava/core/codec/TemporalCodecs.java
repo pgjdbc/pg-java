@@ -553,24 +553,60 @@ final class TemporalCodecs {
             char unit = text.charAt(i++);
             if (!inTime) {
                 switch (unit) {
-                    case 'Y' -> years = Integer.parseInt(number);
-                    case 'M' -> months = Integer.parseInt(number);
-                    case 'D' -> days = Integer.parseInt(number);
+                    case 'Y' -> years = parseComponent(number, unit, text);
+                    case 'M' -> months = parseComponent(number, unit, text);
+                    case 'D' -> days = parseComponent(number, unit, text);
                     default -> throw new PgException("unexpected interval unit '" + unit + "' in " + text);
                 }
             } else {
                 switch (unit) {
-                    case 'H' -> hours = Integer.parseInt(number);
-                    case 'M' -> minutes = Integer.parseInt(number);
+                    case 'H' -> hours = parseComponent(number, unit, text);
+                    case 'M' -> minutes = parseComponent(number, unit, text);
                     case 'S' -> {
-                        double seconds = Double.parseDouble(number);
-                        wholeSeconds = (int) seconds;
-                        micros = (int) Math.round((seconds - wholeSeconds) * 1_000_000d);
+                        int dot = number.indexOf('.');
+                        String whole = dot < 0 ? number : number.substring(0, dot);
+                        // "-0.5" carries its sign only in the fraction, so keep it explicit.
+                        boolean negative = number.startsWith("-");
+                        wholeSeconds = whole.isEmpty() || whole.equals("-") || whole.equals("+")
+                                ? 0
+                                : parseComponent(whole, unit, text);
+                        micros = dot < 0 ? 0 : parseMicros(number.substring(dot + 1), negative, text);
                     }
                     default -> throw new PgException("unexpected interval unit '" + unit + "' in " + text);
                 }
             }
         }
         return new PgInterval(years, months, days, hours, minutes, wholeSeconds, micros);
+    }
+
+    /**
+     * Parses one interval component, failing loudly when it is malformed or exceeds the int
+     * range {@link PgInterval} can hold (N1.21) -- the previous double-based seconds parse
+     * silently clamped huge values instead.
+     */
+    private static int parseComponent(String number, char unit, String text) {
+        try {
+            return Integer.parseInt(number);
+        } catch (NumberFormatException e) {
+            throw new PgException(
+                    "interval component " + number + unit + " is malformed or outside the supported range in " + text,
+                    e);
+        }
+    }
+
+    /** Parses a fractional-seconds field to signed microseconds, rounding past six digits. */
+    private static int parseMicros(String fraction, boolean negative, String text) {
+        long value = 0;
+        for (int d = 0; d < 6; d++) {
+            char c = d < fraction.length() ? fraction.charAt(d) : '0';
+            if (c < '0' || c > '9') {
+                throw new PgException("malformed interval seconds fraction in " + text);
+            }
+            value = value * 10 + (c - '0');
+        }
+        if (fraction.length() > 6 && fraction.charAt(6) >= '5') {
+            value++;
+        }
+        return (int) (negative ? -value : value);
     }
 }
