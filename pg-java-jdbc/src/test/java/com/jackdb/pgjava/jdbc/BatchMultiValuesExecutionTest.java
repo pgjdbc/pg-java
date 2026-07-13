@@ -96,6 +96,20 @@ class BatchMultiValuesExecutionTest {
         assertSame(typedNull, params.get(3));
     }
 
+    // --- Chunk SQL (cached per row count by the executor) ----------------------------------------
+
+    @Test
+    void chunkSqlRepeatsTheTuplePerRow() {
+        ValuesTemplate tmpl = template("INSERT INTO t (a, b) VALUES (?, ?)", 2);
+        assertEquals("INSERT INTO t (a, b) VALUES (?, ?)", BatchMultiValuesExecution.chunkSql(tmpl, 1));
+        assertEquals("INSERT INTO t (a, b) VALUES (?, ?), (?, ?)", BatchMultiValuesExecution.chunkSql(tmpl, 2));
+        assertEquals(
+                "INSERT INTO t (a, b) VALUES (?, ?), (?, ?), (?, ?), (?, ?)",
+                BatchMultiValuesExecution.chunkSql(tmpl, 4));
+        // Pure: the same template + row count always yields identical text (the cache key relies on it).
+        assertEquals(BatchMultiValuesExecution.chunkSql(tmpl, 4), BatchMultiValuesExecution.chunkSql(tmpl, 4));
+    }
+
     // --- Declines --------------------------------------------------------------------------------
 
     @Test
