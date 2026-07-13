@@ -46,6 +46,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Optional;
 
@@ -248,7 +249,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     private static Object convert(Object value) throws SQLException {
         return switch (value) {
             case null -> null;
-            case Date d -> d.toLocalDate();
+            case Date d -> sqlDateToLocalDate(d);
             case Time t -> t.toLocalTime();
             case Timestamp ts -> ts.toLocalDateTime();
             case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
@@ -263,6 +264,22 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case List<?> l -> convertList(l);
             default -> value;
         };
+    }
+
+    /**
+     * Converts a {@link java.sql.Date} to the {@link LocalDate} with the same calendar fields,
+     * honoring the BC era. {@link java.sql.Date#toLocalDate()} reads the year-of-era without its
+     * sign, so a BC date (proleptic year {@code <= 0}) comes back as the matching AD year -- e.g.
+     * 101 BC as 101 AD -- and fails to round-trip. Extract era/year/month/day via a
+     * {@link GregorianCalendar} (as the deprecated {@code java.sql.Date} accessors do) and apply the
+     * era sign, so a value built with {@code new java.sql.Date(year - 1900, ...)} survives the trip.
+     */
+    private static LocalDate sqlDateToLocalDate(Date date) {
+        GregorianCalendar cal = new GregorianCalendar();
+        cal.setTime(date);
+        int year = cal.get(Calendar.YEAR);
+        int prolepticYear = cal.get(Calendar.ERA) == GregorianCalendar.AD ? year : 1 - year;
+        return LocalDate.of(prolepticYear, cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH));
     }
 
     @Override
@@ -453,7 +470,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     private static Object toLocalDate(Object x) {
         return switch (x) {
             case LocalDate d -> d;
-            case Date d -> d.toLocalDate();
+            case Date d -> sqlDateToLocalDate(d);
             case Timestamp ts -> ts.toLocalDateTime().toLocalDate();
             case LocalDateTime dt -> dt.toLocalDate();
             case java.util.Date d ->
@@ -485,7 +502,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         return switch (x) {
             case LocalDateTime dt -> dt;
             case Timestamp ts -> ts.toLocalDateTime();
-            case Date d -> d.toLocalDate().atStartOfDay();
+            case Date d -> sqlDateToLocalDate(d).atStartOfDay();
             case LocalDate d -> d.atStartOfDay();
             case java.util.Date d -> new Timestamp(d.getTime()).toLocalDateTime();
             case CharSequence s -> Timestamp.valueOf(s.toString().trim()).toLocalDateTime();
