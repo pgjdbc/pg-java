@@ -218,6 +218,24 @@ class SimpleRowBinaryDecodeTest {
     }
 
     @Test
+    void binaryFastPathsRejectMismatchedWidths() { // N1.21
+        // A mis-sized binary value must fail loudly; the unchecked read would otherwise return
+        // bytes of the neighboring column from the shared row payload.
+        assertBinaryColumn(Oids.INT4, new byte[] {0, 0, 42}, row -> {
+            PgException e = assertThrows(PgException.class, () -> row.getIntPrimitive(1));
+            assertTrue(e.getMessage().contains("expected 4"), e.getMessage());
+        });
+        assertBinaryColumn(
+                Oids.INT8,
+                new byte[] {0, 0, 0, 42},
+                row -> assertThrows(PgException.class, () -> row.getLongPrimitive(1)));
+        assertBinaryColumn(
+                Oids.FLOAT8,
+                new byte[] {0, 0, 0, 0},
+                row -> assertThrows(PgException.class, () -> row.getDoublePrimitive(1)));
+    }
+
+    @Test
     void binaryInt8OverflowingIntThrowsWithTheValue() { // task 14
         assertBinaryColumn(Oids.INT8, longBytes(5_000_000_000L), row -> {
             PgException e = assertThrows(PgException.class, () -> row.getInt(1));

@@ -2,7 +2,10 @@ package com.jackdb.pgjava.core.codec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
@@ -56,6 +59,43 @@ class ArrayCodecsTest {
     @Test
     void decodesIntArray() {
         assertEquals(List.of(1, 2, 3), decode(Oids.INT4_ARRAY, "{1,2,3}"));
+    }
+
+    @Test
+    void binaryArrayDimensionCountIsCapped() { // N1.21: bound allocations before trusting the header
+        // 7 dimensions exceeds PostgreSQL's MAXDIM of 6; only corrupt data can claim it.
+        ByteBuffer buf = ByteBuffer.allocate(12);
+        buf.putInt(7).putInt(0).putInt(Oids.INT4);
+        PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
+        assertTrue(e.getMessage().contains("dimension count"), e.getMessage());
+    }
+
+    @Test
+    void binaryArrayDimsProductMustFitTheRemainingBytes() { // N1.21: OOM guard
+        // One dimension claiming Integer.MAX_VALUE elements with no element bytes at all.
+        ByteBuffer buf = ByteBuffer.allocate(20);
+        buf.putInt(1).putInt(0).putInt(Oids.INT4).putInt(Integer.MAX_VALUE).putInt(1);
+        PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
+        assertTrue(e.getMessage().contains("bytes remain"), e.getMessage());
+    }
+
+    @Test
+    void binaryArrayDimsProductOverflowFailsLoudly() { // N1.21
+        // 65536 x 65536 elements overflows an int before any element is read.
+        ByteBuffer buf = ByteBuffer.allocate(28);
+        buf.putInt(2).putInt(0).putInt(Oids.INT4).putInt(65536).putInt(1).putInt(65536).putInt(1);
+        PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
+        assertTrue(e.getMessage().contains("overflows"), e.getMessage());
+    }
+
+    @Test
+    void binaryArrayElementLengthCannotEscapeTheValueSlice() { // N1.21
+        // One element claiming 100 bytes when only 4 remain: an unchecked length would slice
+        // into the neighboring bytes of the shared frame buffer.
+        ByteBuffer buf = ByteBuffer.allocate(28);
+        buf.putInt(1).putInt(0).putInt(Oids.INT4).putInt(1).putInt(1).putInt(100).putInt(42);
+        PgException e = assertThrows(PgException.class, () -> decodeBinary(Oids.INT4_ARRAY, buf.array()));
+        assertTrue(e.getMessage().contains("exceeds the remaining"), e.getMessage());
     }
 
     @Test
