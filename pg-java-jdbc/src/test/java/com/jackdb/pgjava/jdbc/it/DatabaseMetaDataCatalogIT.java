@@ -28,10 +28,10 @@ import org.junit.jupiter.api.Timeout;
  * the other IT classes sharing the container never interfere (and vice versa). The metadata result
  * sets are consumed with plain forward iteration only, so they stay TYPE_FORWARD_ONLY-safe.
  *
- * <p>Version gates mirror what each catalog query itself requires: {@code getColumns} selects
- * {@code pg_attribute.attgenerated} (PostgreSQL 12+), the key queries use
+ * <p>Version gates mirror what each catalog query itself requires: the key queries use
  * {@code unnest ... WITH ORDINALITY} (9.4+), and getProcedures/getFunctions filter on
  * {@code pg_proc.prokind} (11+, which is also when procedures themselves appeared).
+ * getColumns runs ungated: its identity/generated selections are version-branched driver-side.
  */
 @Timeout(60)
 class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
@@ -110,7 +110,8 @@ class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
 
     @Test
     void getColumnsDescribesTypesSizesNullabilityAndDefaults() throws Exception {
-        assumeServerAtLeast("getColumns (pg_attribute.attgenerated)", 12, 0);
+        // No version gate: the identity/generated selections are version-branched in the
+        // driver, so this must pass on every supported server.
         try (Connection conn = connect();
                 ResultSet rs = conn.getMetaData().getColumns(null, "public", PARENT, null)) {
             List<Map<String, Object>> columns = rowsMatching(rs, "TABLE_NAME", PARENT);
