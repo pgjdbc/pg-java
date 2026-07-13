@@ -1201,10 +1201,9 @@ final class PgResultSet implements ResultSet {
         if (onInsertRow) {
             throw new SQLException("cannot refresh the insert row");
         }
-        // Discard pending edits; the buffered row is the last known server state.
-        if (pendingUpdates != null) {
-            pendingUpdates.clear();
-        }
+        // Honestly unsupported (N1.21): the buffered row cannot be re-fetched from the server
+        // yet, and the old silent no-op lied to read-modify-write callers expecting fresh values.
+        throw new SQLFeatureNotSupportedException("refreshRow is not supported");
     }
 
     @Override

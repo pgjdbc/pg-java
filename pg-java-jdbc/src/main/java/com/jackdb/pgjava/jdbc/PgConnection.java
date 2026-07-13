@@ -3,13 +3,13 @@ package com.jackdb.pgjava.jdbc;
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.IsolationLevel;
 import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.core.PgNotice;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
+import java.sql.ClientInfoStatus;
 import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -25,6 +25,7 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.sql.Struct;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
@@ -510,19 +511,7 @@ public final class PgConnection implements Connection {
     @Override
     public SQLWarning getWarnings() throws SQLException {
         checkOpen();
-        SQLWarning head = null;
-        SQLWarning tail = null;
-        for (PgNotice notice : core.warnings()) {
-            SQLWarning warning = PgSqlExceptions.toWarning(notice);
-            if (head == null) {
-                head = warning;
-                tail = warning;
-            } else {
-                tail.setNextWarning(warning);
-                tail = warning;
-            }
-        }
-        return head;
+        return PgSqlExceptions.toWarningChain(core.warnings(), 0);
     }
 
     @Override
@@ -595,22 +584,47 @@ public final class PgConnection implements Connection {
 
     @Override
     public void setClientInfo(String name, String value) throws SQLClientInfoException {
-        if ("ApplicationName".equalsIgnoreCase(name) && value != null && !closed) {
-            try {
-                core.setApplicationName(value);
-            } catch (RuntimeException ignored) {
-                // best-effort; client info is advisory
-            }
+        if (!"ApplicationName".equalsIgnoreCase(name)) {
+            // JDBC: a client-info property the driver does not support must fail with the
+            // property named in the failure map, not silently vanish (N1.21).
+            throw new SQLClientInfoException(
+                    "unsupported client info property: " + name,
+                    Map.of(name, ClientInfoStatus.REASON_UNKNOWN_PROPERTY));
+        }
+        if (closed) {
+            throw new SQLClientInfoException(
+                    "connection is closed", Map.of(name, ClientInfoStatus.REASON_UNKNOWN));
+        }
+        if (value == null) {
+            return;
+        }
+        try {
+            core.setApplicationName(value);
+        } catch (RuntimeException e) {
+            SQLClientInfoException failure = new SQLClientInfoException(
+                    "could not set ApplicationName: " + e.getMessage(),
+                    Map.of(name, ClientInfoStatus.REASON_VALUE_INVALID));
+            failure.initCause(e);
+            throw failure;
         }
     }
 
     @Override
     public void setClientInfo(Properties properties) throws SQLClientInfoException {
-        if (properties != null) {
-            String appName = properties.getProperty("ApplicationName");
-            if (appName != null) {
-                setClientInfo("ApplicationName", appName);
+        if (properties == null) {
+            return;
+        }
+        Map<String, ClientInfoStatus> failures = new HashMap<>();
+        for (String name : properties.stringPropertyNames()) {
+            if ("ApplicationName".equalsIgnoreCase(name)) {
+                setClientInfo(name, properties.getProperty(name));
+            } else {
+                failures.put(name, ClientInfoStatus.REASON_UNKNOWN_PROPERTY);
             }
+        }
+        if (!failures.isEmpty()) {
+            throw new SQLClientInfoException(
+                    "unsupported client info properties: " + failures.keySet(), failures);
         }
     }
 

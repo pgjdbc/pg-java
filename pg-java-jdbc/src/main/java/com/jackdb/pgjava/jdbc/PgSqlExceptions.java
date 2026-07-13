@@ -15,6 +15,7 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransactionRollbackException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.SQLWarning;
+import java.util.List;
 
 /**
  * Maps the core {@link PgException} hierarchy onto the {@code java.sql} exception tree (C23.10).
@@ -105,5 +106,21 @@ final class PgSqlExceptions {
     /** Converts a core notice into a JDBC {@link SQLWarning}. */
     static SQLWarning toWarning(PgNotice notice) {
         return new SQLWarning(notice.message(), notice.sqlState());
+    }
+
+    /** Chains the notices from index {@code from} onward into a SQLWarning list (null when empty). */
+    static SQLWarning toWarningChain(List<PgNotice> notices, int from) {
+        SQLWarning head = null;
+        SQLWarning tail = null;
+        for (int i = Math.max(from, 0); i < notices.size(); i++) {
+            SQLWarning warning = toWarning(notices.get(i));
+            if (head == null) {
+                head = warning;
+            } else {
+                tail.setNextWarning(warning);
+            }
+            tail = warning;
+        }
+        return head;
     }
 }

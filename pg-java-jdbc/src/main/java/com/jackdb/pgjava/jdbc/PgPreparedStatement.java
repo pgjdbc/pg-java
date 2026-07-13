@@ -106,6 +106,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     public boolean execute() throws SQLException {
         checkOpen();
         closeCurrentResult();
+        markExecutionStart();
         updateCount = -1;
         keysCaptureActive = keysRequested;
         List<Object> values = boundParameters();
@@ -740,6 +741,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     @Override
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
+        markExecutionStart();
         Optional<long[]> rewritten = tryArrayBatch();
         if (rewritten.isPresent()) {
             return rewritten.get();
@@ -761,6 +763,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         generatedKeys = null;
         RowMetadata keyMetadata = null;
         List<Object[]> keyRows = new ArrayList<>();
+        batchExecuting = true;
         try {
             for (int i = 0; i < parameterBatch.size(); i++) {
                 Object[] snapshot = parameterBatch.get(i);
@@ -787,6 +790,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 }
             }
         } finally {
+            batchExecuting = false;
             // The batch never survives an execute attempt (JDBC): a caller that catches the
             // BatchUpdateException and retries must not re-run the already-executed entries.
             parameterBatch.clear();

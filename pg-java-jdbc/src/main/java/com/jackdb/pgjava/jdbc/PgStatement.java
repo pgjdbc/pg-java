@@ -54,6 +54,13 @@ public class PgStatement implements Statement {
     PgResultSet generatedKeys;
     boolean keysCaptureActive;
 
+    // Statement warnings are scoped to executions of this statement (N1.21): notices at indexes
+    // below warningsBase in the connection's chain belong to earlier work, not to this statement.
+    private int warningsBase;
+    // While a batch runs, per-entry executes must not re-mark, or getWarnings after the batch
+    // would report only the last entry's notices.
+    boolean batchExecuting;
+
     PgStatement(PgConnection connection, int resultSetType, int resultSetConcurrency) {
         this.connection = connection;
         this.core = connection.core();
@@ -66,6 +73,13 @@ public class PgStatement implements Statement {
             throw new SQLException("statement is closed");
         }
         connection.checkOpen();
+    }
+
+    /** Marks an execution start: notices raised before it are no longer this statement's (N1.21). */
+    final void markExecutionStart() {
+        if (!batchExecuting) {
+            warningsBase = core.warnings().size();
+        }
     }
 
     /** Applies escape processing (but never placeholder replacement) to literal statement SQL. */
@@ -107,6 +121,7 @@ public class PgStatement implements Statement {
     private boolean doExecute(String sql, boolean generatedKeysRequested, String[] keyColumns) throws SQLException {
         checkOpen();
         closeCurrentResult();
+        markExecutionStart();
         generatedKeys = null;
         updateCount = -1;
         try {
@@ -393,6 +408,7 @@ public class PgStatement implements Statement {
     public long[] executeLargeBatch() throws SQLException {
         checkOpen();
         closeCurrentResult();
+        markExecutionStart();
         generatedKeys = null;
         updateCount = -1;
         try {
@@ -511,17 +527,22 @@ public class PgStatement implements Statement {
     /** The legacy per-entry loop, kept for entries the extended protocol cannot Parse. */
     private long[] sequentialLargeBatch() throws SQLException {
         long[] counts = new long[sqlBatch.size()];
-        for (int i = 0; i < sqlBatch.size(); i++) {
-            try {
-                if (execute(sqlBatch.get(i))) {
-                    closeCurrentResult();
-                    throw batchFailure(
-                            "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+        batchExecuting = true;
+        try {
+            for (int i = 0; i < sqlBatch.size(); i++) {
+                try {
+                    if (execute(sqlBatch.get(i))) {
+                        closeCurrentResult();
+                        throw batchFailure(
+                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                    }
+                    counts[i] = updateCount;
+                } catch (SQLException e) {
+                    throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
                 }
-                counts[i] = updateCount;
-            } catch (SQLException e) {
-                throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
             }
+        } finally {
+            batchExecuting = false;
         }
         return counts;
     }
@@ -701,12 +722,17 @@ public class PgStatement implements Statement {
 
     @Override
     public SQLWarning getWarnings() throws SQLException {
-        return connection.getWarnings();
+        checkOpen();
+        // Only the notices raised since this statement's last execution (or clearWarnings) --
+        // per-statement scope, not the connection-wide chain (N1.21).
+        return PgSqlExceptions.toWarningChain(core.warnings(), warningsBase);
     }
 
     @Override
     public void clearWarnings() throws SQLException {
-        connection.clearWarnings();
+        checkOpen();
+        // Statement-local: hide the chain so far without clearing the connection-level warnings.
+        warningsBase = core.warnings().size();
     }
 
     // -- Wrapping. --
