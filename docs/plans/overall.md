@@ -891,12 +891,14 @@ Convert every claim into something fixed or verified by automation.
     incl. encrypted key), CRL, SNI assertion, TLS min/max pinning, custom
     `SSLContext`/`SSLSocketFactory` hook. (it)
   - [ ] A unix-socket IT against real PostgreSQL and a trust-auth IT. (it)
-- [ ] **N1.19** Fail-loudly charset decoding (ADR-0011): invalid server bytes
-  currently decode to U+FFFD via `new String(bytes, charset)` and unknown
-  encoding names fall back to UTF-8 (`PgEncodings`), so SQL_ASCII databases can
-  silently corrupt. Use a `CharsetDecoder` with `CodingErrorAction.REPORT`
-  wrapped in `PgException`; warn or fail on a `SQL_ASCII` server encoding at
-  bootstrap. (unit + it)
+- [x] **N1.19** Fail-loudly charset decoding (ADR-0011): invalid server bytes
+  used to decode to U+FFFD via `new String(bytes, charset)` and unknown
+  encoding names fell back to UTF-8 (`PgEncodings`), so SQL_ASCII databases
+  could silently corrupt. Landed 2026-07-13: `CodecContext.decode` (reporting
+  `CharsetDecoder` wrapped in `PgException`, ASCII fast path) backs every
+  server-byte text decode; `PgEncodings` throws `PgConfigurationException` for
+  unmappable names; `SessionBootstrap` warns on a `SQL_ASCII` server encoding.
+  (unit)
 - [ ] **N1.20** Doc/metadata honesty cluster:
   - [ ] Amend ADR-0005 (and any remaining plan text) for the JDBC
     materialize-by-default result model (see the ADR-0005 summary above).
@@ -908,25 +910,28 @@ Convert every claim into something fixed or verified by automation.
     a DELIBERATELY-UNSUPPORTED row in the conformance matrix (statement pooling
     is unimplemented).
   - [ ] Refresh the stale `PgResultSet` class javadoc ("never updatable").
-- [ ] **N1.21** Low-severity correctness sweep (residuals from the audit
-  rounds; each is small and independently landable):
-  - [ ] BC/year-0 `LocalDate` text-encode emits forms PostgreSQL rejects
-    ("0000-01-01", "-0043-03-15" instead of "0044-03-15 BC"); decode already
-    handles BC, so read-modify-write round-trips fail. Era-aware encode.
-  - [ ] `getString` differs between text and binary wire formats for the same
-    value (bool "t" vs "true", timestamp space vs 'T', date infinity
-    spelling) once a statement is promoted; normalize or document.
-  - [ ] Interval ISO parse can overflow int on huge hour counts.
-  - [ ] `SimpleRow` binary fast paths skip length validation; binary array
-    decode lacks an ndim/dims sanity cap.
-  - [ ] SQLSTATE 26000 (statement disappeared server-side for a reason the
-    session-command detector cannot see) is not retried; retry once like the
-    0A000 path (`docs/follow-up.md`, C12.2 section).
-  - [ ] `refreshRow` silently no-ops; `setClientInfo` ignores unsupported
-    properties instead of raising `SQLClientInfoException`; statement warnings
-    are connection-scoped rather than per statement.
-  - [ ] Query timeout has no second stage (socket close after a grace period)
-    if the out-of-band cancel never lands.
+- [x] **N1.21** Low-severity correctness sweep (residuals from the audit
+  rounds; landed 2026-07-13, one commit per item plus test commits):
+  - [x] BC/year-0 `LocalDate` text-encode emitted forms PostgreSQL rejects
+    ("0000-01-01", "-0043-03-15" instead of "0044-03-15 BC"); now era-aware
+    for date, timestamp, and timestamptz encode.
+  - [x] `getString` differed between text and binary wire formats (bool "t"
+    vs "true", timestamp space vs 'T', date infinity spelling) once a
+    statement was promoted; bool/date/time/timestamp `textValue` now render
+    the binary value in PostgreSQL's text-output shape.
+  - [x] Interval ISO parse overflow: components now fail loudly outside the
+    int range (the double-based seconds parse silently clamped).
+  - [x] `SimpleRow` binary fast paths validate the wire width; binary array
+    decode caps ndim at MAXDIM, bounds the dims product against the value
+    size, and rejects element lengths escaping the value slice.
+  - [x] SQLSTATE 26000 now retries once like the 0A000 path (skipped in a
+    FAILED transaction; `docs/follow-up.md`, C12.2 section).
+  - [x] `refreshRow` throws `SQLFeatureNotSupportedException`; `setClientInfo`
+    raises `SQLClientInfoException` for unsupported properties; statement
+    warnings are scoped per statement with a statement-local clear.
+  - [x] Query timeout second stage: if the out-of-band cancel does not end
+    the query within a 5s grace, the socket is closed and the connection
+    reports broken.
 - [ ] **N1.22** Re-baseline after the 2026-07-10 remediation wave: a fresh
   benchmark run + committed report (`docs/benchmarks/pgjava-vs-pgjdbc-007.md`)
   -- every existing number predates the raw-bytes materialization rework -- and
