@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import org.junit.jupiter.api.BeforeAll;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
@@ -62,19 +63,37 @@ public abstract class AbstractTlsPostgresIT {
     static final String SSL_INIT_SCRIPT =
             "#!/bin/bash\n" + "set -e\n" + INSTALL_SERVER_CERTS + "echo 'ssl = on' >> \"$PGDATA/postgresql.conf\"\n";
 
-    /** The shared TLS-enabled container, started once for the JVM. */
-    protected static final PostgreSQLContainer<?> POSTGRES;
+    /** The shared TLS-enabled container, started once for the JVM (by {@link #startTlsHarness()}). */
+    protected static PostgreSQLContainer<?> POSTGRES;
 
     /** Host file holding the CA that signed the server certificate (trusted root). */
-    protected static final Path CA_CERT;
+    protected static Path CA_CERT;
 
     /** Host file holding an unrelated CA the server certificate does NOT chain to. */
-    protected static final Path WRONG_CA_CERT;
+    protected static Path WRONG_CA_CERT;
 
-    static {
-        POSTGRES = startSharedContainer();
-        CA_CERT = resourceToTempFile("server-ca.crt", "pg-java-it-ca");
-        WRONG_CA_CERT = resourceToTempFile("wrong-ca.crt", "pg-java-it-wrong-ca");
+    /**
+     * Gates the whole TLS suite on PostgreSQL 9.2+ and then starts the shared container. The
+     * gate must run BEFORE the container exists (hence lazy startup here rather than a static
+     * initializer, which would run first and turn a skip into an initializer error): the
+     * 2016-era {@code postgres:9.1} image's entrypoint leaves the initdb.d-installed
+     * {@code server.key} unreadable by the server, which then dies at startup with
+     * {@code ssl = on} ("could not load private key file ... Permission denied"). 9.1 has been
+     * EOL since 2016, so the TLS harness skips it rather than working around its entrypoint.
+     *
+     * <p>Runs before any subclass {@code @BeforeAll} (JUnit runs superclass lifecycle methods
+     * first), so subclasses can assume the harness is up in their own lifecycle methods.
+     */
+    @BeforeAll
+    static void startTlsHarness() {
+        AbstractPostgresIT.assumeServerAtLeast("the TLS test harness", 9, 2);
+        synchronized (AbstractTlsPostgresIT.class) {
+            if (POSTGRES == null) {
+                POSTGRES = startSharedContainer();
+                CA_CERT = resourceToTempFile("server-ca.crt", "pg-java-it-ca");
+                WRONG_CA_CERT = resourceToTempFile("wrong-ca.crt", "pg-java-it-wrong-ca");
+            }
+        }
     }
 
     private static PostgreSQLContainer<?> startSharedContainer() {
