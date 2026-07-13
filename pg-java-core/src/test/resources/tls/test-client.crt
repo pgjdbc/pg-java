@@ -1,0 +1,27 @@
+# Throwaway self-signed TEST-ONLY certificate for SslMaterialsClientKeyTest.
+# Generated offline with openssl (no real trust anywhere); the matching PKCS#8
+# private key is test-client.key. Expires far in the future (100 years) so the
+# test never rots:
+#   openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 \
+#     -keyout test-client.key -out test-client.crt -subj '/CN=pg-java-test-client'
+# Tests strip these '#' comment lines before feeding the file to the driver,
+# whose PEM decoding (like libpq's key loading) does not skip comments.
+-----BEGIN CERTIFICATE-----
+MIIDHzCCAgegAwIBAgIUMgTbiGsksAYbSRlkfWdvOtoTYV8wDQYJKoZIhvcNAQEL
+BQAwHjEcMBoGA1UEAwwTcGctamF2YS10ZXN0LWNsaWVudDAgFw0yNjA3MTMxMzU3
+MTdaGA8yMTI2MDYxOTEzNTcxN1owHjEcMBoGA1UEAwwTcGctamF2YS10ZXN0LWNs
+aWVudDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALMBi1nJ1YhQxKnN
+afDBsATIbx6LcF57ZRZ7kZWTPMZmdos+uNY+ZBstFuPN7aBq7uFUE4K6HuHq0XTH
+pO0b+VkvX6MaSJOsmdWDgCHEDrFGTksiDdvVC6SxgwvzVCAiR1OzLR2YBQON3qM7
+Un9FQb46TfXDv9VwMdFN637epvh0nzsagYgvt6cbj6RQUToFxcLBDWNOPt2NodAg
+k3WfEyFkuVaqC52ON8OpgRYwk3oqIVk1RnmKVRJ6zVWKwiXUNN5mwdtmwZTg7dQa
+eEq33AKKE08ZB58Rrt5VAOTR5MV1NOaVFD2X5D3oGmvWK+R/YuUl5KNzNB+k9X4r
+gyl4IIMCAwEAAaNTMFEwHQYDVR0OBBYEFFw/YsigKSNwq6pBmyWm1geVFMw7MB8G
+A1UdIwQYMBaAFFw/YsigKSNwq6pBmyWm1geVFMw7MA8GA1UdEwEB/wQFMAMBAf8w
+DQYJKoZIhvcNAQELBQADggEBAKbWfCm0U0WdlgUdeDs5C+LxY+yf5b3tx8rho9Ai
+SamWslbEyDwbM4OjBTHFZz1jUd0NnpiF+JTP8B+NOjIeGfKzAAnM8MTjKlKnfHSs
+/4TCiqK1uLh4HSCPMg9gVSHlPTNS46CTg1AdeiXarr2rkCrV5LqShCCX+qshfHyM
+X4hLiYInrDCMx2TiCsgRM9p9dU+slv2oodXlnkxQgJi4X7fBNkzODeTpbCsS27dC
+2FTaP0Cje1BRQiRDoyuIgqbNygFENq725YRy8fQBivIIg6RnzxIjCp9AdoeKgV3Y
+pGb+8+Id067ESN9NG4kmEskviXhc1NjxTHjAOHo2nMRs6HM=
+-----END CERTIFICATE-----
