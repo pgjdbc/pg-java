@@ -69,13 +69,13 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
 - **Full IT -- DONE (N1.18):** `TlsNegativeMatrixIT` runs a dedicated `hostssl ... cert`
   container: a valid client cert connects, the encrypted-key variant honors `keyPassword`,
   and missing/wrong client certs fail closed.
-- New residuals discovered while landing N1.18:
-  - `PgDatabaseMetaData.getColumns` selects `pg_attribute.attgenerated` (PG 12+) and
-    `attidentity` (10+) unconditionally, so the method errors on older servers even though the
-    driver supports them; branch the query (or COALESCE via version) to restore the pre-12
-    floor. `DatabaseMetaDataCatalogIT` gates on 12 until then.
-  - `SslMaterials.decodePem` rejects PEM files with leading textual headers (`#` comments,
-    openssl "Bag Attributes"); libpq tolerates them. Minor robustness gap.
+- New residuals discovered while landing N1.18 (both fixed the next day):
+  - **DONE:** `PgDatabaseMetaData.getColumns` selected `pg_attribute.attgenerated` (PG 12+) and
+    `attidentity` (10+) unconditionally, erroring on older supported servers; the selections are
+    now version-branched and `DatabaseMetaDataCatalogIT` runs ungated on every matrix leg.
+  - **DONE:** `SslMaterials.decodePem` rejected PEM files with leading textual headers (`#`
+    comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
+    BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
 ## N1.9 -- static-analysis gates (the non-JaCoCo half)
 
