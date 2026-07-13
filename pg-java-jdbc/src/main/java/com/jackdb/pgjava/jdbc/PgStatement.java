@@ -500,13 +500,19 @@ public class PgStatement implements Statement {
                     // Window-atomic: the failing window rolled back, so only prior windows' counts
                     // are truthful -- the in-window counts collected above are discarded.
                     throw batchFailure(
-                            serverError.getMessage(), serverError.sqlState(), Arrays.copyOf(counts, done), serverError);
+                            serverError.getMessage(),
+                            serverError.sqlState(),
+                            failedBatchCounts(counts, done, counts.length),
+                            serverError);
                 }
                 if (rowReturning) {
                     // No server error: the window committed. Report its real counts through
                     // windowEnd (offenders EXECUTE_FAILED) so recovery does not re-run them.
                     throw batchFailure(
-                            "a batched statement returned a result set", null, Arrays.copyOf(counts, windowEnd), null);
+                            "a batched statement returned a result set",
+                            null,
+                            padFailedCounts(counts, windowEnd, counts.length),
+                            null);
                 }
                 try {
                     // The window's entries all reported CommandComplete, but its implicit COMMIT
@@ -516,7 +522,7 @@ public class PgStatement implements Statement {
                     pipeline.completeSection();
                 } catch (PgException e) {
                     // The window rolled back at COMMIT; only prior windows' counts are truthful.
-                    throw batchFailure(e.getMessage(), e.sqlState(), Arrays.copyOf(counts, done), e);
+                    throw batchFailure(e.getMessage(), e.sqlState(), failedBatchCounts(counts, done, counts.length), e);
                 }
                 done = windowEnd;
             }
@@ -534,11 +540,14 @@ public class PgStatement implements Statement {
                     if (execute(sqlBatch.get(i))) {
                         closeCurrentResult();
                         throw batchFailure(
-                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                                "a batched statement returned a result set",
+                                null,
+                                padFailedCounts(counts, i, counts.length),
+                                null);
                     }
                     counts[i] = updateCount;
                 } catch (SQLException e) {
-                    throw batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+                    throw batchFailure(e.getMessage(), e.getSQLState(), failedBatchCounts(counts, i, counts.length), e);
                 }
             }
         } finally {
@@ -550,6 +559,38 @@ public class PgStatement implements Statement {
     /** Builds a {@link BatchUpdateException} carrying the counts of the entries that succeeded. */
     static BatchUpdateException batchFailure(String message, String sqlState, long[] counts, Throwable cause) {
         return new BatchUpdateException(message, sqlState, 0, counts, cause);
+    }
+
+    /**
+     * The full-length update-count array a failed batch reports (JDBC contract): {@code totalSize}
+     * entries, of which the first {@code committed} carry their real counts (from {@code counts})
+     * and the rest -- the failing entry and everything after it -- are {@link Statement#EXECUTE_FAILED}.
+     *
+     * <p>A batch runs in windows/chunks, each an implicit transaction, so only committed windows
+     * count. That prefix is durable only under autocommit: inside an explicit transaction nothing is
+     * committed until the caller's later {@code commit()} (which, after a server error, rolls the
+     * aborted transaction back), so a failed batch reports every entry failed. This mirrors pgjdbc's
+     * {@code BatchResultHandler}, which advances its committed boundary only when autocommit is on.
+     */
+    long[] failedBatchCounts(long[] counts, int committed, int totalSize) throws SQLException {
+        int boundary = connection.getAutoCommit() ? committed : 0;
+        long[] out = new long[totalSize];
+        Arrays.fill(out, Statement.EXECUTE_FAILED);
+        System.arraycopy(counts, 0, out, 0, boundary);
+        return out;
+    }
+
+    /**
+     * A full-length update-count array whose first {@code kept} entries carry their real counts (from
+     * {@code counts}) and the rest are {@link Statement#EXECUTE_FAILED}. Used when a batch entry
+     * returns a result set: a client-side JDBC violation that does not abort the server transaction,
+     * so the entries that already ran are durable regardless of autocommit.
+     */
+    static long[] padFailedCounts(long[] counts, int kept, int totalSize) {
+        long[] out = new long[totalSize];
+        Arrays.fill(out, Statement.EXECUTE_FAILED);
+        System.arraycopy(counts, 0, out, 0, kept);
+        return out;
     }
 
     // -- Configuration. --

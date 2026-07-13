@@ -832,25 +832,33 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         if (!keysRequested && !parameterBatch.isEmpty()) {
             return executePipelinedBatch();
         }
-        long[] counts = new long[parameterBatch.size()];
+        int total = parameterBatch.size();
+        long[] counts = new long[total];
         generatedKeys = null;
         RowMetadata keyMetadata = null;
         List<Object[]> keyRows = new ArrayList<>();
+        boolean failed = false;
         batchExecuting = true;
         try {
-            for (int i = 0; i < parameterBatch.size(); i++) {
+            for (int i = 0; i < total; i++) {
                 Object[] snapshot = parameterBatch.get(i);
                 System.arraycopy(snapshot, 0, parameters, 0, snapshot.length);
                 Arrays.fill(bound, true);
                 try {
                     if (execute()) {
                         closeCurrentResult();
+                        failed = true;
                         throw PgStatement.batchFailure(
-                                "a batched statement returned a result set", null, Arrays.copyOf(counts, i), null);
+                                "a batched statement returned a result set",
+                                null,
+                                padFailedCounts(counts, i, total),
+                                null);
                     }
                     counts[i] = updateCount;
                 } catch (SQLException e) {
-                    throw PgStatement.batchFailure(e.getMessage(), e.getSQLState(), Arrays.copyOf(counts, i), e);
+                    failed = true;
+                    throw PgStatement.batchFailure(
+                            e.getMessage(), e.getSQLState(), failedBatchCounts(counts, i, total), e);
                 }
                 if (generatedKeys != null) {
                     // Fold this entry's RETURNING rows into the batch-wide key accumulator.
@@ -867,8 +875,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             // The batch never survives an execute attempt (JDBC): a caller that catches the
             // BatchUpdateException and retries must not re-run the already-executed entries.
             parameterBatch.clear();
+            // Inside an explicit transaction a failed batch commits nothing (the caller's later
+            // commit rolls the aborted transaction back), so the keys captured before the failure are
+            // not durable -- drop them to stay consistent with the all-failed update counts.
+            if (failed && !connection.getAutoCommit()) {
+                keyMetadata = null;
+                keyRows.clear();
+            }
             // Generated keys cover the whole batch, not just the last entry; after a failure the
-            // keys of the entries that did succeed remain readable.
+            // keys of the entries that did commit remain readable.
             if (keyMetadata != null) {
                 generatedKeys = new PgResultSet(this, new MaterializedResultStream(keyMetadata, keyRows));
             }
@@ -889,10 +904,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         // per-set Arrays.asList wrapper (task 6d).
         generatedKeys = null;
         updateCount = -1;
+        int total = parameterBatch.size();
         try {
             return core.executeBatch(nativeSql, parameterBatch, BATCH_PIPELINE_WINDOW);
         } catch (PgBatchException e) {
-            throw PgStatement.batchFailure(e.getMessage(), e.sqlState(), e.updateCounts(), e);
+            // The core carries the counts of the fully-committed windows before the failing one; pad
+            // to the batch length with EXECUTE_FAILED (and honour autocommit) for the JDBC contract.
+            long[] committed = e.updateCounts();
+            throw PgStatement.batchFailure(
+                    e.getMessage(), e.sqlState(), failedBatchCounts(committed, committed.length, total), e);
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         } finally {
@@ -951,7 +971,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             stream.close(); // an INSERT returns no rows; closing drains to ReadyForQuery
         } catch (RuntimeException e) {
             SQLException wrapped = PgSqlExceptions.wrap(e);
-            throw PgStatement.batchFailure(wrapped.getMessage(), wrapped.getSQLState(), new long[0], wrapped);
+            // The whole batch is one atomic statement: on failure nothing applied, so every element
+            // is EXECUTE_FAILED.
+            throw PgStatement.batchFailure(
+                    wrapped.getMessage(), wrapped.getSQLState(), failedBatchCounts(new long[0], 0, elements), wrapped);
         } finally {
             // The rewritten batch never survives an execute attempt (JDBC), matching the per-element
             // path in executeLargeBatch: a caller that catches the BatchUpdateException and retries
@@ -1017,9 +1040,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                     stream.close(); // an INSERT returns no rows; closing drains to ReadyForQuery
                 } catch (RuntimeException e) {
                     SQLException wrapped = PgSqlExceptions.wrap(e);
+                    // Chunks before this one committed (one atomic statement each); the failing chunk
+                    // applied nothing. Report the committed elements' counts, the rest EXECUTE_FAILED.
                     long[] done = new long[committed];
                     Arrays.fill(done, elementCount);
-                    throw PgStatement.batchFailure(wrapped.getMessage(), wrapped.getSQLState(), done, wrapped);
+                    throw PgStatement.batchFailure(
+                            wrapped.getMessage(),
+                            wrapped.getSQLState(),
+                            failedBatchCounts(done, committed, plan.totalElements()),
+                            wrapped);
                 }
                 committed += chunk.rowCount();
             }
