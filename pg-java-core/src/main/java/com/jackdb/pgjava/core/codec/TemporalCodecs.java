@@ -88,15 +88,19 @@ final class TemporalCodecs {
      * values to round-trip (N1.21); ISO proleptic year 0 is 1 BC, -1 is 2 BC, and so on.
      */
     private static StringBuilder bcDateBody(LocalDate value) {
+        return dateBody(1 - value.getYear(), value.getMonthValue(), value.getDayOfMonth());
+    }
+
+    /** An unsigned {@code yyyy-mm-dd} body: the year zero-padded to at least four digits, no era. */
+    private static StringBuilder dateBody(int displayYear, int month, int day) {
         StringBuilder sb = new StringBuilder(13);
-        int bcYear = 1 - value.getYear();
-        String year = Integer.toString(bcYear);
+        String year = Integer.toString(displayYear);
         for (int pad = 4 - year.length(); pad > 0; pad--) {
             sb.append('0');
         }
         sb.append(year).append('-');
-        appendTwoDigits(sb, value.getMonthValue()).append('-');
-        return appendTwoDigits(sb, value.getDayOfMonth());
+        appendTwoDigits(sb, month).append('-');
+        return appendTwoDigits(sb, day);
     }
 
     private static StringBuilder appendTwoDigits(StringBuilder sb, int value) {
@@ -104,6 +108,71 @@ final class TemporalCodecs {
             sb.append('0');
         }
         return sb.append(value);
+    }
+
+    /**
+     * Renders a date in PostgreSQL's text-output shape for getString parity across wire formats
+     * (N1.21): infinity tokens, unsigned wide years (no ISO {@code +} sign), and the trailing-BC
+     * era form -- where {@link LocalDate#toString} would emit signed/zero ISO years.
+     */
+    private static String renderDate(LocalDate value) {
+        if (value.equals(LocalDate.MAX)) {
+            return "infinity";
+        }
+        if (value.equals(LocalDate.MIN)) {
+            return "-infinity";
+        }
+        boolean bc = value.getYear() <= 0;
+        StringBuilder sb = bc
+                ? bcDateBody(value)
+                : dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth());
+        return (bc ? sb.append(" BC") : sb).toString();
+    }
+
+    /**
+     * Renders a time in PostgreSQL's text-output shape: seconds always present and the
+     * microsecond fraction with trailing zeros trimmed -- where {@link LocalTime#toString} drops
+     * {@code :00} seconds and prints the fraction in three-digit groups.
+     */
+    private static String renderTime(LocalTime value) {
+        if (value.equals(LocalTime.MAX)) {
+            // The binary decode maps time '24:00:00' to LocalTime.MAX; render it back.
+            return "24:00:00";
+        }
+        return appendTimeOfDay(new StringBuilder(15), value).toString();
+    }
+
+    /** Renders a local timestamp in PostgreSQL's text-output shape (space separator, era BC). */
+    private static String renderTimestamp(LocalDateTime value) {
+        if (value.equals(LocalDateTime.MAX)) {
+            return "infinity";
+        }
+        if (value.equals(LocalDateTime.MIN)) {
+            return "-infinity";
+        }
+        boolean bc = value.getYear() <= 0;
+        StringBuilder sb = bc
+                ? bcDateBody(value.toLocalDate())
+                : dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth());
+        sb.append(' ');
+        appendTimeOfDay(sb, value.toLocalTime());
+        return (bc ? sb.append(" BC") : sb).toString();
+    }
+
+    private static StringBuilder appendTimeOfDay(StringBuilder sb, LocalTime value) {
+        appendTwoDigits(sb, value.getHour()).append(':');
+        appendTwoDigits(sb, value.getMinute()).append(':');
+        appendTwoDigits(sb, value.getSecond());
+        int micros = value.getNano() / 1_000;
+        if (micros > 0) {
+            String digits = Integer.toString(1_000_000 + micros).substring(1);
+            int end = digits.length();
+            while (digits.charAt(end - 1) == '0') {
+                end--;
+            }
+            sb.append('.').append(digits, 0, end);
+        }
+        return sb;
     }
 
     static void register(CodecRegistry registry) {
@@ -148,6 +217,16 @@ final class TemporalCodecs {
         }
 
         @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): a binary column renders in
+            // PostgreSQL's text-output shape, not LocalDate.toString()'s ISO form.
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return renderDate(decodeBinary(value, context));
+        }
+
+        @Override
         protected String encodeAsText(LocalDate value, CodecContext context) {
             if (value.equals(LocalDate.MAX)) {
                 return "infinity";
@@ -182,6 +261,16 @@ final class TemporalCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): seconds always present, micros
+            // fraction trimmed, and 24:00:00 rendered back from its LocalTime.MAX mapping.
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return renderTime(decodeBinary(value, context));
         }
     }
 
@@ -247,6 +336,16 @@ final class TemporalCodecs {
                             ? Long.MIN_VALUE
                             : ChronoUnit.MICROS.between(PG_EPOCH_TIMESTAMP, value);
             writeBinaryInt64(buf, micros);
+        }
+
+        @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): space separator and infinity
+            // tokens, not LocalDateTime.toString()'s 'T' form.
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return renderTimestamp(decodeBinary(value, context));
         }
 
         @Override

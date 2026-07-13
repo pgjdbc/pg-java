@@ -69,6 +69,16 @@ final class ScalarCodecs {
         }
 
         @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): a binary bool renders as the text
+            // wire form "t"/"f", not Boolean.toString()'s "true"/"false".
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return decodeBinary(value, context) ? "t" : "f";
+        }
+
+        @Override
         protected String encodeAsText(Boolean value, CodecContext context) {
             return value ? "t" : "f";
         }
