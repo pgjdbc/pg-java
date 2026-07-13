@@ -124,8 +124,9 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 - [ ] **J1.** Shared SQL lexer + `SqlParser` single token cursor (see T2).
 - [ ] **J2.** Decompose `PgResultSet` (see T1).
-- [ ] **J3.** Table-OID→name query byte-identical in `PgResultSet.lookupTableName`
+- [x] **J3.** Table-OID→name query byte-identical in `PgResultSet.lookupTableName`
   (:1316) and `PgResultSetMetaData.lookupTable` (:180) — one helper. (Verified.)
+  *(Done: shared `CatalogLookups.tableName`.)*
 
 ### Medium
 

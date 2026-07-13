@@ -1268,7 +1268,7 @@ final class PgResultSet implements ResultSet {
         }
         int baseOid = UpdatableResultSetSupport.baseTableOid(metadata).orElseThrow(PgResultSet::notUpdatable);
         Connection connection = statementConnection();
-        String[] table = lookupTableName(connection, baseOid);
+        String[] table = CatalogLookups.tableName(connection, baseOid);
         if (table == null) {
             throw notUpdatable();
         }
@@ -1310,17 +1310,6 @@ final class PgResultSet implements ResultSet {
             throw new SQLException("connection is not available for an updatable result set");
         }
         return connection;
-    }
-
-    private String[] lookupTableName(Connection connection, int tableOid) throws SQLException {
-        String sql = "SELECT n.nspname, c.relname FROM pg_catalog.pg_class c"
-                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = ?";
-        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, tableOid);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? new String[] {rs.getString(1), rs.getString(2)} : null;
-            }
-        }
     }
 
     private void lookupColumns(

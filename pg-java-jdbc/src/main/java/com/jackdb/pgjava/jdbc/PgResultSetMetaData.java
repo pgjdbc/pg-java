@@ -4,8 +4,6 @@ import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.Oids;
 import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -177,26 +175,17 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     }
 
     private String[] lookupTable(int tableOid) {
-        String sql = "SELECT n.nspname, c.relname FROM pg_catalog.pg_class c"
-                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = ?";
         try {
             Connection connection = statement.getConnection();
             if (connection == null || connection.isClosed()) {
                 return null;
             }
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setInt(1, tableOid);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        return new String[] {rs.getString(1), rs.getString(2)};
-                    }
-                }
-            }
+            return CatalogLookups.tableName(connection, tableOid);
         } catch (SQLException e) {
             // Best effort: a closed/broken connection or a transaction in an aborted state simply
             // leaves the table identity unresolved.
+            return null;
         }
-        return null;
     }
 
     @Override
