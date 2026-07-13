@@ -17,10 +17,8 @@ import com.jackdb.pgjava.core.Secret;
 import com.jackdb.pgjava.core.SslConfig;
 import com.jackdb.pgjava.core.SslMode;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.Socket;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
@@ -38,11 +36,8 @@ import javax.net.ssl.X509TrustManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.testcontainers.containers.Container;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.images.builder.Transferable;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * The TLS negative matrix (N1.18) plus the mutual-TLS end-to-end coverage deferred from N2.5
@@ -51,7 +46,9 @@ import org.testcontainers.utility.DockerImageName;
  * and the custom context/factory hooks), one with an already-expired server certificate, and
  * one that demands a client certificate ({@code pg_hba.conf} {@code hostssl ... cert} with
  * {@code ssl_ca_file}). The specialized containers start lazily (holder classes) so a skipped
- * suite never pays for them.
+ * suite never pays for them. All certificate material is checked in under
+ * {@code src/test/resources/tls/it/} (see its {@code README.md}); nothing is generated at
+ * runtime.
  *
  * <p>Assertions follow {@code TlsIT}: verification failures must surface as
  * {@link PgTlsException} before any credentials flow, positive paths are confirmed from the
@@ -62,12 +59,7 @@ import org.testcontainers.utility.DockerImageName;
 @Timeout(180)
 class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
 
-    /** In-container directory holding the generated certificate material (as in the base class). */
-    private static final String CERT_DIR = "/pgcerts";
-
-    private static final String DEFAULT_IMAGE = "postgres:17";
-
-    /** Passphrase protecting the encrypted client key baked into the client-cert image. */
+    /** Passphrase protecting the encrypted client key checked in as {@code client-enc.key}. */
     private static final String CLIENT_KEY_PASSPHRASE = "pg-java-client-key-pass";
 
     /**
@@ -92,44 +84,6 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     // Specialized container plumbing (mirrors AbstractTlsPostgresIT)
     // ------------------------------------------------------------------
 
-    /** Builds a derived TLS image running {@code certScript} at build time, returning its tag. */
-    private static DockerImageName buildImage(String imageName, String certScript) {
-        String baseImage = System.getProperty(AbstractPostgresIT.IMAGE_PROPERTY, DEFAULT_IMAGE);
-        return DockerImageName.parse(new ImageFromDockerfile(imageName, false)
-                        .withDockerfileFromBuilder(builder ->
-                                builder.from(baseImage).run(certScript).build())
-                        .get())
-                .asCompatibleSubstituteFor("postgres");
-    }
-
-    /** Copies a file out of {@code container} to a temporary host file for the client. */
-    private static Path copyOut(PostgreSQLContainer<?> container, String containerPath, String prefix) {
-        try {
-            Path dest = Files.createTempFile(prefix, ".pem");
-            container.copyFileFromContainer(containerPath, dest.toAbsolutePath().toString());
-            dest.toFile().deleteOnExit();
-            return dest;
-        } catch (IOException e) {
-            throw new UncheckedIOException("failed to copy " + containerPath + " out of the container", e);
-        }
-    }
-
-    /** Runs a shell script inside {@code container} (as root), failing loudly on any error. */
-    private static void execOrFail(PostgreSQLContainer<?> container, String script) {
-        try {
-            Container.ExecResult result = container.execInContainer("bash", "-ec", script);
-            if (result.getExitCode() != 0) {
-                throw new IllegalStateException("in-container script failed (exit " + result.getExitCode() + "): "
-                        + result.getStdout() + result.getStderr());
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException("in-container script failed", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while running an in-container script", e);
-        }
-    }
-
     /** A connection config builder wired to {@code container} at {@code host}. */
     private static PgConnectionConfig.Builder containerConfig(PostgreSQLContainer<?> container, String host) {
         return PgConnectionConfig.builder()
@@ -146,46 +100,23 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     // ------------------------------------------------------------------
 
     /**
-     * Lazily-started container whose server certificate is already expired ({@code -days -1}
-     * puts {@code notAfter} a day in the past) while the CA that signed it stays valid for a
-     * century, isolating certificate-lifetime validation from chain trust.
+     * Lazily-started container whose server certificate is already expired (issued with
+     * {@code notAfter} in the past) while the CA that signed it stays valid for a century,
+     * isolating certificate-lifetime validation from chain trust.
      */
     private static final class ExpiredCert {
 
         static final PostgreSQLContainer<?> CONTAINER;
         static final Path CA;
 
-        private static final String INIT_SCRIPT = "#!/bin/bash\n"
-                + "set -e\n"
-                + "cat >> \"$PGDATA/postgresql.conf\" <<EOF\n"
-                + "ssl = on\n"
-                + "ssl_cert_file = '" + CERT_DIR + "/server.crt'\n"
-                + "ssl_key_file = '" + CERT_DIR + "/server.key'\n"
-                + "EOF\n";
-
         static {
-            String certScript = String.join(
-                    " && ",
-                    "set -eux",
-                    "mkdir -p " + CERT_DIR,
-                    "openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 -keyout " + CERT_DIR + "/ca.key -out "
-                            + CERT_DIR + "/ca.crt -subj '/CN=pg-java-expired-it-ca'",
-                    "openssl req -new -nodes -newkey rsa:2048 -keyout " + CERT_DIR + "/server.key -out " + CERT_DIR
-                            + "/server.csr -subj '/CN=localhost'",
-                    "printf 'subjectAltName=DNS:localhost\\nbasicConstraints=CA:FALSE\\nextendedKeyUsage=serverAuth\\n' > "
-                            + CERT_DIR + "/server.ext",
-                    "openssl x509 -req -in " + CERT_DIR + "/server.csr -CA " + CERT_DIR + "/ca.crt -CAkey " + CERT_DIR
-                            + "/ca.key -CAcreateserial -days -1 -out " + CERT_DIR + "/server.crt -extfile " + CERT_DIR
-                            + "/server.ext",
-                    "chown postgres:postgres " + CERT_DIR + "/server.key " + CERT_DIR + "/server.crt",
-                    "chmod 600 " + CERT_DIR + "/server.key");
-            PostgreSQLContainer<?> container =
-                    new PostgreSQLContainer<>(buildImage("pg-java-tls-expired-it", certScript));
+            PostgreSQLContainer<?> container = newBaseContainer();
+            stageServerCerts(container, "expired-server.crt", "expired-server.key");
             container.withCopyToContainer(
-                    Transferable.of(INIT_SCRIPT, 0755), "/docker-entrypoint-initdb.d/01-enable-ssl.sh");
+                    Transferable.of(SSL_INIT_SCRIPT, 0755), "/docker-entrypoint-initdb.d/01-enable-ssl.sh");
             container.start();
             CONTAINER = container;
-            CA = copyOut(container, CERT_DIR + "/ca.crt", "pg-java-it-expired-ca");
+            CA = resourceToTempFile("expired-ca.crt", "pg-java-it-expired-ca");
         }
     }
 
@@ -229,9 +160,10 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
      * Lazily-started container demanding a client certificate: {@code ssl_ca_file} names a
      * dedicated client CA and {@code pg_hba.conf} allows host connections only via
      * {@code hostssl ... cert} (which implies {@code clientcert=verify-full}: the certificate
-     * must chain to the client CA and its CN must equal the database user). The image bakes in
-     * a valid client cert/key for the container's {@code test} user, an encrypted copy of the
-     * key, and a "wrong" client cert issued by an unrelated CA with the same CN.
+     * must chain to the client CA and its CN must equal the database user). The client CA is
+     * staged into the container; the checked-in materials supply a valid client cert/key for the
+     * {@code test} user, an encrypted copy of the key, and a "wrong" client cert issued by an
+     * unrelated CA with the same CN.
      */
     private static final class ClientCertAuth {
 
@@ -243,13 +175,15 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
         static final Path WRONG_CLIENT_CERT;
         static final Path WRONG_CLIENT_KEY;
 
+        /** In-container path of the staged client CA the server verifies client certs against. */
+        private static final String CLIENT_CA_IN_CONTAINER = STAGE_DIR + "/client-ca.crt";
+
         private static final String INIT_SCRIPT = "#!/bin/bash\n"
                 + "set -e\n"
+                + INSTALL_SERVER_CERTS
                 + "cat >> \"$PGDATA/postgresql.conf\" <<EOF\n"
                 + "ssl = on\n"
-                + "ssl_cert_file = '" + CERT_DIR + "/server.crt'\n"
-                + "ssl_key_file = '" + CERT_DIR + "/server.key'\n"
-                + "ssl_ca_file = '" + CERT_DIR + "/client-ca.crt'\n"
+                + "ssl_ca_file = '" + CLIENT_CA_IN_CONTAINER + "'\n"
                 + "EOF\n"
                 // Replace the entrypoint-written pg_hba wholesale: the local line keeps the
                 // init phase working over the trust socket, and every TCP connection must
@@ -260,56 +194,21 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
                 + "EOF\n";
 
         static {
-            String certScript = String.join(
-                    " && ",
-                    "set -eux",
-                    "mkdir -p " + CERT_DIR,
-                    // Server side: CA + cert for CN=localhost, as in the shared harness.
-                    "openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 -keyout " + CERT_DIR + "/ca.key -out "
-                            + CERT_DIR + "/ca.crt -subj '/CN=pg-java-clientcert-it-ca'",
-                    "openssl req -new -nodes -newkey rsa:2048 -keyout " + CERT_DIR + "/server.key -out " + CERT_DIR
-                            + "/server.csr -subj '/CN=localhost'",
-                    "printf 'subjectAltName=DNS:localhost\\nbasicConstraints=CA:FALSE\\nextendedKeyUsage=serverAuth\\n' > "
-                            + CERT_DIR + "/server.ext",
-                    "openssl x509 -req -in " + CERT_DIR + "/server.csr -CA " + CERT_DIR + "/ca.crt -CAkey " + CERT_DIR
-                            + "/ca.key -CAcreateserial -days 36500 -out " + CERT_DIR + "/server.crt -extfile "
-                            + CERT_DIR + "/server.ext",
-                    // Client CA and a client certificate whose CN matches the container user
-                    // ("test", the Testcontainers default), as cert auth requires.
-                    "openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 -keyout " + CERT_DIR
-                            + "/client-ca.key -out " + CERT_DIR + "/client-ca.crt -subj '/CN=pg-java-client-ca'",
-                    "openssl req -new -nodes -newkey rsa:2048 -keyout " + CERT_DIR + "/client.key -out " + CERT_DIR
-                            + "/client.csr -subj '/CN=test'",
-                    "openssl x509 -req -in " + CERT_DIR + "/client.csr -CA " + CERT_DIR + "/client-ca.crt -CAkey "
-                            + CERT_DIR + "/client-ca.key -CAcreateserial -days 36500 -out " + CERT_DIR + "/client.crt",
-                    // An encrypted (PBES2) copy of the client key for the sslpassword path.
-                    "openssl pkcs8 -topk8 -v2 aes-256-cbc -in " + CERT_DIR + "/client.key -out " + CERT_DIR
-                            + "/client-enc.key -passout pass:" + CLIENT_KEY_PASSPHRASE,
-                    // A "wrong" client certificate: same CN=test but issued by an unrelated CA
-                    // the server does not trust, so the TLS-level verification must reject it.
-                    "openssl req -new -x509 -nodes -newkey rsa:2048 -days 36500 -keyout " + CERT_DIR
-                            + "/wrong-ca.key -out " + CERT_DIR + "/wrong-ca.crt -subj '/CN=pg-java-wrong-client-ca'",
-                    "openssl req -new -nodes -newkey rsa:2048 -keyout " + CERT_DIR + "/wrong-client.key -out "
-                            + CERT_DIR + "/wrong-client.csr -subj '/CN=test'",
-                    "openssl x509 -req -in " + CERT_DIR + "/wrong-client.csr -CA " + CERT_DIR + "/wrong-ca.crt -CAkey "
-                            + CERT_DIR + "/wrong-ca.key -CAcreateserial -days 36500 -out " + CERT_DIR
-                            + "/wrong-client.crt",
-                    "chown postgres:postgres " + CERT_DIR + "/server.key " + CERT_DIR + "/server.crt",
-                    "chmod 600 " + CERT_DIR + "/server.key");
-            PostgreSQLContainer<?> container =
-                    new PostgreSQLContainer<>(buildImage("pg-java-tls-clientcert-it", certScript));
-            // The client certificate CN baked into the image must equal the database user.
+            PostgreSQLContainer<?> container = newBaseContainer();
+            // The client certificate CN checked in as client.crt must equal the database user.
             container.withUsername("test");
+            stageServerCerts(container, "clientcert-server.crt", "clientcert-server.key");
+            container.withCopyToContainer(Transferable.of(resourceBytes("client-ca.crt")), CLIENT_CA_IN_CONTAINER);
             container.withCopyToContainer(
                     Transferable.of(INIT_SCRIPT, 0755), "/docker-entrypoint-initdb.d/01-enable-ssl.sh");
             container.start();
             CONTAINER = container;
-            SERVER_CA = copyOut(container, CERT_DIR + "/ca.crt", "pg-java-it-clientcert-ca");
-            CLIENT_CERT = copyOut(container, CERT_DIR + "/client.crt", "pg-java-it-client-cert");
-            CLIENT_KEY = copyOut(container, CERT_DIR + "/client.key", "pg-java-it-client-key");
-            CLIENT_KEY_ENCRYPTED = copyOut(container, CERT_DIR + "/client-enc.key", "pg-java-it-client-enc-key");
-            WRONG_CLIENT_CERT = copyOut(container, CERT_DIR + "/wrong-client.crt", "pg-java-it-wrong-client-cert");
-            WRONG_CLIENT_KEY = copyOut(container, CERT_DIR + "/wrong-client.key", "pg-java-it-wrong-client-key");
+            SERVER_CA = resourceToTempFile("clientcert-ca.crt", "pg-java-it-clientcert-ca");
+            CLIENT_CERT = resourceToTempFile("client.crt", "pg-java-it-client-cert");
+            CLIENT_KEY = resourceToTempFile("client.key", "pg-java-it-client-key");
+            CLIENT_KEY_ENCRYPTED = resourceToTempFile("client-enc.key", "pg-java-it-client-enc-key");
+            WRONG_CLIENT_CERT = resourceToTempFile("wrong-client.crt", "pg-java-it-wrong-client-cert");
+            WRONG_CLIENT_KEY = resourceToTempFile("wrong-client.key", "pg-java-it-wrong-client-key");
         }
     }
 
@@ -398,38 +297,14 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     // ------------------------------------------------------------------
 
     /**
-     * CRLs generated inside the shared TLS container with its own CA key: one empty (control)
-     * and one revoking the server certificate. Lazy so only the CRL tests pay the exec cost.
+     * CRLs checked in under {@code tls/it/}, both signed by the shared harness CA: one empty
+     * (control) and one revoking the shared server certificate. Lazy so only the CRL tests
+     * materialize them.
      */
     private static final class Crls {
 
-        static final Path EMPTY;
-        static final Path REVOKED;
-
-        private static final String CRL_DIR = "/tmp/pg-java-crl";
-
-        private static final String SETUP = "mkdir -p " + CRL_DIR + "\n"
-                + "cd " + CRL_DIR + "\n"
-                + "printf '[ca]\\ndefault_ca = pgjava\\n[pgjava]\\ndatabase = " + CRL_DIR + "/index.txt\\n"
-                + "crlnumber = " + CRL_DIR + "/crlnumber\\ndefault_md = sha256\\ndefault_crl_days = 36500\\n'"
-                + " > ca.cnf\n"
-                + "touch index.txt index.txt.attr\n"
-                + "echo 01 > crlnumber\n"
-                + "openssl ca -config ca.cnf -cert " + CERT_DIR + "/ca.crt -keyfile " + CERT_DIR + "/ca.key"
-                + " -gencrl -out empty.crl\n";
-
-        private static final String REVOKE = "cd " + CRL_DIR + "\n"
-                + "openssl ca -config ca.cnf -cert " + CERT_DIR + "/ca.crt -keyfile " + CERT_DIR + "/ca.key"
-                + " -revoke " + CERT_DIR + "/server.crt\n"
-                + "openssl ca -config ca.cnf -cert " + CERT_DIR + "/ca.crt -keyfile " + CERT_DIR + "/ca.key"
-                + " -gencrl -out revoked.crl\n";
-
-        static {
-            execOrFail(POSTGRES, SETUP);
-            EMPTY = copyOut(POSTGRES, CRL_DIR + "/empty.crl", "pg-java-it-empty-crl");
-            execOrFail(POSTGRES, REVOKE);
-            REVOKED = copyOut(POSTGRES, CRL_DIR + "/revoked.crl", "pg-java-it-revoked-crl");
-        }
+        static final Path EMPTY = resourceToTempFile("server-empty.crl", "pg-java-it-empty-crl");
+        static final Path REVOKED = resourceToTempFile("server-revoked.crl", "pg-java-it-revoked-crl");
     }
 
     @Test
