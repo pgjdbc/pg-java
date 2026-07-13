@@ -360,24 +360,17 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setDate(int parameterIndex, Date x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
+        bind(parameterIndex, convertWithZone(x, JdbcTemporals.zoneOf(cal)));
     }
 
     @Override
     public void setTime(int parameterIndex, Time x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
+        bind(parameterIndex, convertWithZone(x, JdbcTemporals.zoneOf(cal)));
     }
 
     @Override
     public void setTimestamp(int parameterIndex, Timestamp x, Calendar cal) throws SQLException {
-        bind(parameterIndex, convertWithZone(x, zoneOf(cal)));
-    }
-
-    /** The calendar's time zone, or the JVM default when no calendar is given. */
-    private static java.time.ZoneId zoneOf(Calendar cal) {
-        return cal == null
-                ? java.time.ZoneId.systemDefault()
-                : cal.getTimeZone().toZoneId();
+        bind(parameterIndex, convertWithZone(x, JdbcTemporals.zoneOf(cal)));
     }
 
     /**

@@ -666,27 +666,20 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public Date getDate(int columnIndex, Calendar cal) throws SQLException {
-        java.time.ZoneId zone = zoneOf(cal);
+        java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
         return read(columnIndex, (row, col) -> toDate(row, col, zone));
     }
 
     @Override
     public Time getTime(int columnIndex, Calendar cal) throws SQLException {
-        java.time.ZoneId zone = zoneOf(cal);
+        java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
         return read(columnIndex, (row, col) -> toTime(row, col, zone));
     }
 
     @Override
     public Timestamp getTimestamp(int columnIndex, Calendar cal) throws SQLException {
-        java.time.ZoneId zone = zoneOf(cal);
+        java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
         return read(columnIndex, (row, col) -> toTimestamp(row, col, zone));
-    }
-
-    /** The calendar's time zone, or the JVM default when no calendar is given. */
-    private static java.time.ZoneId zoneOf(Calendar cal) {
-        return cal == null
-                ? java.time.ZoneId.systemDefault()
-                : cal.getTimeZone().toZoneId();
     }
 
     private static Date toDate(Row row, int col, java.time.ZoneId zone) throws SQLException {

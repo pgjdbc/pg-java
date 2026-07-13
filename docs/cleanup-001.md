@@ -133,8 +133,8 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **J4.** Boolean parsing (see T3) — includes the `MaterializedRow` inconsistency.
 - [ ] **J5.** `SimpleRow` vs `MaterializedRow` re-code numeric range-checked conversions
   (`intExact`/`longExact`, MaterializedRow :284-304) — shared helper.
-- [ ] **J6.** `zoneOf(Calendar)` copied verbatim (`PgResultSet:686`,
-  `PgPreparedStatement:377`).
+- [x] **J6.** `zoneOf(Calendar)` copied verbatim (`PgResultSet:686`,
+  `PgPreparedStatement:377`). *(Done: `JdbcTemporals.zoneOf`, seeding the J2 helper.)*
 - [ ] **J7.** `PgDriver` lists the four JDBC-only property keys twice, incl. 4-deep
   nested `stripQueryParam(...)` (:384-405) — one `JDBC_ONLY_KEYS` set, loop it.
 - [ ] **J8.** `BatchArrayExecution`/`BatchMultiValuesExecution` live in `jdbc` while all
