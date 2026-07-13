@@ -874,23 +874,26 @@ Convert every claim into something fixed or verified by automation.
   2026-07-10 remediation wave (see "Current state" above for the list).
   Residuals broken out: fail-loudly charset decoding -> N1.19;
   large-object-backed Blob/Clob -> N4.7; the remaining Low items -> N1.21.
-- [ ] **N1.18** Close the shipped-but-untested surfaces. Test work only -- the
-  code exists; the risk is that a regression ships with no signal.
-  - [ ] `DatabaseMetaData` catalog ITs: exercise the seven hand-written
-    pg_catalog queries (getTables/getColumns/getPrimaryKeys/getImported-/
-    getExportedKeys/getProcedures/getFunctions/getUDTs) against a real server;
-    fix the false `PgDatabaseMetaDataTest` javadoc. (it)
-  - [ ] `PgSimpleDataSource` functional test: obtain a connection and cover the
-    property-to-config mapping. (unit + it)
-  - [ ] `targetServerType`/`loadBalanceHosts` selection: mock-server unit tests
-    at minimum; an IT if feasible. (unit)
-  - [ ] XA/pooling DataSource ring: `PgXADataSource`,
-    `PgConnectionPoolDataSource`, `PgPooledConnection` have no test obtaining a
-    connection. (unit + it)
-  - [ ] TLS negative matrix: expired certificate, mutual TLS (client cert/key
-    incl. encrypted key), CRL, SNI assertion, TLS min/max pinning, custom
-    `SSLContext`/`SSLSocketFactory` hook. (it)
-  - [ ] A unix-socket IT against real PostgreSQL and a trust-auth IT. (it)
+- [x] **N1.18** Close the shipped-but-untested surfaces (landed 2026-07-13;
+  test work only).
+  - [x] `DatabaseMetaData` catalog ITs (`DatabaseMetaDataCatalogIT`): the seven
+    hand-written pg_catalog queries ran against a real server for the first
+    time; the false `PgDatabaseMetaDataTest` javadoc is fixed. Discovered:
+    `getColumns` selects `pg_attribute.attgenerated` unconditionally, so it
+    errors on pre-12 servers (follow-up noted in `docs/follow-up.md`).
+  - [x] `PgSimpleDataSource` functional tests (`PgSimpleDataSourceTest` +
+    `DataSourceRingIT`): bean mapping, URL precedence, real connections.
+  - [x] `targetServerType`/`loadBalanceHosts` selection
+    (`TargetServerTypeSelectionTest`): loopback fakes cover type filtering,
+    the preferred-type two-pass fallback, dead-host failover, and the shuffle.
+  - [x] XA/pooling DataSource ring (`DataSourceRingIT`): pooled logical
+    handles + connection events, one-phase XA commit/rollback durability.
+  - [x] TLS negative matrix (`TlsNegativeMatrixIT` + unit
+    `SslMaterialsClientKeyTest`): expired certificate, mutual TLS incl.
+    encrypted client key (closing the N2.5 deferred gap), CRL, SNI, TLS
+    min/max pinning, custom `SSLContext`/`SSLSocketFactory` hooks.
+  - [x] Unix-socket (`UnixSocketIT`, assumption-gated to Linux hosts) and
+    trust-auth (`TrustAuthIT`, incl. the require_auth interplay) ITs.
 - [x] **N1.19** Fail-loudly charset decoding (ADR-0011): invalid server bytes
   used to decode to U+FFFD via `new String(bytes, charset)` and unknown
   encoding names fell back to UTF-8 (`PgEncodings`), so SQL_ASCII databases

@@ -63,11 +63,19 @@ configured for cert auth. A faithful test needs elaborate container setup: gener
 CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
 `hostssl ... cert clientcert=verify-full`. Deferred as its own item rather than blocking N2.5.
 
-- **Cheap interim (no server):** a `SslMaterials` unit test that loads a client cert + PKCS#8
-  private key (plaintext and encrypted) through `keyManagers`/`loadPrivateKey`, proving the
-  key-loading and `decryptPkcs8` paths without a live cert-auth server.
-- **Full IT:** reconfigure `AbstractTlsPostgresIT` (or a sibling) for `clientcert=verify-full`
-  and assert a client-cert connection succeeds while a missing/wrong client cert fails closed.
+- **Cheap interim (no server) -- DONE (N1.18):** `SslMaterialsClientKeyTest` loads a client cert
+  + PKCS#8 private key (plaintext and PBES2-encrypted, right and wrong passphrases) through
+  `keyManagers`/`loadPrivateKey`.
+- **Full IT -- DONE (N1.18):** `TlsNegativeMatrixIT` runs a dedicated `hostssl ... cert`
+  container: a valid client cert connects, the encrypted-key variant honors `keyPassword`,
+  and missing/wrong client certs fail closed.
+- New residuals discovered while landing N1.18:
+  - `PgDatabaseMetaData.getColumns` selects `pg_attribute.attgenerated` (PG 12+) and
+    `attidentity` (10+) unconditionally, so the method errors on older servers even though the
+    driver supports them; branch the query (or COALESCE via version) to restore the pre-12
+    floor. `DatabaseMetaDataCatalogIT` gates on 12 until then.
+  - `SslMaterials.decodePem` rejects PEM files with leading textual headers (`#` comments,
+    openssl "Bag Attributes"); libpq tolerates them. Minor robustness gap.
 
 ## N1.9 -- static-analysis gates (the non-JaCoCo half)
 
