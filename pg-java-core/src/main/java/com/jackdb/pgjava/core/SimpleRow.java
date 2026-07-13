@@ -326,6 +326,7 @@ final class SimpleRow implements Row {
 
     /** Reads a binary integer column (int2/int4/int8/oid) as a long, straight from the payload. */
     private long binaryIntegerValue(int idx, int typeOid) {
+        requireBinaryWidth(idx, typeOid == Oids.INT2 ? 2 : typeOid == Oids.INT8 ? 8 : 4);
         byte[] p = dataRow.payload();
         int o = dataRow.columnOffset(idx);
         return switch (typeOid) {
@@ -338,11 +339,24 @@ final class SimpleRow implements Row {
 
     /** Reads a binary float column (float4/float8) as a double, straight from the IEEE payload bytes. */
     private double binaryFloatValue(int idx, int typeOid) {
+        requireBinaryWidth(idx, typeOid == Oids.FLOAT4 ? 4 : 8);
         byte[] p = dataRow.payload();
         int o = dataRow.columnOffset(idx);
         return typeOid == Oids.FLOAT4
                 ? Float.intBitsToFloat(readInt32(p, o))
                 : Double.longBitsToDouble(readInt64(p, o));
+    }
+
+    /**
+     * The binary fast paths read fixed-width values straight from the shared row payload; with a
+     * mismatched column length they would silently read the neighboring column's bytes (N1.21).
+     */
+    private void requireBinaryWidth(int idx, int expected) {
+        int length = dataRow.columnLength(idx);
+        if (length != expected) {
+            throw new PgException(
+                    "binary column " + (idx + 1) + " value has " + length + " bytes, expected " + expected);
+        }
     }
 
     private static int readInt32(byte[] p, int o) {

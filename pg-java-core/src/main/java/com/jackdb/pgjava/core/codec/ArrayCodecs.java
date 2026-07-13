@@ -144,6 +144,10 @@ final class ArrayCodecs {
 
     /** Reads the binary array wire format into nested {@link List}s, row-major, per dimension. */
     private static final class BinaryDecoder {
+
+        /** PostgreSQL's MAXDIM: the server never sends an array with more dimensions. */
+        private static final int MAX_DIMENSIONS = 6;
+
         private final ByteSlice slice;
         private final Codec<?> element;
         private final CodecContext context;
@@ -165,16 +169,29 @@ final class ArrayCodecs {
             if (ndim == 0) {
                 return new ArrayList<>();
             }
-            if (ndim < 0) {
+            if (ndim < 0 || ndim > MAX_DIMENSIONS) {
+                // The server never sends more than MAXDIM (6) dimensions; a bigger count is
+                // corrupt and would otherwise size the dims array before any bounds check (N1.21).
                 throw new PgException("invalid binary array dimension count: " + ndim);
             }
             int[] dims = new int[ndim];
+            long total = 1;
             for (int d = 0; d < ndim; d++) {
                 dims[d] = readInt();
                 readInt(); // lower bound: ignored (the decoded lists are 0-based)
                 if (dims[d] < 0) {
                     throw new PgException("invalid binary array dimension length: " + dims[d]);
                 }
+                total *= dims[d];
+                if (total > Integer.MAX_VALUE) {
+                    throw new PgException("binary array element count overflows: " + total);
+                }
+            }
+            // Every element carries at least its 4-byte length word, so a dims product the
+            // remaining bytes cannot hold is corrupt; checking here bounds the list allocation.
+            if (total * 4L > slice.length() - pos) {
+                throw new PgException("binary array claims " + total + " elements but only "
+                        + (slice.length() - pos) + " bytes remain");
             }
             return buildDimension(dims, 0);
         }
@@ -196,6 +213,12 @@ final class ArrayCodecs {
             }
             if (len < 0) {
                 throw new PgException("invalid binary array element length: " + len);
+            }
+            if (len > slice.length() - pos) {
+                // The element slice is a window into the shared frame buffer; an unchecked
+                // length would read past this value into neighboring columns' bytes (N1.21).
+                throw new PgException("binary array element length " + len + " exceeds the remaining "
+                        + (slice.length() - pos) + " value bytes");
             }
             ByteSlice elem = new ByteSlice(slice.array(), slice.offset() + pos, len);
             pos += len;
