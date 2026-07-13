@@ -142,6 +142,46 @@ final class TemporalCodecs {
         return appendTimeOfDay(new StringBuilder(15), value).toString();
     }
 
+    /**
+     * Renders a timestamptz in PostgreSQL's text-output shape: the session-zone offset in
+     * PostgreSQL's trimmed form ({@code +02}, {@code +05:30}, {@code -00:25:21}) after the
+     * space-separated timestamp body, with the era suffix last. The binary decode already
+     * re-zoned the instant into the session zone, so the offset here matches the text form.
+     */
+    private static String renderTimestampTz(OffsetDateTime value) {
+        if (value.equals(OffsetDateTime.MAX)) {
+            return "infinity";
+        }
+        if (value.equals(OffsetDateTime.MIN)) {
+            return "-infinity";
+        }
+        boolean bc = value.getYear() <= 0;
+        StringBuilder sb = bc
+                ? bcDateBody(value.toLocalDate())
+                : dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth());
+        sb.append(' ');
+        appendTimeOfDay(sb, value.toLocalTime());
+        appendPgOffset(sb, value.getOffset());
+        return (bc ? sb.append(" BC") : sb).toString();
+    }
+
+    /** Appends a zone offset the way PostgreSQL prints one: minutes/seconds only when nonzero. */
+    private static StringBuilder appendPgOffset(StringBuilder sb, ZoneOffset offset) {
+        int total = offset.getTotalSeconds();
+        sb.append(total < 0 ? '-' : '+');
+        int abs = Math.abs(total);
+        appendTwoDigits(sb, abs / 3600);
+        int minutes = (abs / 60) % 60;
+        int seconds = abs % 60;
+        if (minutes != 0 || seconds != 0) {
+            appendTwoDigits(sb.append(':'), minutes);
+            if (seconds != 0) {
+                appendTwoDigits(sb.append(':'), seconds);
+            }
+        }
+        return sb;
+    }
+
     /** Renders a local timestamp in PostgreSQL's text-output shape (space separator, era BC). */
     private static String renderTimestamp(LocalDateTime value) {
         if (value.equals(LocalDateTime.MAX)) {
@@ -423,6 +463,16 @@ final class TemporalCodecs {
                             ? Long.MIN_VALUE
                             : ChronoUnit.MICROS.between(PG_EPOCH_INSTANT, value.toInstant());
             writeBinaryInt64(buf, micros);
+        }
+
+        @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): the session-zone offset in
+            // PostgreSQL's trimmed spelling, not OffsetDateTime.toString()'s ISO 'T'/'Z' form.
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return renderTimestampTz(decodeBinary(value, context));
         }
 
         @Override

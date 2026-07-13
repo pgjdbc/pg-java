@@ -407,7 +407,9 @@ final class ScalarCodecs {
                     return "-Infinity";
                 }
             }
-            return String.valueOf(decodeBinary(value, context));
+            // toPlainString: BigDecimal.toString() renders tiny fractions in E-notation
+            // (1E-7) where PostgreSQL prints plain digits (0.0000001) -- N1.21 parity.
+            return decodeBinary(value, context).toPlainString();
         }
 
         @Override

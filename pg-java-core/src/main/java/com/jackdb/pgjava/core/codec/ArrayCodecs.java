@@ -103,6 +103,19 @@ final class ArrayCodecs {
             return render(value, context);
         }
 
+        @Override
+        public String textValue(ByteSlice value, int formatCode, CodecContext context) {
+            // getString parity across wire formats (N1.21): a binary array renders as
+            // PostgreSQL's array literal ({1,2,3}, NULL, quoting), not List.toString().
+            // Elements render through their text-encode form, which matches the server's
+            // output for the scalar families -- the temporals' encode form ('T' separator)
+            // is the known residual divergence inside array literals.
+            if (formatCode == ProtocolConstants.FORMAT_TEXT) {
+                return asText(value, context);
+            }
+            return render(decodeBinary(value, context), context);
+        }
+
         private String render(Object value, CodecContext context) {
             if (value instanceof List<?> list) {
                 StringBuilder out = new StringBuilder("{");
