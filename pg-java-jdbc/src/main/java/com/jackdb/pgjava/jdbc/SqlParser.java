@@ -39,7 +39,7 @@ public final class SqlParser {
             throw new IllegalArgumentException("sql is null");
         }
         StringBuilder out = new StringBuilder(jdbcSql.length() + 16);
-        int[] state = new int[] {0, 0}; // [paramCount, unused]
+        int[] state = new int[1]; // [paramCount]
         lex(jdbcSql, 0, jdbcSql.length(), out, state, escapeProcessing, replacePlaceholders, false);
         boolean multi = hasTrailingStatement(jdbcSql);
         return new ParsedSql(out.toString(), state[0], multi);

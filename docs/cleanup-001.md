@@ -157,7 +157,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   a named `shouldMaterialize()`.
 - [ ] **J13.** `PgResultSet` temporal conversions exist as zoned/non-zoned near-duplicate
   pairs (:563-623 vs :692-742) — consolidate carefully (semantics differ for tz types).
-- [ ] **J14.** `SqlParser.parse:42` allocates `int[2]` with an explicitly unused slot.
+- [x] **J14.** `SqlParser.parse:42` allocates `int[2]` with an explicitly unused slot.
 - [ ] **J15.** `PgDatabaseMetaData` inlines large column-name array literals per method.
 - [ ] **J16.** `PgStatement` holds both `queryTimeoutSeconds` and a `Duration` — derive
   one from the other.
