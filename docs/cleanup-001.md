@@ -67,9 +67,19 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### High
 
-- [ ] **C1.** Decompose `CoreConnection` (see T1). Includes C2 as a sub-step.
-- [ ] **C2.** `executeBatch` (:684-818) is ~135 lines/4 nesting levels — split into
+- [x] **C1.** Decompose `CoreConnection` (see T1). Includes C2 as a sub-step.
+  *(Partially done: `QueryTimeoutController` (arming, cancel/disarm race, stuck-cancel
+  escalation, the JDBC override, the test seams) and `BackgroundListener` (the
+  LISTEN/NOTIFY reader thread and its state) are now collaborators; the batch path is
+  restructured per C2. Deliberately NOT extracted: the statement cache + transaction
+  control — both are welded to the connection's private busy/transaction state, and
+  pulling them out would mean widening that state to the whole package; revisit
+  alongside the ADR-0020/N7.3 internal-package work where the package boundary changes
+  anyway.)*
+- [x] **C2.** `executeBatch` (:684-818) is ~135 lines/4 nesting levels — split into
   `resolveFirstRun` / `streamWindow` / `handleWindowResult`.
+  *(Done as a private inner `BatchExecution` per call: `run()` / `runOne()` /
+  `fillWindow()` over per-call fields — inner so no connection state visibility widens.)*
 - [ ] **C3.** Delete the dead eager-encode path in `ParameterEncoder` (`encode(...)`
   overloads, `Encoded`, `EMPTY`, byte[][] materialization, :55-59/:169-196). Verified:
   only `ParameterEncoderTest` calls it — remove path + its test coverage.
