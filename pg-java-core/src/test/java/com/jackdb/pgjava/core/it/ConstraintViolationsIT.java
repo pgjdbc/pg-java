@@ -42,6 +42,10 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
     @AfterAll
     static void close() {
         if (connection != null) {
+            // Domains cannot be TEMP like the tables, so drop them explicitly to leave a
+            // persistent server (pg.it.host) clean for the next run.
+            connection.execute("DROP DOMAIN IF EXISTS cv_posint_dom").close();
+            connection.execute("DROP DOMAIN IF EXISTS cv_notnull_dom").close();
             connection.close();
         }
     }
@@ -102,6 +106,7 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
 
     @Test
     void domainCheckViolation() {
+        connection.execute("DROP DOMAIN IF EXISTS cv_posint_dom").close();
         connection
                 .execute("CREATE DOMAIN cv_posint_dom AS int CHECK (VALUE > 0)")
                 .close();
@@ -112,6 +117,7 @@ class ConstraintViolationsIT extends AbstractPostgresIT {
 
     @Test
     void notNullViaDomain() {
+        connection.execute("DROP DOMAIN IF EXISTS cv_notnull_dom").close();
         connection.execute("CREATE DOMAIN cv_notnull_dom AS int NOT NULL").close();
         // A domain NOT NULL violation is reported as not_null_violation (SQLSTATE 23502, class 23),
         // so it maps to PgIntegrityConstraintException -- not the class-22 PgDataException.

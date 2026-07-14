@@ -88,6 +88,8 @@ class StatementCachingIT extends AbstractPostgresIT {
         // objects, via re-keying (setSearchPath) and via invalidation (raw SET search_path).
         try (CoreConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
+            c.execute("DROP SCHEMA IF EXISTS sp_a CASCADE").close();
+            c.execute("DROP SCHEMA IF EXISTS sp_b CASCADE").close();
             c.execute("CREATE SCHEMA sp_a").close();
             c.execute("CREATE SCHEMA sp_b").close();
             try {
