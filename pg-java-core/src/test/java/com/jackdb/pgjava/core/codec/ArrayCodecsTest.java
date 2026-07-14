@@ -1,6 +1,8 @@
 package com.jackdb.pgjava.core.codec;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -213,5 +215,55 @@ class ArrayCodecsTest {
         Codec codec = registry.forOid(Oids.TEXT_ARRAY);
         byte[] encoded = codec.encodeText(List.of("a", "b,c"), context);
         assertEquals("{a,\"b,c\"}", new String(encoded, StandardCharsets.UTF_8));
+    }
+
+    @SuppressWarnings("unchecked")
+    private byte[] encodeBinary(int oid, List<?> value) {
+        return ((Codec<Object>) registry.forOid(oid)).encodeBinary(value, context);
+    }
+
+    @Test
+    void arrayParameterFormatFollowsElement() {
+        // An array binds in binary iff its element type does; this is what routes the batch
+        // array-rewrite onto the allocation-free binary encoder instead of the text literal.
+        assertTrue(registry.forOid(Oids.INT4_ARRAY).prefersBinaryParameter());
+        assertTrue(registry.forOid(Oids.INT8_ARRAY).prefersBinaryParameter());
+        assertFalse(registry.forOid(Oids.TEXT_ARRAY).prefersBinaryParameter());
+        assertFalse(registry.forOid(Oids.JSONB_ARRAY).prefersBinaryParameter());
+    }
+
+    @Test
+    void encodesBinaryIntArray() {
+        // Encodes to the exact binary wire form, and round-trips through the decoder.
+        assertArrayEquals(int4ArrayBinary(1, 2, 3), encodeBinary(Oids.INT4_ARRAY, List.of(1, 2, 3)));
+        assertEquals(List.of(1, 2, 3), decodeBinary(Oids.INT4_ARRAY, encodeBinary(Oids.INT4_ARRAY, List.of(1, 2, 3))));
+    }
+
+    @Test
+    void encodesBinaryIntArrayWithNulls() {
+        List<Integer> value = Arrays.asList(1, null, 3);
+        assertArrayEquals(int4ArrayBinary(1, null, 3), encodeBinary(Oids.INT4_ARRAY, value));
+        assertEquals(value, decodeBinary(Oids.INT4_ARRAY, encodeBinary(Oids.INT4_ARRAY, value)));
+    }
+
+    @Test
+    void encodesEmptyBinaryArrayAsZeroDimension() {
+        // PostgreSQL stores every empty array as a zero-dimension array (ndim=0, hasnull=0, elemtype).
+        byte[] expected =
+                ByteBuffer.allocate(12).putInt(0).putInt(0).putInt(Oids.INT4).array();
+        assertArrayEquals(expected, encodeBinary(Oids.INT4_ARRAY, List.of()));
+        assertEquals(List.of(), decodeBinary(Oids.INT4_ARRAY, encodeBinary(Oids.INT4_ARRAY, List.of())));
+    }
+
+    @Test
+    void encodesMultiDimensionalBinaryArray() {
+        List<List<Integer>> value = List.of(List.of(1, 2, 3), List.of(4, 5, 6));
+        assertEquals(value, decodeBinary(Oids.INT4_ARRAY, encodeBinary(Oids.INT4_ARRAY, value)));
+    }
+
+    @Test
+    void rejectsRaggedBinaryArray() {
+        List<List<Integer>> ragged = List.of(List.of(1, 2), List.of(3));
+        assertThrows(PgException.class, () -> encodeBinary(Oids.INT4_ARRAY, ragged));
     }
 }
