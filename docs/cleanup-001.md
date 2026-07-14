@@ -192,8 +192,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **P7.** Geometric text helpers hang off `PGpoint` (:64-99) but serve 6 sibling
   types, and the point-list render loop is duplicated in `PGpath`/`PGpolygon` —
   package-private `GeometryText` util.
-- [ ] **P8.** Dead code: unused `PgConnections.wrap(Connection)` (:26) and
+- [x] **P8.** Dead code: unused `PgConnections.wrap(Connection)` (:26) and
   `PgConnectionImpl(Connection)` (:39) single-arg overloads — delete.
+  *(Done for `PgConnectionImpl(Connection)`; `PgConnections.wrap(Connection)` turned out
+  to be exercised heavily by the compat unit tests and stays as their entry point.)*
 - [ ] **P9.** `Driver.Translated` wraps a single field (:226) — return the map directly.
 - [ ] **P10.** `BaseDataSource` getters inconsistently apply defaults (some via
   `bagProperty`, some raw `properties.getProperty`) — route all through the

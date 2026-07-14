@@ -36,10 +36,6 @@ final class PgConnectionImpl implements PGConnection {
     /** The unwrapped core connection, resolved lazily on first core-backed call. */
     private CoreConnection core;
 
-    PgConnectionImpl(Connection delegate) {
-        this(delegate, VendorSettings.defaults());
-    }
-
     PgConnectionImpl(Connection delegate, VendorSettings settings) {
         this.delegate = delegate;
         this.settings = settings;
