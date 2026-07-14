@@ -102,8 +102,8 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **C12.** Run-once close-hook pattern duplicated
   (`PullResultStream.completeAndRelease`, `PipelineResultStream.finish`, disarm
   plumbing) — tiny idempotent-Runnable wrapper.
-- [ ] **C13.** `setSearchPath`/`setApplicationName` (:1239-1253) identical but for GUC
-  name — private `setConfig` helper.
+- [x] **C13.** `setSearchPath`/`setApplicationName` (:1239-1253) identical but for GUC
+  name — private `setConfig` helper. *(SQL text sent to the server is byte-identical.)*
 - [ ] **C14.** Copy-pasted `busy=false; disarm.run()` catch blocks in `execute` (:195),
   `executeUnnamed` (:432), `executePreparedInternal` (:639) — `sendArmed` helper.
 - [ ] **C15.** `core.auth` naming: `-Authenticator` vs `-Authentication` vs `Auth-`

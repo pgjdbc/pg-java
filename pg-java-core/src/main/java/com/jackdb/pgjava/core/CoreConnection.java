@@ -1237,17 +1237,19 @@ public final class CoreConnection implements PgConnection {
      * can observe (this API, and top-level SET/RESET/DISCARD via {@code SessionCommands}).
      */
     public void setSearchPath(String searchPath) {
-        try (PgResultStream ignored =
-                execute("SELECT set_config('search_path', $1, false)", java.util.List.of(searchPath))) {
-            // value applied for the session
-        }
+        setConfig("search_path", searchPath);
         runtimeParameters.put("search_path", searchPath);
     }
 
     /** Sets the session {@code application_name} (injection-safe via set_config). */
     public void setApplicationName(String applicationName) {
+        setConfig("application_name", applicationName);
+    }
+
+    /** Sets a session GUC via set_config; {@code name} is a trusted internal constant, the value binds. */
+    private void setConfig(String name, String value) {
         try (PgResultStream ignored =
-                execute("SELECT set_config('application_name', $1, false)", java.util.List.of(applicationName))) {
+                execute("SELECT set_config('" + name + "', $1, false)", java.util.List.of(value))) {
             // value applied for the session
         }
     }
