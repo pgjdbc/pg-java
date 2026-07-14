@@ -45,6 +45,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -187,13 +188,25 @@ public final class CoreConnection implements PgConnection {
         requireUsableTransaction();
         invalidateCachesForSessionCommand(sql);
         ensureTransactionOpen();
-        Runnable disarm = armQueryTimeout();
-        try {
+        return sendArmed(disarm -> {
             channel.send(new Query(sql));
             busy = true;
             return new SimpleQueryResultStream(this, sql, disarm);
+        });
+    }
+
+    /**
+     * Runs an armed send-and-stream action: arms the query timeout and hands the disarm hook to
+     * {@code action}, which sends the wire messages, marks the connection busy, and builds the
+     * stream (whose constructor may prime and fail). On any failure the connection is un-busied
+     * and the timeout disarmed -- prime() drained to ReadyForQuery (server error) or broke the
+     * connection; either way it must not stay busy.
+     */
+    private PgResultStream sendArmed(Function<Runnable, PgResultStream> action) {
+        Runnable disarm = armQueryTimeout();
+        try {
+            return action.apply(disarm);
         } catch (RuntimeException e) {
-            // prime() drained to ReadyForQuery (server error) or broke the connection; either way unbusy it
             busy = false;
             if (disarm != null) {
                 disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
@@ -419,8 +432,7 @@ public final class CoreConnection implements PgConnection {
         // Unnamed fast path: result columns are not known until Describe, so use the uniform format.
         int[] resultFormats = resultFormatPolicy.forUnknownColumns();
         Bind bind = new Bind("", "", encoded.parameterFormatCodes(), encoded.values(), resultFormats);
-        Runnable disarm = armQueryTimeout();
-        try {
+        return sendArmed(disarm -> {
             if (fetchSize > 0) {
                 // Bounded fetch: Flush (not Sync) so we can resume the portal across Execute batches.
                 channel.send(parse, bind, Describe.UNNAMED_PORTAL, new Execute("", fetchSize), Flush.instance());
@@ -429,13 +441,7 @@ public final class CoreConnection implements PgConnection {
             }
             busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm);
-        } catch (RuntimeException e) {
-            busy = false;
-            if (disarm != null) {
-                disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
-            }
-            throw e;
-        }
+        });
     }
 
     /**
@@ -624,8 +630,7 @@ public final class CoreConnection implements PgConnection {
             CorePreparedStatement statement, ParameterEncoder.Deferred encoded, int fetchSize) {
         Bind bind = new Bind(
                 "", statement.name(), encoded.parameterFormatCodes(), encoded.values(), statement.resultFormatCodes());
-        Runnable disarm = armQueryTimeout();
-        try {
+        return sendArmed(disarm -> {
             // The statement was already described at prepare time, so skip the portal Describe and send
             // only Bind + Execute + Sync (task 1). The server no longer replies with a RowDescription;
             // the stream is seeded with the statement's execute-time metadata instead.
@@ -636,13 +641,7 @@ public final class CoreConnection implements PgConnection {
             }
             busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm, statement.executeMetadata());
-        } catch (RuntimeException e) {
-            busy = false;
-            if (disarm != null) {
-                disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
-            }
-            throw e;
-        }
+        });
     }
 
     /** The result column type OIDs from described statement metadata, for the binary result policy. */

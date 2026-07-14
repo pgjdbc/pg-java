@@ -104,8 +104,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   plumbing) — tiny idempotent-Runnable wrapper.
 - [x] **C13.** `setSearchPath`/`setApplicationName` (:1239-1253) identical but for GUC
   name — private `setConfig` helper. *(SQL text sent to the server is byte-identical.)*
-- [ ] **C14.** Copy-pasted `busy=false; disarm.run()` catch blocks in `execute` (:195),
+- [x] **C14.** Copy-pasted `busy=false; disarm.run()` catch blocks in `execute` (:195),
   `executeUnnamed` (:432), `executePreparedInternal` (:639) — `sendArmed` helper.
+  *(The batch path keeps its own handling: it flips `busy` before the try and reports
+  committed-prefix counts.)*
 - [ ] **C15.** `core.auth` naming: `-Authenticator` vs `-Authentication` vs `Auth-`
   prefixes (`Md5Authentication`/`ScramAuthentication` are mechanisms, not
   Authenticators) — standardize and document the role split.
