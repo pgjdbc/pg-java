@@ -211,7 +211,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   record; convert its legacy colon-switch value translators to arrow form.
 - [ ] **P14.** `CopyInImpl:42-47` instantiates a functional interface anonymously —
   lambda.
-- [ ] **P15.** `PGSimpleDataSource:24-32` `getConnection` overrides only call super —
+- [x] **P15.** `PGSimpleDataSource:24-32` `getConnection` overrides only call super —
   remove.
 - [ ] **P16.** Geometric subclasses redeclare `implements Serializable, Cloneable`
   already on `PGobject` — drop the noise. (Keep `point` vs `points` field names:

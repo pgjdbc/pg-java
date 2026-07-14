@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
-import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.postgresql.ds.common.BaseDataSource;
@@ -19,16 +18,6 @@ public class PGSimpleDataSource extends BaseDataSource implements DataSource, Se
     @Override
     public String getDescription() {
         return "Non-Pooling DataSource from pg-java pgjdbc-compat";
-    }
-
-    @Override
-    public Connection getConnection() throws SQLException {
-        return super.getConnection();
-    }
-
-    @Override
-    public Connection getConnection(String user, String password) throws SQLException {
-        return super.getConnection(user, password);
     }
 
     @Override
