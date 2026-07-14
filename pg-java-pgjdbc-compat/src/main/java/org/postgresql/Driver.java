@@ -222,19 +222,14 @@ public final class Driver implements java.sql.Driver {
 
     // -- Translation ---------------------------------------------------------------------------
 
-    /** The result of translating a set of pgjdbc name/value pairs into core parameters. */
-    private static final class Translated {
-        final LinkedHashMap<String, String> coreParams = new LinkedHashMap<>();
-    }
-
     /**
      * Translates an ordered map of pgjdbc property name/value pairs into core parameters, applying
      * the {@link PgPropertyMappings} table: rename + value-map for {@code MAPPED}, synthesize for
      * {@code EMULATED}, warn-and-drop for {@code UNSUPPORTED} and unknown names. Used by both the
      * URL and {@code Properties} paths so they cannot diverge.
      */
-    private static Translated translate(LinkedHashMap<String, String> pgPairs) {
-        Translated out = new Translated();
+    private static LinkedHashMap<String, String> translate(LinkedHashMap<String, String> pgPairs) {
+        LinkedHashMap<String, String> coreParams = new LinkedHashMap<>();
         String explicitOptions = null;
         String searchPath = null;
         for (Map.Entry<String, String> entry : pgPairs.entrySet()) {
@@ -261,14 +256,14 @@ public final class Driver implements java.sql.Driver {
             if ("options".equals(mapping.coreName)) {
                 explicitOptions = coreValue;
             } else {
-                out.coreParams.put(mapping.coreName, coreValue);
+                coreParams.put(mapping.coreName, coreValue);
             }
         }
         String mergedOptions = mergeOptions(explicitOptions, searchPath);
         if (mergedOptions != null) {
-            out.coreParams.put("options", mergedOptions);
+            coreParams.put("options", mergedOptions);
         }
-        return out;
+        return coreParams;
     }
 
     /** Folds a {@code currentSchema} value into an {@code options} string as {@code -c search_path=...}. */
@@ -299,7 +294,7 @@ public final class Driver implements java.sql.Driver {
                 pairs.put(name, value);
             }
         }
-        for (Map.Entry<String, String> e : translate(pairs).coreParams.entrySet()) {
+        for (Map.Entry<String, String> e : translate(pairs).entrySet()) {
             out.setProperty(e.getKey(), e.getValue());
         }
         return out;
@@ -330,7 +325,7 @@ public final class Driver implements java.sql.Driver {
         }
         StringBuilder out = new StringBuilder(base);
         char separator = '?';
-        for (Map.Entry<String, String> e : translate(pairs).coreParams.entrySet()) {
+        for (Map.Entry<String, String> e : translate(pairs).entrySet()) {
             out.append(separator).append(e.getKey()).append('=').append(encode(e.getValue()));
             separator = '&';
         }

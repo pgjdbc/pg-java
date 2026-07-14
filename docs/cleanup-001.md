@@ -196,7 +196,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `PgConnectionImpl(Connection)` (:39) single-arg overloads — delete.
   *(Done for `PgConnectionImpl(Connection)`; `PgConnections.wrap(Connection)` turned out
   to be exercised heavily by the compat unit tests and stays as their entry point.)*
-- [ ] **P9.** `Driver.Translated` wraps a single field (:226) — return the map directly.
+- [x] **P9.** `Driver.Translated` wraps a single field (:226) — return the map directly.
 - [ ] **P10.** `BaseDataSource` getters inconsistently apply defaults (some via
   `bagProperty`, some raw `properties.getProperty`) — route all through the
   default-aware path.
