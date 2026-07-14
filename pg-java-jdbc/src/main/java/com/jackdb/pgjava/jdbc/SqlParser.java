@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.jdbc.sql.SqlLexing;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +14,8 @@ import java.util.Locale;
  * escapes), double-quoted identifiers (with {@code ""}), line ({@code --}) and block
  * ({@code /* *}{@code /}) comments (block comments nest, as in PostgreSQL), and dollar-quoted
  * strings ({@code $tag$ ... $tag$}). A literal {@code ?} (for operators such as the jsonb
- * {@code ?|}) is written {@code ??} and collapses back to a single {@code ?}.
+ * {@code ?|}) is written {@code ??} and collapses back to a single {@code ?}. The quoting/comment
+ * grammar itself lives in {@link SqlLexing}, shared with the batch INSERT recognizer.
  *
  * <p>When escape processing is enabled it also expands JDBC escape clauses: {@code {fn ...}},
  * {@code {d ...}}/{@code {t ...}}/{@code {ts ...}} date-time literals, {@code {oj ...}} outer
@@ -63,11 +65,17 @@ public final class SqlParser {
         while (i < end) {
             char c = sql.charAt(i);
             switch (c) {
-                case '\'' -> i = copyString(sql, i, end, out, isEscapeStringPrefix(sql, i));
-                case '"' -> i = copyDoubleQuoted(sql, i, end, out);
+                case '\'' ->
+                    i = copyThrough(
+                            sql,
+                            i,
+                            end,
+                            out,
+                            SqlLexing.skipSingleQuoted(sql, i, end, SqlLexing.isEscapeStringPrefix(sql, i)));
+                case '"' -> i = copyThrough(sql, i, end, out, SqlLexing.skipDoubleQuoted(sql, i, end));
                 case '-' -> {
                     if (i + 1 < end && sql.charAt(i + 1) == '-') {
-                        i = copyLineComment(sql, i, end, out);
+                        i = copyThrough(sql, i, end, out, SqlLexing.skipLineComment(sql, i, end));
                     } else {
                         out.append(c);
                         i++;
@@ -75,13 +83,13 @@ public final class SqlParser {
                 }
                 case '/' -> {
                     if (i + 1 < end && sql.charAt(i + 1) == '*') {
-                        i = copyBlockComment(sql, i, end, out);
+                        i = copyThrough(sql, i, end, out, SqlLexing.skipBlockComment(sql, i, end));
                     } else {
                         out.append(c);
                         i++;
                     }
                 }
-                case '$' -> i = copyDollarQuote(sql, i, end, out);
+                case '$' -> i = copyThrough(sql, i, end, out, SqlLexing.skipDollarQuote(sql, i, end));
                 case '?' -> {
                     if (!replace) {
                         out.append('?');
@@ -118,155 +126,23 @@ public final class SqlParser {
         return end;
     }
 
-    /** Whether the {@code '} at {@code i} opens an {@code E'...'} escape string. */
-    private static boolean isEscapeStringPrefix(String sql, int i) {
-        if (i == 0) {
-            return false;
-        }
-        char prev = sql.charAt(i - 1);
-        if (prev != 'e' && prev != 'E') {
-            return false;
-        }
-        // The 'e' must be a standalone prefix, not the tail of an identifier such as "case".
-        return i < 2 || !isIdentifierPart(sql.charAt(i - 2));
+    /**
+     * Copies the construct spanning {@code [i, skipEnd)} into {@code out} verbatim; an unterminated
+     * construct ({@code skipEnd} &lt; 0) is copied through to {@code end}. Returns the new index.
+     */
+    private static int copyThrough(String sql, int i, int end, StringBuilder out, int skipEnd) {
+        int e = skipEnd < 0 ? end : skipEnd;
+        out.append(sql, i, e);
+        return e;
+    }
+
+    /** Advances past the construct spanning {@code [i, skipEnd)}; unterminated runs to {@code end}. */
+    private static int skipThrough(int end, int skipEnd) {
+        return skipEnd < 0 ? end : skipEnd;
     }
 
     private static boolean isIdentifierPart(char c) {
         return Character.isLetterOrDigit(c) || c == '_';
-    }
-
-    /** Copies a single-quoted string starting at the opening quote; returns the index past it. */
-    private static int copyString(String sql, int i, int end, StringBuilder out, boolean escapeString) {
-        out.append('\'');
-        i++;
-        while (i < end) {
-            char c = sql.charAt(i);
-            if (c == '\\' && escapeString && i + 1 < end) {
-                out.append(c).append(sql.charAt(i + 1));
-                i += 2;
-                continue;
-            }
-            if (c == '\'') {
-                if (i + 1 < end && sql.charAt(i + 1) == '\'') {
-                    out.append("''"); // doubled quote: an escaped quote, stay in the string
-                    i += 2;
-                    continue;
-                }
-                out.append('\'');
-                return i + 1;
-            }
-            out.append(c);
-            i++;
-        }
-        return end;
-    }
-
-    /** Copies a double-quoted identifier starting at the opening quote; returns the index past it. */
-    private static int copyDoubleQuoted(String sql, int i, int end, StringBuilder out) {
-        out.append('"');
-        i++;
-        while (i < end) {
-            char c = sql.charAt(i);
-            if (c == '"') {
-                if (i + 1 < end && sql.charAt(i + 1) == '"') {
-                    out.append("\"\"");
-                    i += 2;
-                    continue;
-                }
-                out.append('"');
-                return i + 1;
-            }
-            out.append(c);
-            i++;
-        }
-        return end;
-    }
-
-    private static int copyLineComment(String sql, int i, int end, StringBuilder out) {
-        while (i < end && sql.charAt(i) != '\n') {
-            out.append(sql.charAt(i));
-            i++;
-        }
-        return i;
-    }
-
-    /** Copies a (possibly nested) block comment; returns the index past the final close. */
-    private static int copyBlockComment(String sql, int i, int end, StringBuilder out) {
-        int depth = 0;
-        while (i < end) {
-            char c = sql.charAt(i);
-            if (c == '/' && i + 1 < end && sql.charAt(i + 1) == '*') {
-                out.append("/*");
-                depth++;
-                i += 2;
-            } else if (c == '*' && i + 1 < end && sql.charAt(i + 1) == '/') {
-                out.append("*/");
-                depth--;
-                i += 2;
-                if (depth == 0) {
-                    return i;
-                }
-            } else {
-                out.append(c);
-                i++;
-            }
-        }
-        return end;
-    }
-
-    /**
-     * Copies a dollar-quoted string ({@code $tag$ ... $tag$}) if {@code i} opens one, otherwise
-     * copies the lone {@code $}. Returns the index past whatever was copied.
-     */
-    private static int copyDollarQuote(String sql, int i, int end, StringBuilder out) {
-        int tagEnd = dollarTagEnd(sql, i, end);
-        if (tagEnd < 0) {
-            out.append('$');
-            return i + 1;
-        }
-        String tag = sql.substring(i, tagEnd + 1); // includes both $ delimiters of the open tag
-        int close = sql.indexOf(tag, tagEnd + 1);
-        if (close < 0) {
-            out.append(sql, i, end); // unterminated; copy the remainder verbatim
-            return end;
-        }
-        int past = close + tag.length();
-        out.append(sql, i, past);
-        return past;
-    }
-
-    /** If {@code i} starts a dollar-quote open tag, returns the index of its closing {@code $}, else -1. */
-    private static int dollarTagEnd(String sql, int i, int end) {
-        int j = i + 1;
-        if (j < end && sql.charAt(j) == '$') {
-            return j; // empty tag $$
-        }
-        if (j < end && isDollarTagStart(sql.charAt(j))) {
-            j++;
-            while (j < end && isDollarTagPart(sql.charAt(j))) {
-                j++;
-            }
-            if (j < end && sql.charAt(j) == '$') {
-                return j;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Whether {@code c} may start a dollar-quote tag. PostgreSQL treats the tag as an identifier,
-     * whose start class is {@code [A-Za-z\200-\377_]} -- a letter, an underscore, or any non-ASCII
-     * character (byte with the high bit set). Notably this admits characters such as U+203F that
-     * {@link Character#isLetter} rejects, so the shared {@link #isIdentifierPart} (used by keyword
-     * scanning) is deliberately not reused here.
-     */
-    private static boolean isDollarTagStart(char c) {
-        return Character.isLetter(c) || c == '_' || c >= 0x80;
-    }
-
-    /** Whether {@code c} may continue a dollar-quote tag: a start character or an ASCII digit. */
-    private static boolean isDollarTagPart(char c) {
-        return isDollarTagStart(c) || (c >= '0' && c <= '9');
     }
 
     /**
@@ -479,34 +355,23 @@ public final class SqlParser {
         int n = sql.length();
         int len = word.length();
         int i = 0;
-        StringBuilder sink = new StringBuilder();
         while (i < n) {
             char c = sql.charAt(i);
             switch (c) {
-                case '\'' -> {
-                    sink.setLength(0);
-                    i = copyString(sql, i, n, sink, isEscapeStringPrefix(sql, i));
-                }
-                case '"' -> {
-                    sink.setLength(0);
-                    i = copyDoubleQuoted(sql, i, n, sink);
-                }
-                case '$' -> {
-                    sink.setLength(0);
-                    i = copyDollarQuote(sql, i, n, sink);
-                }
+                case '\'' ->
+                    i = skipThrough(n, SqlLexing.skipSingleQuoted(sql, i, n, SqlLexing.isEscapeStringPrefix(sql, i)));
+                case '"' -> i = skipThrough(n, SqlLexing.skipDoubleQuoted(sql, i, n));
+                case '$' -> i = skipThrough(n, SqlLexing.skipDollarQuote(sql, i, n));
                 case '-' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '-') {
-                        sink.setLength(0);
-                        i = copyLineComment(sql, i, n, sink);
+                        i = SqlLexing.skipLineComment(sql, i, n);
                     } else {
                         i++;
                     }
                 }
                 case '/' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '*') {
-                        sink.setLength(0);
-                        i = copyBlockComment(sql, i, n, sink);
+                        i = skipThrough(n, SqlLexing.skipBlockComment(sql, i, n));
                     } else {
                         i++;
                     }
@@ -531,17 +396,14 @@ public final class SqlParser {
 
     /** Skips leading whitespace and line/block comments, returning the first significant index. */
     private static int skipInsignificant(String sql, int i, int n) {
-        StringBuilder sink = new StringBuilder();
         while (i < n) {
             char c = sql.charAt(i);
             if (Character.isWhitespace(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-                sink.setLength(0);
-                i = copyLineComment(sql, i, n, sink);
+                i = SqlLexing.skipLineComment(sql, i, n);
             } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-                sink.setLength(0);
-                i = copyBlockComment(sql, i, n, sink);
+                i = skipThrough(n, SqlLexing.skipBlockComment(sql, i, n));
             } else {
                 break;
             }
@@ -554,7 +416,6 @@ public final class SqlParser {
         int n = sql.length();
         int i = 0;
         boolean sawSemicolon = false;
-        StringBuilder sink = new StringBuilder();
         while (i < n) {
             char c = sql.charAt(i);
             switch (c) {
@@ -562,31 +423,31 @@ public final class SqlParser {
                     if (sawSemicolon) {
                         return true; // a literal after a semicolon begins another statement
                     }
-                    sink.setLength(0);
-                    i = c == '\''
-                            ? copyString(sql, i, n, sink, isEscapeStringPrefix(sql, i))
-                            : c == '"' ? copyDoubleQuoted(sql, i, n, sink) : copyDollarQuote(sql, i, n, sink);
+                    int e =
+                            switch (c) {
+                                case '\'' ->
+                                    SqlLexing.skipSingleQuoted(sql, i, n, SqlLexing.isEscapeStringPrefix(sql, i));
+                                case '"' -> SqlLexing.skipDoubleQuoted(sql, i, n);
+                                default -> SqlLexing.skipDollarQuote(sql, i, n);
+                            };
+                    i = skipThrough(n, e);
                 }
                 case '-' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '-') {
-                        sink.setLength(0);
-                        i = copyLineComment(sql, i, n, sink);
+                        i = SqlLexing.skipLineComment(sql, i, n);
+                    } else if (sawSemicolon) {
+                        return true;
                     } else {
-                        i = consumeTopLevel(sawSemicolon, i);
-                        if (i < 0) {
-                            return true;
-                        }
+                        i++;
                     }
                 }
                 case '/' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '*') {
-                        sink.setLength(0);
-                        i = copyBlockComment(sql, i, n, sink);
+                        i = skipThrough(n, SqlLexing.skipBlockComment(sql, i, n));
+                    } else if (sawSemicolon) {
+                        return true;
                     } else {
-                        i = consumeTopLevel(sawSemicolon, i);
-                        if (i < 0) {
-                            return true;
-                        }
+                        i++;
                     }
                 }
                 case ';' -> {
@@ -604,11 +465,6 @@ public final class SqlParser {
         return false;
     }
 
-    /** Returns {@code i + 1}, or -1 to signal trailing content was found after a semicolon. */
-    private static int consumeTopLevel(boolean sawSemicolon, int i) {
-        return sawSemicolon ? -1 : i + 1;
-    }
-
     /**
      * The index at which a trailing clause (e.g. {@code RETURNING}) should be spliced into the first
      * statement: just past its last significant token, before any trailing line/block comment or a
@@ -622,29 +478,24 @@ public final class SqlParser {
         int n = sql.length();
         int i = 0;
         int lastSignificant = 0;
-        StringBuilder sink = new StringBuilder();
         while (i < n) {
             char c = sql.charAt(i);
             switch (c) {
                 case '\'' -> {
-                    sink.setLength(0);
-                    i = copyString(sql, i, n, sink, isEscapeStringPrefix(sql, i));
+                    i = skipThrough(n, SqlLexing.skipSingleQuoted(sql, i, n, SqlLexing.isEscapeStringPrefix(sql, i)));
                     lastSignificant = i;
                 }
                 case '"' -> {
-                    sink.setLength(0);
-                    i = copyDoubleQuoted(sql, i, n, sink);
+                    i = skipThrough(n, SqlLexing.skipDoubleQuoted(sql, i, n));
                     lastSignificant = i;
                 }
                 case '$' -> {
-                    sink.setLength(0);
-                    i = copyDollarQuote(sql, i, n, sink);
+                    i = skipThrough(n, SqlLexing.skipDollarQuote(sql, i, n));
                     lastSignificant = i;
                 }
                 case '-' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '-') {
-                        sink.setLength(0);
-                        i = copyLineComment(sql, i, n, sink); // comment: not significant
+                        i = SqlLexing.skipLineComment(sql, i, n); // comment: not significant
                     } else {
                         i++;
                         lastSignificant = i;
@@ -652,8 +503,7 @@ public final class SqlParser {
                 }
                 case '/' -> {
                     if (i + 1 < n && sql.charAt(i + 1) == '*') {
-                        sink.setLength(0);
-                        i = copyBlockComment(sql, i, n, sink); // comment: not significant
+                        i = skipThrough(n, SqlLexing.skipBlockComment(sql, i, n)); // comment: not significant
                     } else {
                         i++;
                         lastSignificant = i;

@@ -126,7 +126,17 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### High
 
-- [ ] **J1.** Shared SQL lexer + `SqlParser` single token cursor (see T2).
+- [x] **J1.** Shared SQL lexer + `SqlParser` single token cursor (see T2).
+  *(Done: skip-based primitives in the non-exported `com.jackdb.pgjava.jdbc.sql.SqlLexing`,
+  consumed by both `SqlParser` (copying verbatim from the returned indexes) and
+  `InsertShape.tokenize` (declining on the -1 unterminated sentinel). `SqlParser`'s five
+  walkers now share the primitives and lost their throwaway StringBuilder sinks.
+  `InsertShape` also picked up the correct non-ASCII dollar-tag classes and `E'...'`
+  backslash handling from the shared code — both changes can only turn a decline into a
+  decline, so the recognizer's accept set is unchanged. Core's
+  `ConnectionStringParser`/`ScalarCodecs.CompositeText` quote-walking was deliberately
+  left out: those parse connection-string and composite-literal quoting, which are
+  different grammars in a lower module.)*
 - [ ] **J2.** Decompose `PgResultSet` (see T1).
 - [x] **J3.** Table-OID→name query byte-identical in `PgResultSet.lookupTableName`
   (:1316) and `PgResultSetMetaData.lookupTable` (:180) — one helper. (Verified.)

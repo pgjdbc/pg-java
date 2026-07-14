@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc.batch;
 
+import com.jackdb.pgjava.jdbc.sql.SqlLexing;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -177,7 +178,8 @@ final class InsertShape {
      * Splits {@code sql} into a minimal token stream, skipping whitespace and line/block comments and
      * copying through the structurally-relevant tokens. Strings, dollar-quoted strings, numbers, and
      * any other symbol become {@link Kind#OTHER} so the matcher rejects them. Returns {@code null} on
-     * an unterminated string, comment, or dollar-quote (malformed input -> decline).
+     * an unterminated string, comment, or dollar-quote (malformed input -> decline). The
+     * quoting/comment grammar lives in {@link SqlLexing}, shared with the SqlParser rewriter.
      */
     private static List<Token> tokenize(String sql) {
         List<Token> tokens = new ArrayList<>();
@@ -188,28 +190,28 @@ final class InsertShape {
             if (Character.isWhitespace(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-                i = skipLineComment(sql, i, n);
+                i = SqlLexing.skipLineComment(sql, i, n);
             } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-                i = skipBlockComment(sql, i, n);
+                i = SqlLexing.skipBlockComment(sql, i, n);
                 if (i < 0) {
                     return null;
                 }
             } else if (c == '\'') {
-                int e = skipSingleQuoted(sql, i, n);
+                int e = SqlLexing.skipSingleQuoted(sql, i, n, SqlLexing.isEscapeStringPrefix(sql, i));
                 if (e < 0) {
                     return null;
                 }
                 tokens.add(new Token(Kind.OTHER, i, e));
                 i = e;
             } else if (c == '"') {
-                int e = skipDoubleQuoted(sql, i, n);
+                int e = SqlLexing.skipDoubleQuoted(sql, i, n);
                 if (e < 0) {
                     return null;
                 }
                 tokens.add(new Token(Kind.QUOTED, i, e));
                 i = e;
             } else if (c == '$') {
-                int e = skipDollarQuote(sql, i, n);
+                int e = SqlLexing.skipDollarQuote(sql, i, n);
                 if (e < 0) {
                     return null; // opens a dollar-quote tag that never closes
                 }
@@ -238,92 +240,6 @@ final class InsertShape {
             }
         }
         return tokens;
-    }
-
-    private static int skipLineComment(String sql, int i, int n) {
-        while (i < n && sql.charAt(i) != '\n') {
-            i++;
-        }
-        return i;
-    }
-
-    /** Skips a (nesting) block comment; returns the index past its close, or -1 if unterminated. */
-    private static int skipBlockComment(String sql, int i, int n) {
-        int depth = 0;
-        while (i < n) {
-            char c = sql.charAt(i);
-            if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-                depth++;
-                i += 2;
-            } else if (c == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
-                depth--;
-                i += 2;
-                if (depth == 0) {
-                    return i;
-                }
-            } else {
-                i++;
-            }
-        }
-        return -1;
-    }
-
-    /** Skips a single-quoted string (with {@code ''} escapes); returns the index past it, or -1. */
-    private static int skipSingleQuoted(String sql, int i, int n) {
-        i++; // opening quote
-        while (i < n) {
-            if (sql.charAt(i) == '\'') {
-                if (i + 1 < n && sql.charAt(i + 1) == '\'') {
-                    i += 2;
-                    continue;
-                }
-                return i + 1;
-            }
-            i++;
-        }
-        return -1;
-    }
-
-    /** Skips a double-quoted identifier (with {@code ""} escapes); returns the index past it, or -1. */
-    private static int skipDoubleQuoted(String sql, int i, int n) {
-        i++; // opening quote
-        while (i < n) {
-            if (sql.charAt(i) == '"') {
-                if (i + 1 < n && sql.charAt(i + 1) == '"') {
-                    i += 2;
-                    continue;
-                }
-                return i + 1;
-            }
-            i++;
-        }
-        return -1;
-    }
-
-    /**
-     * If {@code i} opens a dollar-quoted string ({@code $tag$ ... $tag$}), returns the index past its
-     * close (or -1 if it never closes); if {@code i} is a lone {@code $}, returns {@code i + 1}.
-     */
-    private static int skipDollarQuote(String sql, int i, int n) {
-        int j = i + 1;
-        int tagEnd = -1;
-        if (j < n && sql.charAt(j) == '$') {
-            tagEnd = j; // empty tag $$
-        } else if (j < n && (Character.isLetter(sql.charAt(j)) || sql.charAt(j) == '_')) {
-            j++;
-            while (j < n && isIdentifierPart(sql.charAt(j))) {
-                j++;
-            }
-            if (j < n && sql.charAt(j) == '$') {
-                tagEnd = j;
-            }
-        }
-        if (tagEnd < 0) {
-            return i + 1; // a lone '$', not a dollar-quote open
-        }
-        String tag = sql.substring(i, tagEnd + 1);
-        int close = sql.indexOf(tag, tagEnd + 1);
-        return close < 0 ? -1 : close + tag.length();
     }
 
     private static boolean isIdentifierStart(char c) {
