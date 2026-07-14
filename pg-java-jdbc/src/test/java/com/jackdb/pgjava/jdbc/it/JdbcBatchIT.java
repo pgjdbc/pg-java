@@ -88,8 +88,8 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
         // SIMPLE query mode has no extended-query messages to pipeline, so a statement batch must
         // fall back to the per-entry loop instead of routing through the (rejected) pipeline.
         Properties props = new Properties();
-        props.setProperty("user", POSTGRES.getUsername());
-        props.setProperty("password", POSTGRES.getPassword());
+        props.setProperty("user", pgUser());
+        props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
         props.setProperty("preferQueryMode", "simple");
         try (Connection conn = DriverManager.getConnection(jdbcUrl(), props);

@@ -110,6 +110,19 @@ By default the integration tests run against `postgres:17`; pass
 `-Dpg.it.image=<image>` to test another server image, or use
 `scripts/run-integration-matrix.sh` to sweep several PostgreSQL versions.
 
+To run the shared-server integration tests against an already-running
+PostgreSQL instead of Docker, set `-Dpg.it.host`:
+
+```sh
+mvn verify -Pintegration-tests -Dpg.it.host=localhost
+```
+
+The remaining coordinates default to port `5432` and `postgres` for the user,
+password, and database; override them with `-Dpg.it.port`, `-Dpg.it.user`,
+`-Dpg.it.password`, and `-Dpg.it.database`. The special-purpose harnesses
+(TLS, PgBouncer, auth, unix socket) provision their own containers and still
+require Docker.
+
 ## Contributing
 
 See [AGENTS.md](AGENTS.md) for project conventions, architecture notes, and

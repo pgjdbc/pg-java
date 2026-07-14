@@ -23,22 +23,48 @@ import org.testcontainers.utility.DockerImageName;
  * <p>The image defaults to {@code postgres:17} and can be overridden with the
  * {@code pg.it.image} system property so CI can drive the version matrix
  * (PG 18/17/16/15/14, plus a PgBouncer job) against the same tests.
+ *
+ * <p>Setting {@code pg.it.host} skips Docker entirely and points the suite at an
+ * already-running server instead: {@code pg.it.port} (5432), {@code pg.it.user}
+ * ({@code postgres}), {@code pg.it.password} ({@code postgres}) and
+ * {@code pg.it.database} ({@code postgres}) fill in the rest of the coordinates.
+ * The special-purpose harnesses (TLS, PgBouncer, auth, unix socket) provision their
+ * own containers and always need Docker regardless.
  */
 public abstract class AbstractPostgresIT {
 
     /** System property selecting the PostgreSQL image; CI overrides it per matrix entry. */
     public static final String IMAGE_PROPERTY = "pg.it.image";
 
+    /** System property pointing the suite at an external server instead of Testcontainers. */
+    public static final String HOST_PROPERTY = "pg.it.host";
+
+    /** External server port; read only when {@link #HOST_PROPERTY} is set. Defaults to 5432. */
+    public static final String PORT_PROPERTY = "pg.it.port";
+
+    /** External server user; read only when {@link #HOST_PROPERTY} is set. Defaults to postgres. */
+    public static final String USER_PROPERTY = "pg.it.user";
+
+    /** External server password; read only when {@link #HOST_PROPERTY} is set. Defaults to postgres. */
+    public static final String PASSWORD_PROPERTY = "pg.it.password";
+
+    /** External server database; read only when {@link #HOST_PROPERTY} is set. Defaults to postgres. */
+    public static final String DATABASE_PROPERTY = "pg.it.database";
+
     private static final String DEFAULT_IMAGE = "postgres:17";
 
     /**
-     * The shared container. Held statically and never explicitly stopped: Testcontainers'
-     * Ryuk reaper removes it once the JVM exits, and reusing one container across classes
-     * avoids a per-class startup penalty.
+     * The shared container, or null when {@code pg.it.host} selects an external server.
+     * Held statically and never explicitly stopped: Testcontainers' Ryuk reaper removes
+     * it once the JVM exits, and reusing one container across classes avoids a per-class
+     * startup penalty.
      */
-    protected static final PostgreSQLContainer<?> POSTGRES = startSharedContainer();
+    private static final PostgreSQLContainer<?> POSTGRES = startSharedContainer();
 
     private static PostgreSQLContainer<?> startSharedContainer() {
+        if (System.getProperty(HOST_PROPERTY) != null) {
+            return null;
+        }
         String image = System.getProperty(IMAGE_PROPERTY, DEFAULT_IMAGE);
         PostgreSQLContainer<?> container =
                 new PostgreSQLContainer<>(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"));
@@ -46,18 +72,46 @@ public abstract class AbstractPostgresIT {
         return container;
     }
 
+    /** Host of the server under test: the shared container's, or {@code pg.it.host}. */
+    protected static String pgHost() {
+        return POSTGRES != null ? POSTGRES.getHost() : System.getProperty(HOST_PROPERTY);
+    }
+
+    /** Port of the server under test: the container's mapped port, or {@code pg.it.port}. */
+    protected static int pgPort() {
+        return POSTGRES != null
+                ? POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
+                : Integer.getInteger(PORT_PROPERTY, 5432);
+    }
+
+    /** User for the server under test: the container's, or {@code pg.it.user}. */
+    protected static String pgUser() {
+        return POSTGRES != null ? POSTGRES.getUsername() : System.getProperty(USER_PROPERTY, "postgres");
+    }
+
+    /** Password for the server under test: the container's, or {@code pg.it.password}. */
+    protected static String pgPassword() {
+        return POSTGRES != null ? POSTGRES.getPassword() : System.getProperty(PASSWORD_PROPERTY, "postgres");
+    }
+
+    /** Database on the server under test: the container's, or {@code pg.it.database}. */
+    protected static String pgDatabase() {
+        return POSTGRES != null ? POSTGRES.getDatabaseName() : System.getProperty(DATABASE_PROPERTY, "postgres");
+    }
+
     /**
-     * A connection config builder wired to the shared container: host, mapped port,
-     * credentials, and database from Testcontainers. SSL is disabled because the stock
-     * image serves plaintext; TLS behavior has its own dedicated negative matrix (ADR-0003).
-     * Tests customize the returned builder and call {@code build()}.
+     * A connection config builder wired to the server under test: host, port, credentials,
+     * and database from the shared container or the {@code pg.it.*} overrides. SSL is
+     * disabled because the stock image serves plaintext; TLS behavior has its own dedicated
+     * negative matrix (ADR-0003). Tests customize the returned builder and call
+     * {@code build()}.
      */
     protected static PgConnectionConfig.Builder connectionConfig() {
         return PgConnectionConfig.builder()
-                .host(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT))
-                .user(POSTGRES.getUsername())
-                .password(POSTGRES.getPassword())
-                .database(POSTGRES.getDatabaseName())
+                .host(pgHost(), pgPort())
+                .user(pgUser())
+                .password(pgPassword())
+                .database(pgDatabase())
                 .sslMode(SslMode.DISABLE)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));

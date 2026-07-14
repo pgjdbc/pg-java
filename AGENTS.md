@@ -46,6 +46,14 @@ Tests run in parallel to keep the suite fast:
   concurrently, but methods within a class stay on a single thread. The
   integration tests share one PostgreSQL container (`AbstractPostgresIT`) and
   are isolation-safe across classes, so a new `*IT` needs no special handling.
+- **Integration tests** (`*IT`) run under the `integration-tests` profile:
+  `mvn verify -Pintegration-tests`. By default they start a Testcontainers
+  PostgreSQL (`-Dpg.it.image` picks the image). Set `-Dpg.it.host` to skip
+  Docker and run against an already-running server instead; `-Dpg.it.port`
+  (5432), `-Dpg.it.user` (postgres), `-Dpg.it.password` (postgres), and
+  `-Dpg.it.database` (postgres) fill in the rest. The special-purpose harnesses
+  (TLS, PgBouncer, auth, unix socket) provision their own containers and always
+  need Docker.
 - **Reactor parallelism** (`-T 1C`) is set in `.mvn/maven.config`, so `mvn`
   builds modules in parallel by default. Force a serial build with `-T 1`.
 - Any test that mutates **process-global JVM state** (the JDBC `DriverManager`

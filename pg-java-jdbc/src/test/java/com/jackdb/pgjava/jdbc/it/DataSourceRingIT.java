@@ -26,7 +26,6 @@ import javax.transaction.xa.Xid;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
  * The DataSource ring end to end against a real server (N1.18): {@link PgSimpleDataSource} as a
@@ -59,11 +58,11 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
     /** A simple data source configured through the discrete bean setters (no URL). */
     private static PgSimpleDataSource simpleDataSourceViaSetters() {
         PgSimpleDataSource ds = new PgSimpleDataSource();
-        ds.setServerName(POSTGRES.getHost());
-        ds.setPortNumber(POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT));
-        ds.setDatabaseName(POSTGRES.getDatabaseName());
-        ds.setUser(POSTGRES.getUsername());
-        ds.setPassword(POSTGRES.getPassword());
+        ds.setServerName(pgHost());
+        ds.setPortNumber(pgPort());
+        ds.setDatabaseName(pgDatabase());
+        ds.setUser(pgUser());
+        ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
         return ds;
     }
@@ -100,7 +99,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
 
-        try (Connection conn = ds.getConnection(POSTGRES.getUsername(), POSTGRES.getPassword())) {
+        try (Connection conn = ds.getConnection(pgUser(), pgPassword())) {
             assertTrue(conn.getAutoCommit());
             assertSelectOne(conn);
         }
@@ -113,7 +112,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setPassword("dsring_wrong");
 
         // The per-call credentials must win over the bean-level ones.
-        try (Connection conn = ds.getConnection(POSTGRES.getUsername(), POSTGRES.getPassword())) {
+        try (Connection conn = ds.getConnection(pgUser(), pgPassword())) {
             assertSelectOne(conn);
         }
     }
@@ -124,8 +123,8 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
     void pooledConnectionServesLogicalHandlesAndFiresClosedEvents() throws SQLException {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
         ds.setUrl(jdbcUrl());
-        ds.setUser(POSTGRES.getUsername());
-        ds.setPassword(POSTGRES.getPassword());
+        ds.setUser(pgUser());
+        ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
 
         PooledConnection pooled = ds.getPooledConnection();
@@ -165,7 +164,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
 
-        PooledConnection pooled = ds.getPooledConnection(POSTGRES.getUsername(), POSTGRES.getPassword());
+        PooledConnection pooled = ds.getPooledConnection(pgUser(), pgPassword());
         try {
             try (Connection conn = pooled.getConnection()) {
                 assertSelectOne(conn);
@@ -181,8 +180,8 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
     void xaConnectionConnectsAndExposesAnXAResource() throws SQLException {
         PgXADataSource ds = new PgXADataSource();
         ds.setUrl(jdbcUrl());
-        ds.setUser(POSTGRES.getUsername());
-        ds.setPassword(POSTGRES.getPassword());
+        ds.setUser(pgUser());
+        ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
 
         XAConnection xaConnection = ds.getXAConnection();
@@ -203,7 +202,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
 
-        XAConnection xaConnection = ds.getXAConnection(POSTGRES.getUsername(), POSTGRES.getPassword());
+        XAConnection xaConnection = ds.getXAConnection(pgUser(), pgPassword());
         try {
             XAResource xa = xaConnection.getXAResource();
             Connection conn = xaConnection.getConnection();
@@ -235,8 +234,8 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
     void xaRollbackOfUnpreparedBranchDiscardsTheWrite() throws Exception {
         PgXADataSource ds = new PgXADataSource();
         ds.setUrl(jdbcUrl());
-        ds.setUser(POSTGRES.getUsername());
-        ds.setPassword(POSTGRES.getPassword());
+        ds.setUser(pgUser());
+        ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
 
         XAConnection xaConnection = ds.getXAConnection();

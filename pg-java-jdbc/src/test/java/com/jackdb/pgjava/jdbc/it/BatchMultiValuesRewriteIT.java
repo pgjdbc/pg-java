@@ -28,8 +28,8 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
 
     private static Connection connectWithRewrite() throws SQLException {
         Properties props = new Properties();
-        props.setProperty("user", POSTGRES.getUsername());
-        props.setProperty("password", POSTGRES.getPassword());
+        props.setProperty("user", pgUser());
+        props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
         props.setProperty("rewriteBatchUsingMultipleValues", "on");
         return DriverManager.getConnection(jdbcUrl(), props);

@@ -11,31 +11,19 @@ import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
  * Drives the {@link ConnectionStringParser} end to end against a real PostgreSQL: a connection
- * string built from the shared container's coordinates is parsed into a config and then used to
+ * string built from the shared server's coordinates is parsed into a config and then used to
  * open a live connection, exercising both the {@code postgresql://} URI form and the libpq
  * key-value form (ADR-0004, compatibility / connection strings; ADR-0003).
  */
 @Timeout(60)
 class ConnectionStringIT extends AbstractPostgresIT {
 
-    /** Builds the {@code postgresql://} base URL pointing at the shared test container. */
+    /** Builds the {@code postgresql://} base URL pointing at the server under test. */
     private static String baseUrl() {
-        String host = POSTGRES.getHost();
-        int port = POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT);
-        return "postgresql://"
-                + POSTGRES.getUsername()
-                + ":"
-                + POSTGRES.getPassword()
-                + "@"
-                + host
-                + ":"
-                + port
-                + "/"
-                + POSTGRES.getDatabaseName();
+        return "postgresql://" + pgUser() + ":" + pgPassword() + "@" + pgHost() + ":" + pgPort() + "/" + pgDatabase();
     }
 
     /** Decodes the single value produced by {@code sql} as {@code type}. */
@@ -72,13 +60,11 @@ class ConnectionStringIT extends AbstractPostgresIT {
 
     @Test
     void keyValueForm() {
-        String host = POSTGRES.getHost();
-        int port = POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT);
-        String keyValue = "host=" + host
-                + " port=" + port
-                + " user=" + POSTGRES.getUsername()
-                + " password=" + POSTGRES.getPassword()
-                + " dbname=" + POSTGRES.getDatabaseName()
+        String keyValue = "host=" + pgHost()
+                + " port=" + pgPort()
+                + " user=" + pgUser()
+                + " password=" + pgPassword()
+                + " dbname=" + pgDatabase()
                 + " sslmode=disable";
         try (CoreConnection connection = PgConnections.connect(ConnectionStringParser.parse(keyValue))) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
@@ -88,8 +74,8 @@ class ConnectionStringIT extends AbstractPostgresIT {
     @Test
     void databaseAndUserParsed() {
         var config = ConnectionStringParser.parse(baseUrl() + "?sslmode=disable");
-        assertEquals(POSTGRES.getDatabaseName(), config.database());
-        assertEquals(POSTGRES.getUsername(), config.user());
+        assertEquals(pgDatabase(), config.database());
+        assertEquals(pgUser(), config.user());
     }
 
     @Test

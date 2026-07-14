@@ -47,8 +47,8 @@ class ResultSetQueryIT extends AbstractJdbcPostgresIT {
     @Test
     void binaryResultFormatMatchesTheServerForPreparedStatements() throws Exception {
         Properties props = new Properties();
-        props.setProperty("user", POSTGRES.getUsername());
-        props.setProperty("password", POSTGRES.getPassword());
+        props.setProperty("user", pgUser());
+        props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
         props.setProperty("prepareThreshold", "1");
         try (Connection conn = DriverManager.getConnection(jdbcUrl(), props);
