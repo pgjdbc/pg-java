@@ -134,7 +134,13 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### Medium
 
-- [ ] **J4.** Boolean parsing (see T3) — includes the `MaterializedRow` inconsistency.
+- [x] **J4.** Boolean parsing (see T3) — includes the `MaterializedRow` inconsistency.
+  *(Done: core `PgBooleans.parseOrNull`; each site keeps its own error type/message, the
+  JDBC coercion normalizes case first so its accept set is unchanged, and
+  `MaterializedRow.getBoolean` now matches `SimpleRow` — a deliberate behavior fix
+  ("t" was silently false via `Boolean.valueOf`), covered by a regression test.
+  `ConnectionStringParser.isTruthy` stays separate: it is a libpq-style truthy check
+  with different semantics (empty means true, never throws).)*
 - [ ] **J5.** `SimpleRow` vs `MaterializedRow` re-code numeric range-checked conversions
   (`intExact`/`longExact`, MaterializedRow :284-304) — shared helper.
 - [x] **J6.** `zoneOf(Calendar)` copied verbatim (`PgResultSet:686`,

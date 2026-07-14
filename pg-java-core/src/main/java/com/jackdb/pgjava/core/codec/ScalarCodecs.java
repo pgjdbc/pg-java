@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.core.codec;
 
+import com.jackdb.pgjava.core.PgBooleans;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
@@ -50,11 +51,11 @@ final class ScalarCodecs {
 
         @Override
         protected Boolean decodeText(String text, CodecContext context) {
-            return switch (text) {
-                case "t", "true", "1", "y", "yes", "on" -> Boolean.TRUE;
-                case "f", "false", "0", "n", "no", "off" -> Boolean.FALSE;
-                default -> throw new PgException("cannot decode value as bool: " + text);
-            };
+            Boolean parsed = PgBooleans.parseOrNull(text);
+            if (parsed == null) {
+                throw new PgException("cannot decode value as bool: " + text);
+            }
+            return parsed;
         }
 
         @Override

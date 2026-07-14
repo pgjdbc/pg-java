@@ -3,6 +3,7 @@ package com.jackdb.pgjava.jdbc;
 import com.jackdb.pgjava.core.CorePreparedStatement;
 import com.jackdb.pgjava.core.Oids;
 import com.jackdb.pgjava.core.PgBatchException;
+import com.jackdb.pgjava.core.PgBooleans;
 import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.RowMetadata;
@@ -48,6 +49,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -532,23 +534,11 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             return n.doubleValue() != 0;
         }
         String s = x.toString().trim();
-        if (s.equalsIgnoreCase("t")
-                || s.equalsIgnoreCase("true")
-                || s.equals("1")
-                || s.equalsIgnoreCase("y")
-                || s.equalsIgnoreCase("yes")
-                || s.equalsIgnoreCase("on")) {
-            return true;
+        Boolean parsed = PgBooleans.parseOrNull(s.toLowerCase(Locale.ROOT));
+        if (parsed == null) {
+            throw new SQLException("cannot convert string \"" + s + "\" to a SQL boolean");
         }
-        if (s.equalsIgnoreCase("f")
-                || s.equalsIgnoreCase("false")
-                || s.equals("0")
-                || s.equalsIgnoreCase("n")
-                || s.equalsIgnoreCase("no")
-                || s.equalsIgnoreCase("off")) {
-            return false;
-        }
-        throw new SQLException("cannot convert string \"" + s + "\" to a SQL boolean");
+        return parsed;
     }
 
     @Override

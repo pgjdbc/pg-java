@@ -72,4 +72,19 @@ class MaterializedResultStreamTest {
     void getLongReturnsInRangeValue() {
         assertEquals(9_000_000_000L, rowOf(9_000_000_000L).getLong(1));
     }
+
+    @Test
+    void getBooleanParsesThePostgresTokenSetLikeSimpleRow() {
+        // Regression (cleanup-001 J4): this used Boolean.valueOf, so "t" was silently false and
+        // garbage was silently false. It must accept the PostgreSQL token set and reject the rest,
+        // exactly like the forward-only SimpleRow.
+        assertEquals(Boolean.TRUE, rowOf("t").getBoolean(1));
+        assertEquals(Boolean.TRUE, rowOf("yes").getBoolean(1));
+        assertEquals(Boolean.FALSE, rowOf("f").getBoolean(1));
+        assertEquals(Boolean.FALSE, rowOf("off").getBoolean(1));
+        assertEquals(Boolean.TRUE, rowOf(Boolean.TRUE).getBoolean(1));
+        assertEquals(Boolean.TRUE, rowOf(1).getBoolean(1));
+        Row garbage = rowOf("maybe");
+        assertThrows(PgException.class, () -> garbage.getBoolean(1));
+    }
 }

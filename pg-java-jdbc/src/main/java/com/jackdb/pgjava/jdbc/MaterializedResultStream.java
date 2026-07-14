@@ -1,6 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.ColumnMetadata;
+import com.jackdb.pgjava.core.PgBooleans;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
@@ -255,7 +256,15 @@ final class MaterializedResultStream implements ScrollableResultStream {
                 case null -> null;
                 case Boolean b -> b;
                 case Number n -> n.doubleValue() != 0;
-                default -> Boolean.valueOf(value.toString());
+                // Match the forward-only SimpleRow: parse the PostgreSQL token set and reject
+                // anything else, rather than Boolean.valueOf's "true or silently false".
+                default -> {
+                    Boolean parsed = PgBooleans.parseOrNull(value.toString());
+                    if (parsed == null) {
+                        throw new PgException("cannot convert column " + columnIndex + " to boolean: " + value);
+                    }
+                    yield parsed;
+                }
             };
         }
 

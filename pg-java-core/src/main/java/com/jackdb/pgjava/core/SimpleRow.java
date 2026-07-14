@@ -109,11 +109,11 @@ final class SimpleRow implements Row {
         if (value == null) {
             return null;
         }
-        return switch (value) {
-            case "t", "true", "1", "y", "yes", "on" -> Boolean.TRUE;
-            case "f", "false", "0", "n", "no", "off" -> Boolean.FALSE;
-            default -> throw new PgException("cannot convert column " + columnIndex + " to boolean: " + value);
-        };
+        Boolean parsed = PgBooleans.parseOrNull(value);
+        if (parsed == null) {
+            throw new PgException("cannot convert column " + columnIndex + " to boolean: " + value);
+        }
+        return parsed;
     }
 
     @Override
