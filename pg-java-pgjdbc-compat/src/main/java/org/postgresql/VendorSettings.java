@@ -10,6 +10,9 @@ import org.postgresql.jdbc.PreferQueryMode;
  */
 final class VendorSettings {
 
+    /** pgjdbc's default prepare threshold: server-prepare after 5 executions. */
+    static final int DEFAULT_PREPARE_THRESHOLD = 5;
+
     PreferQueryMode preferQueryMode;
     int prepareThreshold;
     int defaultFetchSize;
@@ -22,6 +25,14 @@ final class VendorSettings {
 
     /** pgjdbc defaults: extended protocol, threshold 5, fetch size 0 (no paging). */
     static VendorSettings defaults() {
-        return new VendorSettings(PreferQueryMode.EXTENDED, PgStatements.DEFAULT_PREPARE_THRESHOLD, 0);
+        return new VendorSettings(PreferQueryMode.EXTENDED, DEFAULT_PREPARE_THRESHOLD, 0);
+    }
+
+    /**
+     * pgjdbc's threshold dialect: a negative value (documented as -1) means force server
+     * preparation from the FIRST execution, and pgjdbc stores and reads it back as 1.
+     */
+    static int normalizePrepareThreshold(int requested) {
+        return requested < 0 ? 1 : requested;
     }
 }

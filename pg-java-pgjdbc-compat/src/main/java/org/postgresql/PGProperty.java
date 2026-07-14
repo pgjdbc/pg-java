@@ -59,7 +59,10 @@ public enum PGProperty {
             "extended",
             "extendedForPrepared",
             "extendedCacheEverything"),
-    PREPARE_THRESHOLD("prepareThreshold", "5", "Executions before a statement is server-prepared."),
+    PREPARE_THRESHOLD(
+            "prepareThreshold",
+            Integer.toString(VendorSettings.DEFAULT_PREPARE_THRESHOLD),
+            "Executions before a statement is server-prepared."),
     PREPARED_STATEMENT_CACHE_QUERIES("preparedStatementCacheQueries", "256", "Server-prepared statements cached."),
     PREPARED_STATEMENT_CACHE_SIZE_MIB("preparedStatementCacheSizeMiB", "5", "Prepared-statement cache budget (MiB)."),
     DATABASE_METADATA_CACHE_FIELDS("databaseMetadataCacheFields", "65536", "Metadata field cache size (count)."),

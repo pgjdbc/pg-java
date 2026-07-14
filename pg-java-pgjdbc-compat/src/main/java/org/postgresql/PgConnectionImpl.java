@@ -157,8 +157,7 @@ final class PgConnectionImpl implements PGConnection {
     public void setPrepareThreshold(int threshold) {
         // Read-back state inherited by new statement wrappers; the core prepared-statement cache
         // (the prepareThreshold connection property) governs actual server-side preparation.
-        // pgjdbc semantics: a negative threshold reads back as 1 (prepare from first execution).
-        settings.prepareThreshold = threshold < 0 ? 1 : threshold;
+        settings.prepareThreshold = VendorSettings.normalizePrepareThreshold(threshold);
     }
 
     @Override

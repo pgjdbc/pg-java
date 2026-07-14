@@ -182,9 +182,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   encoders (`Driver.translateUrl/rawProperty/decode/encode` :315-410 hand-rolled vs
   `BaseDataSource` :143-225,:538-544 using `URLEncoder`) — one internal `PgUrl` helper;
   pairs with slimming `Driver` (449 lines) down to SPI + registration.
-- [ ] **P4.** `prepareThreshold` "negative ⇒ 1" rule reimplemented in 4 places
+- [x] **P4.** `prepareThreshold` "negative ⇒ 1" rule reimplemented in 4 places
   (`Driver:206`, `PgConnectionImpl:166`, `PgStatements:73`, `PgPropertyMappings:120`) —
   centralize; fold in the magic default `5` appearing in 3 places.
+  *(Done: `VendorSettings.normalizePrepareThreshold` + `DEFAULT_PREPARE_THRESHOLD`.)*
 
 ### Medium
 

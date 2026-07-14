@@ -21,9 +21,6 @@ import java.sql.Statement;
  */
 final class PgStatements {
 
-    /** pgjdbc's default prepare threshold. */
-    static final int DEFAULT_PREPARE_THRESHOLD = 5;
-
     private PgStatements() {}
 
     /**
@@ -68,10 +65,7 @@ final class PgStatements {
                     }
                     case "isUseServerPrepare" -> prepareThreshold != 0;
                     case "setPrepareThreshold" -> {
-                        // pgjdbc semantics: a negative threshold means server-prepare from the
-                        // first execution; it is stored (and read back) as 1.
-                        int requested = (Integer) args[0];
-                        prepareThreshold = requested < 0 ? 1 : requested;
+                        prepareThreshold = VendorSettings.normalizePrepareThreshold((Integer) args[0]);
                         yield null;
                     }
                     case "getPrepareThreshold" -> prepareThreshold;

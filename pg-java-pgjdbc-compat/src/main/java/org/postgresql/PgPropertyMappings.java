@@ -113,12 +113,13 @@ final class PgPropertyMappings {
     }
 
     private static String mapPrepareThreshold(String v) {
-        // pgjdbc's sentinel: a negative threshold (documented as -1) means force binary transfers
-        // and server-prepare from the FIRST execution; pgjdbc itself stores and reads it back as
-        // 1. Core is strict (a threshold is a count), so the dialect quirk is translated here;
-        // the force-binary aspect has no analogue (codecs already pick binary per type).
+        // Core is strict (a threshold is a count), so pgjdbc's negative sentinel is translated
+        // here; the sentinel's force-binary aspect has no analogue (codecs already pick binary
+        // per type).
         try {
-            return Integer.parseInt(v.trim()) < 0 ? "1" : v;
+            int requested = Integer.parseInt(v.trim());
+            int normalized = VendorSettings.normalizePrepareThreshold(requested);
+            return normalized == requested ? v : Integer.toString(normalized);
         } catch (NumberFormatException e) {
             return v; // let core report the malformed value
         }
@@ -183,7 +184,7 @@ final class PgPropertyMappings {
                 "prepareThreshold",
                 "prepareThreshold",
                 PgPropertyMappings::mapPrepareThreshold,
-                "5",
+                Integer.toString(VendorSettings.DEFAULT_PREPARE_THRESHOLD),
                 "Executions before a statement is server-prepared (pgjdbc's -1 sentinel maps to 1).");
         mapped(
                 "preparedStatementCacheQueries",
