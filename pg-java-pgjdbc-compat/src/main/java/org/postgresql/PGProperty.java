@@ -9,10 +9,13 @@ import java.util.Properties;
  * directly (for example {@code PGProperty.PREPARE_THRESHOLD.getInt(props)}); this enum mirrors the
  * pgjdbc constant identifiers and property names so that code compiles and runs unchanged.
  *
- * <p>The set of properties and their support status is governed by {@link PgPropertyMappings};
- * every constant here has a corresponding entry there (asserted by a test). Whether a property is
- * actually honored, emulated, or ignored when connecting is decided by {@link Driver}, not by this
- * catalog -- this type only describes and reads/writes the properties.
+ * <p>This catalog owns the pgjdbc-visible metadata: each property's name, default value, and
+ * description (mirroring pgjdbc's documented values). How a property is translated when connecting
+ * -- honored, emulated, or ignored, and under which core spelling -- is {@link PgPropertyMappings}'
+ * concern, which derives its default/description from this catalog so the two cannot drift (a
+ * mapping registered without a constant here fails at class load; the reverse is asserted by a
+ * test). This type's own initializer must never reference {@link PgPropertyMappings}, or class
+ * initialization becomes circular.
  */
 public enum PGProperty {
     USER("user", null, "Username to connect to the database as.", true),

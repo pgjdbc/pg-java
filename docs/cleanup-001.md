@@ -182,8 +182,14 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   helper. *(Done for the 15 pure-translation sites via the non-exported
   `org.postgresql.internal.PSQLExceptions`; the `CopyInImpl`/`CopyOutImpl` catches also
   flip their `active` flag and deliberately keep explicit catches.)*
-- [ ] **P2.** Single-source `PGProperty` / `PgPropertyMappings` (see T5a — already
-  diverging).
+- [x] **P2.** Single-source `PGProperty` / `PgPropertyMappings` (see T5a — already
+  diverging). *(Done: `PGProperty` owns the pgjdbc-visible metadata (defaults and
+  descriptions); the mappings table keeps only support/coreName/valueMapper and derives
+  the rest from the catalog — a mapping without a catalog entry now fails at class load,
+  and a test asserts the derivation. Only the `applicationName` alias and the pg-java
+  native `rewriteBatchUsingArrays` carry local metadata. Side effect: where the tables
+  disagreed, `Driver.getPropertyInfo` now reports the pgjdbc-documented default (e.g.
+  `connectTimeout` "10" instead of blank) — a parity fix, not a regression.)*
 - [ ] **P3.** URL query-string parsing + percent-coding duplicated 3× with two different
   encoders (`Driver.translateUrl/rawProperty/decode/encode` :315-410 hand-rolled vs
   `BaseDataSource` :143-225,:538-544 using `URLEncoder`) — one internal `PgUrl` helper;

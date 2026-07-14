@@ -7,8 +7,15 @@ import java.util.function.UnaryOperator;
 
 /**
  * The single source of truth mapping pgjdbc connection-property names onto the spellings the
- * pg-java JDBC driver and core understand. Both {@link Driver}'s property/URL translation and the
- * {@link PGProperty} catalog read from this table, so the two cannot drift.
+ * pg-java JDBC driver and core understand. {@link Driver}'s property/URL translation reads from
+ * this table.
+ *
+ * <p>This table owns only the translation: the support classification, the core spelling, and the
+ * value translator. The pgjdbc-visible metadata (default value, description) lives once in the
+ * public {@link PGProperty} catalog and is resolved from it here, so the two cannot drift; a name
+ * registered without a {@code PGProperty} entry fails at class load. Only names that deliberately
+ * have no catalog entry (the {@code applicationName} alias, pg-java native knobs) carry local
+ * metadata.
  *
  * <p>Each entry classifies a pgjdbc property as:
  *
@@ -70,25 +77,43 @@ final class PgPropertyMappings {
 
     private static final Map<String, Mapping> BY_NAME = new LinkedHashMap<>();
 
-    private static void mapped(String pgName, String coreName, String defaultValue, String description) {
-        mapped(pgName, coreName, null, defaultValue, description);
+    // The registration helpers resolve default/description from the PGProperty catalog. That is
+    // safe during this class's static init only while PGProperty's own init never references
+    // PgPropertyMappings (it must not, or class initialization becomes circular).
+
+    private static void mapped(String pgName, String coreName) {
+        mapped(pgName, coreName, null);
     }
 
-    private static void mapped(
-            String pgName,
-            String coreName,
-            UnaryOperator<String> valueMapper,
-            String defaultValue,
-            String description) {
-        BY_NAME.put(pgName, new Mapping(pgName, coreName, valueMapper, Support.MAPPED, defaultValue, description));
+    private static void mapped(String pgName, String coreName, UnaryOperator<String> valueMapper) {
+        PGProperty p = catalogEntry(pgName);
+        BY_NAME.put(
+                pgName,
+                new Mapping(pgName, coreName, valueMapper, Support.MAPPED, p.getDefaultValue(), p.getDescription()));
     }
 
-    private static void emulated(String pgName, String defaultValue, String description) {
-        BY_NAME.put(pgName, new Mapping(pgName, null, null, Support.EMULATED, defaultValue, description));
+    /** A MAPPED name that deliberately has no {@link PGProperty} entry (alias or pg-java native knob). */
+    private static void mappedLocal(String pgName, String coreName, String defaultValue, String description) {
+        BY_NAME.put(pgName, new Mapping(pgName, coreName, null, Support.MAPPED, defaultValue, description));
     }
 
-    private static void unsupported(String pgName, String description) {
-        BY_NAME.put(pgName, new Mapping(pgName, null, null, Support.UNSUPPORTED, null, description));
+    private static void emulated(String pgName) {
+        PGProperty p = catalogEntry(pgName);
+        BY_NAME.put(pgName, new Mapping(pgName, null, null, Support.EMULATED, p.getDefaultValue(), p.getDescription()));
+    }
+
+    private static void unsupported(String pgName) {
+        PGProperty p = catalogEntry(pgName);
+        BY_NAME.put(
+                pgName, new Mapping(pgName, null, null, Support.UNSUPPORTED, p.getDefaultValue(), p.getDescription()));
+    }
+
+    private static PGProperty catalogEntry(String pgName) {
+        PGProperty property = PGProperty.forName(pgName);
+        if (property == null) {
+            throw new IllegalStateException("pgjdbc property \"" + pgName + "\" has no PGProperty catalog entry");
+        }
+        return property;
     }
 
     // -- Value translators for properties whose pgjdbc spelling differs from core's. --
@@ -148,82 +173,63 @@ final class PgPropertyMappings {
 
     static {
         // -- Core identity / connection --
-        mapped("user", "user", null, "The database user to connect as.");
-        mapped("password", "password", null, "The user's password.");
-        mapped("PGDBNAME", "dbname", null, "The database name.");
-        mapped("PGHOST", "host", null, "The server host name(s).");
-        mapped("PGPORT", "port", null, "The server port number(s).");
-        mapped("options", "options", null, "Server command-line options sent at connect.");
-        mapped("ApplicationName", "application_name", null, "The reported application_name.");
-        mapped("applicationName", "application_name", null, "The reported application_name.");
+        mapped("user", "user");
+        mapped("password", "password");
+        mapped("PGDBNAME", "dbname");
+        mapped("PGHOST", "host");
+        mapped("PGPORT", "port");
+        mapped("options", "options");
+        mapped("ApplicationName", "application_name");
+        // Lowercase alias accepted for convenience; mirrors the ApplicationName catalog entry.
+        mappedLocal(
+                "applicationName",
+                "application_name",
+                PGProperty.APPLICATION_NAME.getDefaultValue(),
+                PGProperty.APPLICATION_NAME.getDescription());
 
         // -- TLS --
-        mapped("ssl", "ssl", null, "Whether to require a validated TLS connection.");
-        mapped("sslmode", "sslmode", null, "TLS policy: disable, allow, prefer, require, verify-ca, verify-full.");
-        mapped("sslrootcert", "sslrootcert", null, "Path to the CA certificate.");
-        mapped("sslcert", "sslcert", null, "Path to the client certificate.");
-        mapped("sslkey", "sslkey", null, "Path to the client private key.");
-        mapped("sslpassword", "sslpassword", null, "Passphrase for an encrypted client key.");
-        mapped("sslnegotiation", "sslnegotiation", null, "TLS initiation: postgres or direct.");
-        mapped("channelBinding", "channel_binding", null, "SCRAM channel binding: disable, prefer, require.");
+        mapped("ssl", "ssl");
+        mapped("sslmode", "sslmode");
+        mapped("sslrootcert", "sslrootcert");
+        mapped("sslcert", "sslcert");
+        mapped("sslkey", "sslkey");
+        mapped("sslpassword", "sslpassword");
+        mapped("sslnegotiation", "sslnegotiation");
+        mapped("channelBinding", "channel_binding");
 
         // -- Timeouts (all in seconds, pgjdbc semantics) --
-        mapped("connectTimeout", "connect_timeout", null, "Connection establishment timeout, in seconds.");
-        mapped("loginTimeout", "loginTimeout", null, "Authentication phase timeout, in seconds.");
-        mapped("socketTimeout", "socketTimeout", null, "Socket read timeout, in seconds.");
-        mapped("cancelSignalTimeout", "cancelSignalTimeout", null, "Query-cancel signal timeout, in seconds.");
+        mapped("connectTimeout", "connect_timeout");
+        mapped("loginTimeout", "loginTimeout");
+        mapped("socketTimeout", "socketTimeout");
+        mapped("cancelSignalTimeout", "cancelSignalTimeout");
 
         // -- Query mode, prepared statements, fetch --
-        mapped(
-                "preferQueryMode",
-                "preferQueryMode",
-                PgPropertyMappings::mapPreferQueryMode,
-                "extended",
-                "Query protocol preference: simple, extended, extendedForPrepared.");
-        mapped(
-                "prepareThreshold",
-                "prepareThreshold",
-                PgPropertyMappings::mapPrepareThreshold,
-                Integer.toString(VendorSettings.DEFAULT_PREPARE_THRESHOLD),
-                "Executions before a statement is server-prepared (pgjdbc's -1 sentinel maps to 1).");
-        mapped(
-                "preparedStatementCacheQueries",
-                "preparedStatementCacheQueries",
-                "256",
-                "Max server-prepared statements cached per connection (0 disables).");
-        mapped("defaultRowFetchSize", "defaultRowFetchSize", "0", "Default fetch size for parameterized queries.");
-        mapped(
-                "autosave",
-                "autosave",
-                PgPropertyMappings::mapAutosave,
-                "never",
-                "Savepoint mode in transactions: never, always, conservative.");
-        mapped("stringtype", "stringtype", "varchar", "String parameter typing: varchar or unspecified.");
-        mapped(
-                "protocolVersion",
-                "protocolVersion",
-                PgPropertyMappings::mapProtocolVersion,
-                null,
-                "Requested protocol version (pgjdbc: 3).");
+        mapped("preferQueryMode", "preferQueryMode", PgPropertyMappings::mapPreferQueryMode);
+        mapped("prepareThreshold", "prepareThreshold", PgPropertyMappings::mapPrepareThreshold);
+        mapped("preparedStatementCacheQueries", "preparedStatementCacheQueries");
+        mapped("defaultRowFetchSize", "defaultRowFetchSize");
+        mapped("autosave", "autosave", PgPropertyMappings::mapAutosave);
+        mapped("stringtype", "stringtype");
+        mapped("protocolVersion", "protocolVersion", PgPropertyMappings::mapProtocolVersion);
 
         // pgjdbc's socketFactory/socketFactoryArg semantics (class name, optional String ctor
         // argument, used for the main and cancel sockets) are implemented by core under the same
         // names, so the values pass through unchanged.
-        mapped("socketFactory", "socketFactory", null, "Class name of a javax.net.SocketFactory.");
-        mapped("socketFactoryArg", "socketFactoryArg", null, "Argument for the SocketFactory constructor.");
+        mapped("socketFactory", "socketFactory");
+        mapped("socketFactoryArg", "socketFactoryArg");
 
         // -- Multi-host --
-        mapped("targetServerType", "targetServerType", "any", "Server selection: any, primary, secondary, ...");
-        mapped("loadBalanceHosts", "loadBalanceHosts", "false", "Randomize the host connection order.");
+        mapped("targetServerType", "targetServerType");
+        mapped("loadBalanceHosts", "loadBalanceHosts");
 
         // -- Emulated (synthesized by the Driver, not forwarded verbatim) --
-        emulated("currentSchema", null, "Schema search path; folded into options as -c search_path=...");
-        emulated("readOnly", "false", "Put the connection into read-only mode after connect.");
+        emulated("currentSchema");
+        emulated("readOnly");
 
         // -- Recognized but not yet supported (warn + drop) --
-        unsupported("readOnlyMode", "Read-only enforcement mode (transaction/always/ignore).");
-        unsupported("tcpKeepAlive", "Enable TCP keepalive on the socket.");
-        unsupported("tcpNoDelay", "Disable Nagle's algorithm on the socket.");
+        unsupported("readOnlyMode");
+        unsupported("tcpKeepAlive");
+        unsupported("tcpNoDelay");
         // pgjdbc rewrites a batched INSERT into one multi-row VALUES statement; pg-java's faithful
         // analogue is the multi-values rewrite (ADR-0016), a JDBC-layer knob the native driver reads and
         // strips before core. Map the pgjdbc boolean onto rewriteBatchUsingMultipleValues=on/off so a
@@ -233,74 +239,68 @@ final class PgPropertyMappings {
         mapped(
                 "reWriteBatchedInserts",
                 "rewriteBatchUsingMultipleValues",
-                PgPropertyMappings::mapReWriteBatchedInserts,
-                "false",
-                "Rewrite batched INSERTs into one multi-row VALUES statement "
-                        + "(pg-java rewriteBatchUsingMultipleValues).");
+                PgPropertyMappings::mapReWriteBatchedInserts);
         // The native array rewrite (ADR-0014) stays opt-in through the compat driver under its native
         // name and value spellings (off/on/v1): the pair passes through untouched and the native JDBC
         // layer reads and strips it exactly as it does when loaded directly.
-        mapped(
+        mappedLocal(
                 "rewriteBatchUsingArrays",
                 "rewriteBatchUsingArrays",
                 null,
                 "Rewrite batched INSERTs into one array-parameter statement "
                         + "(pg-java native rewriteBatchUsingArrays, passed through).");
-        unsupported("binaryTransfer", "Use binary wire format for transfers.");
-        unsupported("binaryTransferEnable", "OIDs to force binary transfer for.");
-        unsupported("binaryTransferDisable", "OIDs to force text transfer for.");
-        unsupported("sendBufferSize", "Socket send buffer size.");
-        unsupported("receiveBufferSize", "Socket receive buffer size.");
-        unsupported("maxResultBuffer", "Maximum buffered result size.");
-        unsupported("unknownLength", "Assumed display size for unknown-length types.");
-        unsupported("disableColumnSanitiser", "Skip lower-casing of result-set column labels.");
-        unsupported("hideUnprivilegedObjects", "Hide objects the user cannot access in metadata.");
-        unsupported("preparedStatementCacheSizeMiB", "Prepared-statement cache memory budget, in MiB.");
-        unsupported("databaseMetadataCacheFields", "Metadata field cache size (count).");
-        unsupported("databaseMetadataCacheFieldsMiB", "Metadata field cache memory budget, in MiB.");
-        unsupported("adaptiveFetch", "Adaptively size fetches from row width.");
-        unsupported("adaptiveFetchMinimum", "Minimum adaptive fetch size.");
-        unsupported("adaptiveFetchMaximum", "Maximum adaptive fetch size.");
-        unsupported("cleanupSavepoints", "Release autosave savepoints eagerly.");
-        unsupported("logServerErrorDetail", "Include server error detail in logs/messages.");
-        unsupported("loggerLevel", "pgjdbc java.util.logging level; pg-java logs via SLF4J.");
-        unsupported("loggerFile", "pgjdbc java.util.logging file; pg-java logs via SLF4J.");
-        unsupported("logUnclosedConnections", "Log stack traces of unclosed connections.");
-        unsupported("assumeMinServerVersion", "Assume a minimum server version to skip a round trip.");
-        unsupported("escapeSyntaxCallMode", "How {call} is translated for CallableStatement.");
-        unsupported("sslfactory", "Custom SSLSocketFactory class name.");
-        unsupported("sslfactoryarg", "Argument passed to the custom SSLSocketFactory.");
-        unsupported("sslhostnameverifier", "Custom HostnameVerifier class name.");
-        unsupported("sslpasswordcallback", "Custom callback supplying the SSL key passphrase.");
-        unsupported("xmlFactoryFactory", "Custom XML factory for SQLXML.");
-        unsupported("replication", "Open the connection in replication mode.");
-        unsupported("localSocketAddress", "Bind the client socket to a local address.");
-        unsupported("hostRecheckSeconds", "How long to cache multi-host status.");
-        unsupported("groupStartupParameters", "Group startup parameters in the startup message.");
+        unsupported("binaryTransfer");
+        unsupported("binaryTransferEnable");
+        unsupported("binaryTransferDisable");
+        unsupported("sendBufferSize");
+        unsupported("receiveBufferSize");
+        unsupported("maxResultBuffer");
+        unsupported("unknownLength");
+        unsupported("disableColumnSanitiser");
+        unsupported("hideUnprivilegedObjects");
+        unsupported("preparedStatementCacheSizeMiB");
+        unsupported("databaseMetadataCacheFields");
+        unsupported("databaseMetadataCacheFieldsMiB");
+        unsupported("adaptiveFetch");
+        unsupported("adaptiveFetchMinimum");
+        unsupported("adaptiveFetchMaximum");
+        unsupported("cleanupSavepoints");
+        unsupported("logServerErrorDetail");
+        unsupported("loggerLevel");
+        unsupported("loggerFile");
+        unsupported("logUnclosedConnections");
+        unsupported("assumeMinServerVersion");
+        unsupported("escapeSyntaxCallMode");
+        unsupported("sslfactory");
+        unsupported("sslfactoryarg");
+        unsupported("sslhostnameverifier");
+        unsupported("sslpasswordcallback");
+        unsupported("xmlFactoryFactory");
+        unsupported("replication");
+        unsupported("localSocketAddress");
+        unsupported("hostRecheckSeconds");
+        unsupported("groupStartupParameters");
 
-        unsupported("sslResponseTimeout", "Timeout awaiting the server's SSLRequest response.");
-        unsupported("quoteReturningIdentifiers", "Quote identifiers in generated-key RETURNING clauses.");
+        unsupported("sslResponseTimeout");
+        unsupported("quoteReturningIdentifiers");
         // Handled in the compat Driver: the class is instantiated and adapted to the core
         // credential seam, so it is consumed here rather than forwarded to core.
-        emulated(
-                "authenticationPluginClassName",
-                null,
-                "Class name of an AuthenticationPlugin (or native AuthenticationProvider) supplying the credential.");
+        emulated("authenticationPluginClassName");
 
         // pgjdbc requireAuth and the native require_auth share libpq's method-list semantics
         // (comma-separated names, '!' to reject), so the value passes through unchanged.
-        mapped("requireAuth", "require_auth", null, "Acceptable authentication methods (libpq require_auth).");
-        unsupported("classLoaderStrategy", "Classloader search order for property-named classes.");
+        mapped("requireAuth", "require_auth");
+        unsupported("classLoaderStrategy");
 
         // -- GSS / Kerberos / SSPI: out of scope (ADR-0004). --
-        unsupported("gssEncMode", "GSSAPI transport encryption mode (GSS is out of scope).");
-        unsupported("sspiServiceClass", "SSPI service class (SSPI is out of scope).");
-        unsupported("gsslib", "GSSAPI library selection (GSS is out of scope).");
-        unsupported("jaasApplicationName", "JAAS application name (GSS is out of scope).");
-        unsupported("jaasLogin", "Whether to perform a JAAS login (GSS is out of scope).");
-        unsupported("kerberosServerName", "Kerberos service principal (GSS is out of scope).");
-        unsupported("useSpnego", "Use SPNEGO for GSS (GSS is out of scope).");
-        unsupported("gssResponseTimeout", "GSS response timeout (GSS is out of scope).");
+        unsupported("gssEncMode");
+        unsupported("sspiServiceClass");
+        unsupported("gsslib");
+        unsupported("jaasApplicationName");
+        unsupported("jaasLogin");
+        unsupported("kerberosServerName");
+        unsupported("useSpnego");
+        unsupported("gssResponseTimeout");
     }
 
     private PgPropertyMappings() {}
