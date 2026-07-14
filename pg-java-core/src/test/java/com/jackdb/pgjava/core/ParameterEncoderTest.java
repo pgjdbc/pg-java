@@ -11,6 +11,7 @@ import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import com.jackdb.pgjava.protocol.message.BindValues;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +62,12 @@ class ParameterEncoderTest {
 
     private static String text(byte[] value) {
         return new String(value, StandardCharsets.UTF_8);
+    }
+
+    /** Decodes an encoded array parameter's binary value back to its nested-{@link List} form. */
+    private List<?> decodeBinaryArray(int arrayOid, byte[] value) {
+        return (List<?>) registry.forOid(arrayOid)
+                .decode(new ByteSlice(value, 0, value.length), ProtocolConstants.FORMAT_BINARY, context);
     }
 
     @Test
@@ -151,7 +158,10 @@ class ParameterEncoderTest {
     void bindsIntegerListAsInt4Array() {
         Encoded encoded = encode(List.of(1, 2, 3));
         assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
-        assertEquals("{1,2,3}", text(encoded.values()[0]));
+        // int4[] binds in binary (the allocation-free array path), so its value is the binary wire
+        // form; decode it back rather than reading it as a text literal.
+        assertEquals(ProtocolConstants.FORMAT_BINARY, encoded.parameterFormatCodes()[0]);
+        assertEquals(List.of(1, 2, 3), decodeBinaryArray(Oids.INT4_ARRAY, encoded.values()[0]));
     }
 
     @Test
@@ -170,14 +180,14 @@ class ParameterEncoderTest {
     void bindsNestedListAsMultiDimensionalArray() {
         Encoded encoded = encode(List.of(List.of(1, 2), List.of(3, 4)));
         assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
-        assertEquals("{{1,2},{3,4}}", text(encoded.values()[0]));
+        assertEquals(List.of(List.of(1, 2), List.of(3, 4)), decodeBinaryArray(Oids.INT4_ARRAY, encoded.values()[0]));
     }
 
     @Test
     void resolvesElementTypePastLeadingNulls() {
         Encoded encoded = encode(Arrays.asList(null, 5, null));
         assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
-        assertEquals("{NULL,5,NULL}", text(encoded.values()[0]));
+        assertEquals(Arrays.asList(null, 5, null), decodeBinaryArray(Oids.INT4_ARRAY, encoded.values()[0]));
     }
 
     @Test

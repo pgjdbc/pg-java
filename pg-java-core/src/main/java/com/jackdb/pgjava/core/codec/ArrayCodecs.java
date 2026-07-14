@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -96,6 +97,23 @@ final class ArrayCodecs {
         @Override
         public int preferredFormat() {
             return element.preferredFormat();
+        }
+
+        /**
+         * Whether this array binds in binary -- delegated to the element (as {@link #preferredFormat}
+         * is). When the element prefers binary (int4/int8/float8/timestamp/...), the array is written
+         * straight into the wire buffer by {@link #encodeBinaryTo}, avoiding the per-element
+         * {@code byte[]}/{@code String} churn of the text-literal path ({@link #render}) -- the batch
+         * array-rewrite win. text[]/json[] and other text-only elements stay on the text path.
+         */
+        @Override
+        public boolean prefersBinaryParameter() {
+            return element.prefersBinaryParameter();
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, List value, CodecContext context) {
+            new BinaryEncoder(buf, element, context).encode(value);
         }
 
         @Override
@@ -245,6 +263,107 @@ final class ArrayCodecs {
             int b3 = slice.at(pos + 3) & 0xFF;
             pos += 4;
             return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+        }
+    }
+
+    /**
+     * Writes nested {@link List}s as the PostgreSQL binary array wire format -- the mirror of
+     * {@link BinaryDecoder}: {@code int32 ndim, int32 hasnull, int32 elemtype}, then per dimension
+     * {@code int32 length, int32 lowerbound}, then the elements row-major as {@code int32
+     * length}-prefixed binary values ({@code -1} = NULL). Each element goes straight into the buffer
+     * via the element codec's {@code encodeBinaryTo}, so no intermediate {@code String}/{@code byte[]}
+     * is allocated per element. Only reached when the element prefers binary parameters.
+     */
+    private static final class BinaryEncoder {
+
+        private final PgWriteBuffer buf;
+        private final Codec<Object> element;
+        private final CodecContext context;
+        private int ndim;
+
+        @SuppressWarnings("unchecked")
+        BinaryEncoder(PgWriteBuffer buf, Codec<?> element, CodecContext context) {
+            this.buf = buf;
+            this.element = (Codec<Object>) element;
+            this.context = context;
+        }
+
+        void encode(List<?> value) {
+            // Dimensions come from the leftmost spine; writeLevel then verifies the array is
+            // rectangular (every sibling at a depth has the same length) as it walks the rest.
+            int[] dims = new int[BinaryDecoder.MAX_DIMENSIONS];
+            long total = 1;
+            Object node = value;
+            while (node instanceof List<?> level) {
+                if (ndim == dims.length) {
+                    throw new PgException(
+                            "array exceeds PostgreSQL's " + BinaryDecoder.MAX_DIMENSIONS + "-dimension maximum");
+                }
+                dims[ndim++] = level.size();
+                total *= level.size();
+                if (level.isEmpty()) {
+                    break;
+                }
+                node = level.get(0);
+            }
+            // PostgreSQL stores every empty array (at any nesting) as a zero-dimension array, which
+            // BinaryDecoder reads back as an empty list.
+            if (total == 0) {
+                buf.writeInt(0); // ndim
+                buf.writeInt(0); // hasnull
+                buf.writeInt(element.primaryOid()); // element type OID
+                return;
+            }
+            buf.writeInt(ndim);
+            buf.writeInt(hasNull(value) ? 1 : 0);
+            buf.writeInt(element.primaryOid());
+            for (int d = 0; d < ndim; d++) {
+                buf.writeInt(dims[d]);
+                buf.writeInt(1); // lower bound: the decoded lists are 0-based; PostgreSQL's default is 1
+            }
+            writeLevel(value, dims, 0);
+        }
+
+        private void writeLevel(List<?> level, int[] dims, int depth) {
+            if (level.size() != dims[depth]) {
+                throw new PgException("ragged array: dimension " + (depth + 1) + " has rows of differing length");
+            }
+            if (depth == ndim - 1) {
+                for (Object value : level) {
+                    writeElement(value);
+                }
+            } else {
+                for (Object value : level) {
+                    if (!(value instanceof List<?> sub)) {
+                        throw new PgException("irregular array: expected a nested array at dimension " + (depth + 2));
+                    }
+                    writeLevel(sub, dims, depth + 1);
+                }
+            }
+        }
+
+        private void writeElement(Object value) {
+            if (value == null) {
+                buf.writeInt(-1);
+                return;
+            }
+            int lengthSlot = buf.reserveInt();
+            element.encodeBinaryTo(buf, value, context);
+            buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
+        }
+
+        private static boolean hasNull(Object node) {
+            if (node == null) {
+                return true;
+            }
+            if (node instanceof List<?> level) {
+                for (Object child : level) {
+                    if (hasNull(child)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
