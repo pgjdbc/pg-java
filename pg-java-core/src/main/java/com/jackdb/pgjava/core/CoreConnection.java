@@ -114,12 +114,8 @@ public final class CoreConnection implements PgConnection {
     /** Client-side query-timeout arming/escalation; package-visible as a unit-test seam. */
     final QueryTimeoutController queryTimeouts = new QueryTimeoutController(this);
 
-    /** Poll tick for the background listener: bounds stopListening() latency (Phase 18, F10). */
-    private static final java.time.Duration LISTEN_POLL_TICK = java.time.Duration.ofMillis(250);
-
-    private volatile boolean listening;
-    private volatile boolean stopListeningRequested;
-    private Thread listenerThread;
+    /** The dedicated background LISTEN/NOTIFY reader (Phase 18). */
+    private final BackgroundListener backgroundListener = new BackgroundListener(this);
 
     CoreConnection(
             WireChannel channel,
@@ -990,7 +986,7 @@ public final class CoreConnection implements PgConnection {
      * I/O failure marks the connection broken.
      */
     private void flushPendingDeallocations() {
-        if (pendingDeallocations.isEmpty() || busy || listening || !isOpen()) {
+        if (pendingDeallocations.isEmpty() || busy || backgroundListener.listening() || !isOpen()) {
             return;
         }
         channel.beginSend();
@@ -1286,7 +1282,7 @@ public final class CoreConnection implements PgConnection {
 
     /** Liveness check for an external pool: runs {@code SELECT 1}, returning false if it fails. */
     public boolean isValid() {
-        if (!isOpen() || busy || listening) {
+        if (!isOpen() || busy || backgroundListener.listening()) {
             return false;
         }
         try (PgResultStream stream = execute("SELECT 1")) {
@@ -1309,7 +1305,7 @@ public final class CoreConnection implements PgConnection {
     public boolean isValid(java.time.Duration timeout) {
         // The listening guard must come before the read-timeout override, which would otherwise
         // stomp the background listener's poll tick.
-        if (!isOpen() || busy || listening) {
+        if (!isOpen() || busy || backgroundListener.listening()) {
             return false;
         }
         // The probe honors the SMALLER of the validation timeout and the standing read timeout.
@@ -1402,7 +1398,7 @@ public final class CoreConnection implements PgConnection {
     }
 
     private void requireIdle() {
-        if (listening) {
+        if (backgroundListener.listening()) {
             throw new PgException("connection is dedicated to a background notification listener: "
                     + "call stopListening() or close() before running queries on it");
         }
@@ -1523,7 +1519,7 @@ public final class CoreConnection implements PgConnection {
      * idle listening connection.
      */
     public List<PgNotification> pollNotifications() {
-        if (!busy && !listening && !broken && isOpen()) {
+        if (!busy && !backgroundListener.listening() && !broken && isOpen()) {
             runCommand("");
         }
         return drainNotifications();
@@ -1544,13 +1540,7 @@ public final class CoreConnection implements PgConnection {
         notificationHandler = handler;
         // Deliver anything already queued before the handler was installed.
         drainNotifications().forEach(handler);
-        stopListeningRequested = false;
-        listening = true;
-        channel.transport().setReadTimeout(LISTEN_POLL_TICK);
-        Thread reader = Thread.ofVirtual().name("pg-java-listen").unstarted(this::listenLoop);
-        listenerThread = reader;
-        reader.start();
-        return reader;
+        return backgroundListener.start();
     }
 
     /**
@@ -1559,67 +1549,17 @@ public final class CoreConnection implements PgConnection {
      * listen poll tick).
      */
     public void stopListening() {
-        Thread reader = listenerThread;
-        if (reader == null) {
-            return;
-        }
-        stopListeningRequested = true;
-        try {
-            reader.join();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new PgException("interrupted while stopping the notification listener", e);
-        }
-        listenerThread = null;
+        backgroundListener.stop();
     }
 
-    /**
-     * Background listener loop: routes async messages to their handlers; a read-timeout tick
-     * (nothing consumed, the decoder buffers partial frames) just re-checks the stop flag. Any
-     * non-async message means the protocol stream is desynchronized -- no query is in flight
-     * while listening -- so the connection is marked broken and surfaced via WARN instead of
-     * being silently discarded (analysis-004 F10).
-     */
-    private void listenLoop() {
-        try {
-            while (isOpen() && !stopListeningRequested) {
-                BackendMessage message;
-                try {
-                    message = channel.next();
-                } catch (PgTimeoutException tick) {
-                    continue; // idle poll tick: re-check the stop flag and read again
-                }
-                switch (message) {
-                    case NoticeResponse notice -> onNotice(ServerErrors.toNotice(notice.fields()));
-                    case ParameterStatus status -> applyParameterStatus(status.name(), status.value());
-                    case NotificationResponse n ->
-                        onNotification(new PgNotification(n.processId(), n.channel(), n.payload()));
-                    case ErrorResponse error -> {
-                        // Unsolicited errors are terminal (e.g. FATAL 57P01 admin shutdown).
-                        LOG.warn(
-                                "notification listener received server error: {}",
-                                ServerErrors.toServerMessage(error.fields()).message());
-                        markBroken();
-                        return;
-                    }
-                    default -> {
-                        LOG.warn(
-                                "notification listener received unexpected {}; marking connection broken",
-                                message.getClass().getSimpleName());
-                        markBroken();
-                        return;
-                    }
-                }
-            }
-        } catch (RuntimeException e) {
-            markBroken(); // the socket closed or the read failed while blocked
-        } finally {
-            notificationHandler = null;
-            listening = false;
-            if (isOpen()) {
-                channel.transport().setReadTimeout(effectiveReadTimeout);
-            }
-        }
+    /** Uninstalls the notification handler when the background reader exits. */
+    void clearNotificationHandler() {
+        notificationHandler = null;
+    }
+
+    /** Restores the effective read timeout after an operation that overrode it (A7-F6 / N1.12 F6). */
+    void restoreConfiguredReadTimeout() {
+        channel.transport().setReadTimeout(effectiveReadTimeout);
     }
 
     /**
