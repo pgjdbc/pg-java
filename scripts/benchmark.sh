@@ -5,7 +5,8 @@
 # Sensible defaults are baked in, but every knob can be overridden from the
 # environment. Running it:
 #   1. builds the reactor (bench jar + module jars + runtime classpaths),
-#   2. starts the benchmark-tuned postgres container (scripts/pg-docker.sh),
+#   2. recreates a fresh benchmark-tuned postgres container (scripts/pg-docker.sh),
+#      destroying any container left over from a prior run so the DB starts clean,
 #   3. runs a representative workload suite (point reads, writes, COPY, types,
 #      mixed, ...) with each driver (pg-java-native, pg-java-compat, pgjdbc), plus
 #      batch-insert swept over the rewrite modes: DEFAULT (no rewrite), rewrite ON
@@ -57,8 +58,9 @@
 # Each run writes to its own results/benchmark/<timestamp>/ directory (prior runs are
 # kept), with results/benchmark/latest symlinked to the most recent one.
 #
-# The DB container is left running so re-runs are fast; stop it with
-#   scripts/pg-docker.sh down
+# The DB container is destroyed and recreated at the start of every run, and torn
+# down again when the run finishes (including on failure), so each run -- and each
+# driver cell within it -- starts against a fresh database.
 
 set -euo pipefail
 
@@ -119,8 +121,13 @@ main() {
     mvn -q -DskipTests install
     mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
 
-    # 2. Start the benchmark-tuned postgres container (idempotent).
-    log "[2/4] starting the benchmark postgres container..."
+    # 2. Recreate the benchmark-tuned postgres container from scratch so the run
+    # starts against a clean database (no schema or rows left by a prior run).
+    # An EXIT trap tears it down again when the run finishes -- on success or
+    # failure -- so nothing is left behind.
+    log "[2/4] recreating the benchmark postgres container (fresh)..."
+    trap 'log "tearing down the benchmark postgres container..."; "${ROOT}/scripts/pg-docker.sh" down >/dev/null 2>&1 || true' EXIT
+    "${ROOT}/scripts/pg-docker.sh" down >/dev/null 2>&1 || true
     "${ROOT}/scripts/pg-docker.sh" up >/dev/null
 
     mkdir -p "${results_dir}"
@@ -173,7 +180,7 @@ main() {
 
     log ""
     log "raw CSVs in ${results_dir}/ (also results/benchmark/latest) ; prior runs kept alongside it."
-    log "DB still up (scripts/pg-docker.sh down to stop it)."
+    log "DB container will be torn down on exit (recreated fresh on the next run)."
 }
 
 main "$@"
