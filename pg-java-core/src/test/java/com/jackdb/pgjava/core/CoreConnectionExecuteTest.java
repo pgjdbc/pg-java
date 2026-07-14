@@ -291,7 +291,7 @@ class CoreConnectionExecuteTest {
         AtomicBoolean armedAtSendTime = new AtomicBoolean();
         MockServer server = new MockServer().onMessage((s, f) -> {
             if ((char) f.type() == 'Q') {
-                armedAtSendTime.set(holder.get().activeQueryTimeout != null);
+                armedAtSendTime.set(holder.get().queryTimeouts.active != null);
             }
             s.send(BackendWire.commandComplete("INSERT 0 1"), BackendWire.readyForQuery('I'));
         });
@@ -301,7 +301,7 @@ class CoreConnectionExecuteTest {
         connection.execute("INSERT INTO t VALUES (1)").close();
         assertTrue(armedAtSendTime.get(), "timer must be armed before the Query message is sent");
         assertTrue(
-                connection.activeQueryTimeout.isCancelled(),
+                connection.queryTimeouts.active.isCancelled(),
                 "a non-row command completing during prime must disarm the timer");
     }
 
@@ -311,7 +311,7 @@ class CoreConnectionExecuteTest {
         AtomicBoolean armedAtSendTime = new AtomicBoolean();
         MockServer server = new MockServer().onMessage((s, f) -> {
             switch ((char) f.type()) {
-                case 'P' -> armedAtSendTime.set(holder.get().activeQueryTimeout != null);
+                case 'P' -> armedAtSendTime.set(holder.get().queryTimeouts.active != null);
                 case 'S' ->
                     s.send(
                             BackendWire.parseComplete(),
@@ -332,7 +332,7 @@ class CoreConnectionExecuteTest {
             assertTrue(rs.next());
         }
         assertTrue(armedAtSendTime.get(), "timer must be armed before the Parse message is sent");
-        assertTrue(connection.activeQueryTimeout.isCancelled(), "draining the result must disarm the timer");
+        assertTrue(connection.queryTimeouts.active.isCancelled(), "draining the result must disarm the timer");
     }
 
     @Test
@@ -354,7 +354,7 @@ class CoreConnectionExecuteTest {
         CoreConnection connection = connect(server, configWithQueryTimeout());
 
         assertThrows(PgSyntaxException.class, () -> connection.execute("selct 1"));
-        assertTrue(connection.activeQueryTimeout.isCancelled(), "a prime-time server error must disarm the timer");
+        assertTrue(connection.queryTimeouts.active.isCancelled(), "a prime-time server error must disarm the timer");
 
         try (PgResultStream rs = connection.execute("SELECT 1")) {
             assertTrue(rs.next());
@@ -375,7 +375,7 @@ class CoreConnectionExecuteTest {
         assertThrows(
                 PgIntegrityConstraintException.class,
                 () -> connection.execute("INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
-        assertTrue(connection.activeQueryTimeout.isCancelled(), "the trailing-error path must disarm the timer");
+        assertTrue(connection.queryTimeouts.active.isCancelled(), "the trailing-error path must disarm the timer");
     }
 
     @Test
@@ -388,7 +388,7 @@ class CoreConnectionExecuteTest {
         CoreConnection connection = connect(server, configWithQueryTimeout());
 
         assertThrows(PgConnectionException.class, () -> connection.execute("SELECT 1"));
-        assertTrue(connection.activeQueryTimeout.isCancelled(), "a broken prime must disarm the timer");
+        assertTrue(connection.queryTimeouts.active.isCancelled(), "a broken prime must disarm the timer");
     }
 
     @Test

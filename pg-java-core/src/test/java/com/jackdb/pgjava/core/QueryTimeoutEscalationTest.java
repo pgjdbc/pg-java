@@ -39,7 +39,7 @@ class QueryTimeoutEscalationTest {
         CoreConnection connection = connect(server);
         AtomicBoolean inFlight = new AtomicBoolean(true);
 
-        connection.escalateStuckCancel(inFlight);
+        connection.queryTimeouts.escalateStuckCancel(inFlight);
 
         assertFalse(inFlight.get(), "the escalation consumes the in-flight flag");
         assertTrue(connection.isBroken(), "the connection must report broken after the socket close");
@@ -52,9 +52,9 @@ class QueryTimeoutEscalationTest {
         CoreConnection connection = connect(server);
         AtomicBoolean inFlight = new AtomicBoolean(true);
 
-        connection.escalateStuckCancel(inFlight);
+        connection.queryTimeouts.escalateStuckCancel(inFlight);
         // A second firing (or a race with the disarm) finds the flag cleared and no-ops.
-        connection.escalateStuckCancel(inFlight);
+        connection.queryTimeouts.escalateStuckCancel(inFlight);
 
         assertTrue(connection.isBroken());
     }
@@ -66,7 +66,7 @@ class QueryTimeoutEscalationTest {
         // The disarm (stream complete/close) cleared the flag before the grace period expired.
         AtomicBoolean inFlight = new AtomicBoolean(false);
 
-        connection.escalateStuckCancel(inFlight);
+        connection.queryTimeouts.escalateStuckCancel(inFlight);
 
         assertFalse(connection.isBroken(), "a completed query must not have its connection killed");
         assertTrue(server.isOpen(), "the transport must stay open for the next query");

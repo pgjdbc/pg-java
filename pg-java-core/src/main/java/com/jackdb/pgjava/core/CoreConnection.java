@@ -111,6 +111,9 @@ public final class CoreConnection implements PgConnection {
     private final java.util.Set<String> pendingDeallocations = new java.util.LinkedHashSet<>();
     private volatile Consumer<PgNotification> notificationHandler;
 
+    /** Client-side query-timeout arming/escalation; package-visible as a unit-test seam. */
+    final QueryTimeoutController queryTimeouts = new QueryTimeoutController(this);
+
     /** Poll tick for the background listener: bounds stopListening() latency (Phase 18, F10). */
     private static final java.time.Duration LISTEN_POLL_TICK = java.time.Duration.ofMillis(250);
 
@@ -1005,98 +1008,9 @@ public final class CoreConnection implements PgConnection {
         }
     }
 
-    /** The most recently armed query-timeout future; a package-private seam for unit tests. */
-    java.util.concurrent.ScheduledFuture<?> activeQueryTimeout;
-
-    /**
-     * Grace between the out-of-band cancel attempt and the second-stage socket close (N1.21). It
-     * starts after the cancel connect attempt returned, so it only needs to cover the server
-     * acting on a delivered CancelRequest; a cancel that never lands (dead network path, wedged
-     * server) leaves the caller blocked on the socket read forever without this stage.
-     */
-    private static final java.time.Duration CANCEL_ESCALATION_GRACE = java.time.Duration.ofSeconds(5);
-
-    /**
-     * Arms the client-side query timeout (Phase 14, analysis-004 F8): schedules an out-of-band
-     * cancel that fires unless the returned disarm action runs first. Called BEFORE sending the
-     * request so a query that blocks before its first server flush -- the primary timeout case,
-     * e.g. a bare {@code pg_sleep} -- is covered, and so results that complete during priming
-     * disarm via the stream's close hook. Returns {@code null} when no timeout applies. The
-     * disarm action is idempotent ({@code ScheduledFuture.cancel} is a no-op once fired or
-     * cancelled); a 0A000 re-prepare retry arms a fresh, attempt-scoped timer. The server
-     * {@code statement_timeout} is a separate, server-side mechanism a caller may set via SET.
-     */
+    /** Arms the client-side query timeout; see {@link QueryTimeoutController#arm()}. */
     Runnable armQueryTimeout() {
-        java.time.Duration timeout = queryTimeoutOverride != null ? queryTimeoutOverride : config.queryTimeout();
-        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
-            return null;
-        }
-        // The completing query and the firing timer race on this flag: whoever flips it from true
-        // wins. cancel(false) only stops a not-yet-started dispatch, so a task that already started on
-        // its virtual thread would still send a CancelRequest -- which, landing after the query
-        // finished, would cancel the NEXT innocent query with 57014 (A12-M12). The CAS closes that:
-        // if the query disarms first, the started task sees false and skips the cancel.
-        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
-        // Cleared by the disarm; the second-stage escalation checks it before closing the socket.
-        java.util.concurrent.atomic.AtomicBoolean inFlight = new java.util.concurrent.atomic.AtomicBoolean(true);
-        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>> escalation =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        java.util.concurrent.ScheduledFuture<?> future = QueryTimers.scheduleBlocking(
-                () -> {
-                    if (!armed.compareAndSet(true, false)) {
-                        return; // already disarmed by the completing query; do not cancel later work
-                    }
-                    try {
-                        cancel();
-                    } catch (RuntimeException ignored) {
-                        // a failed cancel is non-fatal; the second stage below still escalates
-                    }
-                    // Second stage (N1.21): the CancelRequest is advisory. If the query is still
-                    // in flight after the grace period, close the socket so the blocked read
-                    // fails loudly and the connection reports broken, instead of waiting forever.
-                    escalation.set(
-                            QueryTimers.scheduleBlocking(() -> escalateStuckCancel(inFlight), CANCEL_ESCALATION_GRACE));
-                    // A disarm racing the scheduling above may have missed the reference; it
-                    // already cleared inFlight, so the task no-ops -- just stop the timer.
-                    if (!inFlight.get()) {
-                        escalation.get().cancel(false);
-                    }
-                },
-                timeout);
-        activeQueryTimeout = future;
-        return () -> {
-            armed.set(false); // beat a started timer task to the cancel; it sees this and skips
-            inFlight.set(false); // the escalation stage checks this before closing the socket
-            future.cancel(false);
-            java.util.concurrent.ScheduledFuture<?> pending = escalation.get();
-            if (pending != null) {
-                pending.cancel(false);
-            }
-        };
-    }
-
-    /**
-     * The query-timeout second stage (N1.21): called when the out-of-band cancel did not end the
-     * query within {@link #CANCEL_ESCALATION_GRACE}. Marks the connection broken and closes the
-     * transport so a caller blocked on the socket read fails instead of waiting forever. No-ops
-     * when {@code inFlight} was already cleared by the completing query's disarm.
-     */
-    void escalateStuckCancel(java.util.concurrent.atomic.AtomicBoolean inFlight) {
-        if (!inFlight.compareAndSet(true, false)) {
-            return; // the query completed while the grace period ran
-        }
-        LOG.warn(
-                "query timeout: the out-of-band cancel did not end the query within {};"
-                        + " closing the connection (database={}, user={})",
-                CANCEL_ESCALATION_GRACE,
-                config.database(),
-                config.user());
-        markBroken();
-        try {
-            channel.transport().close();
-        } catch (RuntimeException ignored) {
-            // already closing/closed
-        }
+        return queryTimeouts.arm();
     }
 
     /** Reads the next non-async backend message, marking broken on a socket failure. */
@@ -1506,9 +1420,6 @@ public final class CoreConnection implements PgConnection {
         }
     }
 
-    /** Per-execute query timeout override (JDBC {@code Statement.setQueryTimeout}); null uses the config. */
-    private java.time.Duration queryTimeoutOverride;
-
     /**
      * The effective socket read (SO_TIMEOUT) timeout: {@code config.socketTimeout()} until a JDBC
      * {@code setNetworkTimeout} overrides it. Operations that temporarily change the socket timeout
@@ -1523,7 +1434,7 @@ public final class CoreConnection implements PgConnection {
      * path is otherwise unchanged (JDBC {@code Statement.setQueryTimeout}, N1.2).
      */
     public void setQueryTimeout(java.time.Duration timeout) {
-        this.queryTimeoutOverride = timeout;
+        queryTimeouts.override = timeout;
     }
 
     /**
