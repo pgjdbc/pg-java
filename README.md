@@ -120,8 +120,9 @@ mvn verify -Pintegration-tests -Dpg.it.host=localhost
 The remaining coordinates default to port `5432` and `postgres` for the user,
 password, and database; override them with `-Dpg.it.port`, `-Dpg.it.user`,
 `-Dpg.it.password`, and `-Dpg.it.database`. The special-purpose harnesses
-(TLS, PgBouncer, auth, unix socket) provision their own containers and still
-require Docker.
+(TLS, PgBouncer, auth, unix socket) provision their own containers and are
+skipped entirely when `pg.it.host` is set, so an external-server run never
+touches Docker.
 
 ## Contributing
 

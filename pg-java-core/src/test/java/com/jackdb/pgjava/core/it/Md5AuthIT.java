@@ -14,6 +14,7 @@ import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
@@ -33,6 +34,10 @@ import org.testcontainers.utility.DockerImageName;
  * image honors the same {@code pg.it.image} system property as the rest of the IT suite.
  */
 @Timeout(120)
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "provisions its own container; pg.it.host targets an external server")
 class Md5AuthIT {
 
     /**

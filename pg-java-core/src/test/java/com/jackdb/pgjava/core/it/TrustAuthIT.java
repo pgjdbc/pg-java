@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -46,6 +47,10 @@ import org.testcontainers.utility.DockerImageName;
  * ignore it and write an md5 hba line instead because {@code POSTGRES_PASSWORD} is set.
  */
 @Timeout(120)
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "provisions its own container; pg.it.host targets an external server")
 class TrustAuthIT {
 
     private static PostgreSQLContainer<?> postgres;

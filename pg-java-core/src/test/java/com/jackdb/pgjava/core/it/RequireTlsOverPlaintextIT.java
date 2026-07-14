@@ -8,6 +8,7 @@ import com.jackdb.pgjava.core.PgTlsException;
 import com.jackdb.pgjava.core.SslMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 
 /**
  * Negative-TLS matrix: {@code sslmode=require} must fail closed when the server does not offer
@@ -19,6 +20,10 @@ import org.junit.jupiter.api.Timeout;
  * {@code requiresEncryption()} branch of the negotiator rather than a certificate-validation path.
  */
 @Timeout(120)
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "assumes a plaintext-only server; an external pg.it.host server may offer TLS")
 class RequireTlsOverPlaintextIT extends AbstractPostgresIT {
 
     @Test

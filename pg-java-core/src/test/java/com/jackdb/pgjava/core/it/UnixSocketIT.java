@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -44,6 +45,10 @@ import org.testcontainers.utility.DockerImageName;
  * bind mount must be configured before the container starts.
  */
 @Timeout(120)
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "provisions its own container; pg.it.host targets an external server")
 class UnixSocketIT {
 
     /** The server's own port inside the container; the socket file name is derived from it. */

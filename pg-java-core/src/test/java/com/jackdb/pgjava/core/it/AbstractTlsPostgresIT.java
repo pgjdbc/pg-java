@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
@@ -35,6 +36,10 @@ import org.testcontainers.utility.DockerImageName;
  * too. These tests assume a local Docker where published ports are reachable on
  * {@code localhost}/{@code 127.0.0.1}, which is how the rest of the IT suite already runs.
  */
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "provisions its own container; pg.it.host targets an external server")
 public abstract class AbstractTlsPostgresIT {
 
     private static final String DEFAULT_IMAGE = "postgres:17";

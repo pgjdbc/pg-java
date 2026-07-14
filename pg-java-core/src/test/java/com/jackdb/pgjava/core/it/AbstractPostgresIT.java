@@ -29,7 +29,7 @@ import org.testcontainers.utility.DockerImageName;
  * ({@code postgres}), {@code pg.it.password} ({@code postgres}) and
  * {@code pg.it.database} ({@code postgres}) fill in the rest of the coordinates.
  * The special-purpose harnesses (TLS, PgBouncer, auth, unix socket) provision their
- * own containers and always need Docker regardless.
+ * own containers and are skipped entirely when {@code pg.it.host} is set.
  */
 public abstract class AbstractPostgresIT {
 

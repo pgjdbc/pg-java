@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core.it;
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.core.SslMode;
 import java.time.Duration;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -30,6 +31,10 @@ import org.testcontainers.utility.DockerImageName;
  * applies; PgBouncer authenticates to the backend and clients with SCRAM, so the backend is
  * initialized with {@code scram-sha-256} host auth.
  */
+@DisabledIfSystemProperty(
+        named = AbstractPostgresIT.HOST_PROPERTY,
+        matches = ".*",
+        disabledReason = "provisions its own containers; pg.it.host targets an external server")
 public abstract class AbstractPgBouncerIT {
 
     /** Network alias the PgBouncer container uses to reach the PostgreSQL backend. */

@@ -52,8 +52,8 @@ Tests run in parallel to keep the suite fast:
   Docker and run against an already-running server instead; `-Dpg.it.port`
   (5432), `-Dpg.it.user` (postgres), `-Dpg.it.password` (postgres), and
   `-Dpg.it.database` (postgres) fill in the rest. The special-purpose harnesses
-  (TLS, PgBouncer, auth, unix socket) provision their own containers and always
-  need Docker.
+  (TLS, PgBouncer, auth, unix socket) provision their own containers and are
+  skipped entirely when `pg.it.host` is set.
 - **Reactor parallelism** (`-T 1C`) is set in `.mvn/maven.config`, so `mvn`
   builds modules in parallel by default. Force a serial build with `-T 1`.
 - Any test that mutates **process-global JVM state** (the JDBC `DriverManager`
