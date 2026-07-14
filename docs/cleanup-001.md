@@ -137,7 +137,13 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `ConnectionStringParser`/`ScalarCodecs.CompositeText` quote-walking was deliberately
   left out: those parse connection-string and composite-literal quoting, which are
   different grammars in a lower module.)*
-- [ ] **J2.** Decompose `PgResultSet` (see T1).
+- [x] **J2.** Decompose `PgResultSet` (see T1). *(Done: temporal conversions (both
+  plain and zone-aware forms, `parsePgDate`, the PG date formatter) moved to
+  `JdbcTemporals`; the updatable-engine resolution (`resolve` + catalog column/PK
+  lookup + `Updatability` holder) and DML execution moved to
+  `UpdatableResultSetSupport`. Cursor/row state stays in `PgResultSet`
+  (1914 → 1683 lines). Refcursor opening left in place — it is 20 lines wired to the
+  statement context.)*
 - [x] **J3.** Table-OID→name query byte-identical in `PgResultSet.lookupTableName`
   (:1316) and `PgResultSetMetaData.lookupTable` (:180) — one helper. (Verified.)
   *(Done: shared `CatalogLookups.tableName`.)*

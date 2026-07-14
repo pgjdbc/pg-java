@@ -31,19 +31,8 @@ import java.sql.SQLXML;
 import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.OffsetDateTime;
-import java.time.OffsetTime;
-import java.time.chrono.IsoEra;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
-import java.time.format.SignStyle;
-import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,7 +67,7 @@ final class PgResultSet implements ResultSet {
     private int maxFieldSize;
 
     // Updatable result set state (C23.16); all null/false until the first update operation.
-    private Updatability updatability;
+    private UpdatableResultSetSupport.Updatability updatability;
     private Map<Integer, Object> pendingUpdates;
     private boolean onInsertRow;
     private boolean rowUpdated;
@@ -528,9 +517,9 @@ final class PgResultSet implements ResultSet {
 
     // Non-capturing reader constants: a plain method reference allocates nothing per call, unlike the
     // former inner () -> row.getString(col) supplier the temporal conversions captured (task 17).
-    private static final RowReader<Date> DATE_READER = PgResultSet::toDate;
-    private static final RowReader<Time> TIME_READER = PgResultSet::toTime;
-    private static final RowReader<Timestamp> TIMESTAMP_READER = PgResultSet::toTimestamp;
+    private static final RowReader<Date> DATE_READER = JdbcTemporals::toDate;
+    private static final RowReader<Time> TIME_READER = JdbcTemporals::toTime;
+    private static final RowReader<Timestamp> TIMESTAMP_READER = JdbcTemporals::toTimestamp;
 
     @Override
     public Date getDate(int columnIndex) throws SQLException {
@@ -545,81 +534,6 @@ final class PgResultSet implements ResultSet {
     @Override
     public Timestamp getTimestamp(int columnIndex) throws SQLException {
         return read(columnIndex, TIMESTAMP_READER);
-    }
-
-    // -- Temporal conversions from the core's natural java.time objects. The text form is a lazy
-    // fallback (only decoded if the codec ever yields a non-java.time value), so the common path
-    // decodes the column exactly once via getObject instead of also allocating a String. --
-
-    /** PostgreSQL ISO date, unsigned proleptic year of 4-10 digits; BC is a trailing " BC" marker. */
-    private static final DateTimeFormatter PG_LOCAL_DATE = new DateTimeFormatterBuilder()
-            .appendValue(ChronoField.YEAR, 4, 10, SignStyle.NEVER)
-            .appendLiteral('-')
-            .appendValue(ChronoField.MONTH_OF_YEAR, 2)
-            .appendLiteral('-')
-            .appendValue(ChronoField.DAY_OF_MONTH, 2)
-            .toFormatter();
-
-    private static Date toDate(Row row, int col) {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        LocalDate date =
-                switch (value) {
-                    case LocalDate d -> d;
-                    case LocalDateTime dt -> dt.toLocalDate();
-                    case OffsetDateTime dt -> dt.toLocalDate();
-                    default -> parsePgDate(row.getString(col));
-                };
-        return Date.valueOf(date);
-    }
-
-    /**
-     * Parses the date portion of a PostgreSQL ISO date/timestamp text (the fallback used only when the
-     * codec yields a non-{@code java.time} value). Honors wide years (5+ digit years, which the old
-     * fixed 10-char substring truncated) and a trailing " BC" era marker (which it silently dropped,
-     * turning a BC date into AD) -- A7-F9.
-     */
-    static LocalDate parsePgDate(String raw) {
-        String t = raw.trim();
-        boolean bc = t.endsWith(" BC");
-        if (bc) {
-            t = t.substring(0, t.length() - 3).trim();
-        }
-        int space = t.indexOf(' '); // strip any time-of-day portion of a timestamp text
-        LocalDate date = LocalDate.parse(space < 0 ? t : t.substring(0, space), PG_LOCAL_DATE);
-        return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
-    }
-
-    private static Time toTime(Row row, int col) {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        LocalTime time =
-                switch (value) {
-                    case LocalTime t -> t;
-                    case OffsetTime t -> t.toLocalTime();
-                    case LocalDateTime dt -> dt.toLocalTime();
-                    case OffsetDateTime dt -> dt.toLocalTime();
-                    default -> LocalTime.parse(row.getString(col).trim());
-                };
-        return Time.valueOf(time);
-    }
-
-    private static Timestamp toTimestamp(Row row, int col) {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        return switch (value) {
-            case LocalDateTime dt -> Timestamp.valueOf(dt);
-            case OffsetDateTime dt -> Timestamp.from(dt.toInstant());
-            case LocalDate d -> Timestamp.valueOf(d.atStartOfDay());
-            case java.time.Instant i -> Timestamp.from(i);
-            default -> Timestamp.valueOf(row.getString(col).trim());
-        };
     }
 
     // -- Single-value streams (ADR-0005 scope boundary: one value, materialized). --
@@ -667,71 +581,19 @@ final class PgResultSet implements ResultSet {
     @Override
     public Date getDate(int columnIndex, Calendar cal) throws SQLException {
         java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
-        return read(columnIndex, (row, col) -> toDate(row, col, zone));
+        return read(columnIndex, (row, col) -> JdbcTemporals.toDate(row, col, zone));
     }
 
     @Override
     public Time getTime(int columnIndex, Calendar cal) throws SQLException {
         java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
-        return read(columnIndex, (row, col) -> toTime(row, col, zone));
+        return read(columnIndex, (row, col) -> JdbcTemporals.toTime(row, col, zone));
     }
 
     @Override
     public Timestamp getTimestamp(int columnIndex, Calendar cal) throws SQLException {
         java.time.ZoneId zone = JdbcTemporals.zoneOf(cal);
-        return read(columnIndex, (row, col) -> toTimestamp(row, col, zone));
-    }
-
-    private static Date toDate(Row row, int col, java.time.ZoneId zone) throws SQLException {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        // A date/timestamp carries a wall-clock date directly; a timestamptz's date is the one seen
-        // in the target zone. The java.sql.Date is that date at midnight in the target zone.
-        LocalDate date =
-                switch (value) {
-                    case LocalDate d -> d;
-                    case LocalDateTime dt -> dt.toLocalDate();
-                    case OffsetDateTime dt -> dt.atZoneSameInstant(zone).toLocalDate();
-                    default -> parsePgDate(row.getString(col));
-                };
-        return new Date(date.atStartOfDay(zone).toInstant().toEpochMilli());
-    }
-
-    private static Time toTime(Row row, int col, java.time.ZoneId zone) throws SQLException {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        LocalTime time =
-                switch (value) {
-                    case LocalTime t -> t;
-                    case OffsetTime t -> t.toLocalTime();
-                    case LocalDateTime dt -> dt.toLocalTime();
-                    case OffsetDateTime dt -> dt.atZoneSameInstant(zone).toLocalTime();
-                    default -> LocalTime.parse(row.getString(col).trim());
-                };
-        return new Time(time.atDate(LocalDate.EPOCH).atZone(zone).toInstant().toEpochMilli());
-    }
-
-    private static Timestamp toTimestamp(Row row, int col, java.time.ZoneId zone) throws SQLException {
-        Object value = row.getObject(col);
-        if (value == null) {
-            return null;
-        }
-        // A value with no zone (LocalDateTime/LocalDate) is interpreted in the target zone; an
-        // absolute value (OffsetDateTime/Instant) already fixes the instant, so the zone is ignored.
-        return switch (value) {
-            case LocalDateTime dt -> Timestamp.from(dt.atZone(zone).toInstant());
-            case OffsetDateTime dt -> Timestamp.from(dt.toInstant());
-            case LocalDate d -> Timestamp.from(d.atStartOfDay(zone).toInstant());
-            case java.time.Instant i -> Timestamp.from(i);
-            default ->
-                Timestamp.from(LocalDateTime.parse(row.getString(col).trim().replace(' ', 'T'))
-                        .atZone(zone)
-                        .toInstant());
-        };
+        return read(columnIndex, (row, col) -> JdbcTemporals.toTimestamp(row, col, zone));
     }
 
     @Override
@@ -1137,7 +999,7 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void updateRow() throws SQLException {
-        Updatability u = ensureUpdatable();
+        UpdatableResultSetSupport.Updatability u = ensureUpdatable();
         if (onInsertRow) {
             throw new SQLException("cannot updateRow on the insert row; use insertRow");
         }
@@ -1157,7 +1019,7 @@ final class PgResultSet implements ResultSet {
         for (int keyColumn : u.keyColumns) {
             bindings.add(values[keyColumn - 1]);
         }
-        String sql = UpdatableResultSetSupport.buildUpdate(u.table, setColumns, u.keyColumnNames());
+        String sql = UpdatableResultSetSupport.buildUpdate(u.table(), setColumns, u.keyColumnNames());
         executeDml(sql, bindings);
         for (Map.Entry<Integer, Object> e : pendingUpdates.entrySet()) {
             values[e.getKey() - 1] = e.getValue(); // reflect the change in the buffered row
@@ -1168,7 +1030,7 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void insertRow() throws SQLException {
-        Updatability u = ensureUpdatable();
+        UpdatableResultSetSupport.Updatability u = ensureUpdatable();
         if (!onInsertRow) {
             throw new SQLException("not on the insert row; call moveToInsertRow first");
         }
@@ -1181,7 +1043,7 @@ final class PgResultSet implements ResultSet {
             columns.add(u.columnName(e.getKey()));
             bindings.add(e.getValue());
         }
-        String sql = UpdatableResultSetSupport.buildInsert(u.table, columns);
+        String sql = UpdatableResultSetSupport.buildInsert(u.table(), columns);
         executeDml(sql, bindings);
         pendingUpdates.clear();
         rowInserted = true; // the inserted row is not made visible in the buffered scroll window
@@ -1189,7 +1051,7 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public void deleteRow() throws SQLException {
-        Updatability u = ensureUpdatable();
+        UpdatableResultSetSupport.Updatability u = ensureUpdatable();
         if (onInsertRow) {
             throw new SQLException("cannot deleteRow on the insert row");
         }
@@ -1201,7 +1063,7 @@ final class PgResultSet implements ResultSet {
         for (int keyColumn : u.keyColumns) {
             bindings.add(values[keyColumn - 1]);
         }
-        String sql = UpdatableResultSetSupport.buildDelete(u.table, u.keyColumnNames());
+        String sql = UpdatableResultSetSupport.buildDelete(u.table(), u.keyColumnNames());
         executeDml(sql, bindings);
         editableRows().deleteCurrentRow();
         currentRow = null;
@@ -1269,7 +1131,7 @@ final class PgResultSet implements ResultSet {
     }
 
     /** Resolves (and caches) the base table, its key columns, and per-column names, or throws if not updatable. */
-    private Updatability ensureUpdatable() throws SQLException {
+    private UpdatableResultSetSupport.Updatability ensureUpdatable() throws SQLException {
         if (closed) {
             throw new SQLException("result set is closed");
         }
@@ -1279,41 +1141,7 @@ final class PgResultSet implements ResultSet {
         if (concurrency != CONCUR_UPDATABLE || scrollStream == null) {
             throw notUpdatable();
         }
-        int baseOid = UpdatableResultSetSupport.baseTableOid(metadata).orElseThrow(PgResultSet::notUpdatable);
-        Connection connection = statementConnection();
-        String[] table = CatalogLookups.tableName(connection, baseOid);
-        if (table == null) {
-            throw notUpdatable();
-        }
-        Map<Integer, String> attNames = new HashMap<>();
-        java.util.Set<Integer> primaryKey = new java.util.LinkedHashSet<>();
-        lookupColumns(connection, baseOid, attNames, primaryKey);
-        if (primaryKey.isEmpty()) {
-            throw new SQLFeatureNotSupportedException("result set is not updatable: table has no primary key");
-        }
-        // Map result columns to underlying table column names, and locate the key columns.
-        String[] columnNames = new String[metadata.columnCount() + 1];
-        Map<Integer, Integer> attnumToColumn = new HashMap<>();
-        for (int i = 1; i <= metadata.columnCount(); i++) {
-            ColumnMetadataRef ref = new ColumnMetadataRef(
-                    metadata.column(i).tableOid(), metadata.column(i).columnAttributeNumber());
-            if (ref.tableOid() == baseOid && ref.attnum() > 0) {
-                columnNames[i] = attNames.get(ref.attnum());
-                attnumToColumn.putIfAbsent(ref.attnum(), i);
-            }
-        }
-        int[] keyColumns = new int[primaryKey.size()];
-        int k = 0;
-        for (int attnum : primaryKey) {
-            Integer column = attnumToColumn.get(attnum);
-            if (column == null) {
-                throw new SQLFeatureNotSupportedException(
-                        "result set is not updatable: a primary key column is not in the result");
-            }
-            keyColumns[k++] = column;
-        }
-        updatability =
-                new Updatability(UpdatableResultSetSupport.qualifiedName(table[0], table[1]), columnNames, keyColumns);
+        updatability = UpdatableResultSetSupport.resolve(statementConnection(), metadata);
         return updatability;
     }
 
@@ -1325,69 +1153,8 @@ final class PgResultSet implements ResultSet {
         return connection;
     }
 
-    private void lookupColumns(
-            Connection connection, int tableOid, Map<Integer, String> attNames, java.util.Set<Integer> primaryKey)
-            throws SQLException {
-        String sql = "SELECT a.attnum, a.attname,"
-                + " COALESCE(i.indisprimary, false) AS is_pk"
-                + " FROM pg_catalog.pg_attribute a"
-                + " LEFT JOIN pg_catalog.pg_index i"
-                + "   ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)"
-                + " WHERE a.attrelid = ? AND a.attnum > 0 AND NOT a.attisdropped"
-                + " ORDER BY a.attnum";
-        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, tableOid);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    int attnum = rs.getInt(1);
-                    attNames.put(attnum, rs.getString(2));
-                    if (rs.getBoolean(3)) {
-                        primaryKey.add(attnum);
-                    }
-                }
-            }
-        }
-    }
-
     private void executeDml(String sql, List<Object> bindings) throws SQLException {
-        try (java.sql.PreparedStatement ps = statementConnection().prepareStatement(sql)) {
-            for (int i = 0; i < bindings.size(); i++) {
-                ps.setObject(i + 1, bindings.get(i));
-            }
-            ps.executeUpdate();
-        }
-    }
-
-    /** A single attnum/tableOid pair, used while mapping result columns to base-table columns. */
-    private record ColumnMetadataRef(int tableOid, int attnum) {}
-
-    /** Resolved updatability facts for this result set's single base table. */
-    private static final class Updatability {
-        private final String table; // schema-qualified, quoted
-        private final String[] columnNames; // 1-based; null for non-table-backed columns
-        private final int[] keyColumns; // result column indices forming the primary key
-
-        Updatability(String table, String[] columnNames, int[] keyColumns) {
-            this.table = table;
-            this.columnNames = columnNames;
-            this.keyColumns = keyColumns;
-        }
-
-        String columnName(int columnIndex) throws SQLException {
-            String name = columnNames[columnIndex];
-            if (name == null) {
-                throw new SQLException("column " + columnIndex + " is not an updatable table column");
-            }
-            return name;
-        }
-
-        List<String> keyColumnNames() throws SQLException {
-            List<String> names = new ArrayList<>(keyColumns.length);
-            for (int column : keyColumns) {
-                names.add(columnName(column));
-            }
-            return names;
-        }
+        UpdatableResultSetSupport.executeDml(statementConnection(), sql, bindings);
     }
 
     // -- Advanced value types: unsupported in the first cut. --

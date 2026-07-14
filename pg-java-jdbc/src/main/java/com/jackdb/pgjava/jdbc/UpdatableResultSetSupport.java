@@ -1,13 +1,25 @@
 package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.RowMetadata;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /**
- * Pure helpers for updatable result sets (C23.16): identifying the single base table a result set
- * is drawn from and generating the parameterized {@code UPDATE}/{@code INSERT}/{@code DELETE} SQL
- * that {@link PgResultSet#updateRow()}, {@code insertRow()}, and {@code deleteRow()} execute.
+ * The updatable-result-set engine (C23.16) behind {@link PgResultSet#updateRow()},
+ * {@code insertRow()}, and {@code deleteRow()}: identifying the single base table a result set is
+ * drawn from, resolving its column names and primary key from {@code pg_catalog}
+ * ({@link #resolve}), generating the parameterized {@code UPDATE}/{@code INSERT}/{@code DELETE}
+ * SQL, and running it ({@link #executeDml}). The cursor/row state (pending updates, insert-row
+ * mode, row flags) stays in {@link PgResultSet}.
  *
  * <p>All identifiers are double-quoted (with embedded quotes doubled) so column and table names that
  * collide with keywords or contain unusual characters are handled. No value interpolation happens
@@ -16,6 +28,115 @@ import java.util.OptionalInt;
 final class UpdatableResultSetSupport {
 
     private UpdatableResultSetSupport() {}
+
+    /** Resolved updatability facts for a result set's single base table. */
+    static final class Updatability {
+        private final String table; // schema-qualified, quoted
+        private final String[] columnNames; // 1-based; null for non-table-backed columns
+        final int[] keyColumns; // result column indices forming the primary key
+
+        Updatability(String table, String[] columnNames, int[] keyColumns) {
+            this.table = table;
+            this.columnNames = columnNames;
+            this.keyColumns = keyColumns;
+        }
+
+        String table() {
+            return table;
+        }
+
+        String columnName(int columnIndex) throws SQLException {
+            String name = columnNames[columnIndex];
+            if (name == null) {
+                throw new SQLException("column " + columnIndex + " is not an updatable table column");
+            }
+            return name;
+        }
+
+        List<String> keyColumnNames() throws SQLException {
+            List<String> names = new ArrayList<>(keyColumns.length);
+            for (int column : keyColumns) {
+                names.add(columnName(column));
+            }
+            return names;
+        }
+    }
+
+    /**
+     * Resolves the base table, its key columns, and per-result-column base names for an updatable
+     * result set over {@code metadata}, or throws the not-updatable reason.
+     */
+    static Updatability resolve(Connection connection, RowMetadata metadata) throws SQLException {
+        int baseOid = baseTableOid(metadata)
+                .orElseThrow(() -> new SQLFeatureNotSupportedException("result set is not updatable"));
+        String[] table = CatalogLookups.tableName(connection, baseOid);
+        if (table == null) {
+            throw new SQLFeatureNotSupportedException("result set is not updatable");
+        }
+        Map<Integer, String> attNames = new HashMap<>();
+        Set<Integer> primaryKey = new LinkedHashSet<>();
+        lookupColumns(connection, baseOid, attNames, primaryKey);
+        if (primaryKey.isEmpty()) {
+            throw new SQLFeatureNotSupportedException("result set is not updatable: table has no primary key");
+        }
+        // Map result columns to underlying table column names, and locate the key columns.
+        String[] columnNames = new String[metadata.columnCount() + 1];
+        Map<Integer, Integer> attnumToColumn = new HashMap<>();
+        for (int i = 1; i <= metadata.columnCount(); i++) {
+            int tableOid = metadata.column(i).tableOid();
+            int attnum = metadata.column(i).columnAttributeNumber();
+            if (tableOid == baseOid && attnum > 0) {
+                columnNames[i] = attNames.get(attnum);
+                attnumToColumn.putIfAbsent(attnum, i);
+            }
+        }
+        int[] keyColumns = new int[primaryKey.size()];
+        int k = 0;
+        for (int attnum : primaryKey) {
+            Integer column = attnumToColumn.get(attnum);
+            if (column == null) {
+                throw new SQLFeatureNotSupportedException(
+                        "result set is not updatable: a primary key column is not in the result");
+            }
+            keyColumns[k++] = column;
+        }
+        return new Updatability(qualifiedName(table[0], table[1]), columnNames, keyColumns);
+    }
+
+    /** Loads the base table's attribute names and primary-key attnums from {@code pg_catalog}. */
+    private static void lookupColumns(
+            Connection connection, int tableOid, Map<Integer, String> attNames, Set<Integer> primaryKey)
+            throws SQLException {
+        String sql = "SELECT a.attnum, a.attname,"
+                + " COALESCE(i.indisprimary, false) AS is_pk"
+                + " FROM pg_catalog.pg_attribute a"
+                + " LEFT JOIN pg_catalog.pg_index i"
+                + "   ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)"
+                + " WHERE a.attrelid = ? AND a.attnum > 0 AND NOT a.attisdropped"
+                + " ORDER BY a.attnum";
+        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, tableOid);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int attnum = rs.getInt(1);
+                    attNames.put(attnum, rs.getString(2));
+                    if (rs.getBoolean(3)) {
+                        primaryKey.add(attnum);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Runs a generated UPDATE/INSERT/DELETE with its positional bindings. */
+    static void executeDml(Connection connection, String sql, List<Object> bindings) throws SQLException {
+        try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
+            for (int i = 0; i < bindings.size(); i++) {
+                ps.setObject(i + 1, bindings.get(i));
+            }
+            ps.executeUpdate();
+        }
+    }
 
     /**
      * The OID of the single table this result set is drawn from, or empty when the result set has no

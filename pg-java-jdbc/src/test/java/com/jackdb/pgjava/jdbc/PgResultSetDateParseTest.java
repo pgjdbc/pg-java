@@ -15,17 +15,17 @@ class PgResultSetDateParseTest {
 
     @Test
     void parsesOrdinaryIsoDate() {
-        assertEquals(LocalDate.of(2021, 3, 14), PgResultSet.parsePgDate("2021-03-14"));
+        assertEquals(LocalDate.of(2021, 3, 14), JdbcTemporals.parsePgDate("2021-03-14"));
     }
 
     @Test
     void takesTheDatePortionOfTimestampText() {
-        assertEquals(LocalDate.of(2021, 3, 14), PgResultSet.parsePgDate("2021-03-14 12:34:56"));
+        assertEquals(LocalDate.of(2021, 3, 14), JdbcTemporals.parsePgDate("2021-03-14 12:34:56"));
     }
 
     @Test
     void honorsBcEraInsteadOfSilentlyDroppingIt() {
-        LocalDate bc = PgResultSet.parsePgDate("0100-01-01 BC");
+        LocalDate bc = JdbcTemporals.parsePgDate("0100-01-01 BC");
         assertEquals(IsoEra.BCE, bc.getEra(), "a BC date must not be read as AD");
         assertEquals(100, bc.get(java.time.temporal.ChronoField.YEAR_OF_ERA));
         assertEquals(1, bc.getMonthValue());
@@ -33,7 +33,7 @@ class PgResultSetDateParseTest {
 
     @Test
     void honorsBcEraOnTimestampText() {
-        LocalDate bc = PgResultSet.parsePgDate("0044-03-15 12:00:00 BC");
+        LocalDate bc = JdbcTemporals.parsePgDate("0044-03-15 12:00:00 BC");
         assertEquals(IsoEra.BCE, bc.getEra());
         assertEquals(44, bc.get(java.time.temporal.ChronoField.YEAR_OF_ERA));
         assertEquals(3, bc.getMonthValue());
@@ -41,6 +41,6 @@ class PgResultSetDateParseTest {
 
     @Test
     void parsesWideFiveDigitYear() {
-        assertEquals(LocalDate.of(10000, 1, 1), PgResultSet.parsePgDate("10000-01-01"));
+        assertEquals(LocalDate.of(10000, 1, 1), JdbcTemporals.parsePgDate("10000-01-01"));
     }
 }
