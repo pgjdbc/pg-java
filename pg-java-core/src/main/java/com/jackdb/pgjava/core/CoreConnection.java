@@ -479,12 +479,12 @@ public final class CoreConnection implements PgConnection {
             // transaction the retry fails 25P02 and masks the real cause (A12-M9). There, surface
             // the original error so the caller can roll back.
             String sqlState = e.sqlState();
-            boolean retryable = "0A000".equals(sqlState) || "26000".equals(sqlState);
+            boolean retryable = SqlStates.invalidatedPreparedStatement(sqlState);
             if (!retryable || transactionStatus == TransactionStatus.FAILED) {
                 throw e;
             }
             statementCache.remove(key);
-            if ("0A000".equals(sqlState)) {
+            if (SqlStates.CACHED_PLAN_CHANGED.equals(sqlState)) {
                 // On 26000 the server-side statement is already gone; only 0A000 leaves one behind.
                 deallocate(statement);
             }
@@ -826,7 +826,9 @@ public final class CoreConnection implements PgConnection {
         if (done == 0) {
             return resolveError;
         }
-        String sqlState = resolveError instanceof PgException pg && pg.sqlState() != null ? pg.sqlState() : "22000";
+        String sqlState = resolveError instanceof PgException pg && pg.sqlState() != null
+                ? pg.sqlState()
+                : SqlStates.DATA_EXCEPTION;
         return new PgBatchException(
                 ServerErrors.client(sqlState, resolveError.getMessage()), Arrays.copyOf(counts, done));
     }
@@ -944,8 +946,7 @@ public final class CoreConnection implements PgConnection {
             }
             return;
         }
-        String sqlState = result.error().sqlState();
-        if ("0A000".equals(sqlState) || "26000".equals(sqlState)) {
+        if (SqlStates.invalidatedPreparedStatement(result.error().sqlState())) {
             statementCache.remove(statement.key());
             deallocate(statement.cached());
         }

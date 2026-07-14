@@ -399,7 +399,9 @@ public final class PgPipeline implements AutoCloseable {
                 throw encodeError;
             }
             drainAll();
-            String sqlState = encodeError instanceof PgException pg && pg.sqlState() != null ? pg.sqlState() : "22000";
+            String sqlState = encodeError instanceof PgException pg && pg.sqlState() != null
+                    ? pg.sqlState()
+                    : SqlStates.DATA_EXCEPTION;
             throw new PgBatchException(ServerErrors.client(sqlState, encodeError.getMessage()), handle.countedPrefix());
         }
         maybeAutoFlush();
@@ -846,8 +848,7 @@ public final class PgPipeline implements AutoCloseable {
         if (prepared == null) {
             return;
         }
-        String state = error.sqlState();
-        if (!prepared.shapeKnown || "0A000".equals(state) || "26000".equals(state)) {
+        if (!prepared.shapeKnown || SqlStates.invalidatedPreparedStatement(error.sqlState())) {
             statementCache.values().remove(prepared);
         }
     }

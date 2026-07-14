@@ -85,9 +85,11 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `BufferedResultStream` re-implement the `currentRow()` guard (identical message,
   `PullResultStream:124` / `PipelineResultStream:88`), the transient-row gate, and the
   `checkValueLengths` loop (:195-213 vs :145-161) — extract shared helpers.
-- [ ] **C8.** SQLSTATE magic strings (`"0A000"`, `"26000"`, `"25P02"`, `"57014"`) inlined
+- [x] **C8.** SQLSTATE magic strings (`"0A000"`, `"26000"`, `"25P02"`, `"57014"`) inlined
   in `CoreConnection:476,481,949` and `PgPipeline:850` — `SqlStates` constants + an
-  `isRetryablePreparedFailure` predicate.
+  `isRetryablePreparedFailure` predicate. *(Done: `SqlStates` with
+  `invalidatedPreparedStatement`; only 0A000/26000/22000 appeared as bare literals —
+  25P02/57014 were mentioned in comments only.)*
 - [ ] **C9.** `ParameterEncoder.resolve*` methods thread 7-8 parallel-array params —
   introduce a `Resolution` accumulator; also unify the near-identical `resolve(List)` /
   `resolve(Object[])` overloads (:75-107).
