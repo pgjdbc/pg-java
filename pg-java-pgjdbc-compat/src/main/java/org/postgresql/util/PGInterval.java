@@ -26,7 +26,10 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
     private int days;
     private int hours;
     private int minutes;
-    private double seconds;
+    // Seconds are stored as whole + microsecond components (as pgjdbc does), so getValue() and a
+    // getValue()->parse round-trip agree exactly instead of drifting through a double.
+    private int wholeSeconds;
+    private int microSeconds;
 
     /** Constructs a zero interval. */
     public PGInterval() {
@@ -58,9 +61,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
 
     /** Converts this interval to the core {@link PgInterval} record (microsecond precision). */
     public PgInterval toPgInterval() {
-        int whole = (int) seconds;
-        int micros = (int) Math.round((seconds - whole) * 1_000_000d);
-        return new PgInterval(years, months, days, hours, minutes, whole, micros);
+        return new PgInterval(years, months, days, hours, minutes, wholeSeconds, microSeconds);
     }
 
     /** Sets all six components at once. */
@@ -70,7 +71,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
         this.days = days;
         this.hours = hours;
         this.minutes = minutes;
-        this.seconds = seconds;
+        setSeconds(seconds);
     }
 
     @Override
@@ -92,22 +93,49 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
-        return String.format(
-                Locale.ROOT,
-                "%d years %d mons %d days %d hours %d mins %s secs",
-                years,
-                months,
-                days,
-                hours,
-                minutes,
-                secondsText());
+        // Mirror pgjdbc: skip zero units, and render seconds from whole+micros components with
+        // fixed (non-scientific) formatting, so PostgreSQL accepts the text on input.
+        StringBuilder sb = new StringBuilder(64);
+        appendUnit(sb, years, " years");
+        appendUnit(sb, months, " mons");
+        appendUnit(sb, days, " days");
+        appendUnit(sb, hours, " hours");
+        appendUnit(sb, minutes, " mins");
+
+        if (sb.length() == 0 || wholeSeconds != 0 || microSeconds != 0) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            if (wholeSeconds < 0 || microSeconds < 0) {
+                // e.g. -0.73 has wholeSeconds == 0, so the micros carry the sign
+                sb.append('-');
+            }
+            sb.append(Math.abs(wholeSeconds));
+            if (microSeconds != 0) {
+                sb.append('.');
+                int microsStart = sb.length();
+                sb.append(Math.abs(microSeconds));
+                int microsEnd = sb.length();
+                int prefixZeros = 6 - (microsEnd - microsStart);
+                while (microsEnd > microsStart && sb.charAt(microsEnd - 1) == '0') {
+                    microsEnd--;
+                }
+                sb.setLength(microsEnd);
+                sb.insert(microsStart, "000000", 0, prefixZeros);
+            }
+            sb.append(" secs");
+        }
+        return sb.toString();
     }
 
-    private String secondsText() {
-        if (seconds == Math.rint(seconds)) {
-            return Long.toString((long) seconds);
+    private static void appendUnit(StringBuilder sb, int value, String unit) {
+        if (value == 0) {
+            return;
         }
-        return Double.toString(seconds);
+        if (sb.length() > 0) {
+            sb.append(' ');
+        }
+        sb.append(value).append(unit);
     }
 
     private void parseIso8601(String text) throws SQLException {
@@ -143,7 +171,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
                 switch (unit) {
                     case 'H' -> hours = Integer.parseInt(number);
                     case 'M' -> minutes = Integer.parseInt(number);
-                    case 'S' -> seconds = Double.parseDouble(number);
+                    case 'S' -> setSeconds(Double.parseDouble(number));
                     default -> throw new SQLException("unexpected interval unit '" + unit + "' in " + text);
                 }
             }
@@ -182,7 +210,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
             throw new SQLException("dangling interval quantity '" + pending + "' in " + text);
         }
         if (negate) {
-            setValue(-years, -months, -days, -hours, -minutes, -seconds);
+            setValue(-years, -months, -days, -hours, -minutes, -getSeconds());
         }
     }
 
@@ -197,7 +225,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
             case "day", "days" -> days = Integer.parseInt(number);
             case "hour", "hours" -> hours = Integer.parseInt(number);
             case "min", "mins", "minute", "minutes" -> minutes = Integer.parseInt(number);
-            case "sec", "secs", "second", "seconds" -> seconds = Double.parseDouble(number);
+            case "sec", "secs", "second", "seconds" -> setSeconds(Double.parseDouble(number));
             default -> throw new SQLException("unrecognized interval unit '" + unit + "' in " + original);
         }
     }
@@ -217,7 +245,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
         }
         hours = sign * Integer.parseInt(parts[0]);
         minutes = sign * Integer.parseInt(parts[1]);
-        seconds = parts.length == 3 ? sign * Double.parseDouble(parts[2]) : 0;
+        setSeconds(parts.length == 3 ? sign * Double.parseDouble(parts[2]) : 0);
     }
 
     public int getYears() {
@@ -261,21 +289,39 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
     }
 
     public double getSeconds() {
-        return seconds;
+        return wholeSeconds + microSeconds / 1_000_000d;
     }
 
+    /**
+     * Sets the fractional seconds. Validates as pgjdbc does: rejects NaN/Infinity and values whose
+     * whole-seconds part falls outside the {@code int} range, so bad input fails here rather than
+     * producing an interval the server rejects. The value is stored as whole + microsecond
+     * components so a {@link #getValue()} round-trip is exact.
+     */
     public void setSeconds(double seconds) {
-        this.seconds = seconds;
+        if (Double.isNaN(seconds)) {
+            throw new IllegalArgumentException("Number of seconds must not be NaN");
+        }
+        // Math.round saturates at Long.MAX_VALUE/MIN_VALUE, so this cannot overflow even for an
+        // infinite or extremely large argument.
+        long totalMicros = Math.round(seconds * 1_000_000d);
+        long newWholeSeconds = totalMicros / 1_000_000L;
+        if (newWholeSeconds < Integer.MIN_VALUE || newWholeSeconds > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                    "Number of whole seconds should be within Integer.MIN_VALUE...Integer.MAX_VALUE");
+        }
+        this.wholeSeconds = (int) newWholeSeconds;
+        this.microSeconds = (int) (totalMicros % 1_000_000L);
     }
 
-    /** The whole-seconds component (fractional part truncated). */
+    /** The whole-seconds component. */
     public int getWholeSeconds() {
-        return (int) seconds;
+        return wholeSeconds;
     }
 
     /** The fractional-seconds component expressed in microseconds. */
     public int getMicroSeconds() {
-        return (int) Math.round((seconds - (int) seconds) * 1_000_000d);
+        return microSeconds;
     }
 
     /**
@@ -333,11 +379,13 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
                 && days == other.days
                 && hours == other.hours
                 && minutes == other.minutes
-                && Double.compare(seconds, other.seconds) == 0;
+                && wholeSeconds == other.wholeSeconds
+                && microSeconds == other.microSeconds;
     }
 
     @Override
     public int hashCode() {
-        return ((((years * 31 + months) * 31 + days) * 31 + hours) * 31 + minutes) * 31 + Double.hashCode(seconds);
+        return (((((years * 31 + months) * 31 + days) * 31 + hours) * 31 + minutes) * 31 + wholeSeconds) * 31
+                + microSeconds;
     }
 }
