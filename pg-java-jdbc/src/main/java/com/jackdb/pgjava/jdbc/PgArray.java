@@ -109,4 +109,53 @@ final class PgArray implements Array {
     public void free() {
         // nothing to release; the elements are an in-memory list
     }
+
+    /** Renders the PostgreSQL array literal (e.g. {@code {3.5,-4.5,NULL,77.0}}), like pgjdbc's Array. */
+    @Override
+    public String toString() {
+        StringBuilder out = new StringBuilder();
+        appendLiteral(out, elements);
+        return out.toString();
+    }
+
+    private static void appendLiteral(StringBuilder out, List<?> list) {
+        out.append('{');
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            Object value = list.get(i);
+            if (value instanceof List<?> nested) {
+                appendLiteral(out, nested);
+            } else {
+                out.append(elementLiteral(value));
+            }
+        }
+        out.append('}');
+    }
+
+    /** A single array element: NULL for null, quoted when empty/NULL-like or containing array metacharacters. */
+    private static String elementLiteral(Object value) {
+        if (value == null) {
+            return "NULL";
+        }
+        String text = String.valueOf(value);
+        boolean needsQuote = text.isEmpty() || text.equalsIgnoreCase("NULL");
+        for (int i = 0; i < text.length() && !needsQuote; i++) {
+            char c = text.charAt(i);
+            needsQuote = c == '{' || c == '}' || c == ',' || c == '"' || c == '\\' || Character.isWhitespace(c);
+        }
+        if (!needsQuote) {
+            return text;
+        }
+        StringBuilder q = new StringBuilder(text.length() + 2).append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\') {
+                q.append('\\');
+            }
+            q.append(c);
+        }
+        return q.append('"').toString();
+    }
 }
