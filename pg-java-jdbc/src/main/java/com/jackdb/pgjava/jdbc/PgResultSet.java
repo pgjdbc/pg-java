@@ -764,6 +764,26 @@ final class PgResultSet implements ResultSet {
             value = getTime(columnIndex);
         } else if (type == Timestamp.class) {
             value = getTimestamp(columnIndex);
+        } else if (type == BigInteger.class) {
+            BigDecimal d = getBigDecimal(columnIndex);
+            value = d == null ? null : d.toBigIntegerExact();
+        } else if (type == SQLXML.class) {
+            value = getSQLXML(columnIndex);
+        } else if (type == Array.class) {
+            value = getArray(columnIndex);
+        } else if (type == java.util.Date.class) {
+            // A plain java.util.Date backed by the timestamp value (pgjdbc semantics).
+            Timestamp ts = getTimestamp(columnIndex);
+            value = ts == null ? null : new java.util.Date(ts.getTime());
+        } else if (type == Calendar.class) {
+            Timestamp ts = getTimestamp(columnIndex);
+            if (ts == null) {
+                value = null;
+            } else {
+                Calendar cal = Calendar.getInstance();
+                cal.setTimeInMillis(ts.getTime());
+                value = cal;
+            }
         } else {
             value = read(columnIndex, (row, col) -> row.get(col, type));
         }
