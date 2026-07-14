@@ -72,6 +72,23 @@ public final class Oids {
     public static final int BIT = com.jackdb.pgjava.protocol.Oids.BIT;
     public static final int VARBIT = com.jackdb.pgjava.protocol.Oids.VARBIT;
 
+    // Geometric types.
+    public static final int POINT = com.jackdb.pgjava.protocol.Oids.POINT;
+    public static final int LSEG = com.jackdb.pgjava.protocol.Oids.LSEG;
+    public static final int PATH = com.jackdb.pgjava.protocol.Oids.PATH;
+    public static final int BOX = com.jackdb.pgjava.protocol.Oids.BOX;
+    public static final int POLYGON = com.jackdb.pgjava.protocol.Oids.POLYGON;
+    public static final int LINE = com.jackdb.pgjava.protocol.Oids.LINE;
+    public static final int CIRCLE = com.jackdb.pgjava.protocol.Oids.CIRCLE;
+
+    // Text search.
+    public static final int TSVECTOR = com.jackdb.pgjava.protocol.Oids.TSVECTOR;
+    public static final int TSQUERY = com.jackdb.pgjava.protocol.Oids.TSQUERY;
+
+    // Pseudo-types: an anonymous row and the "returns nothing" marker of a void function.
+    public static final int RECORD = com.jackdb.pgjava.protocol.Oids.RECORD;
+    public static final int VOID = com.jackdb.pgjava.protocol.Oids.VOID;
+
     // Commonly seen array OIDs (the _name form).
     public static final int BOOL_ARRAY = com.jackdb.pgjava.protocol.Oids.BOOL_ARRAY;
     public static final int BYTEA_ARRAY = com.jackdb.pgjava.protocol.Oids.BYTEA_ARRAY;
@@ -96,6 +113,18 @@ public final class Oids {
     public static final int TIMESTAMP_ARRAY = com.jackdb.pgjava.protocol.Oids.TIMESTAMP_ARRAY;
     public static final int TIMESTAMPTZ_ARRAY = com.jackdb.pgjava.protocol.Oids.TIMESTAMPTZ_ARRAY;
     public static final int INTERVAL_ARRAY = com.jackdb.pgjava.protocol.Oids.INTERVAL_ARRAY;
+    public static final int MONEY_ARRAY = com.jackdb.pgjava.protocol.Oids.MONEY_ARRAY;
+    public static final int BIT_ARRAY = com.jackdb.pgjava.protocol.Oids.BIT_ARRAY;
+    public static final int VARBIT_ARRAY = com.jackdb.pgjava.protocol.Oids.VARBIT_ARRAY;
+    public static final int XML_ARRAY = com.jackdb.pgjava.protocol.Oids.XML_ARRAY;
+    public static final int POINT_ARRAY = com.jackdb.pgjava.protocol.Oids.POINT_ARRAY;
+    public static final int LSEG_ARRAY = com.jackdb.pgjava.protocol.Oids.LSEG_ARRAY;
+    public static final int PATH_ARRAY = com.jackdb.pgjava.protocol.Oids.PATH_ARRAY;
+    public static final int BOX_ARRAY = com.jackdb.pgjava.protocol.Oids.BOX_ARRAY;
+    public static final int POLYGON_ARRAY = com.jackdb.pgjava.protocol.Oids.POLYGON_ARRAY;
+    public static final int LINE_ARRAY = com.jackdb.pgjava.protocol.Oids.LINE_ARRAY;
+    public static final int CIRCLE_ARRAY = com.jackdb.pgjava.protocol.Oids.CIRCLE_ARRAY;
+    public static final int RECORD_ARRAY = com.jackdb.pgjava.protocol.Oids.RECORD_ARRAY;
 
     // Range types (PG-builtin).
     public static final int INT4RANGE = com.jackdb.pgjava.protocol.Oids.INT4RANGE;

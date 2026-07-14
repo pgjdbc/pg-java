@@ -75,6 +75,24 @@ public final class Oids {
     public static final int BIT = 1560;
     public static final int VARBIT = 1562;
 
+    // Geometric types.
+    public static final int POINT = 600;
+    public static final int LSEG = 601;
+    public static final int PATH = 602;
+    public static final int BOX = 603;
+    public static final int POLYGON = 604;
+    public static final int LINE = 628;
+    public static final int CIRCLE = 718;
+
+    // Text search.
+    public static final int TSVECTOR = 3614;
+    public static final int TSQUERY = 3615;
+
+    // Pseudo-types: an anonymous row (e.g. a bare ROW(...) or a record-returning function) and the
+    // "returns nothing" marker of a void function.
+    public static final int RECORD = 2249;
+    public static final int VOID = 2278;
+
     // Commonly seen array OIDs (the _name form). The element OID for each is resolved by
     // ArrayCodecs; built-in array OIDs are global and stable.
     public static final int BOOL_ARRAY = 1000;
@@ -100,6 +118,18 @@ public final class Oids {
     public static final int TIMESTAMP_ARRAY = 1115;
     public static final int TIMESTAMPTZ_ARRAY = 1185;
     public static final int INTERVAL_ARRAY = 1187;
+    public static final int MONEY_ARRAY = 791;
+    public static final int BIT_ARRAY = 1561;
+    public static final int VARBIT_ARRAY = 1563;
+    public static final int XML_ARRAY = 143;
+    public static final int POINT_ARRAY = 1017;
+    public static final int LSEG_ARRAY = 1018;
+    public static final int PATH_ARRAY = 1019;
+    public static final int BOX_ARRAY = 1020;
+    public static final int POLYGON_ARRAY = 1027;
+    public static final int LINE_ARRAY = 629;
+    public static final int CIRCLE_ARRAY = 719;
+    public static final int RECORD_ARRAY = 2287;
 
     // Range types (PG-builtin). The element ("subtype") OID is resolved by RangeCodecs.
     public static final int INT4RANGE = 3904;

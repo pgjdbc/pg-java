@@ -14,9 +14,9 @@ import org.postgresql.util.PSQLState;
  * (for example {@code Oid.BOOL}) and the name/number helpers directly, so this class mirrors the
  * pgjdbc constant identifiers and values so that code compiles and runs unchanged.
  *
- * <p>Every constant the core catalog also names references {@link Oids}, so the two cannot drift;
- * only the types pgjdbc names but the core catalog does not (geometric, text-search, record, void,
- * and a few array forms) carry their PostgreSQL system-catalog OID as a literal here.
+ * <p>Every constant references the core {@link Oids} catalog (whose values come from the protocol
+ * module's source of truth), so the catalogs cannot drift; only pgjdbc's {@code REF_CURSOR}
+ * aliases are defined locally.
  */
 public class Oid {
     public static final int UNSPECIFIED = Oids.UNSPECIFIED;
@@ -55,26 +55,26 @@ public class Oid {
     public static final int BPCHAR = Oids.BPCHAR;
     public static final int BPCHAR_ARRAY = Oids.BPCHAR_ARRAY;
     public static final int MONEY = Oids.MONEY;
-    public static final int MONEY_ARRAY = 791;
+    public static final int MONEY_ARRAY = Oids.MONEY_ARRAY;
     public static final int NAME = Oids.NAME;
     public static final int NAME_ARRAY = Oids.NAME_ARRAY;
     public static final int BIT = Oids.BIT;
-    public static final int BIT_ARRAY = 1561;
-    public static final int VOID = 2278;
+    public static final int BIT_ARRAY = Oids.BIT_ARRAY;
+    public static final int VOID = Oids.VOID;
     public static final int INTERVAL = Oids.INTERVAL;
     public static final int INTERVAL_ARRAY = Oids.INTERVAL_ARRAY;
     public static final int CHAR = Oids.CHAR; // This is not char(N), this is "char" a single byte type.
     public static final int CHAR_ARRAY = Oids.CHAR_ARRAY;
     public static final int VARBIT = Oids.VARBIT;
-    public static final int VARBIT_ARRAY = 1563;
+    public static final int VARBIT_ARRAY = Oids.VARBIT_ARRAY;
     public static final int UUID = Oids.UUID;
     public static final int UUID_ARRAY = Oids.UUID_ARRAY;
     public static final int XML = Oids.XML;
-    public static final int XML_ARRAY = 143;
-    public static final int POINT = 600;
-    public static final int POINT_ARRAY = 1017;
-    public static final int BOX = 603;
-    public static final int BOX_ARRAY = 1020;
+    public static final int XML_ARRAY = Oids.XML_ARRAY;
+    public static final int POINT = Oids.POINT;
+    public static final int POINT_ARRAY = Oids.POINT_ARRAY;
+    public static final int BOX = Oids.BOX;
+    public static final int BOX_ARRAY = Oids.BOX_ARRAY;
     public static final int JSONB = Oids.JSONB;
     public static final int JSONB_ARRAY = Oids.JSONB_ARRAY;
     public static final int JSON = Oids.JSON;
@@ -83,24 +83,24 @@ public class Oid {
     public static final int REFCURSOR_ARRAY = Oids.REFCURSOR_ARRAY;
     public static final int REF_CURSOR = REFCURSOR;
     public static final int REF_CURSOR_ARRAY = REFCURSOR_ARRAY;
-    public static final int LINE = 628;
-    public static final int LINE_ARRAY = 629;
-    public static final int LSEG = 601;
-    public static final int LSEG_ARRAY = 1018;
-    public static final int PATH = 602;
-    public static final int PATH_ARRAY = 1019;
-    public static final int POLYGON = 604;
-    public static final int POLYGON_ARRAY = 1027;
-    public static final int CIRCLE = 718;
-    public static final int CIRCLE_ARRAY = 719;
+    public static final int LINE = Oids.LINE;
+    public static final int LINE_ARRAY = Oids.LINE_ARRAY;
+    public static final int LSEG = Oids.LSEG;
+    public static final int LSEG_ARRAY = Oids.LSEG_ARRAY;
+    public static final int PATH = Oids.PATH;
+    public static final int PATH_ARRAY = Oids.PATH_ARRAY;
+    public static final int POLYGON = Oids.POLYGON;
+    public static final int POLYGON_ARRAY = Oids.POLYGON_ARRAY;
+    public static final int CIRCLE = Oids.CIRCLE;
+    public static final int CIRCLE_ARRAY = Oids.CIRCLE_ARRAY;
     public static final int CIDR = Oids.CIDR;
     public static final int INET = Oids.INET;
     public static final int MACADDR = Oids.MACADDR;
     public static final int MACADDR8 = Oids.MACADDR8;
-    public static final int TSVECTOR = 3614;
-    public static final int TSQUERY = 3615;
-    public static final int RECORD = 2249;
-    public static final int RECORD_ARRAY = 2287;
+    public static final int TSVECTOR = Oids.TSVECTOR;
+    public static final int TSQUERY = Oids.TSQUERY;
+    public static final int RECORD = Oids.RECORD;
+    public static final int RECORD_ARRAY = Oids.RECORD_ARRAY;
 
     private static final Map<Integer, String> OID_TO_NAME = new HashMap<>(150);
     private static final Map<String, Integer> NAME_TO_OID = new HashMap<>(150);

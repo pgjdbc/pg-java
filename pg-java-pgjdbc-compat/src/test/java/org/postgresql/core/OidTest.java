@@ -19,7 +19,7 @@ class OidTest {
 
     @Test
     void constantsSharedWithTheCoreCatalogMatchIt() throws Exception {
-        // Shared constants reference com.jackdb.pgjava.core.Oids directly; this guards the ones a
+        // Every constant references com.jackdb.pgjava.core.Oids directly; this guards the ones a
         // future edit might re-introduce as literals.
         int shared = 0;
         for (java.lang.reflect.Field field : Oid.class.getFields()) {
@@ -30,12 +30,12 @@ class OidTest {
             try {
                 core = com.jackdb.pgjava.core.Oids.class.getField(field.getName());
             } catch (NoSuchFieldException e) {
-                continue; // pgjdbc-only type (geometric, text-search, record, void, ...)
+                continue; // pgjdbc-only alias (REF_CURSOR / REF_CURSOR_ARRAY)
             }
             assertEquals(core.getInt(null), field.getInt(null), field.getName());
             shared++;
         }
-        assertEquals(57, shared, "shared constant count (update when either catalog grows)");
+        assertEquals(80, shared, "shared constant count (update when either catalog grows)");
     }
 
     @Test

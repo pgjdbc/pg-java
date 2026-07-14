@@ -212,8 +212,11 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `bagProperty`, some raw `properties.getProperty`) — route all through the
   default-aware path.
 - [x] **P11.** Compat `org.postgresql.core.Oid` hard-codes ~90 literals (see T5b).
-  *(Done: the 57 constants core also names now reference `core.Oids` (verified equal
-  first); pgjdbc-only types stay literal; `OidTest` reflectively guards the overlap.)*
+  *(Done in two steps: first the 57 constants core already named were re-pointed at
+  `core.Oids` (verified equal first); then the missing types (geometric, text-search,
+  record, void, remaining array forms) were added to `protocol.Oids` + `core.Oids` so
+  every compat constant now references the catalog — only the `REF_CURSOR` aliases are
+  local. `OidTest` reflectively guards all 80.)*
 - [ ] **P12.** bench: `PgApi` handles repeat the reflective-invoke translation 3×;
   `PipelineHandle` has 14 `Method` fields + 14-arg constructor; `BenchCommand.call()`
   is ~200 lines — extract helpers.
