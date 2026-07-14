@@ -684,133 +684,174 @@ public final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        int n = parameterSets.size();
-        long[] counts = new long[n];
-        if (n == 0) {
-            return counts;
+        if (parameterSets.isEmpty()) {
+            return new long[0];
         }
-        int windowSize = Math.max(window, 1);
-        // Resolve every composite (row) type referenced by the batch up front, while the connection is
-        // idle (C10.9): the pipelined per-set encode below runs on a busy connection and cannot issue a
-        // catalog query, so a composite must be resolved before streaming or the batch fails cleanly here
-        // rather than silently mis-typing a row. No-op for a batch with no composite parameters.
-        resolveBatchComposites(parameterSets);
-        // Resolve one set at a time, keeping only the current window's parameters live rather than the
-        // whole batch (analysis-011 F1): the value bytes are written straight into the outbound buffer
-        // as each Bind is appended (write-through, task 10), so a resolved set is dropped as soon as it
-        // is bound. Set 0 is resolved before the connection is marked busy, so a homogeneous batch (the
-        // common case, where every set resolves the same way) still surfaces a resolution error cleanly
-        // before any send. A resolution error on a later, differently-typed set surfaces mid-batch with
-        // the committed prefix counts instead -- consistent with a server error in a later window.
-        ParameterEncoder.Deferred carried = encodeDeferred(parameterSets.get(0));
-        // The first run's statement is chosen while the connection is still idle, so a batch whose
-        // use count reaches prepareThreshold can promote it into the shared statement cache with a
-        // synchronous prepare (N5.9): later calls then bind the cached statement with no Parse and
-        // no Close at all, like pgjdbc's promotion. Later runs of a heterogeneous batch cannot
-        // prepare mid-pipeline (the connection is busy), but they still reuse cache hits and count
-        // uses toward their own promotion by a future call's first run.
-        BatchStatement firstRunStatement = batchRunStatement(sql, carried.typeOids(), true);
-        PipelinedExchange exchange = new PipelinedExchange(this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
-        BatchSectionSink sink = new BatchSectionSink();
-        Runnable disarm = armQueryTimeout();
-        busy = true;
-        try {
-            int done = 0;
-            TransactionStatus lastStatus = null;
-            while (done < n) {
-                // A run is the maximal span of consecutive sets sharing one declared type-OID profile,
-                // parsed under its own named statement so no row binds through another row's types (A9-F2).
-                // {@code carried} holds the run's first still-unbound, already-resolved set.
-                int[] profile = carried.typeOids();
-                BatchStatement statement =
-                        firstRunStatement != null ? firstRunStatement : batchRunStatement(sql, profile, false);
-                firstRunStatement = null;
-                String name = statement.name();
-                boolean parsed = statement.cached() != null;
-                boolean runEnded = false;
-                while (!runEnded) {
-                    exchange.beginWindow();
-                    if (!parsed) {
-                        exchange.append(new Parse(name, sql, profile));
-                        parsed = true;
-                    }
-                    // Append Bind+Execute per item, encoding its parameters straight into the buffer, then
-                    // resolve the next set to decide the boundary: a full window (count or byte budget), a
-                    // changed type profile (a new run), or the end of the batch. Always at least one item,
-                    // so a single oversized set still makes progress; the budget bounds the whole encoded
-                    // window (framing included), not just the value bytes.
-                    int chunk = 0;
-                    while (true) {
-                        try {
-                            // Write-through (task 10): appending the Bind encodes this set's values
-                            // straight into the buffer, so a codec that throws only at encode time
-                            // (e.g. an out-of-range or unencodable value) fails here -- before this
-                            // window is flushed. The window never ran and the connection sits at
-                            // ReadyForQuery from the prior window; release it and report the committed
-                            // prefix rather than leaving it busy forever (A12-M11).
-                            exchange.append(new Bind(
-                                    "", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
-                        } catch (RuntimeException encodeError) {
-                            onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
-                            throw batchResolutionFailure(encodeError, counts, done);
-                        }
-                        exchange.append(Execute.UNNAMED_UNLIMITED);
-                        chunk++;
-                        int nextIndex = done + chunk;
-                        if (nextIndex >= n) {
-                            carried = null;
-                            runEnded = true;
-                            break;
-                        }
-                        ParameterEncoder.Deferred next;
-                        try {
-                            next = encodeDeferred(parameterSets.get(nextIndex));
-                        } catch (RuntimeException resolveError) {
-                            // The current window is not flushed yet, so this set and its window never ran;
-                            // the connection sits at ReadyForQuery from the prior window. Release it and
-                            // report the committed prefix (mirrors a mid-batch server failure); with nothing
-                            // committed the original error surfaces verbatim (the old fail-fast behavior).
-                            onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
-                            throw batchResolutionFailure(resolveError, counts, done);
-                        }
-                        if (!Arrays.equals(next.typeOids(), profile)) {
-                            // Different type profile: this set starts a new run, so end the current run's
-                            // last window here and carry the set into the next run.
-                            carried = next;
-                            runEnded = true;
-                            break;
-                        }
-                        carried = next;
-                        if (exchange.windowFull(chunk, windowSize)) {
-                            break; // window full; the run continues in the next window (not its last)
-                        }
-                    }
-                    boolean lastWindowOfRun = runEnded;
-                    if (lastWindowOfRun && statement.cached() == null) {
-                        // Piggyback the deallocate on a per-call statement's last window so a successful
-                        // run frees it without an extra round trip. A cached statement is never closed
-                        // here: the cache owns its lifecycle (N5.9).
-                        exchange.append(Close.statement(name));
-                    }
-                    exchange.syncAndFlush();
-                    sink.startWindow(counts, done, chunk);
-                    PipelinedExchange.Section result = exchange.readSection(sink);
-                    if (result.error() != null) {
-                        failedBatchStatement(statement, result);
-                        onQueryComplete(result.status());
-                        throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
-                    }
-                    done += chunk;
-                    lastStatus = result.status();
-                    // Between windows/runs the connection is ready (Sync returned ReadyForQuery); keep it
-                    // busy so no other query interleaves, and send the next window immediately.
+        return new BatchExecution(sql, parameterSets, Math.max(window, 1)).run();
+    }
+
+    /**
+     * One {@link #executeBatch} invocation: the per-call state (progress, the carried resolved
+     * set, the pipelined exchange) and the run/window/item loops, split into named steps. An inner
+     * class so it works directly on the connection's state.
+     */
+    private final class BatchExecution {
+
+        private final String sql;
+        private final List<Object[]> parameterSets;
+        private final int windowSize;
+        private final int n;
+        private final long[] counts;
+        private final PipelinedExchange exchange =
+                new PipelinedExchange(CoreConnection.this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
+        private final BatchSectionSink sink = new BatchSectionSink();
+
+        /** The next still-unbound, already-resolved set; null once every set is bound. */
+        private ParameterEncoder.Deferred carried;
+
+        private int done;
+        private TransactionStatus lastStatus;
+        private boolean runEnded;
+
+        BatchExecution(String sql, List<Object[]> parameterSets, int windowSize) {
+            this.sql = sql;
+            this.parameterSets = parameterSets;
+            this.windowSize = windowSize;
+            this.n = parameterSets.size();
+            this.counts = new long[n];
+        }
+
+        long[] run() {
+            // Resolve every composite (row) type referenced by the batch up front, while the connection is
+            // idle (C10.9): the pipelined per-set encode below runs on a busy connection and cannot issue a
+            // catalog query, so a composite must be resolved before streaming or the batch fails cleanly here
+            // rather than silently mis-typing a row. No-op for a batch with no composite parameters.
+            resolveBatchComposites(parameterSets);
+            // Resolve one set at a time, keeping only the current window's parameters live rather than the
+            // whole batch (analysis-011 F1): the value bytes are written straight into the outbound buffer
+            // as each Bind is appended (write-through, task 10), so a resolved set is dropped as soon as it
+            // is bound. Set 0 is resolved before the connection is marked busy, so a homogeneous batch (the
+            // common case, where every set resolves the same way) still surfaces a resolution error cleanly
+            // before any send. A resolution error on a later, differently-typed set surfaces mid-batch with
+            // the committed prefix counts instead -- consistent with a server error in a later window.
+            carried = encodeDeferred(parameterSets.get(0));
+            // The first run's statement is chosen while the connection is still idle, so a batch whose
+            // use count reaches prepareThreshold can promote it into the shared statement cache with a
+            // synchronous prepare (N5.9): later calls then bind the cached statement with no Parse and
+            // no Close at all, like pgjdbc's promotion. Later runs of a heterogeneous batch cannot
+            // prepare mid-pipeline (the connection is busy), but they still reuse cache hits and count
+            // uses toward their own promotion by a future call's first run.
+            BatchStatement firstRunStatement = batchRunStatement(sql, carried.typeOids(), true);
+            Runnable disarm = armQueryTimeout();
+            busy = true;
+            try {
+                while (done < n) {
+                    // A run is the maximal span of consecutive sets sharing one declared type-OID profile,
+                    // parsed under its own named statement so no row binds through another row's types
+                    // (A9-F2). {@code carried} holds the run's first still-unbound, already-resolved set.
+                    BatchStatement statement = firstRunStatement != null
+                            ? firstRunStatement
+                            : batchRunStatement(sql, carried.typeOids(), false);
+                    firstRunStatement = null;
+                    runOne(statement);
+                }
+                onQueryComplete(lastStatus);
+                return counts;
+            } finally {
+                if (disarm != null) {
+                    disarm.run();
                 }
             }
-            onQueryComplete(lastStatus);
-            return counts;
-        } finally {
-            if (disarm != null) {
-                disarm.run();
+        }
+
+        /** Streams one run's windows: Parse (unless cached) on the first, Close piggybacked on the last. */
+        private void runOne(BatchStatement statement) {
+            int[] profile = carried.typeOids();
+            String name = statement.name();
+            boolean parsed = statement.cached() != null;
+            runEnded = false;
+            while (!runEnded) {
+                exchange.beginWindow();
+                if (!parsed) {
+                    exchange.append(new Parse(name, sql, profile));
+                    parsed = true;
+                }
+                int chunk = fillWindow(name, profile);
+                if (runEnded && statement.cached() == null) {
+                    // Piggyback the deallocate on a per-call statement's last window so a successful
+                    // run frees it without an extra round trip. A cached statement is never closed
+                    // here: the cache owns its lifecycle (N5.9).
+                    exchange.append(Close.statement(name));
+                }
+                exchange.syncAndFlush();
+                sink.startWindow(counts, done, chunk);
+                PipelinedExchange.Section result = exchange.readSection(sink);
+                if (result.error() != null) {
+                    failedBatchStatement(statement, result);
+                    onQueryComplete(result.status());
+                    throw new PgBatchException(result.error(), Arrays.copyOf(counts, done));
+                }
+                done += chunk;
+                lastStatus = result.status();
+                // Between windows/runs the connection is ready (Sync returned ReadyForQuery); keep it
+                // busy so no other query interleaves, and send the next window immediately.
+            }
+        }
+
+        /**
+         * Appends Bind+Execute per item, encoding its parameters straight into the buffer, then
+         * resolves the next set to decide the boundary: a full window (count or byte budget), a
+         * changed type profile (a new run, setting {@code runEnded} and carrying the set over), or
+         * the end of the batch. Always at least one item, so a single oversized set still makes
+         * progress; the budget bounds the whole encoded window (framing included), not just the
+         * value bytes. Returns the number of items appended.
+         */
+        private int fillWindow(String name, int[] profile) {
+            int chunk = 0;
+            while (true) {
+                try {
+                    // Write-through (task 10): appending the Bind encodes this set's values
+                    // straight into the buffer, so a codec that throws only at encode time
+                    // (e.g. an out-of-range or unencodable value) fails here -- before this
+                    // window is flushed. The window never ran and the connection sits at
+                    // ReadyForQuery from the prior window; release it and report the committed
+                    // prefix rather than leaving it busy forever (A12-M11).
+                    exchange.append(
+                            new Bind("", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                } catch (RuntimeException encodeError) {
+                    onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
+                    throw batchResolutionFailure(encodeError, counts, done);
+                }
+                exchange.append(Execute.UNNAMED_UNLIMITED);
+                chunk++;
+                int nextIndex = done + chunk;
+                if (nextIndex >= n) {
+                    carried = null;
+                    runEnded = true;
+                    return chunk;
+                }
+                ParameterEncoder.Deferred next;
+                try {
+                    next = encodeDeferred(parameterSets.get(nextIndex));
+                } catch (RuntimeException resolveError) {
+                    // The current window is not flushed yet, so this set and its window never ran;
+                    // the connection sits at ReadyForQuery from the prior window. Release it and
+                    // report the committed prefix (mirrors a mid-batch server failure); with nothing
+                    // committed the original error surfaces verbatim (the old fail-fast behavior).
+                    onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
+                    throw batchResolutionFailure(resolveError, counts, done);
+                }
+                if (!Arrays.equals(next.typeOids(), profile)) {
+                    // Different type profile: this set starts a new run, so end the current run's
+                    // last window here and carry the set into the next run.
+                    carried = next;
+                    runEnded = true;
+                    return chunk;
+                }
+                carried = next;
+                if (exchange.windowFull(chunk, windowSize)) {
+                    return chunk; // window full; the run continues in the next window (not its last)
+                }
             }
         }
     }
