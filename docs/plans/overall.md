@@ -194,7 +194,7 @@ rs.close();   // or auto-closed when fully drained
   default behavior (interleaved statements on one connection, results survive
   the statement). `fetchSize > 0` outside autocommit streams through a portal,
   matching pgjdbc's cursor-mode rule; transaction boundaries close open
-  streaming cursors. The ADR-0005 text needs this amendment recorded (N1.20).
+  streaming cursors. Recorded in ADR-0005's Amendments section (N1.20, 2026-07-16).
 - **Scope boundary (large rows vs large result sets).** A single enormous value
   is still materialized by its codec; the message cap (ADR-0008) bounds it.
   LOB-style single-value streaming is an open question (N8.3).

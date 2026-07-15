@@ -1,6 +1,6 @@
 # ADR-0005: Pull-first streaming result model
 
-Status: Accepted
+Status: Accepted (amended 2026-07-16; see Amendments)
 
 ## Context
 
@@ -45,3 +45,23 @@ rs.close();   // or auto-closed when fully drained
   result sets (many rows). A single enormous value (one multi-hundred-MB column)
   is still materialized by its codec; pre-read size limits (ADR-0008) decide
   whether to read it at all. LOB-style single-value streaming is an open question.
+
+## Amendments
+
+- **JDBC materializes by default (2026-07-09/10).** The core primitive is
+  unchanged, but the JDBC layer's default result set (fetchSize = 0,
+  forward-only) MATERIALIZES the whole result at execute time as raw row bytes
+  with per-getter lazy decode, matching pgjdbc's default behavior: statements
+  interleave on one connection and results survive the statement. The original
+  "maps directly onto JDBC ResultSet.next() with no whole-result buffering"
+  claim above therefore describes the core stream and the JDBC cursor mode
+  only: `fetchSize > 0` outside autocommit streams through a portal (pgjdbc's
+  cursor-mode rule), and transaction boundaries close open streaming cursors.
+  Memory for a default JDBC result set is bounded by result-set size, not row
+  size; the core API keeps the streaming bound.
+- **`close()` surfaces a trailing error (analysis-004 F1).** A mid-stream
+  server error surfaces on `next()` while the consumer is still reading; a
+  pending error captured while `close()` drains is thrown by `close()` after
+  the connection is released. Errors are never silently discarded, refining
+  the "drains/discards remaining rows" wording above (which remains true of
+  rows).
