@@ -30,3 +30,4 @@ rather than edited away. The "Status" line records its current state.
 | [ADR-0018](ADR-0018-composite-record-mapping.md) | Composite type mapping to Java records |
 | [ADR-0019](ADR-0019-general-pipelining-api.md) | General pipelining API |
 | [ADR-0020](ADR-0020-core-public-api-surface-and-stability.md) | Core public API surface and stability tiers |
+| [ADR-0021](ADR-0021-single-sync-multi-values-batch-execution.md) | Single-Sync execution of the multi-row VALUES batch chunks |
