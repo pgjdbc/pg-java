@@ -35,7 +35,7 @@ abstract class PullResultStream implements PgResultStream {
     private PgException drainError;
     private boolean closed;
     private boolean released;
-    private Runnable onCloseHook;
+    private final OneShot onCloseHook;
 
     /**
      * The close hook (e.g. the query-timeout disarm action) is a constructor argument so it is
@@ -46,7 +46,7 @@ abstract class PullResultStream implements PgResultStream {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
         this.sizeLimits = connection.config().sizeLimits();
-        this.onCloseHook = onCloseHook;
+        this.onCloseHook = OneShot.of(onCloseHook);
     }
 
     /** Subclasses call this once, after the request has been sent, to read up to the first row. */
@@ -171,10 +171,7 @@ abstract class PullResultStream implements PgResultStream {
                 }
             }
         } finally {
-            if (onCloseHook != null) {
-                onCloseHook.run();
-                onCloseHook = null;
-            }
+            onCloseHook.run();
         }
         // Thrown only after the cycle finished and the connection was released: a server error seen
         // while draining (trailing statement of a multi-statement query) must surface to the caller

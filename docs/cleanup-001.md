@@ -117,9 +117,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   (`java.util.concurrent.*`, `java.time.*`) -- import and shorten; also the
   `java.util.LinkedHashSet` field at :110. *(Done; the count had already shrunk as the
   timeout/listener extractions took their FQNs with them.)*
-- [ ] **C12.** Run-once close-hook pattern duplicated
+- [x] **C12.** Run-once close-hook pattern duplicated
   (`PullResultStream.completeAndRelease`, `PipelineResultStream.finish`, disarm
-  plumbing) -- tiny idempotent-Runnable wrapper.
+  plumbing) -- tiny idempotent-Runnable wrapper. *(Done: `OneShot`, with a shared no-op
+  for the hook-absent case; the disarm actions themselves were already idempotent.)*
 - [x] **C13.** `setSearchPath`/`setApplicationName` (:1239-1253) identical but for GUC
   name -- private `setConfig` helper. *(SQL text sent to the server is byte-identical.)*
 - [x] **C14.** Copy-pasted `busy=false; disarm.run()` catch blocks in `execute` (:195),

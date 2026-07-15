@@ -23,13 +23,13 @@ final class PipelineResultStream implements PgResultStream {
     private boolean rowAvailable;
     private boolean finished;
     private boolean closed;
-    private Runnable onCloseHook;
+    private final OneShot onCloseHook;
 
     PipelineResultStream(CoreConnection connection, PgPipeline pipeline, PipelineHandle handle, Runnable onCloseHook) {
         this.pipeline = pipeline;
         this.handle = handle;
         this.sizeLimits = connection.config().sizeLimits();
-        this.onCloseHook = onCloseHook;
+        this.onCloseHook = OneShot.of(onCloseHook);
         // Allocate the transient row whenever a row phase exists -- signalled by a RowDescription
         // having been consumed (ackConsumed), not by a positive column count. A zero-column result
         // is legal PostgreSQL (e.g. SELECT FROM generate_series(1,3)): its RowDescription declares
@@ -135,10 +135,7 @@ final class PipelineResultStream implements PgResultStream {
         finished = true;
         rowAvailable = false;
         pipeline.streamClosed(this);
-        if (onCloseHook != null) {
-            onCloseHook.run();
-            onCloseHook = null;
-        }
+        onCloseHook.run();
     }
 
     /** The opt-in per-value cap (ADR-0008), applied at expose time like the shared cursor. */
