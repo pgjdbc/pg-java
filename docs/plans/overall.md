@@ -689,8 +689,11 @@ phase annotation disagree, this section is newer.
   plaintext and the cancel connect is bounded. (it)
 - [x] **C14.2** Client query/statement timeout; socket read timeouts on all
   three transports; post-cancel recovery. The timeout cancel runs on a virtual
-  thread (the shared timer never blocks), disarm waits out an in-flight cancel
-  (no 57014 on the next query), and `cancel()` with no query in flight is a
+  thread (the shared timer never blocks); disarm CAS-stops a cancel task that
+  has not yet started, and the busy pre-check narrows the remaining window to
+  the protocol-inherent race -- a cancel already in flight when the query
+  completes can still land on the next query (the code documents this; the
+  window cannot be closed entirely). `cancel()` with no query in flight is a
   no-op. (unit + it)
 
 ## Phase 15 -- Resource lifecycle (pg-java-core)
