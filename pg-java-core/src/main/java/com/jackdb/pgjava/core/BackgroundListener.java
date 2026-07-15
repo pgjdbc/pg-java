@@ -111,7 +111,13 @@ final class BackgroundListener {
                 }
             }
         } catch (RuntimeException e) {
-            connection.markBroken(); // the socket closed or the read failed while blocked
+            // The socket closed or the read failed while blocked. Log it unless the connection
+            // is already closing (a stopped listener's socket teardown is not news): an
+            // unexplained silently-broken connection is the worst diagnostic (F2).
+            if (connection.isOpen() && !stopRequested) {
+                LOG.warn("notification listener failed; marking the connection broken", e);
+            }
+            connection.markBroken();
         } finally {
             connection.clearNotificationHandler();
             listening = false;

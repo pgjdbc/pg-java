@@ -1515,7 +1515,22 @@ public final class CoreConnection implements PgConnection {
     /** Routes a server notice to the listener and appends it to the connection warning chain. */
     void onNotice(PgNotice notice) {
         warnings.add(notice);
-        listener.onNotice(notice);
+        guardedCallback("PgConnectionListener.onNotice", () -> listener.onNotice(notice));
+    }
+
+    /**
+     * Invokes a user-supplied callback (a {@link PgConnectionListener} method or a notification
+     * handler), catching and logging anything it throws (F2): these fire mid-protocol -- inside
+     * {@code pullNonAsync}, the result-stream drain, or the background listener's read loop --
+     * where an escaping exception would desync the wire or surface as an unexplained broken
+     * connection. Callbacks must not throw; when one does, the driver logs it and continues.
+     */
+    private void guardedCallback(String what, Runnable callback) {
+        try {
+            callback.run();
+        } catch (RuntimeException e) {
+            LOG.warn("{} threw; continuing (callbacks must not throw)", what, e);
+        }
     }
 
     /** The notices accumulated on this connection since the last {@link #clearWarnings()}. */
@@ -1532,10 +1547,12 @@ public final class CoreConnection implements PgConnection {
 
     /** Routes a notification to the event listener and to the background handler or the poll queue. */
     void onNotification(PgNotification notification) {
-        listener.onNotification(notification);
+        guardedCallback("PgConnectionListener.onNotification", () -> listener.onNotification(notification));
         Consumer<PgNotification> handler = notificationHandler;
         if (handler != null) {
-            handler.accept(notification);
+            // A throwing handler is logged and the notification dropped (delivery was attempted);
+            // it must not desync the wire or kill the connection (F2).
+            guardedCallback("notification handler", () -> handler.accept(notification));
         } else {
             notifications.add(notification);
         }
@@ -1574,6 +1591,9 @@ public final class CoreConnection implements PgConnection {
      * reads. Returns the reader thread; do NOT interrupt it -- interrupting a virtual thread
      * blocked on socket I/O closes the socket. Reads tick on a short read timeout so
      * {@code stopListening()} takes effect without closing the socket.
+     *
+     * <p>The handler must not throw: an exception it raises is logged and that notification is
+     * dropped (delivery was attempted); the listener keeps running (F2).
      */
     public Thread startNotificationListener(Consumer<PgNotification> handler) {
         requireOpen();
@@ -1611,7 +1631,7 @@ public final class CoreConnection implements PgConnection {
     void applyParameterStatus(String name, String value) {
         runtimeParameters.put(name, value);
         refreshSessionState(name, value);
-        listener.onParameterStatus(name, value);
+        guardedCallback("PgConnectionListener.onParameterStatus", () -> listener.onParameterStatus(name, value));
     }
 
     private void refreshSessionState(String name, String value) {

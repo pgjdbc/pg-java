@@ -106,6 +106,33 @@ class NotificationListenerTest {
     }
 
     @Test
+    void throwingHandlerIsLoggedAndDroppedNotFatal() throws Exception {
+        // F2: a handler bug must not silently kill the connection; the notification is dropped
+        // (delivery was attempted), the listener keeps running, and later ones still deliver.
+        try (LoopbackPgServer server = LoopbackPgServer.start()) {
+            AtomicReference<OutputStream> serverOut = new AtomicReference<>();
+            try (CoreConnection connection = connect(server, serverOut)) {
+                AtomicReference<PgNotification> received = new AtomicReference<>();
+                CountDownLatch delivered = new CountDownLatch(2);
+                connection.startNotificationListener(n -> {
+                    received.set(n);
+                    delivered.countDown();
+                    throw new RuntimeException("handler bug");
+                });
+
+                writeAll(serverOut.get(), BackendWire.notificationResponse(1, "chan", "first"));
+                writeAll(serverOut.get(), BackendWire.notificationResponse(2, "chan", "second"));
+                assertTrue(delivered.await(5, TimeUnit.SECONDS), "both notifications must reach the handler");
+                assertEquals("second", received.get().payload());
+                assertTrue(connection.isOpen(), "a throwing handler must not break the connection");
+
+                connection.stopListening();
+                assertTrue(connection.isOpen());
+            }
+        }
+    }
+
+    @Test
     void unexpectedMessageWhileListeningMarksBroken() throws Exception {
         try (LoopbackPgServer server = LoopbackPgServer.start()) {
             AtomicReference<OutputStream> serverOut = new AtomicReference<>();
