@@ -15,11 +15,11 @@ flowchart TD
         batch["CoreConnection.executeBatch<br/><i>one SQL, many parameter sets</i><br/>row-free responses,<br/>chunk-atomic PgBatchException"]
     end
 
-    engine["PipelinedExchange (package-private)<br/>window byte/count budgeting ·<br/>deferred Sync · drain-to-ReadyForQuery<br/>with first-error-wins"]
+    engine["PipelinedExchange (package-private)<br/>window byte/count budgeting ,<br/>deferred Sync , drain-to-ReadyForQuery<br/>with first-error-wins"]
 
     wc["WireChannel<br/>beginSend / append / pendingBytes / flush"]
 
-    jdbcPlain["JDBC plain Statement.executeBatch<br/><i>heterogeneous SQL — one sync() per<br/>window, window-atomic failures</i>"]
+    jdbcPlain["JDBC plain Statement.executeBatch<br/><i>heterogeneous SQL -- one sync() per<br/>window, window-atomic failures</i>"]
     jdbcPrep["JDBC PreparedStatement.executeBatch"]
 
     jdbcPlain --> pipe
@@ -28,7 +28,7 @@ flowchart TD
     batch --> engine
     engine --> wc
 
-    pipe -. "window budget 64 KiB<br/>(responses stream rows —<br/>must fit kernel socket buffers)" .-> engine
+    pipe -. "window budget 64 KiB<br/>(responses stream rows --<br/>must fit kernel socket buffers)" .-> engine
     batch -. "window budget 8 MiB<br/>(responses are row-free:<br/>BindComplete/CommandComplete only)" .-> engine
 ```
 
@@ -46,13 +46,13 @@ tuning:
 
 ```mermaid
 flowchart TD
-    q["p.queue(sql, params)"] --> enc["Encode Parse('') / Bind / Describe /<br/>Execute(unlimited) into the outbound buffer<br/><i>(unnamed statement + portal — server executes<br/>sequentially, so Parse('') never collides in flight)</i>"]
+    q["p.queue(sql, params)"] --> enc["Encode Parse('') / Bind / Describe /<br/>Execute(unlimited) into the outbound buffer<br/><i>(unnamed statement + portal -- server executes<br/>sequentially, so Parse('') never collides in flight)</i>"]
     enc --> encfail{"Encode<br/>failed?"}
-    encfail -- yes --> trunc["Truncate outbound buffer back<br/>to the mark — only this unit's<br/>bytes are rolled back"]
-    encfail -- no --> full{"pendingBytes ≥<br/>64 KiB window<br/>budget?"}
+    encfail -- yes --> trunc["Truncate outbound buffer back<br/>to the mark -- only this unit's<br/>bytes are rolled back"]
+    encfail -- no --> full{"pendingBytes >=<br/>64 KiB window<br/>budget?"}
     full -- no --> q2(["return handle;<br/>caller queues more or reads"])
     full -- yes --> flushWin["Append Flush, flush the socket"]
-    flushWin --> ra["READ-AHEAD: drain flushed units'<br/>responses into their handles —<br/>DataRow.detach() copies each buffered row<br/><i>(at most one window's responses<br/>ever un-drained)</i>"]
+    flushWin --> ra["READ-AHEAD: drain flushed units'<br/>responses into their handles --<br/>DataRow.detach() copies each buffered row<br/><i>(at most one window's responses<br/>ever un-drained)</i>"]
     ra --> q2
 
     style ra fill:#ffe9c9,stroke:#c77d00,color:#111
@@ -74,20 +74,20 @@ sequenceDiagram
 
     App->>P: a = queue("insert ...", params)
     App->>P: b = queue("select ...")
-    App->>P: sync()  — section 1 boundary
+    App->>P: sync()  -- section 1 boundary
     App->>P: c = queue("update ...")
-    App->>P: sync()  — section 2 boundary
+    App->>P: sync()  -- section 2 boundary
 
     P->>S: Parse/Bind/Execute (a), Parse/Bind/Execute (b), Sync,<br/>Parse/Bind/Execute (c), Sync
 
     App->>P: a.results()
     S-->>P: responses for a
-    Note over S: b fails: ErrorResponse — server discards<br/>the rest of section 1 until the Sync
+    Note over S: b fails: ErrorResponse -- server discards<br/>the rest of section 1 until the Sync
     App->>P: b.results()
     P-->>App: throws mapped PgServerException
     S-->>P: ReadyForQuery (section 1 rolled back)
     App->>P: c.results()
-    S-->>P: responses for c — section 2 unaffected
+    S-->>P: responses for c -- section 2 unaffected
     P-->>App: c's rows/summary
 ```
 
@@ -105,7 +105,7 @@ flowchart TD
 
     close["pipeline.close()"] --> tail["Discard the unflushed tail"]
     tail --> drainAll["Drain everything flushed<br/>to its ReadyForQuery"]
-    drainAll --> release["Release connection exactly once —<br/>busy=false, last ReadyForQuery<br/>supplies the txn status"]
+    drainAll --> release["Release connection exactly once --<br/>busy=false, last ReadyForQuery<br/>supplies the txn status"]
 ```
 
 Caveat: sections are independent transactions only in autocommit. Inside an
@@ -120,7 +120,7 @@ are chunk-atomic:
 
 ```mermaid
 flowchart TD
-    start["executeBatch(sql, parameterSets)"] --> profile["Split parameter sets into runs by<br/>type profile — a set whose inferred<br/>OIDs differ starts a new Parse/run"]
+    start["executeBatch(sql, parameterSets)"] --> profile["Split parameter sets into runs by<br/>type profile -- a set whose inferred<br/>OIDs differ starts a new Parse/run"]
     profile --> cache["Named-statement reuse (N5.9):<br/>the prepared-statement cache can<br/>supply an already-parsed name,<br/>skipping Parse entirely"]
     cache --> win["Fill a window:<br/>Bind + Execute per parameter set<br/><i>(zero per-row allocation)</i>"]
     win --> fullw{"Window full?<br/>(count limit or<br/>8 MiB byte budget)"}
@@ -131,16 +131,16 @@ flowchart TD
     more -- yes --> win
     more -- no --> res{"Any window<br/>failed?"}
     res -- no --> counts(["long[] update counts"])
-    res -- yes --> bex(["PgBatchException:<br/>counts for the committed prefix —<br/>the failing window rolled back<br/>as a unit (chunk-atomic)"])
+    res -- yes --> bex(["PgBatchException:<br/>counts for the committed prefix --<br/>the failing window rolled back<br/>as a unit (chunk-atomic)"])
 ```
 
 The JDBC layer maps this onto `java.sql`:
 
-- `PreparedStatement.executeBatch` → this batch facade.
-- Plain `Statement.executeBatch` (heterogeneous SQL) → `PgPipeline` with one
+- `PreparedStatement.executeBatch` -> this batch facade.
+- Plain `Statement.executeBatch` (heterogeneous SQL) -> `PgPipeline` with one
   `sync()` per window; `BatchUpdateException.getUpdateCounts()` reports only
   prior fully-committed windows. Multi-statement entries fall back to the
   legacy sequential loop (extended-protocol `Parse` rejects them).
 
 Measured effect (ADR-0019, loopback, 512 heterogeneous entries): sequential
-loop 857 ms → pipelined 25 ms (pgjdbc: 22 ms).
+loop 857 ms -> pipelined 25 ms (pgjdbc: 22 ms).

@@ -13,9 +13,12 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Enforces the project's ASCII-only source policy (C0.8, N1.8) as a real build gate rather than an
- * unchecked convention: every file under a module's {@code src/} tree must contain only 7-bit ASCII,
- * with no control characters other than tab, newline, and carriage return. This catches smart quotes
- * and em-dashes that slip into Javadoc as well as the stray NUL/control bytes flagged in analysis-002.
+ * unchecked convention: every file under a module's {@code src/} tree, everything under the
+ * repository's {@code docs/} tree, and the top-level {@code README.md} must contain only 7-bit
+ * ASCII, with no control characters other than tab, newline, and carriage return. This catches
+ * smart quotes and em-dashes that slip into Javadoc or docs as well as the stray NUL/control bytes
+ * flagged in analysis-002. (The docs/README scope was added per finding-2026-07-15 F4: the policy
+ * always claimed "all source, docs, comments" but the gate only scanned {@code src/}.)
  *
  * <p>The scan reads raw bytes (not decoded text), so any byte {@code >= 0x80} is a violation
  * regardless of the platform charset. It runs in the normal {@code test} phase, so a plain
@@ -31,7 +34,7 @@ class AsciiSourcePolicyTest {
         List<Path> scanned = new ArrayList<>();
         try (Stream<Path> files = Files.walk(root)) {
             files.filter(Files::isRegularFile)
-                    .filter(AsciiSourcePolicyTest::isSourceFile)
+                    .filter(file -> isPolicedFile(root, file))
                     .forEach(file -> {
                         scanned.add(file);
                         collectViolations(root, file, violations);
@@ -50,8 +53,11 @@ class AsciiSourcePolicyTest {
                         + String.join("\n", violations));
     }
 
-    /** Any file inside a module {@code src/} directory, excluding build output. */
-    private static boolean isSourceFile(Path file) {
+    /**
+     * Any file inside a module {@code src/} directory, under the repository {@code docs/} tree, or
+     * the top-level {@code README.md}; build output and git internals are excluded.
+     */
+    private static boolean isPolicedFile(Path root, Path file) {
         boolean underSrc = false;
         for (Path segment : file) {
             String name = segment.toString();
@@ -62,7 +68,7 @@ class AsciiSourcePolicyTest {
                 underSrc = true;
             }
         }
-        return underSrc;
+        return underSrc || file.equals(root.resolve("README.md")) || file.startsWith(root.resolve("docs"));
     }
 
     private static void collectViolations(Path root, Path file, List<String> violations) {

@@ -36,7 +36,7 @@ the default `List` decode.
   arrays, domains, and scalars reuse existing behavior. A field count or type
   mismatch between the record and the resolved composite fails loudly at
   registration or first use rather than silently truncating.
-- Registration ergonomics: a façade such as
+- Registration ergonomics: a facade such as
   `registerComposite("schema.type_name", MyRecord.class)` resolves the type OID
   and field metadata via the existing `TypeCache`, builds the record codec, and
   registers it on the connection's `CodecRegistry` (per database, per ADR-0004).

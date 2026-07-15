@@ -15,7 +15,7 @@ flowchart TD
         compat["pg-java-pgjdbc-compat<br/><i>org.postgresql.* source-compat shim</i>"]
         jdbc["pg-java-jdbc<br/><i>java.sql.* driver on top of core</i>"]
         core["pg-java-core<br/><i>native PostgreSQL-first driver:<br/>connections, auth, TLS, query protocols</i>"]
-        protocol["pg-java-protocol<br/><i>sans-I/O wire codec:<br/>messages in, bytes out — no sockets</i>"]
+        protocol["pg-java-protocol<br/><i>sans-I/O wire codec:<br/>messages in, bytes out -- no sockets</i>"]
     end
 
     subgraph buildonly["Build-only (never published)"]
@@ -67,7 +67,7 @@ flowchart LR
     d4 -- "bytes via Transport" --> server
 ```
 
-Key point: the compat shim is *almost a no-op* — `createStatement`,
+Key point: the compat shim is *almost a no-op* -- `createStatement`,
 `prepareStatement`, and everything else on `java.sql.Connection` pass straight
 through the proxy to the native JDBC connection. Only pgjdbc vendor methods
 (`getBackendPID`, `getNotifications`, ...) are intercepted.
@@ -91,7 +91,7 @@ flowchart TD
         PiRS["PipelineResultStream"]
         PSC["PreparedStatementCache<br/><i>LRU, promote to named after threshold</i>"]
         PEnc["ParameterEncoder"]
-        CR["codec/*<br/><i>CodecRegistry: OID → Codec</i>"]
+        CR["codec/*<br/><i>CodecRegistry: OID -> Codec</i>"]
     end
 
     subgraph conn["Connection establishment"]

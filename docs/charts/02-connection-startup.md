@@ -65,7 +65,7 @@ sequenceDiagram
     Note over A,W: every credential-bearing message is<br/>scrubbed from the reusable encoder<br/>buffer after the write (ADR-0010)
     S-->>A: AuthenticationSASLContinue<br/>(server-first: salt, iterations)
     A->>W: SASLResponse (client-final,<br/>with TLS channel binding if -PLUS)
-    S-->>A: AuthenticationSASLFinal<br/>(server signature — verified)
+    S-->>A: AuthenticationSASLFinal<br/>(server signature -- verified)
     S-->>O: AuthenticationOk
     Note over O: enforce require_auth<br/>(e.g. reject trust when a real<br/>method was required)
 
