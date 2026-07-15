@@ -925,17 +925,17 @@ Convert every claim into something fixed or verified by automation.
   server-byte text decode; `PgEncodings` throws `PgConfigurationException` for
   unmappable names; `SessionBootstrap` warns on a `SQL_ASCII` server encoding.
   (unit)
-- [ ] **N1.20** Doc/metadata honesty cluster:
-  - [ ] Amend ADR-0005 (and any remaining plan text) for the JDBC
-    materialize-by-default result model (see the ADR-0005 summary above).
-  - [ ] Compat scope wording: `pg-java-pgjdbc-compat/pom.xml` and its
-    `module-info.java` still say "drop-in" while the README says "migration
-    aid"; align on the conservative wording and add a metadata-consistency
-    check so it cannot drift back.
-  - [ ] Record `PgPooledConnection.add/removeStatementEventListener` no-ops as
-    a DELIBERATELY-UNSUPPORTED row in the conformance matrix (statement pooling
-    is unimplemented).
-  - [ ] Refresh the stale `PgResultSet` class javadoc ("never updatable").
+- [x] **N1.20** Doc/metadata honesty cluster (closed 2026-07-16):
+  - [x] Amend ADR-0005 (and any remaining plan text) for the JDBC
+    materialize-by-default result model (ADR-0005 Amendments section).
+  - [x] Compat scope wording: pom + module-info aligned on "migration aid, not
+    a certified drop-in"; `CompatScopeWordingTest` keeps the three sources
+    (pom, module-info, README) from drifting apart.
+  - [x] `PgPooledConnection.add/removeStatementEventListener` recorded in the
+    conformance matrix as the one documented no-op exception to the
+    unsupported-methods-throw rule, pinned by `JdbcConformanceMatrixTest`.
+  - [x] `PgResultSet` class javadoc refreshed (materialize-by-default,
+    scrollable/updatable modes).
 - [x] **N1.21** Low-severity correctness sweep (residuals from the audit
   rounds; landed 2026-07-13, one commit per item plus test commits):
   - [x] BC/year-0 `LocalDate` text-encode emitted forms PostgreSQL rejects
