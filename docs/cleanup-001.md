@@ -132,8 +132,8 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **C16.** `PgPipeline.StatementKey` hand-writes equals/hashCode (record candidate);
   it and `CoreConnection.cacheKey` use two different key strategies for the same
   concept -- unify.
-- [ ] **C17.** `ConnectionStringParser.decodeHostPortPreservingBrackets` (:115-119) is a
-  misnamed no-op wrapper -- inline or rename.
+- [x] **C17.** `ConnectionStringParser.decodeHostPortPreservingBrackets` (:115-119) is a
+  misnamed no-op wrapper -- inline or rename. *(Inlined.)*
 - [ ] **C18.** `PgConnections.sslAttempts` (:253-260) models TLS attempt order as
   `List<Boolean>` -- a small enum/record reads better.
 - [ ] **C19.** Add `package-info.java` for `core.auth`/`core.codec`/`core.transport`.

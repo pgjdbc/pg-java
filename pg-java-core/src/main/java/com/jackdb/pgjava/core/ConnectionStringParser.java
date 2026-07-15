@@ -91,7 +91,9 @@ public final class ConnectionStringParser {
 
         if (!authority.isEmpty()) {
             for (String host : authority.split(",", -1)) {
-                hosts.add(parseHost(decodeHostPortPreservingBrackets(host)));
+                // Percent-decode the host component; brackets/colons pass through decode untouched,
+                // and percent-encoded IPv6 zone ids etc. are tolerated.
+                hosts.add(parseHost(decode(host)));
             }
         }
 
@@ -110,12 +112,6 @@ public final class ConnectionStringParser {
                 putIfAbsent(params, decode(key), decode(value));
             }
         }
-    }
-
-    private static String decodeHostPortPreservingBrackets(String hostPort) {
-        // Percent-decode but keep brackets/colons structural; host components rarely
-        // need decoding, but percent-encoded IPv6 zone ids etc. are tolerated.
-        return decode(hostPort);
     }
 
     private static HostAndPort parseHost(String hostPort) {
