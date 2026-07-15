@@ -378,7 +378,15 @@ final class ScalarCodecs {
             // 4*(ndigits-1-weight). Then normalize to the server's display scale (the dropped base-10000
             // padding digits are always zero for a well-formed numeric, so no rounding is needed).
             BigDecimal result = new BigDecimal(unscaled, 4 * (ndigits - 1 - weight));
-            return result.setScale(dscale, java.math.RoundingMode.UNNECESSARY);
+            try {
+                return result.setScale(dscale, java.math.RoundingMode.UNNECESSARY);
+            } catch (ArithmeticException e) {
+                // Malformed server bytes: the digits carry more precision than the declared display
+                // scale. Decoders never crash on untrusted input with a non-driver exception type
+                // (guiding principle 7), so surface it as a PgException, not ArithmeticException.
+                throw new PgException(
+                        "malformed binary numeric: digits exceed the declared display scale " + dscale, e);
+            }
         }
 
         @Override

@@ -320,6 +320,16 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void numericBinaryRejectsDigitsExceedingTheDeclaredScaleAsPgException() {
+        // F3: digits [1234, 5678] with weight 0 carry natural scale 4 but declare dscale 2; a
+        // well-formed server never sends this, so it must surface as a PgException (decoders
+        // never crash on malformed input with a non-driver type), not a raw ArithmeticException.
+        PgException e = assertThrows(
+                PgException.class, () -> decodeBinary(Oids.NUMERIC, numericBinary(2, 0, 0x0000, 2, 1234, 5678)));
+        assertTrue(e.getMessage().contains("malformed binary numeric"), e.getMessage());
+    }
+
+    @Test
     void decodesByteaHex() {
         assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}, (byte[])
                 decode(Oids.BYTEA, "\\xdeadbeef"));
