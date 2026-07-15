@@ -137,7 +137,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [x] **C18.** `PgConnections.sslAttempts` (:253-260) models TLS attempt order as
   `List<Boolean>` -- a small enum/record reads better. *(Done: the four valid orders are
   named static final immutable lists.)*
-- [ ] **C19.** Add `package-info.java` for `core.auth`/`core.codec`/`core.transport`.
+- [x] **C19.** Add `package-info.java` for `core.auth`/`core.codec`/`core.transport`.
 
 ## pg-java-jdbc (protocol module: clean, no material findings)
 
