@@ -38,10 +38,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A forward-only, read-only JDBC {@link ResultSet} over a core pull {@link PgResultStream} (C23.7).
+ * A JDBC {@link ResultSet} over a core {@link PgResultStream} (C23.7, C23.16).
  *
- * <p>Rows are streamed one at a time (ADR-0005); the cursor never scrolls backward and is never
- * updatable, so scroll and update operations throw {@link SQLFeatureNotSupportedException}. Typed
+ * <p>The default result set (forward-only, read-only, fetchSize 0) is backed by a stream
+ * materialized at execute time (raw row bytes, lazy per-getter decode -- the ADR-0005 JDBC
+ * amendment); {@code fetchSize > 0} outside autocommit streams rows through a portal instead.
+ * When the backing stream is scrollable ({@link ScrollableResultStream}) and the result set was
+ * opened {@code TYPE_SCROLL_INSENSITIVE} and/or {@code CONCUR_UPDATABLE}, scrolling and the
+ * updateRow/insertRow/deleteRow engine (via {@link UpdatableResultSetSupport}) are available;
+ * otherwise scroll and update operations throw {@link SQLFeatureNotSupportedException}. Typed
  * getters read the current row via the core {@link Row} and track {@link #wasNull()}.
  */
 final class PgResultSet implements ResultSet {
