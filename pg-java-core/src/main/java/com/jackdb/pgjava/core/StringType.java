@@ -1,7 +1,5 @@
 package com.jackdb.pgjava.core;
 
-import java.util.Locale;
-
 /**
  * How a String query parameter is typed on the wire (ADR-0011), mirroring libpq/pgjdbc's
  * {@code stringtype} knob.
@@ -20,15 +18,10 @@ public enum StringType {
 
     /** Parses a {@code stringtype} value ({@code varchar} or {@code unspecified}). */
     public static StringType fromString(String value) {
-        if (value == null) {
-            throw new PgConfigurationException("stringtype is null");
-        }
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+        return ConfigValues.parse("stringtype", value, "varchar or unspecified", v -> switch (v) {
             case "varchar" -> VARCHAR;
             case "unspecified" -> UNSPECIFIED;
-            default ->
-                throw new PgConfigurationException(
-                        "invalid stringtype: " + value + " (expected varchar or unspecified)");
-        };
+            default -> null;
+        });
     }
 }

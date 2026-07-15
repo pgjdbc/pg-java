@@ -1,7 +1,5 @@
 package com.jackdb.pgjava.core;
 
-import java.util.Locale;
-
 /**
  * The autosave mode for statements inside an explicit transaction (Phase 13).
  *
@@ -19,13 +17,10 @@ public enum Autosave {
 
     /** Parses an {@code autosave} value ({@code never} or {@code always}). */
     public static Autosave fromString(String value) {
-        if (value == null) {
-            throw new PgConfigurationException("autosave is null");
-        }
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+        return ConfigValues.parse("autosave", value, "never or always", v -> switch (v) {
             case "never" -> NEVER;
             case "always" -> ALWAYS;
-            default -> throw new PgConfigurationException("invalid autosave: " + value + " (expected never or always)");
-        };
+            default -> null;
+        });
     }
 }

@@ -1,7 +1,5 @@
 package com.jackdb.pgjava.core;
 
-import java.util.Locale;
-
 /**
  * How TLS is initiated on the connection (ADR-0009).
  *
@@ -19,15 +17,10 @@ public enum SslNegotiation {
 
     /** Parses a {@code sslnegotiation} value ({@code postgres} or {@code direct}). */
     public static SslNegotiation fromString(String value) {
-        if (value == null) {
-            throw new PgConfigurationException("sslnegotiation is null");
-        }
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+        return ConfigValues.parse("sslnegotiation", value, "postgres or direct", v -> switch (v) {
             case "postgres" -> POSTGRES;
             case "direct" -> DIRECT;
-            default ->
-                throw new PgConfigurationException(
-                        "invalid sslnegotiation: " + value + " (expected postgres or direct)");
-        };
+            default -> null;
+        });
     }
 }

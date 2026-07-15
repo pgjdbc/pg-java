@@ -1,7 +1,5 @@
 package com.jackdb.pgjava.core;
 
-import java.util.Locale;
-
 /**
  * The preferred query-protocol mode (ADR-0012), affecting performance and pooler compatibility.
  *
@@ -28,15 +26,12 @@ public enum QueryMode {
 
     /** Parses a {@code preferQueryMode} value. */
     public static QueryMode fromString(String value) {
-        if (value == null) {
-            throw new PgConfigurationException("preferQueryMode is null");
-        }
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+        return ConfigValues.parse("preferQueryMode", value, null, v -> switch (v) {
             case "simple" -> SIMPLE;
             case "extended" -> EXTENDED;
             case "extendedforprepared", "extended-for-prepared" -> EXTENDED_FOR_PREPARED;
             case "unnamedonly", "unnamed-only", "extendedunnamed" -> UNNAMED_ONLY;
-            default -> throw new PgConfigurationException("invalid preferQueryMode: " + value);
-        };
+            default -> null;
+        });
     }
 }

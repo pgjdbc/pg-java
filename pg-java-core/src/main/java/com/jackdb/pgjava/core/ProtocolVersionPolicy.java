@@ -38,16 +38,11 @@ public enum ProtocolVersionPolicy {
 
     /** Parses a {@code protocolVersion} setting value ({@code 3.0}, {@code 3.2}, {@code latest}). */
     public static ProtocolVersionPolicy fromString(String value) {
-        if (value == null) {
-            throw new PgConfigurationException("protocolVersion is null");
-        }
-        return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
+        return ConfigValues.parse("protocolVersion", value, "3.0, 3.2, or latest", v -> switch (v) {
             case "3.0" -> V3_0;
             case "3.2" -> V3_2;
             case "latest" -> LATEST;
-            default ->
-                throw new PgConfigurationException(
-                        "invalid protocolVersion: " + value + " (expected 3.0, 3.2, or latest)");
-        };
+            default -> null;
+        });
     }
 }

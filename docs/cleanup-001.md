@@ -91,8 +91,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### Medium
 
-- [ ] **C6.** `fromString` boilerplate repeated across ~11 config enums (`SslMode`,
-  `Autosave`, `QueryMode`, ...) -- one shared parse helper.
+- [x] **C6.** `fromString` boilerplate repeated across ~11 config enums (`SslMode`,
+  `Autosave`, `QueryMode`, ...) -- one shared parse helper. *(Done: `ConfigValues.parse`
+  / `parseWords`; each enum keeps only its token switch, error messages byte-identical.
+  `RequireAuth` stays separate: it parses a method list, not a token.)*
 - [ ] **C7.** Result-stream duplication: `PullResultStream`, `PipelineResultStream`,
   `BufferedResultStream` re-implement the `currentRow()` guard (identical message,
   `PullResultStream:124` / `PipelineResultStream:88`), the transient-row gate, and the
