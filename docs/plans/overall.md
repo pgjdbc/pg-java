@@ -183,8 +183,9 @@ rs.close();   // or auto-closed when fully drained
   busy; the application must drain or `close()` it before issuing the next
   query. `close()` drains/discards remaining rows and restores the connection
   to a clean, reusable state. Note: a mid-stream server error surfaces on
-  `next()` (via the drain), not on `close()` -- `close()` discards silently, so
-  a consumer must read the stream to observe a trailing error.
+  `next()` when the consumer is still reading; a trailing error captured while
+  `close()` drains is thrown by `close()` itself after the connection is
+  released -- errors are never silently lost (analysis-004 F1).
 - **Adapters built on the cursor:** `forEach(RowConsumer)`, `map`, `collect`,
   exactly-one / at-most-one, `count`.
 - **JDBC materialization (2026-07-09/10 amendment).** The JDBC layer's default
@@ -1264,8 +1265,10 @@ still actionable is a numbered item above. The durable non-task knowledge:
 
 **PostgreSQL server / wire-protocol facts**
 
-- A mid-stream server error surfaces on `next()` (via the drain), not on
-  `close()` -- `close()` discards a pending `ErrorResponse` silently.
+- A mid-stream server error surfaces on `next()` when the consumer is still
+  reading; a pending `ErrorResponse` captured while `close()` drains is thrown
+  by `close()` after releasing the connection (analysis-004 F1), so a trailing
+  error is never silently lost.
 - `search_path` is not `GUC_REPORT`: the server never reports it via
   `ParameterStatus`, so the driver tracks it client-side; PostgreSQL 9.3+
   re-parses cached plans on `search_path` change, which backstops changes the
