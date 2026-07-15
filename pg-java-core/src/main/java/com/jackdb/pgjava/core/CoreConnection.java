@@ -43,7 +43,6 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -103,8 +102,10 @@ public final class CoreConnection implements PgConnection {
     // the cache-key search_path lookup), so both are lock-free concurrent collections -- a plain
     // ArrayList/LinkedHashMap would throw ConcurrentModificationException or tear (A12-M17). These
     // avoid the synchronized monitors ADR-0001 keeps off the driver's paths so virtual threads never
-    // pin; ConcurrentHashMap trades the parameters' insertion order for lock-free access.
-    private final List<PgNotice> warnings = new CopyOnWriteArrayList<>();
+    // pin; ConcurrentHashMap trades the parameters' insertion order for lock-free access. The
+    // warnings are a linked queue, not a copy-on-write array, so a NOTICE storm appends in O(1)
+    // instead of copying the whole chain per notice (finding-2026-07-15 F8).
+    private final Queue<PgNotice> warnings = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private final Queue<PgNotification> notifications = new ArrayDeque<>();
     // Names of server statements a deallocate could not send because the connection was busy or
     // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
@@ -1535,8 +1536,8 @@ public final class CoreConnection implements PgConnection {
 
     /** The notices accumulated on this connection since the last {@link #clearWarnings()}. */
     public List<PgNotice> warnings() {
-        // CopyOnWriteArrayList iterates a stable snapshot, so this is safe against a concurrent add
-        // by the listener thread with no locking (A12-M17).
+        // ConcurrentLinkedQueue iteration is weakly consistent, so this is safe against a
+        // concurrent add by the listener thread with no locking (A12-M17).
         return List.copyOf(warnings);
     }
 
