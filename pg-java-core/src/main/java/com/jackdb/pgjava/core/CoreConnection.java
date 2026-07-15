@@ -33,16 +33,19 @@ import com.jackdb.pgjava.protocol.message.RowDescription;
 import com.jackdb.pgjava.protocol.message.Sync;
 import com.jackdb.pgjava.protocol.message.Terminate;
 import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -105,11 +108,11 @@ public final class CoreConnection implements PgConnection {
     // pin; ConcurrentHashMap trades the parameters' insertion order for lock-free access. The
     // warnings are a linked queue, not a copy-on-write array, so a NOTICE storm appends in O(1)
     // instead of copying the whole chain per notice (finding-2026-07-15 F8).
-    private final Queue<PgNotice> warnings = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final Queue<PgNotice> warnings = new ConcurrentLinkedQueue<>();
     private final Queue<PgNotification> notifications = new ArrayDeque<>();
     // Names of server statements a deallocate could not send because the connection was busy or
     // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
-    private final java.util.Set<String> pendingDeallocations = new java.util.LinkedHashSet<>();
+    private final Set<String> pendingDeallocations = new LinkedHashSet<>();
     private volatile Consumer<PgNotification> notificationHandler;
 
     /** Client-side query-timeout arming/escalation; package-visible as a unit-test seam. */
@@ -522,7 +525,7 @@ public final class CoreConnection implements PgConnection {
         String searchPath = runtimeParameters.getOrDefault("search_path", "");
         if (sql.equals(lastCacheKeySql)
                 && searchPath.equals(lastCacheKeySearchPath)
-                && java.util.Arrays.equals(parameterOids, lastCacheKeyOids)) {
+                && Arrays.equals(parameterOids, lastCacheKeyOids)) {
             return lastCacheKey;
         }
         String key = cacheKey(sql, parameterOids);
@@ -1014,7 +1017,7 @@ public final class CoreConnection implements PgConnection {
      * next pipeline's identically-named statements never collide with these. A closed connection
      * needs nothing (the session drops them).
      */
-    void deallocatePipelineStatements(java.util.List<String> names) {
+    void deallocatePipelineStatements(List<String> names) {
         if (!isOpen() || names.isEmpty()) {
             return;
         }
@@ -1200,8 +1203,7 @@ public final class CoreConnection implements PgConnection {
 
     /** Sets a session GUC via set_config; {@code name} is a trusted internal constant, the value binds. */
     private void setConfig(String name, String value) {
-        try (PgResultStream ignored =
-                execute("SELECT set_config('" + name + "', $1, false)", java.util.List.of(value))) {
+        try (PgResultStream ignored = execute("SELECT set_config('" + name + "', $1, false)", List.of(value))) {
             // value applied for the session
         }
     }
@@ -1344,7 +1346,7 @@ public final class CoreConnection implements PgConnection {
      * but the standing read timeout (network/socket timeout) still applies.
      */
     @Override
-    public boolean isValid(java.time.Duration timeout) {
+    public boolean isValid(Duration timeout) {
         // The listening guard must come before the read-timeout override, which would otherwise
         // stomp the background listener's poll tick.
         if (!isOpen() || busy || backgroundListener.listening()) {
@@ -1363,7 +1365,7 @@ public final class CoreConnection implements PgConnection {
     }
 
     /** The tighter of two read bounds, where {@code null}/zero/negative means unbounded. */
-    private static java.time.Duration smallerBound(java.time.Duration a, java.time.Duration b) {
+    private static Duration smallerBound(Duration a, Duration b) {
         boolean aSet = a != null && !a.isZero() && !a.isNegative();
         boolean bSet = b != null && !b.isZero() && !b.isNegative();
         if (!aSet) {
@@ -1464,14 +1466,14 @@ public final class CoreConnection implements PgConnection {
      * (isValid's bounded check, the NOTIFY listener's poll tick) restore <em>this</em> value, not the
      * immutable config default, so a live {@code setNetworkTimeout} survives them (A7-F6 / N1.12 F6).
      */
-    private java.time.Duration effectiveReadTimeout;
+    private Duration effectiveReadTimeout;
 
     /**
      * Sets the per-execute query timeout for the next {@code execute}, taking precedence over the
      * connection's configured {@code queryTimeout}; {@code null} clears it. The out-of-band cancel
      * path is otherwise unchanged (JDBC {@code Statement.setQueryTimeout}, N1.2).
      */
-    public void setQueryTimeout(java.time.Duration timeout) {
+    public void setQueryTimeout(Duration timeout) {
         queryTimeouts.override = timeout;
     }
 
@@ -1479,7 +1481,7 @@ public final class CoreConnection implements PgConnection {
      * Applies a socket read (SO_TIMEOUT) timeout at runtime for JDBC
      * {@code Connection.setNetworkTimeout}; {@code null}/zero means no timeout.
      */
-    public void setNetworkTimeout(java.time.Duration timeout) {
+    public void setNetworkTimeout(Duration timeout) {
         this.effectiveReadTimeout = timeout;
         channel.transport().setReadTimeout(timeout);
     }

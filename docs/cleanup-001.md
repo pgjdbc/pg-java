@@ -113,9 +113,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### Low
 
-- [ ] **C11.** ~21 inline fully-qualified names in `CoreConnection`
+- [x] **C11.** ~21 inline fully-qualified names in `CoreConnection`
   (`java.util.concurrent.*`, `java.time.*`) -- import and shorten; also the
-  `java.util.LinkedHashSet` field at :110.
+  `java.util.LinkedHashSet` field at :110. *(Done; the count had already shrunk as the
+  timeout/listener extractions took their FQNs with them.)*
 - [ ] **C12.** Run-once close-hook pattern duplicated
   (`PullResultStream.completeAndRelease`, `PipelineResultStream.finish`, disarm
   plumbing) -- tiny idempotent-Runnable wrapper.
