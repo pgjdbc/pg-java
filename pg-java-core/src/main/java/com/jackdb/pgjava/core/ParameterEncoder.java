@@ -52,12 +52,6 @@ final class ParameterEncoder {
         Codec<?> compositeArray(String typeName);
     }
 
-    /** The encoded parameters: declared type OIDs and text-format value bytes (null = SQL NULL). */
-    record Encoded(int[] typeOids, int[] parameterFormatCodes, byte[][] values) {}
-
-    /** Shared encoding for a parameterless execute (e.g. {@code SELECT 1}); all fields are empty. */
-    static final Encoded EMPTY = new Encoded(NO_FORMATS, NO_FORMATS, NO_VALUES);
-
     /** The write-through form: declared type OIDs plus a {@link BindValues} that encodes on demand. */
     record Deferred(int[] typeOids, int[] parameterFormatCodes, BindValues values) {}
 
@@ -164,35 +158,6 @@ final class ParameterEncoder {
 
     private static boolean isBinary(int[] formatCodes, int index) {
         return formatCodes.length > 0 && formatCodes[index] == ProtocolConstants.FORMAT_BINARY;
-    }
-
-    static Encoded encode(List<?> parameters, CodecRegistry registry, CodecContext context, StringType stringType) {
-        return encode(parameters, registry, context, stringType, null);
-    }
-
-    static Encoded encode(
-            List<?> parameters,
-            CodecRegistry registry,
-            CodecContext context,
-            StringType stringType,
-            CompositeResolver compositeResolver) {
-        if (parameters.isEmpty()) {
-            return EMPTY;
-        }
-        Resolved resolved = resolve(parameters, registry, context, stringType, compositeResolver);
-        int count = resolved.slots.length;
-        byte[][] values = new byte[count][];
-        for (int i = 0; i < count; i++) {
-            Codec<Object> codec = resolved.codecs[i];
-            if (codec == null) {
-                values[i] = (byte[]) resolved.slots[i];
-            } else if (isBinary(resolved.parameterFormatCodes, i)) {
-                values[i] = codec.encodeBinary(resolved.slots[i], context);
-            } else {
-                values[i] = codec.encodeText(resolved.slots[i], context);
-            }
-        }
-        return new Encoded(resolved.typeOids, resolved.parameterFormatCodes, values);
     }
 
     static Deferred encodeDeferred(

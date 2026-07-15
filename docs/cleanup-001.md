@@ -80,9 +80,11 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `resolveFirstRun` / `streamWindow` / `handleWindowResult`.
   *(Done as a private inner `BatchExecution` per call: `run()` / `runOne()` /
   `fillWindow()` over per-call fields -- inner so no connection state visibility widens.)*
-- [ ] **C3.** Delete the dead eager-encode path in `ParameterEncoder` (`encode(...)`
+- [x] **C3.** Delete the dead eager-encode path in `ParameterEncoder` (`encode(...)`
   overloads, `Encoded`, `EMPTY`, byte[][] materialization, :55-59/:169-196). Verified:
   only `ParameterEncoderTest` calls it -- remove path + its test coverage.
+  *(Done: the test's OID/value assertions were preserved by re-expressing its helper
+  over `encodeDeferred`, materializing values from the Bind wire form.)*
 - [ ] **C4.** Narrow/segregate the `CoreConnection` public surface (see T4 / ADR-0020).
 - [ ] **C5.** Centralize big-endian int16/32/64 helpers duplicated in
   `AbstractCodec:74-114`, `SimpleRow:328-375`, `LargeObjects`.
