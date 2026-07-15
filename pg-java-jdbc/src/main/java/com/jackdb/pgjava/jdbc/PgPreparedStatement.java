@@ -1022,38 +1022,36 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     }
 
     /**
-     * Executes each planned chunk as one multi-row {@code VALUES} statement. Chunks run as separate
-     * autocommit statements, so a mid-batch failure surfaces as a {@code BatchUpdateException} carrying
-     * the per-element counts of the chunks that already committed; the failing chunk is a single atomic
-     * statement and applies nothing. The batch is cleared on every attempt so a caught failure cannot
-     * re-run it.
+     * Executes the planned chunks as multi-row {@code VALUES} statements over one pipelined {@code Sync}
+     * section (ADR-0021): every chunk streams without waiting, then a single {@code Sync} runs them all as
+     * one implicit transaction and one round trip, reusing the persistent statement cache so each chunk SQL
+     * is Parsed once and reused across batches. The batch is therefore all-or-nothing: on any chunk's
+     * server error (or the section's commit) the whole batch rolls back and every element is
+     * {@link java.sql.Statement#EXECUTE_FAILED}, matching the array rewrite and pgjdbc. The batch is cleared
+     * on every attempt so a caught failure cannot re-run it.
      */
     private long[] executeMultiValuesBatch(ValuesTemplate template, BatchMultiValuesExecution.Plan plan)
             throws SQLException {
         long elementCount =
                 plan.countSemantics() == CountSemantics.ONE_PER_ELEMENT ? 1L : java.sql.Statement.SUCCESS_NO_INFO;
+        List<String> sqls = new ArrayList<>(plan.chunks().size());
+        List<List<?>> parameters = new ArrayList<>(plan.chunks().size());
+        for (BatchMultiValuesExecution.Chunk chunk : plan.chunks()) {
+            sqls.add(multiValuesChunkNativeSql(template, chunk.rowCount()));
+            parameters.add(chunk.parameters());
+        }
         applyQueryTimeout();
-        int committed = 0;
         try {
-            for (BatchMultiValuesExecution.Chunk chunk : plan.chunks()) {
-                String nativeRewritten = multiValuesChunkNativeSql(template, chunk.rowCount());
-                try {
-                    PgResultStream stream = core.execute(nativeRewritten, chunk.parameters());
-                    stream.close(); // an INSERT returns no rows; closing drains to ReadyForQuery
-                } catch (RuntimeException e) {
-                    SQLException wrapped = PgSqlExceptions.wrap(e);
-                    // Chunks before this one committed (one atomic statement each); the failing chunk
-                    // applied nothing. Report the committed elements' counts, the rest EXECUTE_FAILED.
-                    long[] done = new long[committed];
-                    Arrays.fill(done, elementCount);
-                    throw PgStatement.batchFailure(
-                            wrapped.getMessage(),
-                            wrapped.getSQLState(),
-                            failedBatchCounts(done, committed, plan.totalElements()),
-                            wrapped);
-                }
-                committed += chunk.rowCount();
-            }
+            core.executeMultiStatementBatch(sqls, parameters);
+        } catch (RuntimeException e) {
+            SQLException wrapped = PgSqlExceptions.wrap(e);
+            // One atomic section: any chunk's (or the commit's) failure rolled the whole batch back, so
+            // nothing committed and every element is EXECUTE_FAILED.
+            throw PgStatement.batchFailure(
+                    wrapped.getMessage(),
+                    wrapped.getSQLState(),
+                    failedBatchCounts(new long[0], 0, plan.totalElements()),
+                    wrapped);
         } finally {
             parameterBatch.clear();
         }

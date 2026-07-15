@@ -158,6 +158,11 @@ the compat property no longer silently redirects them to it.
 - The compat mapping for `reWriteBatchedInserts` moves off `rewriteBatchUsingArrays`; this
   revises the mapping introduced alongside ADR-0014.
 
+ADR-0021 refines how the chunks are executed: they run over a single pipelined `Sync`
+(one round trip, one implicit transaction) rather than a blocking round trip per chunk,
+which also changes the mid-batch failure behavior from per-chunk partial commit to
+all-or-nothing.
+
 Relates to ADR-0014 (sibling array-parameter batch rewrite), ADR-0004 (compatibility
-contract and documented divergences), ADR-0002 (module boundaries), and ADR-0012
-(prepared-statement and query-mode policy).
+contract and documented divergences), ADR-0002 (module boundaries), ADR-0012
+(prepared-statement and query-mode policy), and ADR-0021 (single-Sync chunk execution).

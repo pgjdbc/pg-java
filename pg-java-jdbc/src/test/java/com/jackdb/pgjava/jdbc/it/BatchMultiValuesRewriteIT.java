@@ -19,10 +19,12 @@ import org.junit.jupiter.api.Test;
 
 /**
  * End-to-end coverage of {@code rewriteBatchUsingMultipleValues} (ADR-0016) against a real PostgreSQL:
- * an INSERT batch is executed as one multi-row {@code VALUES} statement per power-of-two chunk. Confirms
- * correctness, the chunk decomposition (a statement-level trigger fires once per chunk), the partial
- * commit across chunks on failure, and that an all-null column -- which the array rewrite declines --
- * still rewrites here.
+ * an INSERT batch is executed as one multi-row {@code VALUES} statement per power-of-two chunk, all chunks
+ * pipelined under a single {@code Sync} (ADR-0021). Confirms correctness, the chunk decomposition (a
+ * statement-level trigger fires once per chunk), the all-or-nothing rollback on failure (the whole batch is
+ * one implicit transaction, matching the array rewrite and pgjdbc), that the chunk statements are Parsed
+ * once and reused across batches, and that an all-null column -- which the array rewrite declines -- still
+ * rewrites here.
  */
 class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
 
@@ -104,7 +106,7 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
-    void failureInAChunkKeepsEarlierChunksAndIsNotRetried() throws SQLException {
+    void failureRollsBackTheWholeBatchAndIsNotRetried() throws SQLException {
         try (Connection c = connectWithRewrite();
                 Statement s = c.createStatement()) {
             s.execute("DROP TABLE IF EXISTS batch_mv_fail");
@@ -112,7 +114,8 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
             s.execute("INSERT INTO batch_mv_fail VALUES (3, 'pre')"); // collides with the last chunk
 
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch_mv_fail (id, name) VALUES (?, ?)")) {
-                // 3 rows -> chunks [2, 1]: the first chunk (ids 1,2) commits, the second (id 3) fails.
+                // 3 rows -> chunks [2, 1], both pipelined under one Sync: the id=3 collision fails the
+                // section, so the whole implicit transaction rolls back (all-or-nothing, like pgjdbc).
                 ps.setInt(1, 1);
                 ps.setString(2, "a");
                 ps.addBatch();
@@ -124,24 +127,76 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
                 ps.addBatch();
 
                 BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
-                // Counts span the full batch length (JDBC contract): the committed chunk's 2 rows carry
-                // real counts; the failing chunk's element is EXECUTE_FAILED.
-                assertArrayEquals(new int[] {1, 1, Statement.EXECUTE_FAILED}, e.getUpdateCounts());
+                // Full-length count array (JDBC contract): nothing committed, so every element is
+                // EXECUTE_FAILED.
+                assertArrayEquals(
+                        new int[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED},
+                        e.getUpdateCounts());
 
                 // The failed batch must not survive: a second executeBatch runs an empty batch.
                 assertArrayEquals(new int[0], ps.executeBatch());
             }
 
-            // ids 1 and 2 from the committed chunk landed; id 3 did not (only the pre-row).
+            // None of the batch rows landed; only the pre-existing row remains.
             try (ResultSet rs = s.executeQuery("SELECT id FROM batch_mv_fail ORDER BY id")) {
-                assertTrue(rs.next());
-                assertEquals(1, rs.getInt(1));
-                assertTrue(rs.next());
-                assertEquals(2, rs.getInt(1));
                 assertTrue(rs.next());
                 assertEquals(3, rs.getInt(1)); // the pre-existing row, not a batch row
                 assertFalse(rs.next());
             }
+        }
+    }
+
+    @Test
+    void chunkStatementsAreParsedOnceAndReusedAcrossBatches() throws SQLException {
+        // The regression guard: pipelining the chunks must still reuse the persistent statement cache, so
+        // a repeated batch of the same shape does not create a fresh prepared statement per call. Run well
+        // past prepareThreshold (default 5) and assert the server's prepared-statement count stabilizes at
+        // the handful of distinct chunk sizes rather than growing with the batch count.
+        try (Connection c = connectWithRewrite();
+                Statement s = c.createStatement()) {
+            s.execute("DROP TABLE IF EXISTS batch_mv_reuse");
+            s.execute("CREATE TABLE batch_mv_reuse (id int primary key, name text)");
+
+            int batches = 20;
+            int rowsPerBatch = 5; // 5 -> chunks [4, 1]: two distinct chunk SQLs
+            long stableCount = -1;
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch_mv_reuse (id, name) VALUES (?, ?)")) {
+                for (int b = 0; b < batches; b++) {
+                    for (int r = 0; r < rowsPerBatch; r++) {
+                        int id = b * rowsPerBatch + r;
+                        ps.setInt(1, id);
+                        ps.setString(2, "row" + id);
+                        ps.addBatch();
+                    }
+                    int[] result = ps.executeBatch();
+                    assertEquals(rowsPerBatch, result.length);
+
+                    long prepared = preparedStatementCount(s);
+                    if (b >= 10) {
+                        // Well past promotion: the count must not grow batch-over-batch.
+                        if (stableCount < 0) {
+                            stableCount = prepared;
+                        }
+                        assertEquals(stableCount, prepared, "prepared statements grew per batch (no reuse)");
+                    }
+                }
+            }
+            // A small, bounded number of server statements for the whole run (the distinct chunk sizes,
+            // plus at most the driver's own bookkeeping), not one-per-batch.
+            assertTrue(stableCount >= 0 && stableCount <= 8, "unexpected prepared-statement count: " + stableCount);
+
+            try (ResultSet rs = s.executeQuery("SELECT count(*) FROM batch_mv_reuse")) {
+                assertTrue(rs.next());
+                assertEquals(batches * rowsPerBatch, rs.getInt(1));
+            }
+        }
+    }
+
+    /** The number of named server-prepared statements this backend currently holds. */
+    private static long preparedStatementCount(Statement s) throws SQLException {
+        try (ResultSet rs = s.executeQuery("SELECT count(*) FROM pg_prepared_statements WHERE name <> ''")) {
+            assertTrue(rs.next());
+            return rs.getLong(1);
         }
     }
 

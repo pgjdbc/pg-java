@@ -96,6 +96,18 @@ final class PipelinedExchange {
     }
 
     /**
+     * Writes the buffered window to the socket <em>without</em> a Sync, so a caller streaming one long
+     * Sync section (e.g. a large heterogeneous batch) can bound its outbound buffer across several
+     * windows while staying inside a single implicit transaction. Nothing commits -- commit happens only
+     * at the terminating {@link #syncAndFlush}. The caller must {@link #beginWindow} again before the next
+     * append. Safe without reading responses only for row-free sections (the server's tiny replies never
+     * fill its send buffer); a row-returning section must Sync or drain instead (ADR-0019).
+     */
+    void flush() {
+        channel.flush();
+    }
+
+    /**
      * Reads one Sync-terminated section to its ReadyForQuery. The first ErrorResponse is captured
      * (the server discards the section's remaining messages until the Sync); every other
      * non-terminal message goes to {@code sink}, whose returned client-detected error is likewise

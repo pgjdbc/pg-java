@@ -298,6 +298,17 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
+     * Resolves and encodes bind parameters eagerly to materialized {@code byte[][]} values (not
+     * write-through). The multi-statement batch (N5.9, ADR-0021) encodes every chunk up front while the
+     * connection is still idle -- so a parameter-encode error surfaces before any byte is sent, and the
+     * declared type OIDs are known for the statement-cache lookup -- then binds the pre-encoded values.
+     * Uses the same lenient composite resolver as a single execute (idle, so catalog lookups are allowed).
+     */
+    ParameterEncoder.Encoded encodeMaterialized(List<?> parameters) {
+        return ParameterEncoder.encode(parameters, codecs, codecContext(), config.stringType(), lenientComposites);
+    }
+
+    /**
      * Write-through resolution over a batch set's parameter array (no per-set list wrapper -- task 6d).
      * Uses the strict composite resolver: {@link #resolveBatchComposites} has already resolved every
      * composite type name while the connection was idle, so a miss here is a hard error rather than a
@@ -856,6 +867,92 @@ public final class CoreConnection implements PgConnection {
                 if (exchange.windowFull(chunk, windowSize)) {
                     return chunk; // window full; the run continues in the next window (not its last)
                 }
+            }
+        }
+    }
+
+    /**
+     * Runs a small set of <em>heterogeneous</em> statements -- the multi-row {@code VALUES} batch chunks
+     * (N5.9, ADR-0021) -- under a single {@code Sync} section: one implicit transaction, one network round
+     * trip, instead of a blocking {@code Sync} per chunk. Each chunk's statement is resolved through the
+     * shared prepared-statement cache while the connection is still idle (via {@link #batchRunStatement}
+     * with {@code canPrepare} for <em>every</em> chunk, unlike {@link #executeBatch} where only the first
+     * run may prepare), so a distinct chunk SQL is Parsed once and reused across every later batch, and a
+     * parameter-encode error surfaces before a byte is sent. Every chunk binds a distinct named statement,
+     * so no two chunks contend for the unnamed statement.
+     *
+     * <p>All-or-nothing: any chunk's server error -- or a commit-time error at the terminating {@code Sync}
+     * (e.g. a {@code DEFERRABLE INITIALLY DEFERRED} constraint) -- rolls the whole batch back; the mapped
+     * exception is thrown and the connection is drained to ReadyForQuery and left usable. This matches the
+     * array rewrite (a single statement) and pgjdbc (a single-{@code Sync} INSERT batch). Returns the
+     * per-chunk affected-row counts on success.
+     */
+    public long[] executeMultiStatementBatch(List<String> sqls, List<List<?>> parameterSets) {
+        requireOpen();
+        requireIdle();
+        requireUsableTransaction();
+        ensureTransactionOpen();
+        int chunks = sqls.size();
+        long[] counts = new long[chunks];
+        if (chunks == 0) {
+            return counts;
+        }
+        // Resolve and encode every chunk up front, while the connection is still idle: a cache miss can
+        // promote to a named cached statement with a synchronous prepare (canPrepare=true for every chunk),
+        // and a parameter-encode error throws here with nothing on the wire -- trivially preserving the
+        // all-or-nothing contract. Materialized bytes are held for the batch's lifetime (bounded by the
+        // batch size, as pgjdbc holds them); there are only log2(batchSize) chunks.
+        BatchStatement[] statements = new BatchStatement[chunks];
+        ParameterEncoder.Encoded[] encoded = new ParameterEncoder.Encoded[chunks];
+        for (int k = 0; k < chunks; k++) {
+            ParameterEncoder.Encoded e = encodeMaterialized(parameterSets.get(k));
+            encoded[k] = e;
+            statements[k] = batchRunStatement(sqls.get(k), e.typeOids(), true);
+        }
+        PipelinedExchange exchange = new PipelinedExchange(this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
+        BatchSectionSink sink = new BatchSectionSink();
+        Runnable disarm = armQueryTimeout();
+        busy = true;
+        try {
+            exchange.beginWindow();
+            for (int k = 0; k < chunks; k++) {
+                BatchStatement statement = statements[k];
+                ParameterEncoder.Encoded e = encoded[k];
+                String name = statement.name();
+                if (statement.cached() == null) {
+                    exchange.append(new Parse(name, sqls.get(k), e.typeOids()));
+                }
+                exchange.append(new Bind("", name, e.parameterFormatCodes(), e.values(), NO_RESULT_FORMATS));
+                exchange.append(Execute.UNNAMED_UNLIMITED);
+                if (statement.cached() == null) {
+                    // Free a per-call statement inline; a cached statement is never closed here (the cache
+                    // owns its lifecycle). A double-Close (an earlier chunk's Close ran, then failedBatch-
+                    // Statement queues it again) is harmless -- Close of a missing statement is a no-op.
+                    exchange.append(Close.statement(name));
+                }
+                if (exchange.windowFull()) {
+                    // Bound the outbound buffer without a Sync: still one implicit transaction, nothing
+                    // commits until the terminating Sync. Safe to leave unread because the chunk responses
+                    // are row-free, so the server's replies never fill its send buffer (ADR-0019/ADR-0021).
+                    exchange.flush();
+                    exchange.beginWindow();
+                }
+            }
+            exchange.syncAndFlush();
+            sink.startWindow(counts, 0, chunks);
+            PipelinedExchange.Section result = exchange.readSection(sink);
+            if (result.error() != null) {
+                for (BatchStatement statement : statements) {
+                    failedBatchStatement(statement, result);
+                }
+                onQueryComplete(result.status());
+                throw PgExceptions.fromServerMessage(result.error());
+            }
+            onQueryComplete(result.status());
+            return counts;
+        } finally {
+            if (disarm != null) {
+                disarm.run();
             }
         }
     }
