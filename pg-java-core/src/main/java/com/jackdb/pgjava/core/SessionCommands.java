@@ -30,47 +30,49 @@ final class SessionCommands {
     static boolean invalidatesTypeCache(String sql) {
         int i = skipTrivia(sql, 0);
         String keyword = word(sql, i);
-        switch (keyword) {
-            case "discard":
-                return true;
-            case "drop":
-            case "alter":
+        return switch (keyword) {
+            case "discard" -> true;
+            case "drop", "alter" -> {
                 String object = word(sql, skipTrivia(sql, i + keyword.length()));
-                return object.equals("type") || object.equals("domain");
-            default:
-                return false;
-        }
+                yield object.equals("type") || object.equals("domain");
+            }
+            default -> false;
+        };
     }
 
     /** Whether {@code sql}'s leading top-level command can invalidate cached named statements. */
     static boolean invalidatesStatementCache(String sql) {
         int i = skipTrivia(sql, 0);
         String keyword = word(sql, i);
-        switch (keyword) {
-            case "discard":
-                return true;
-            case "deallocate":
-                // DEALLOCATE ALL drops every server statement the cache points at, so the next cached
-                // execute would fail 26000 (A12-M10). A DEALLOCATE of a specific name cannot reach a
-                // driver-internal statement, so only the ALL form invalidates. The optional PREPARE
-                // keyword (DEALLOCATE PREPARE ALL) is accepted for compatibility.
-                int after = skipTrivia(sql, i + keyword.length());
-                String next = word(sql, after);
-                if (next.equals("prepare")) {
-                    next = word(sql, skipTrivia(sql, after + "prepare".length()));
-                }
-                return next.equals("all");
-            case "set":
-            case "reset":
-                break;
-            default:
-                return false;
+        return switch (keyword) {
+            case "discard" -> true;
+            case "deallocate" -> deallocatesAll(sql, i + keyword.length());
+            case "set", "reset" -> setOrResetTouchesSearchPath(sql, keyword, i);
+            default -> false;
+        };
+    }
+
+    /**
+     * DEALLOCATE ALL drops every server statement the cache points at, so the next cached execute
+     * would fail 26000 (A12-M10). A DEALLOCATE of a specific name cannot reach a driver-internal
+     * statement, so only the ALL form invalidates. The optional PREPARE keyword
+     * (DEALLOCATE PREPARE ALL) is accepted for compatibility.
+     */
+    private static boolean deallocatesAll(String sql, int afterKeyword) {
+        int after = skipTrivia(sql, afterKeyword);
+        String next = word(sql, after);
+        if (next.equals("prepare")) {
+            next = word(sql, skipTrivia(sql, after + "prepare".length()));
         }
+        return next.equals("all");
+    }
+
+    private static boolean setOrResetTouchesSearchPath(String sql, String keyword, int keywordStart) {
         if (sql.toLowerCase(Locale.ROOT).contains("search_path")) {
             return true;
         }
         // RESET ALL resets search_path along with everything else.
-        return "reset".equals(keyword) && "all".equals(word(sql, skipTrivia(sql, i + keyword.length())));
+        return "reset".equals(keyword) && "all".equals(word(sql, skipTrivia(sql, keywordStart + keyword.length())));
     }
 
     /** Skips whitespace, line comments, and (nested) block comments starting at {@code i}. */

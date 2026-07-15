@@ -107,8 +107,9 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **C9.** `ParameterEncoder.resolve*` methods thread 7-8 parallel-array params --
   introduce a `Resolution` accumulator; also unify the near-identical `resolve(List)` /
   `resolve(Object[])` overloads (:75-107).
-- [ ] **C10.** `SessionCommands:33-73` uses legacy switch+break amid an arrow-switch
-  codebase.
+- [x] **C10.** `SessionCommands:33-73` uses legacy switch+break amid an arrow-switch
+  codebase. *(Done: arrow switches; the deallocate/search_path arms became named
+  helpers.)*
 
 ### Low
 
