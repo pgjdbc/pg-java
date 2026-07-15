@@ -394,6 +394,32 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void encodesWideAdYearsUnsigned() { // F1: PostgreSQL rejects ISO-8601's '+' on 5+ digit years
+        assertEquals("10000-01-01", encode(LocalDate.of(10000, 1, 1)));
+        assertEquals("10000-01-01 00:00", encode(LocalDateTime.of(10000, 1, 1, 0, 0)));
+        assertEquals("10000-01-01 12:30:15", encode(LocalDateTime.of(10000, 1, 1, 12, 30, 15)));
+        assertEquals(
+                "10000-01-01 12:00+02:00",
+                encode(OffsetDateTime.of(LocalDateTime.of(10000, 1, 1, 12, 0, 0), ZoneOffset.ofHours(2))));
+        // The UTC offset renders as an explicit +00:00, not ISO's bare 'Z'.
+        assertEquals(
+                "10000-01-01 12:00+00:00",
+                encode(OffsetDateTime.of(LocalDateTime.of(10000, 1, 1, 12, 0, 0), ZoneOffset.UTC)));
+        // The 4-digit fast path is untouched.
+        assertEquals("9999-12-31", encode(LocalDate.of(9999, 12, 31)));
+    }
+
+    @Test
+    void wideAdYearsRoundTripThroughEncodeAndDecode() { // F1
+        LocalDate date = LocalDate.of(10000, 1, 1);
+        assertEquals(date, decode(Oids.DATE, encode(date)));
+        LocalDateTime ts = LocalDateTime.of(123456, 7, 8, 9, 10, 11);
+        assertEquals(ts, decode(Oids.TIMESTAMP, encode(ts)));
+        OffsetDateTime tstz = OffsetDateTime.of(LocalDateTime.of(10000, 1, 1, 12, 0, 0), ZoneOffset.ofHours(2));
+        assertEquals(tstz, decode(Oids.TIMESTAMPTZ, encode(tstz)));
+    }
+
+    @Test
     void bcValuesRoundTripThroughEncodeAndDecode() { // N1.21: read-modify-write must not fail
         LocalDate date = LocalDate.of(-43, 3, 15);
         assertEquals(date, decode(Oids.DATE, encode(date)));

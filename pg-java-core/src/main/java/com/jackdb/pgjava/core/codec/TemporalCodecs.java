@@ -276,6 +276,13 @@ final class TemporalCodecs {
             if (value.getYear() <= 0) {
                 return bcDateBody(value).append(" BC").toString();
             }
+            if (value.getYear() > 9999) {
+                // LocalDate.toString() prefixes 5+ digit years with ISO-8601's '+', which
+                // PostgreSQL's datetime parser rejects; emit the unsigned wide-year body it
+                // accepts, matching the decode-side renderDate (N1.21).
+                return dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth())
+                        .toString();
+            }
             return value.toString();
         }
     }
@@ -403,6 +410,14 @@ final class TemporalCodecs {
                         .append(" BC")
                         .toString();
             }
+            if (value.getYear() > 9999) {
+                // LocalDateTime.toString() prefixes 5+ digit years with ISO-8601's '+', which
+                // PostgreSQL's datetime parser rejects; emit the unsigned wide-year form (N1.21).
+                return dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth())
+                        .append(' ')
+                        .append(value.toLocalTime())
+                        .toString();
+            }
             return value.toString();
         }
     }
@@ -491,6 +506,16 @@ final class TemporalCodecs {
                         .append(value.toLocalTime())
                         .append("Z".equals(offset) ? "+00:00" : offset)
                         .append(" BC")
+                        .toString();
+            }
+            if (value.getYear() > 9999) {
+                // OffsetDateTime.toString() prefixes 5+ digit years with ISO-8601's '+', which
+                // PostgreSQL's datetime parser rejects; emit the unsigned wide-year form (N1.21).
+                String offset = value.getOffset().getId();
+                return dateBody(value.getYear(), value.getMonthValue(), value.getDayOfMonth())
+                        .append(' ')
+                        .append(value.toLocalTime())
+                        .append("Z".equals(offset) ? "+00:00" : offset)
                         .toString();
             }
             return value.toString();
