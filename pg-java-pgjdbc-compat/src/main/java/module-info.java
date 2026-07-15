@@ -1,11 +1,12 @@
 /**
- * The pgjdbc compatibility module: a drop-in {@code org.postgresql} surface layered atop the
- * pg-java JDBC driver.
+ * The pgjdbc compatibility module: an {@code org.postgresql} surface layered atop the pg-java
+ * JDBC driver, as a migration aid (not a certified drop-in).
  *
  * <p>It publishes {@code org.postgresql.Driver} as a {@link java.sql.Driver} service and
  * translates pgjdbc connection-property names into the spellings the pg-java JDBC driver and
  * core understand. The goal is that existing pgjdbc clients -- and eventually the pgjdbc test
- * suite, which references {@code org.postgresql.*} directly -- run unchanged.
+ * suite, which references {@code org.postgresql.*} directly -- run largely unchanged; honest
+ * parity against pgjdbc's own suite is tracked in {@code compat-suites/pgjdbc}.
  */
 module com.jackdb.pgjava.pgjdbc {
     requires transitive java.sql;
