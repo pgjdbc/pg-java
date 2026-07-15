@@ -134,8 +134,9 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   concept -- unify.
 - [x] **C17.** `ConnectionStringParser.decodeHostPortPreservingBrackets` (:115-119) is a
   misnamed no-op wrapper -- inline or rename. *(Inlined.)*
-- [ ] **C18.** `PgConnections.sslAttempts` (:253-260) models TLS attempt order as
-  `List<Boolean>` -- a small enum/record reads better.
+- [x] **C18.** `PgConnections.sslAttempts` (:253-260) models TLS attempt order as
+  `List<Boolean>` -- a small enum/record reads better. *(Done: the four valid orders are
+  named static final immutable lists.)*
 - [ ] **C19.** Add `package-info.java` for `core.auth`/`core.codec`/`core.transport`.
 
 ## pg-java-jdbc (protocol module: clean, no material findings)

@@ -250,12 +250,18 @@ public final class PgConnections {
      * The ordered TLS preference for a mode: each element is whether that attempt uses TLS.
      * {@code prefer}/{@code allow} carry a fallback attempt (the reconnect dance).
      */
+    private static final List<Boolean> PLAINTEXT_ONLY = List.of(false);
+
+    private static final List<Boolean> PLAINTEXT_THEN_TLS = List.of(false, true);
+    private static final List<Boolean> TLS_THEN_PLAINTEXT = List.of(true, false);
+    private static final List<Boolean> TLS_ONLY = List.of(true);
+
     private static List<Boolean> sslAttempts(SslMode mode) {
         return switch (mode) {
-            case DISABLE -> List.of(false);
-            case ALLOW -> List.of(false, true);
-            case PREFER -> List.of(true, false);
-            case REQUIRE, VERIFY_CA, VERIFY_FULL -> List.of(true);
+            case DISABLE -> PLAINTEXT_ONLY;
+            case ALLOW -> PLAINTEXT_THEN_TLS;
+            case PREFER -> TLS_THEN_PLAINTEXT;
+            case REQUIRE, VERIFY_CA, VERIFY_FULL -> TLS_ONLY;
         };
     }
 
