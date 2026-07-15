@@ -351,6 +351,22 @@ rs.close();   // or auto-closed when fully drained
   type cache and per-field codecs; defaults unchanged. Implementation tracked
   under N6.3.
 
+### ADR-0019: General pipelining API (Accepted, landed)
+
+- `PgPipeline`: queue extended-protocol statements without waiting, explicit
+  `sync()` error boundaries, results read strictly in queue order; blocking and
+  virtual-thread friendly, no futures. Results are buffered per handle (not
+  streamed) to avoid the pipelining write-write deadlock; fetch-size/portal
+  suspension, COPY, and multi-statement SQL are out of scope in this version.
+
+### ADR-0020: Core public API surface and stability tiers (Proposed)
+
+- "Exported" and "supported" become different things: an explicit, tiered
+  (Stable/Experimental/Internal) allowlist in `docs/api-surface.md`, enforced
+  by JPMS internal packages + qualified exports and a CI binary-compat gate.
+  Behavioral surface becomes interface-backed (impls move Internal).
+  Execution is the pre-1.0 API lockdown, N7.3.
+
 ## Milestones
 
 - **M0 Protocol skeleton:** frame codec, core messages, fuzzing. (Phases 1-3)
@@ -407,20 +423,22 @@ The ruthless minimum for a first artifact people can actually use:
 - batching
 - protocol 3.0 default (3.2 opt-in)
 
-Status (2026-07-10): every bullet is implemented, and the driver is well past
+Status (2026-07-15): every bullet is implemented, and the driver is well past
 the cut line (COPY, LISTEN/NOTIFY, large objects, multi-host, XA,
 scrollable/updatable result sets, PgBouncer modes, refcursor support). The two
-remaining verification gaps -- no functional `DataSource` test, and the
-hand-written `DatabaseMetaData` catalog queries never run against a server --
-are tracked in N1.18.
+verification gaps this section used to carry -- no functional `DataSource`
+test, and the hand-written `DatabaseMetaData` catalog queries never run
+against a server -- were closed by N1.18 (2026-07-13).
 
 ---
 
-## Current state and priority queue (2026-07-10)
+## Current state and priority queue (2026-07-15)
 
-Snapshot as of HEAD `e2e79a8` (~760 commits). The eleventh-round audit
-(2026-07-10, round 11) was followed the same day by a remediation wave of ~28
-commits that closed nearly all of its findings. Where this section and an older
+Snapshot as of ~916 commits (status figures refreshed 2026-07-15 per
+finding-2026-07-15 F7). The eleventh-round audit (2026-07-10) was followed the
+same day by a remediation wave of ~28 commits that closed nearly all of its
+findings; since then N1.18/N1.21/N1.22 landed along with benchmark runs
+007-011 and several pgjdbc-baseline refreshes. Where this section and an older
 phase annotation disagree, this section is newer.
 
 **Where we are:**
@@ -448,24 +466,24 @@ phase annotation disagree, this section is newer.
   are safe; jdbc/compat -> protocol layering was restored **with a guard**; and
   refcursor columns/OUT parameters materialize as FETCHed ResultSets.
 - **pgjdbc suite (N4.7), honest baseline** (`compat-suites/pgjdbc`, REL42.7.13
-  vs PG16): 7093 testcases -> **5770 passed / 1269 failed / 54 skipped** across
-  145 runnable files; 103 test files excluded (do not compile against the
-  compat surface). Two flaky tests are held out of the gated set. Refcursor
-  support alone converted 1544 failures. Remaining failure clusters, ranked:
-  batch failure semantics (~194), quoting/escaping matrix (144), date
-  round-trips (96), DatabaseMetaData fidelity (82), PGobject get/set (78),
-  PreparedStatement/ResultSet behavior diffs (112), arrays (46), XA/pool
-  lifecycle (54), adaptive fetch (documented non-goal), long tail (~459).
-  Earlier "0 failures" numbers were vacuous (the test JVM was silently running
-  real pgjdbc); a driver-identity guard now proves the swap on every run.
+  vs PG16, committed gated baseline as of 2026-07-15): 7093 testcases ->
+  **6198 passed / 841 failed / 54 skipped** across 145 runnable files; 103
+  test files excluded (do not compile against the compat surface); flaky tests
+  are held out of the gated set. Refcursor support alone converted 1544
+  failures at the original 5770/1269 baseline; the burn-down since (batch
+  failure semantics, date round-trips, arrays, PGobject/interval fixes) is
+  locked in by per-fix baseline refreshes. The live cluster ranking is
+  `compat-suites/pgjdbc/KNOWN-FAILURES.md`. Earlier "0 failures" numbers were
+  vacuous (the test JVM was silently running real pgjdbc); a driver-identity
+  guard now proves the swap on every run.
 - **Hibernate ORM suite** (6.6.54): 16030 testcases -> 13546 passed, 278
   failed, 1950 skipped, 256 known-incompatible.
 - **Performance:** committed reports are in `docs/benchmarks/` (latest
-  `pgjava-vs-pgjdbc-006.md`), but every number predates the materialization
-  rework -- re-benchmark before quoting anything (N1.22). Durable so far: COPY
-  allocates ~3x less than pgjdbc; select throughput leads by ~6-15%; write-side
-  allocation is ~2-2.8x pgjdbc (the N5.7 gap). There is still no JMH
-  micro-harness (N5.1).
+  `pgjava-vs-pgjdbc-011.md`; runs 007+ postdate the materialization rework, so
+  N1.22's re-baseline is done). Current picture per run 011: selects at parity
+  (~101-103% of pgjdbc), the write-side allocation gap largely closed by the
+  binary temporal/array encodes and N5.7 work; COPY still allocates ~3x less
+  than pgjdbc. There is still no JMH micro-harness (N5.1).
 - **CI:** live on GitHub Actions and **green** (N1.6 closed). The workflow
   (`.github/workflows/ci.yml`) runs three jobs on every push/PR: `unit + gates`,
   the GraalVM `native-image smoke`, and the `integration` matrix across postgres
@@ -477,14 +495,13 @@ phase annotation disagree, this section is newer.
 
 **Priority queue (work top to bottom):**
 
-1. **P0 -- N1.22: re-baseline.** Fresh benchmark run + committed report and a
-   pgjdbc-suite baseline refresh, now that the remediation wave landed; update
-   the numbers quoted in this plan.
+1. **P0 -- N1.22: re-baseline.** DONE (benchmark runs 007-011 committed,
+   baseline refreshed repeatedly, plan figures updated 2026-07-15).
 2. **P1 -- correctness residuals.** N1.19 (fail-loudly charset decoding) and
    the N1.21 low-severity sweep.
-3. **P1 -- N1.18: verify what we ship.** DatabaseMetaData catalog ITs,
-   DataSource functional test, targetServerType selection tests, XA/pooled
-   DataSource tests, the TLS negative matrix, unix-socket and trust-auth ITs.
+3. **P1 -- N1.18: verify what we ship.** DONE 2026-07-13 (DatabaseMetaData
+   catalog ITs, DataSource functional test, targetServerType selection tests,
+   XA/pooled DataSource tests, the TLS negative matrix incl. client-cert).
 4. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
    semantics next, then quoting, dates, metadata, PGobject); N4.3 remainder
    (addDataType, getObject->PGobject); N1.20 doc/metadata honesty.
@@ -883,8 +900,10 @@ Convert every claim into something fixed or verified by automation.
   - [x] `DatabaseMetaData` catalog ITs (`DatabaseMetaDataCatalogIT`): the seven
     hand-written pg_catalog queries ran against a real server for the first
     time; the false `PgDatabaseMetaDataTest` javadoc is fixed. Discovered:
-    `getColumns` selects `pg_attribute.attgenerated` unconditionally, so it
-    errors on pre-12 servers (follow-up noted in `docs/follow-up.md`).
+    `getColumns` selected `pg_attribute.attgenerated` unconditionally, erroring
+    on pre-12 servers -- fixed the next day (version-branched selections;
+    `DatabaseMetaDataCatalogIT` runs ungated on every matrix leg, see
+    `docs/follow-up.md`).
   - [x] `PgSimpleDataSource` functional tests (`PgSimpleDataSourceTest` +
     `DataSourceRingIT`): bean mapping, URL precedence, real connections.
   - [x] `targetServerType`/`loadBalanceHosts` selection
@@ -939,11 +958,11 @@ Convert every claim into something fixed or verified by automation.
   - [x] Query timeout second stage: if the out-of-band cancel does not end
     the query within a 5s grace, the socket is closed and the connection
     reports broken.
-- [ ] **N1.22** Re-baseline after the 2026-07-10 remediation wave: a fresh
-  benchmark run + committed report (`docs/benchmarks/pgjava-vs-pgjdbc-007.md`)
-  -- every existing number predates the raw-bytes materialization rework -- and
-  a pgjdbc-suite baseline/KNOWN-FAILURES refresh; update the figures quoted in
-  this plan.
+- [x] **N1.22** Re-baseline after the 2026-07-10 remediation wave: benchmark
+  runs 007-011 committed (`docs/benchmarks/pgjava-vs-pgjdbc-007..011.md`), the
+  pgjdbc-suite baseline refreshed repeatedly (gated baseline 6198/841/54 as of
+  2026-07-15), and the figures quoted in this plan updated (2026-07-15,
+  finding-2026-07-15 F7).
 
 Exit: green CI on the full PG matrix + PgBouncer (done, N1.6); non-pinning test
 passing; zero known High/Medium correctness findings; the shipped-but-untested
@@ -1053,10 +1072,12 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 - [x] **N4.6** Compat scope described conservatively (migration aid, not yet a
   certified drop-in) in the README; the pom/module-info wording rides N1.20.
 - [ ] **N4.7** pgjdbc-suite burn-down (`compat-suites/pgjdbc`, the real parity
-  metric). Honest baseline (REL42.7.13 vs PG16): 7093 testcases -> 5770 passed
-  / 1269 failed / 54 skipped; 145 runnable files, 103 excluded (never compile
-  against the compat surface). Work the failure clusters largest-first
-  (ranked in `compat-suites/pgjdbc/KNOWN-FAILURES.md`):
+  metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
+  5770 passed / 1269 failed / 54 skipped; the gated baseline stands at
+  **6198 passed / 841 failed / 54 skipped** as of 2026-07-15. 145 runnable
+  files, 103 excluded (never compile against the compat surface). Work the
+  failure clusters largest-first (ranked in
+  `compat-suites/pgjdbc/KNOWN-FAILURES.md`):
   - [ ] Batch failure semantics (~194: per-statement update counts and
     `BatchUpdateException`/`EXECUTE_FAILED` arrays on partial failure).
   - [ ] Quoting/escaping matrix (144: likely a lexer or parameter-splice

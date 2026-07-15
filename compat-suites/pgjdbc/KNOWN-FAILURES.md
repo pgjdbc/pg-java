@@ -1,10 +1,12 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
 The committed baseline records the honest state of the compat driver against
-pgjdbc's own suite: **7093 testcases -> 5770 passed, 1269 failed, 54 skipped**
-across 145 runnable files (85 classes have at least one failure). The gate fails
-only on NEW failures, so every fix below shows up as a tracked improvement and
-a baseline refresh locks it in.
+pgjdbc's own suite: **7093 testcases -> 6198 passed, 841 failed, 54 skipped**
+(gated baseline as of 2026-07-15; the original honest baseline was
+5770/1269/54) across 145 runnable files. The gate fails only on NEW failures,
+so every fix below shows up as a tracked improvement and a baseline refresh
+locks it in. The cluster narratives below date from the original baseline;
+their counts shrink as fixes land but the groupings remain the map.
 
 The java.time setObject path landed next and cleared most of the SetObject310
 cluster (14 tests, e.g. testSetLocalDateTime/testSetOffsetDateTime and the
