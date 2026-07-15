@@ -42,6 +42,15 @@ import java.util.Map;
  * }
  * }</pre>
  *
+ * <p><strong>Memory model: pipelined results are buffered, not streamed.</strong> Unlike every
+ * other result in this driver (the pull-stream contract, ADR-0005), a pipelined statement's rows
+ * are materialized client-side into its handle's buffer, without bound, as responses are drained.
+ * This is the deliberate ADR-0019 tradeoff that avoids the pipelining write-write deadlock:
+ * fetch-size/portal suspension is not available in pipeline mode (libpq mandates unlimited
+ * Executes there too). A pipeline of large SELECTs therefore holds all their rows in memory;
+ * pipeline row-count statements and small lookups, and run row-heavy SELECTs as ordinary
+ * streamed queries -- or read results between sections to bound what accumulates.
+ *
  * <p>Each {@link #sync()} closes a <em>section</em>: in autocommit the section is one implicit
  * transaction, and on a server error the failing statement's read throws while every later
  * statement in the same section reads as skipped (the server discards them until the Sync); later
