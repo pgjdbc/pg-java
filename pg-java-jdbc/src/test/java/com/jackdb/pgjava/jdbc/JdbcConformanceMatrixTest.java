@@ -35,6 +35,19 @@ class JdbcConformanceMatrixTest {
         assertThrows(SQLFeatureNotSupportedException.class, () -> new PgSimpleDataSource().getParentLogger());
     }
 
+    /**
+     * The PooledConnection statement-event listener registrations are the matrix's one documented
+     * NO-OP exception to the unsupported-methods-throw rule (N1.20): statement pooling is
+     * unimplemented so events never fire, but pooling frameworks register listeners
+     * unconditionally, so registering must not throw.
+     */
+    @Test
+    void statementEventListenerRegistrationIsANoOp() {
+        PgPooledConnection pooled = new PgPooledConnection(null);
+        pooled.addStatementEventListener(null);
+        pooled.removeStatementEventListener(null);
+    }
+
     /** getDriverName is FULL: pgjdbc-identical so driver-name-based dialect autodetection matches. */
     @Test
     void driverNameIsPgjdbcIdentical() {

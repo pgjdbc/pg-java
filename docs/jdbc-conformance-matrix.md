@@ -10,7 +10,10 @@ live server and inspect results/metadata) is covered by the JDBC integration tes
 **N3.6**; this document plus `JdbcConformanceMatrixTest` pin the classification itself so it
 cannot silently drift. Deliberately-unsupported methods throw
 `SQLFeatureNotSupportedException` (never a silent no-op), so the unsupported set is
-greppable in the source.
+greppable in the source. One documented exception: the `PooledConnection`
+statement-event listener registrations are deliberate no-ops (see the Driver,
+DataSource table) because pooling frameworks register listeners unconditionally and
+throwing would break them.
 
 ## Legend
 
@@ -29,6 +32,7 @@ greppable in the source.
 | `ConnectionPoolDataSource` | FULL | `PgConnectionPoolDataSource` / `PgPooledConnection` |
 | `XADataSource` / 2PC | FULL | `PgXADataSource` / `PgXAResource` over `PREPARE TRANSACTION` |
 | `getParentLogger()` | UNSUPPORTED | logging is SLF4J, not JUL (`PgDriver.java:243`, `PgSimpleDataSource.java:169`) |
+| `PooledConnection.add/removeStatementEventListener` | UNSUPPORTED | statement pooling is unimplemented, so statement events are never fired; the register/unregister calls are deliberate NO-OPS rather than throws, because pooling frameworks register listeners unconditionally (`PgPooledConnection.java:75-82`; N1.20, pinned by `JdbcConformanceMatrixTest`) |
 
 ## Connection
 
