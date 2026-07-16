@@ -1360,9 +1360,34 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getTablePrivileges(String catalog, String schemaPattern, String tableNamePattern) {
-        return ResultSets.empty(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "GRANTOR", "GRANTEE", "PRIVILEGE", "IS_GRANTABLE");
+    public ResultSet getTablePrivileges(String catalog, String schemaPattern, String tableNamePattern)
+            throws SQLException {
+        // Expand each relation's ACL into one JDBC row per (grantee, privilege). A relation with no explicit
+        // relacl still grants the owner every privilege: acldefault(...) synthesizes that default ACL, so
+        // the owner's grants are reported (matching pgjdbc). aclexplode's privilege_type is already the JDBC
+        // privilege name; grantee 0 is PUBLIC.
+        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, "
+                + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
+                + "CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
+                + "g.privilege_type AS priv, "
+                + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
+                + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                + "CROSS JOIN LATERAL "
+                + "aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
+                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname LIKE ? AND c.relname LIKE ? "
+                + "ORDER BY n.nspname, c.relname, g.privilege_type";
+        List<Object[]> rows =
+                query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> new Object[] {
+                    catalogName(),
+                    rs.getString("schem"),
+                    rs.getString("tbl"),
+                    rs.getString("grantor"),
+                    rs.getString("grantee"),
+                    rs.getString("priv"),
+                    rs.getString("grantable")
+                });
+        return ResultSets.of(
+                rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "GRANTOR", "GRANTEE", "PRIVILEGE", "IS_GRANTABLE");
     }
 
     @Override
