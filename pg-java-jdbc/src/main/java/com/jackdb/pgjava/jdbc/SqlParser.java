@@ -23,7 +23,7 @@ import java.util.Locale;
  * call, since PostgreSQL exposes routines as functions). Placeholders and nested escapes inside
  * a clause body are processed too.
  */
-public final class SqlParser {
+final class SqlParser {
 
     private SqlParser() {}
 

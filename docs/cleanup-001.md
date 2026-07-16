@@ -194,7 +194,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **J9.** Exception-helper naming triad: `PgSqlExceptions` (mapper),
   `SqlExceptionFactory` (SPI), `PgExceptionFactories` (single-slot registry) -- rename
   for role clarity.
-- [ ] **J10.** `SqlParser` is public with zero consumers outside jdbc (verified) --
+- [x] **J10.** `SqlParser` is public with zero consumers outside jdbc (verified) --
   package-private.
 - [ ] **J11.** `PgConnection` telescoping constructors (:67-95, only the 4-arg used) --
   collapse.
