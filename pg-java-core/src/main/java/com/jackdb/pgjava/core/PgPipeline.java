@@ -133,7 +133,7 @@ public final class PgPipeline implements AutoCloseable {
     private final boolean namedCacheEnabled;
 
     /** SQL profile -> named statement, reused for the pipeline's lifetime when {@link #namedCacheEnabled}. */
-    private final Map<StatementKey, Prepared> statementCache = new HashMap<>();
+    private final Map<String, Prepared> statementCache = new HashMap<>();
     /** Named statements whose Parse has been flushed to the server, for the piggybacked Close at close(). */
     private final List<String> sentNames = new ArrayList<>();
     /** Named statements whose first-sight Parse is buffered but not yet flushed (nothing to Close if dropped). */
@@ -161,25 +161,18 @@ public final class PgPipeline implements AutoCloseable {
         }
     }
 
-    /** Cache key: the SQL text plus its declared parameter type-OID profile (A9-F2). */
-    private static final class StatementKey {
-        private final String sql;
-        private final int[] oids;
-
-        StatementKey(String sql, int[] oids) {
-            this.sql = sql;
-            this.oids = oids;
+    /**
+     * Cache key: the SQL text plus its declared parameter type-OID profile (A9-F2), flattened to a
+     * string like the connection's prepared-statement cache key (the pipeline cache is per-pipeline
+     * and its statements are Closed at close(), so unlike the connection's key it does not fold in
+     * search_path).
+     */
+    private static String statementKey(String sql, int[] oids) {
+        StringBuilder key = new StringBuilder(sql.length() + 16).append(sql).append('\0');
+        for (int oid : oids) {
+            key.append(oid).append(',');
         }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof StatementKey k && sql.equals(k.sql) && Arrays.equals(oids, k.oids);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * sql.hashCode() + Arrays.hashCode(oids);
-        }
+        return key.toString();
     }
 
     PgPipeline(CoreConnection connection) {
@@ -269,12 +262,12 @@ public final class PgPipeline implements AutoCloseable {
      */
     private void appendNamedStatement(
             String sql, ParameterEncoder.Deferred encoded, PgPipelineStatement handle, int mark) {
-        StatementKey key = new StatementKey(sql, encoded.typeOids());
+        String key = statementKey(sql, encoded.typeOids());
         Prepared prepared = statementCache.get(key);
         boolean firstSight = prepared == null;
         if (firstSight) {
             prepared = new Prepared("pgpl_" + (++statementCounter));
-            statementCache.put(new StatementKey(sql, encoded.typeOids().clone()), prepared);
+            statementCache.put(key, prepared);
             pendingNames.add(prepared.name); // promoted to sentNames once flushed
         }
         handle.prepared = prepared;

@@ -130,9 +130,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **C15.** `core.auth` naming: `-Authenticator` vs `-Authentication` vs `Auth-`
   prefixes (`Md5Authentication`/`ScramAuthentication` are mechanisms, not
   Authenticators) -- standardize and document the role split.
-- [ ] **C16.** `PgPipeline.StatementKey` hand-writes equals/hashCode (record candidate);
+- [x] **C16.** `PgPipeline.StatementKey` hand-writes equals/hashCode (record candidate);
   it and `CoreConnection.cacheKey` use two different key strategies for the same
-  concept -- unify.
+  concept -- unify. *(Done: flattened string key matching the connection's shape; a
+  record was no simpler since record equality is identity for arrays.)*
 - [x] **C17.** `ConnectionStringParser.decodeHostPortPreservingBrackets` (:115-119) is a
   misnamed no-op wrapper -- inline or rename. *(Inlined.)*
 - [x] **C18.** `PgConnections.sslAttempts` (:253-260) models TLS attempt order as
