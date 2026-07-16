@@ -4,7 +4,15 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.Oids;
 import java.sql.Connection;
 import java.sql.SQLException;
+import org.postgresql.geometric.PGbox;
+import org.postgresql.geometric.PGcircle;
+import org.postgresql.geometric.PGline;
+import org.postgresql.geometric.PGlseg;
+import org.postgresql.geometric.PGpath;
+import org.postgresql.geometric.PGpoint;
+import org.postgresql.geometric.PGpolygon;
 import org.postgresql.util.PGInterval;
+import org.postgresql.util.PGmoney;
 
 /**
  * Registers the compat layer's {@code org.postgresql.*} type mappings onto a freshly opened connection,
@@ -31,5 +39,15 @@ public final class CompatTypes {
             return; // best effort: without the core connection the built-in shapes still work
         }
         core.registerCodecOverriding(new PGobjectCodec<>(PGInterval.class, Oids.INTERVAL, PGInterval::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGmoney.class, Oids.MONEY, PGmoney::new));
+        // Geometric types: the server has no binary getObject shape for these in pg-java's core, so
+        // pgjdbc code reads them as their org.postgresql.geometric.* values, parsed from the text form.
+        core.registerCodecOverriding(new PGobjectCodec<>(PGpoint.class, Oids.POINT, PGpoint::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGlseg.class, Oids.LSEG, PGlseg::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGpath.class, Oids.PATH, PGpath::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGbox.class, Oids.BOX, PGbox::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGpolygon.class, Oids.POLYGON, PGpolygon::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGline.class, Oids.LINE, PGline::new));
+        core.registerCodecOverriding(new PGobjectCodec<>(PGcircle.class, Oids.CIRCLE, PGcircle::new));
     }
 }
