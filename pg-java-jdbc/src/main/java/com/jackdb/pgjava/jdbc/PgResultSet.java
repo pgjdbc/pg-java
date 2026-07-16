@@ -2,6 +2,7 @@ package com.jackdb.pgjava.jdbc;
 
 import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.Oids;
+import com.jackdb.pgjava.core.PgBooleans;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -252,6 +254,19 @@ final class PgResultSet implements ResultSet {
             lastWasNull = currentRow.isNull(column);
             return value;
         } catch (RuntimeException e) {
+            // JDBC getInt is defined on the numeric types (spec Appendix B, Table B-6): a value the strict
+            // integer parse rejects but that is an exact integer -- e.g. "1.0" from a numeric/float column
+            // -- reads as its integer value, matching pgjdbc, before surfacing the strict conversion error.
+            BigDecimal numeric = numericText(column);
+            if (numeric != null) {
+                try {
+                    int value = numeric.intValueExact();
+                    lastWasNull = false;
+                    return value;
+                } catch (ArithmeticException notExactInt) {
+                    // not an exact int (fractional or out of range) -- fall through to the strict error
+                }
+            }
             throw PgSqlExceptions.wrap(e);
         }
     }
@@ -263,6 +278,16 @@ final class PgResultSet implements ResultSet {
             lastWasNull = currentRow.isNull(column);
             return value;
         } catch (RuntimeException e) {
+            BigDecimal numeric = numericText(column);
+            if (numeric != null) {
+                try {
+                    long value = numeric.longValueExact();
+                    lastWasNull = false;
+                    return value;
+                } catch (ArithmeticException notExactLong) {
+                    // not an exact long -- fall through to the strict error
+                }
+            }
             throw PgSqlExceptions.wrap(e);
         }
     }
@@ -285,26 +310,48 @@ final class PgResultSet implements ResultSet {
             lastWasNull = currentRow.isNull(column);
             return value;
         } catch (RuntimeException e) {
-            // The core parse only accepts the canonical t/f/1/0/yes/no/on/off spellings, so a value
-            // like "1.0" from a float/numeric column reaches here. JDBC permits getBoolean on the
-            // numeric types (spec Appendix B, Table B-6) even though ResultSet.getBoolean only spells
-            // out the integer/char cases; interpret it by the universal convention (0 => false, any
-            // non-zero => true, matching pgjdbc) before surfacing the strict conversion error.
-            Boolean numeric = booleanFromNumericText(column);
+            // The core parse only accepts the canonical lowercase t/f/1/0/yes/no/on/off spellings. JDBC's
+            // getBoolean is looser (spec Appendix B, Table B-6, and pgjdbc): accept those tokens
+            // case-insensitively and trimmed -- metadata columns are text 'YES'/'NO' -- and any number by
+            // the 0 => false / non-zero => true convention, before surfacing the strict conversion error.
+            Boolean token = booleanFromToken(column);
+            if (token != null) {
+                lastWasNull = false;
+                return token;
+            }
+            BigDecimal numeric = numericText(column);
             if (numeric != null) {
                 lastWasNull = false;
-                return numeric;
+                return numeric.signum() != 0;
             }
             throw PgSqlExceptions.wrap(e);
         }
     }
 
     /**
-     * Interprets a value the canonical boolean parse rejected as a number for JDBC's getBoolean
-     * numeric conversion (0 => false, non-zero => true). Returns {@code null} when the value is not
-     * numeric, so the caller surfaces the original strict conversion error unchanged.
+     * Interprets the value as a boolean token (t/f/true/false/1/0/y/n/yes/no/on/off), case-insensitive
+     * and trimmed, matching pgjdbc's getBoolean. Returns {@code null} when it is not one, so the caller
+     * falls through to the numeric convention and then the strict conversion error.
      */
-    private Boolean booleanFromNumericText(int column) {
+    private Boolean booleanFromToken(int column) {
+        String text;
+        try {
+            text = currentRow.getString(column);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        if (text == null) {
+            return null;
+        }
+        return PgBooleans.parseOrNull(text.trim().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * The value parsed as a {@link BigDecimal}, or {@code null} when it is not numeric. Backs the
+     * numeric-convention fallbacks in the integer and boolean getters (getInt/getLong on "1.0",
+     * getBoolean by 0 => false / non-zero => true).
+     */
+    private BigDecimal numericText(int column) {
         String text;
         try {
             text = currentRow.getString(column);
@@ -315,7 +362,7 @@ final class PgResultSet implements ResultSet {
             return null;
         }
         try {
-            return new BigDecimal(text.trim()).signum() != 0;
+            return new BigDecimal(text.trim());
         } catch (NumberFormatException notNumeric) {
             return null;
         }
