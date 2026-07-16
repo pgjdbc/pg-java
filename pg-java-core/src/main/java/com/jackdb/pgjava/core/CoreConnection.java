@@ -156,6 +156,16 @@ public final class CoreConnection implements PgConnection {
     }
 
     /**
+     * Registers a {@link Codec}, <em>overriding</em> any built-in for the same OID or Java type (unlike
+     * {@link #registerCodec}, which is first-wins). Intended for the pgjdbc compatibility layer to map
+     * built-in types onto their {@code org.postgresql.*} representations at connect time, before any
+     * query runs; not part of the general-purpose native API.
+     */
+    public void registerCodecOverriding(Codec<?> codec) {
+        codecs.registerOverriding(codec);
+    }
+
+    /**
      * Resolves a user-defined type OID (enum, domain, composite, or an array of one) to a codec by
      * querying the catalog and registering it for reuse (C10.9). Requires the connection to be idle,
      * since it runs catalog queries; call it before decoding rows that contain the type, not

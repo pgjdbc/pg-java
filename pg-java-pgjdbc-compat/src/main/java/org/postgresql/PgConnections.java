@@ -29,6 +29,9 @@ final class PgConnections {
 
     /** Wraps {@code delegate} so it also answers the pgjdbc {@link PGConnection} vendor API. */
     static Connection wrap(Connection delegate, VendorSettings settings) {
+        // Map the built-in types onto their org.postgresql.* shapes (interval, geometric, ...) before
+        // any query runs, so getObject/binding match pgjdbc (N4.3).
+        org.postgresql.internal.CompatTypes.install(delegate);
         return (Connection) Proxy.newProxyInstance(
                 PgConnections.class.getClassLoader(),
                 new Class<?>[] {Connection.class, PGConnection.class},

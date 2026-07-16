@@ -28,6 +28,19 @@ public final class CodecRegistry {
         byType.putIfAbsent(codec.javaType(), codec);
     }
 
+    /**
+     * Registers a codec for all of its OIDs and its Java type, <em>replacing</em> any existing mapping
+     * (unlike {@link #register}, which is first-wins). The pgjdbc compatibility layer uses this to map
+     * built-in types (interval, geometric, money, ...) onto their {@code org.postgresql.*} representations
+     * over the built-in codecs, at connect time before any query runs.
+     */
+    public void registerOverriding(Codec<?> codec) {
+        for (int oid : codec.oids()) {
+            byOid.put(oid, codec);
+        }
+        byType.put(codec.javaType(), codec);
+    }
+
     /** Sets the codec used for any OID without a specific codec (the text/raw fallback). */
     public void registerFallback(Codec<?> fallback) {
         this.fallback = fallback;
