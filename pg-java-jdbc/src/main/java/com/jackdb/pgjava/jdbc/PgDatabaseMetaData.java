@@ -1347,8 +1347,36 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getColumnPrivileges(String catalog, String schema, String table, String columnNamePattern) {
-        return ResultSets.empty(
+    public ResultSet getColumnPrivileges(String catalog, String schema, String table, String columnNamePattern)
+            throws SQLException {
+        // A column's privileges are the column-grantable subset (SELECT/INSERT/UPDATE/REFERENCES) of its
+        // effective ACL: the column's own attacl when set, else the table's relacl, else the owner's default
+        // grants (acldefault). One row per (column, grantee, privilege); grantee 0 is PUBLIC.
+        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, "
+                + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
+                + "CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
+                + "g.privilege_type AS priv, "
+                + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
+                + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
+                + "CROSS JOIN LATERAL "
+                + "aclexplode(COALESCE(a.attacl, c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
+                + "WHERE n.nspname LIKE ? AND c.relname = ? AND a.attname LIKE ? "
+                + "AND g.privilege_type IN ('SELECT','INSERT','UPDATE','REFERENCES') "
+                + "ORDER BY a.attname, g.privilege_type";
+        List<Object[]> rows = query(
+                sql, List.of(pattern(schema), nullToEmpty(table), pattern(columnNamePattern)), rs -> new Object[] {
+                    catalogName(),
+                    rs.getString("schem"),
+                    rs.getString("tbl"),
+                    rs.getString("col"),
+                    rs.getString("grantor"),
+                    rs.getString("grantee"),
+                    rs.getString("priv"),
+                    rs.getString("grantable")
+                });
+        return ResultSets.of(
+                rows,
                 "TABLE_CAT",
                 "TABLE_SCHEM",
                 "TABLE_NAME",
