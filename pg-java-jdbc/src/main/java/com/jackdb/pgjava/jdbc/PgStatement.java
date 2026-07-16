@@ -153,27 +153,7 @@ public class PgStatement implements Statement {
             return false; // an INSERT ... RETURNING is reported as an update with keys on the side
         }
         if (stream.metadata().columnCount() > 0) {
-            // Scroll-insensitive and updatable result sets buffer the whole result: the cursor must
-            // move freely (scroll) and edits apply against an in-memory copy (update).
-            //
-            // The default forward-only case (fetchSize 0) buffers too: draining returns the
-            // connection to idle immediately, so result sets from different statements on one
-            // connection can be read interleaved -- the model the JDBC spec prescribes (see
-            // java.sql.Statement) and what applications written against pgjdbc rely on, since
-            // pgjdbc reads the whole result up front unless a nonzero fetch size opts into
-            // portal streaming. setFetchSize(N) keeps the streaming path (and its
-            // one-active-stream-per-connection constraint) as the documented opt-in.
-            //
-            // Streaming also requires autocommit to be OFF: a portal is closed at transaction end, so
-            // under autocommit there is no transaction to bound the cursor, and holding it open pins
-            // the connection busy against any other statement. pgjdbc uses cursor mode only when
-            // autocommit is off (plus forward-only + fetchSize>0); matching that keeps fetchSize a
-            // harmless hint under autocommit rather than a "connection is busy" trap (analysis-013 F9).
-            boolean materialize = resultSetType != ResultSet.TYPE_FORWARD_ONLY
-                    || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
-                    || fetchSize == 0
-                    || connection.getAutoCommit();
-            if (materialize) {
+            if (shouldMaterialize()) {
                 // An updatable result set edits a decoded in-memory copy, so it buffers decoded
                 // Object[] rows; every read-only result buffers raw column bytes and decodes lazily
                 // through the core codec path, matching the streaming path's value fidelity and
@@ -199,6 +179,27 @@ public class PgStatement implements Statement {
         stream.close();
         currentResultSet = null;
         return false;
+    }
+
+    /**
+     * Whether the result buffers at execute time instead of streaming (the ADR-0005 JDBC
+     * amendment). Scroll-insensitive and updatable result sets buffer because the cursor must move
+     * freely and edits apply against an in-memory copy. The default forward-only case (fetchSize 0)
+     * buffers too: draining returns the connection to idle immediately, so result sets from
+     * different statements on one connection can be read interleaved -- the model the JDBC spec
+     * prescribes and what applications written against pgjdbc rely on, since pgjdbc reads the whole
+     * result up front unless a nonzero fetch size opts into portal streaming. Streaming also
+     * requires autocommit OFF: a portal is closed at transaction end, so under autocommit there is
+     * no transaction to bound the cursor, and holding it open pins the connection busy. pgjdbc uses
+     * cursor mode only when autocommit is off (plus forward-only + fetchSize>0); matching that
+     * keeps fetchSize a harmless hint under autocommit rather than a "connection is busy" trap
+     * (analysis-013 F9).
+     */
+    private boolean shouldMaterialize() throws SQLException {
+        return resultSetType != ResultSet.TYPE_FORWARD_ONLY
+                || resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
+                || fetchSize == 0
+                || connection.getAutoCommit();
     }
 
     /** Drains a {@code RETURNING} result into an in-memory key result set and records the row count. */

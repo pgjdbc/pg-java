@@ -201,7 +201,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### Low
 
-- [ ] **J12.** `PgStatement.consume` -- extract the materialize predicate (:172-175) into
+- [x] **J12.** `PgStatement.consume` -- extract the materialize predicate (:172-175) into
   a named `shouldMaterialize()`.
 - [ ] **J13.** `PgResultSet` temporal conversions exist as zoned/non-zoned near-duplicate
   pairs (:563-623 vs :692-742) -- consolidate carefully (semantics differ for tz types).
