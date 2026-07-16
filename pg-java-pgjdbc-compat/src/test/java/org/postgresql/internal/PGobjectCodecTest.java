@@ -8,6 +8,8 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.postgresql.geometric.PGbox;
+import org.postgresql.geometric.PGpoint;
 import org.postgresql.util.PGInterval;
 
 /** Pins that {@link PGobjectCodec} decodes a PostgreSQL type's text form into its org.postgresql.* value. */
@@ -37,5 +39,22 @@ class PGobjectCodecTest {
         byte[] encoded = new PGobjectCodec<>(PGInterval.class, Oids.INTERVAL, PGInterval::new)
                 .encodeText(iv, CodecContext.defaults());
         assertEquals(iv.getValue(), new String(encoded, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void decodesGeometricFromServerText() {
+        byte[] point = "(1,2)".getBytes(StandardCharsets.UTF_8);
+        PGpoint p = new PGobjectCodec<>(PGpoint.class, Oids.POINT, PGpoint::new)
+                .decode(new ByteSlice(point, 0, point.length), ProtocolConstants.FORMAT_TEXT, CodecContext.defaults());
+        assertEquals(1.0, p.x, 1e-9);
+        assertEquals(2.0, p.y, 1e-9);
+
+        byte[] box = "(3,4),(1,2)".getBytes(StandardCharsets.UTF_8);
+        PGbox b = new PGobjectCodec<>(PGbox.class, Oids.BOX, PGbox::new)
+                .decode(new ByteSlice(box, 0, box.length), ProtocolConstants.FORMAT_TEXT, CodecContext.defaults());
+        assertEquals(3.0, b.point[0].x, 1e-9);
+        assertEquals(4.0, b.point[0].y, 1e-9);
+        assertEquals(1.0, b.point[1].x, 1e-9);
+        assertEquals(2.0, b.point[1].y, 1e-9);
     }
 }
