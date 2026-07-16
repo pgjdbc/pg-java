@@ -121,11 +121,7 @@ abstract class PullResultStream implements PgResultStream {
 
     @Override
     public Row currentRow() {
-        if (!rowAvailable) {
-            throw new IllegalStateException(
-                    "no current row: call next() and check it returned true before currentRow()");
-        }
-        return row;
+        return RowExposure.currentRow(rowAvailable, row);
     }
 
     @Override
@@ -184,29 +180,15 @@ abstract class PullResultStream implements PgResultStream {
     }
 
     /**
-     * Enforces the opt-in per-value cap (ADR-0008) before a row is exposed. Values are zero-copy
-     * slices of an already-buffered frame (allocation is bounded by maxMessageLength), so this is
-     * a fail-fast policy check rather than an allocation guard: on violation the result is drained
+     * The per-value cap ({@link RowExposure#checkValueLengths}); on violation the result is drained
      * to ReadyForQuery first, so the connection is released clean and stays usable.
      */
     private void checkValueLengths(DataRow dataRow) {
-        if (!sizeLimits.limitsValues()) {
-            return;
-        }
-        for (int i = 0; i < dataRow.columnCount(); i++) {
-            int length = dataRow.columnLength(i);
-            if (length < 0) {
-                continue; // SQL NULL
-            }
-            try {
-                sizeLimits.checkValueLength(length);
-            } catch (PgException tooLarge) {
-                resultEnded = true;
-                rowAvailable = false;
-                completeAndRelease();
-                throw tooLarge;
-            }
-        }
+        RowExposure.checkValueLengths(sizeLimits, dataRow, () -> {
+            resultEnded = true;
+            rowAvailable = false;
+            completeAndRelease();
+        });
     }
 
     /** Drains to ReadyForQuery, releases the connection, and throws the server error (stays reusable). */

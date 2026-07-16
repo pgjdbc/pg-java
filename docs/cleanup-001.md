@@ -97,10 +97,13 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `Autosave`, `QueryMode`, ...) -- one shared parse helper. *(Done: `ConfigValues.parse`
   / `parseWords`; each enum keeps only its token switch, error messages byte-identical.
   `RequireAuth` stays separate: it parses a method list, not a token.)*
-- [ ] **C7.** Result-stream duplication: `PullResultStream`, `PipelineResultStream`,
+- [x] **C7.** Result-stream duplication: `PullResultStream`, `PipelineResultStream`,
   `BufferedResultStream` re-implement the `currentRow()` guard (identical message,
   `PullResultStream:124` / `PipelineResultStream:88`), the transient-row gate, and the
-  `checkValueLengths` loop (:195-213 vs :145-161) -- extract shared helpers.
+  `checkValueLengths` loop (:195-213 vs :145-161) -- extract shared helpers. *(Done for
+  the two genuinely identical pieces via `RowExposure`. `BufferedResultStream`'s
+  currentRow deliberately has no guard (scrollable semantics), and the transient-row
+  allocation gates differ structurally per stream, so both stay local.)*
 - [x] **C8.** SQLSTATE magic strings (`"0A000"`, `"26000"`, `"25P02"`, `"57014"`) inlined
   in `CoreConnection:476,481,949` and `PgPipeline:850` -- `SqlStates` constants + an
   `isRetryablePreparedFailure` predicate. *(Done: `SqlStates` with

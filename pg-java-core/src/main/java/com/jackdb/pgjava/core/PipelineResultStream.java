@@ -85,11 +85,7 @@ final class PipelineResultStream implements PgResultStream {
 
     @Override
     public Row currentRow() {
-        if (!rowAvailable) {
-            throw new IllegalStateException(
-                    "no current row: call next() and check it returned true before currentRow()");
-        }
-        return row;
+        return RowExposure.currentRow(rowAvailable, row);
     }
 
     @Override
@@ -138,22 +134,8 @@ final class PipelineResultStream implements PgResultStream {
         onCloseHook.run();
     }
 
-    /** The opt-in per-value cap (ADR-0008), applied at expose time like the shared cursor. */
+    /** The opt-in per-value cap ({@link RowExposure#checkValueLengths}); on violation the stream closes. */
     private void checkValueLengths(DataRow dataRow) {
-        if (!sizeLimits.limitsValues()) {
-            return;
-        }
-        for (int i = 0; i < dataRow.columnCount(); i++) {
-            int length = dataRow.columnLength(i);
-            if (length < 0) {
-                continue; // SQL NULL
-            }
-            try {
-                sizeLimits.checkValueLength(length);
-            } catch (PgException tooLarge) {
-                close();
-                throw tooLarge;
-            }
-        }
+        RowExposure.checkValueLengths(sizeLimits, dataRow, this::close);
     }
 }
