@@ -42,21 +42,24 @@ use case (rejected; may be revisited under its own ADR).
 
 ### Statement resolution up front, while idle
 
-Each chunk's parameters are encoded and its statement resolved *before* the connection goes busy, reusing
+Each chunk's statement is resolved *before* the connection goes busy, reusing
 `batchRunStatement(sql, oids, canPrepare=true)`: a cache hit reuses the server statement with no Parse and no
 Close (the reuse that fixes the regression); a miss at `prepareThreshold` promotes with a one-time
 synchronous prepare; below threshold it uses a fresh per-call named statement parsed inline and Closed after.
-Every chunk binds a *distinct named* statement, so no two chunks contend for the unnamed statement. Encoding
-up front also surfaces any parameter error before a byte is sent, so a bad value fails cleanly with nothing
-on the wire.
+Every chunk binds a *distinct named* statement, so no two chunks contend for the unnamed statement.
+Resolution (codec and declared-type-OID selection, including any composite lookup) runs up front while idle,
+so a resolution error surfaces before any send; the value *bytes* are not materialized here -- they encode
+write-through into the outbound buffer as each `Bind` is appended, with no intermediate `byte[][]`.
 
 ### One Sync, all-or-nothing
 
-The chunks' Parse-if-needed / Bind / Execute are streamed into one `PipelinedExchange` window (flushed
-without a Sync if the bound bytes exceed the batch window budget, so a large batch stays bounded in memory
-while remaining one section), terminated by a single Sync. All chunks therefore run in **one implicit
-transaction**: any chunk's server error -- or a commit-time error at the Sync (e.g. a deferred constraint) --
-rolls the **whole batch** back, and every element is reported `Statement.EXECUTE_FAILED`.
+The chunks' Parse-if-needed / Bind / Execute are streamed into one `PipelinedExchange` window terminated by a
+single Sync. The whole row-free batch is buffered and flushed once (as pgjdbc sends a rewritten INSERT batch)
+rather than flushing windows mid-section -- the server's tiny replies never fill its send buffer, so even a
+large single write cannot deadlock, and buffering it all keeps the batch atomic (nothing is flushed and
+committed piecemeal). All chunks therefore run in **one implicit transaction**: any chunk's server error --
+or a commit-time error at the Sync (e.g. a deferred constraint) -- rolls the **whole batch** back, and every
+element is reported `Statement.EXECUTE_FAILED`.
 
 This changes the multi-values failure contract from the prior **per-chunk partial commit** (earlier chunks
 committed, the failing chunk applied nothing, later chunks did not run) to **all-or-nothing**. The prior
