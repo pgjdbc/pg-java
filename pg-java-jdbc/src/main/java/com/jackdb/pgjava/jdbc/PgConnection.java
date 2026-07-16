@@ -64,18 +64,6 @@ public final class PgConnection implements Connection {
     private Duration networkTimeout = Duration.ZERO;
     private int savepointCounter;
 
-    public PgConnection(CoreConnection core, PgConnectionConfig config) {
-        this(core, config, null, null);
-    }
-
-    /**
-     * @param batchRewriter the resolved {@code rewriteBatchUsingArrays} rewriter (ADR-0014), or
-     *     {@code null} when batch array-rewriting is disabled
-     */
-    public PgConnection(CoreConnection core, PgConnectionConfig config, BatchArrayRewriter batchRewriter) {
-        this(core, config, batchRewriter, null);
-    }
-
     /**
      * @param batchRewriter the resolved {@code rewriteBatchUsingArrays} rewriter (ADR-0014), or
      *     {@code null} when batch array-rewriting is disabled

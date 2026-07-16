@@ -196,7 +196,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   for role clarity.
 - [x] **J10.** `SqlParser` is public with zero consumers outside jdbc (verified) --
   package-private.
-- [ ] **J11.** `PgConnection` telescoping constructors (:67-95, only the 4-arg used) --
+- [x] **J11.** `PgConnection` telescoping constructors (:67-95, only the 4-arg used) --
   collapse.
 
 ### Low
