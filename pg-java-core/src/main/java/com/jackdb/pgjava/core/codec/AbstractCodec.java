@@ -2,6 +2,7 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 
@@ -73,44 +74,34 @@ public abstract class AbstractCodec<T> implements Codec<T> {
     /** Reads a big-endian 16-bit binary value, requiring exactly two bytes. */
     protected static short binaryInt16(ByteSlice value) {
         requireBinaryLength(value, 2);
-        return (short) (((value.at(0) & 0xFF) << 8) | (value.at(1) & 0xFF));
+        return (short) BinaryNumbers.uint16(value, 0);
     }
 
     /** Reads a big-endian unsigned 16-bit value at {@code index} within the slice (multi-field reads). */
     protected static int binaryUInt16At(ByteSlice value, int index) {
-        return ((value.at(index) & 0xFF) << 8) | (value.at(index + 1) & 0xFF);
+        return BinaryNumbers.uint16(value, index);
     }
 
     /** Reads a big-endian signed 16-bit value at {@code index} within the slice. */
     protected static short binaryInt16At(ByteSlice value, int index) {
-        return (short) binaryUInt16At(value, index);
+        return (short) BinaryNumbers.uint16(value, index);
     }
 
     /** Reads a big-endian signed 32-bit value at {@code index} within the slice. */
     protected static int binaryInt32At(ByteSlice value, int index) {
-        return ((value.at(index) & 0xFF) << 24)
-                | ((value.at(index + 1) & 0xFF) << 16)
-                | ((value.at(index + 2) & 0xFF) << 8)
-                | (value.at(index + 3) & 0xFF);
+        return BinaryNumbers.int32(value, index);
     }
 
     /** Reads a big-endian 32-bit binary value, requiring exactly four bytes. */
     protected static int binaryInt32(ByteSlice value) {
         requireBinaryLength(value, 4);
-        return ((value.at(0) & 0xFF) << 24)
-                | ((value.at(1) & 0xFF) << 16)
-                | ((value.at(2) & 0xFF) << 8)
-                | (value.at(3) & 0xFF);
+        return BinaryNumbers.int32(value, 0);
     }
 
     /** Reads a big-endian 64-bit binary value, requiring exactly eight bytes. */
     protected static long binaryInt64(ByteSlice value) {
         requireBinaryLength(value, 8);
-        long result = 0;
-        for (int i = 0; i < 8; i++) {
-            result = (result << 8) | (value.at(i) & 0xFF);
-        }
-        return result;
+        return BinaryNumbers.int64(value, 0);
     }
 
     /**

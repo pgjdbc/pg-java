@@ -3,6 +3,7 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
+import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.message.DataRow;
 
@@ -330,10 +331,10 @@ final class SimpleRow implements Row {
         byte[] p = dataRow.payload();
         int o = dataRow.columnOffset(idx);
         return switch (typeOid) {
-            case Oids.INT2 -> (short) (((p[o] & 0xFF) << 8) | (p[o + 1] & 0xFF));
-            case Oids.INT4 -> readInt32(p, o);
-            case Oids.OID -> readInt32(p, o) & 0xFFFF_FFFFL; // oid is an unsigned 32-bit value
-            default -> readInt64(p, o); // INT8
+            case Oids.INT2 -> (short) BinaryNumbers.uint16(p, o);
+            case Oids.INT4 -> BinaryNumbers.int32(p, o);
+            case Oids.OID -> BinaryNumbers.int32(p, o) & 0xFFFF_FFFFL; // oid is an unsigned 32-bit value
+            default -> BinaryNumbers.int64(p, o); // INT8
         };
     }
 
@@ -343,8 +344,8 @@ final class SimpleRow implements Row {
         byte[] p = dataRow.payload();
         int o = dataRow.columnOffset(idx);
         return typeOid == Oids.FLOAT4
-                ? Float.intBitsToFloat(readInt32(p, o))
-                : Double.longBitsToDouble(readInt64(p, o));
+                ? Float.intBitsToFloat(BinaryNumbers.int32(p, o))
+                : Double.longBitsToDouble(BinaryNumbers.int64(p, o));
     }
 
     /**
@@ -357,21 +358,6 @@ final class SimpleRow implements Row {
             throw new PgException(
                     "binary column " + (idx + 1) + " value has " + length + " bytes, expected " + expected);
         }
-    }
-
-    private static int readInt32(byte[] p, int o) {
-        return ((p[o] & 0xFF) << 24) | ((p[o + 1] & 0xFF) << 16) | ((p[o + 2] & 0xFF) << 8) | (p[o + 3] & 0xFF);
-    }
-
-    private static long readInt64(byte[] p, int o) {
-        return ((long) (p[o] & 0xFF) << 56)
-                | ((long) (p[o + 1] & 0xFF) << 48)
-                | ((long) (p[o + 2] & 0xFF) << 40)
-                | ((long) (p[o + 3] & 0xFF) << 32)
-                | ((long) (p[o + 4] & 0xFF) << 24)
-                | ((long) (p[o + 5] & 0xFF) << 16)
-                | ((long) (p[o + 6] & 0xFF) << 8)
-                | (p[o + 7] & 0xFF);
     }
 
     private static int parseIntFromText(int columnIndex, String value) {

@@ -86,8 +86,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   *(Done: the test's OID/value assertions were preserved by re-expressing its helper
   over `encodeDeferred`, materializing values from the Bind wire form.)*
 - [ ] **C4.** Narrow/segregate the `CoreConnection` public surface (see T4 / ADR-0020).
-- [ ] **C5.** Centralize big-endian int16/32/64 helpers duplicated in
-  `AbstractCodec:74-114`, `SimpleRow:328-375`, `LargeObjects`.
+- [x] **C5.** Centralize big-endian int16/32/64 helpers duplicated in
+  `AbstractCodec:74-114`, `SimpleRow:328-375`, `LargeObjects`. *(Done:
+  `protocol.buffer.BinaryNumbers`; AbstractCodec's protected codec-author helpers keep
+  their signatures and delegate.)*
 
 ### Medium
 

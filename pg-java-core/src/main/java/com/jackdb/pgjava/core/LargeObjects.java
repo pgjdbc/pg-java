@@ -1,5 +1,7 @@
 package com.jackdb.pgjava.core;
 
+import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
+
 /**
  * Constants and helpers for the large-object fastpath API (Phase 19). The {@code lo_*} function
  * OIDs are stable built-ins, safe to hard-code; values are exchanged in binary over the legacy
@@ -49,7 +51,7 @@ final class LargeObjects {
             throw new PgException(
                     "expected a 4-byte large-object result, got " + (bytes == null ? "null" : bytes.length + " bytes"));
         }
-        return ((bytes[0] & 0xFF) << 24) | ((bytes[1] & 0xFF) << 16) | ((bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
+        return BinaryNumbers.int32(bytes, 0);
     }
 
     /** Encodes a long as 8 big-endian bytes (the binary int8 wire form). */
@@ -68,10 +70,6 @@ final class LargeObjects {
             throw new PgException("expected an 8-byte large-object result, got "
                     + (bytes == null ? "null" : bytes.length + " bytes"));
         }
-        long value = 0;
-        for (byte b : bytes) {
-            value = (value << 8) | (b & 0xFF);
-        }
-        return value;
+        return BinaryNumbers.int64(bytes, 0);
     }
 }
