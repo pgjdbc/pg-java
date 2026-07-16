@@ -1394,7 +1394,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getUDTs(String catalog, String schemaPattern, String typeNamePattern, int[] types)
             throws SQLException {
-        String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, "
+        String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, t.typbasetype AS basetype, "
                 + "pg_catalog.obj_description(t.oid, 'pg_type') AS remarks "
                 + "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                 + "WHERE t.typtype IN ('c','d','e') AND n.nspname LIKE ? AND t.typname LIKE ? "
@@ -1409,6 +1409,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                         default -> java.sql.Types.VARCHAR;
                     };
             String className = "c".equals(kind) ? java.sql.Struct.class.getName() : String.class.getName();
+            // BASE_TYPE (JDBC SMALLINT): for a DISTINCT type (a DOMAIN) it is the JDBC type of the domain's
+            // underlying base type; null for composites and enums (matching pgjdbc).
+            int baseTypeOid = rs.getInt("basetype");
+            Short baseType = "d".equals(kind) && baseTypeOid != 0 ? (short) PgTypes.sqlType(baseTypeOid) : null;
             return new Object[] {
                 catalogName(),
                 rs.getString("schem"),
@@ -1416,7 +1420,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 className,
                 dataType,
                 rs.getString("remarks"),
-                null
+                baseType
             };
         })) {
             if (types == null || containsInt(types, (Integer) row[4])) {
