@@ -52,7 +52,9 @@ public enum PGProperty {
     RECEIVE_BUFFER_SIZE("receiveBufferSize", "-1", "Socket receive buffer size."),
     LOCAL_SOCKET_ADDRESS("localSocketAddress", null, "Local address to bind the client socket to."),
 
-    PROTOCOL_VERSION("protocolVersion", null, "Force a protocol version.", false, "3"),
+    // Default "3" mirrors pgjdbc: the driver speaks only protocol v3, and TestUtil/DataSource setup reads
+    // PROTOCOL_VERSION.getInt(...), which parseInt(null)s (NumberFormatException) without a default.
+    PROTOCOL_VERSION("protocolVersion", "3", "Force a protocol version.", false, "3"),
     PREFER_QUERY_MODE(
             "preferQueryMode",
             "extended",
