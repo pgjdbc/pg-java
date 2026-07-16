@@ -15,9 +15,9 @@ import java.util.List;
  * flags, and transaction support. The primary catalog query methods -- {@code getTables},
  * {@code getColumns}, {@code getSchemas}, {@code getCatalogs}, {@code getPrimaryKeys},
  * {@code getImportedKeys}/{@code getExportedKeys}/{@code getCrossReference}, {@code getIndexInfo},
- * {@code getProcedures}, {@code getFunctions}, and the UDT queries -- run real {@code pg_catalog}
- * queries (N3.3). A set of secondary methods ({@code getProcedureColumns}, {@code getFunctionColumns},
- * the {@code *Privileges}, {@code getBestRowIdentifier}, {@code getVersionColumns},
+ * {@code getProcedures}, {@code getFunctions}, {@code getProcedureColumns}, the {@code *Privileges},
+ * and the UDT queries -- run real {@code pg_catalog} queries (N3.3). A set of secondary methods
+ * ({@code getFunctionColumns}, {@code getBestRowIdentifier}, {@code getVersionColumns},
  * {@code getAttributes}, {@code getPseudoColumns}, {@code getSuperTypes}/{@code getSuperTables},
  * {@code getClientInfoProperties}) still return correctly-shaped but empty result sets; populating
  * them is the remaining N3.3 work. See {@code docs/jdbc-conformance-matrix.md}.
