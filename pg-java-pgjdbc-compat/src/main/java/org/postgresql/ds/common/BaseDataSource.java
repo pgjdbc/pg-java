@@ -542,4 +542,20 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     private static String decode(String value) {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
+
+    /**
+     * Copies this bean's connection identity onto a native DataSource via its setters: server
+     * name, the port only when explicitly set (non-zero, so the native default applies otherwise),
+     * and database name. Shared by the pooling and XA compat sources.
+     */
+    protected void copyIdentityTo(
+            java.util.function.Consumer<String> serverName,
+            java.util.function.IntConsumer portNumber,
+            java.util.function.Consumer<String> databaseName) {
+        serverName.accept(getServerName());
+        if (getPortNumber() != 0) {
+            portNumber.accept(getPortNumber());
+        }
+        databaseName.accept(getDatabaseName());
+    }
 }

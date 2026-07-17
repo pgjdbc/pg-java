@@ -244,8 +244,9 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **P5.** Dynamic-proxy handler boilerplate (unwrap/isWrapperFor/hashCode/equals/
   toString + reflective-invoke unwrapping) copy-pasted between `PgConnections:51-100`
   and `PgStatements:60-113` -- shared base handler.
-- [ ] **P6.** `configureNative()` identical in `PGConnectionPoolDataSource:48-56` and
+- [x] **P6.** `configureNative()` identical in `PGConnectionPoolDataSource:48-56` and
   `PGXADataSource:33-41` -- shared helper on `BaseDataSource`.
+  *(Done: `copyIdentityTo` taking setter refs; the natives share no base type.)*
 - [ ] **P7.** Geometric text helpers hang off `PGpoint` (:64-99) but serve 6 sibling
   types, and the point-list render loop is duplicated in `PGpath`/`PGpolygon` --
   package-private `GeometryText` util.

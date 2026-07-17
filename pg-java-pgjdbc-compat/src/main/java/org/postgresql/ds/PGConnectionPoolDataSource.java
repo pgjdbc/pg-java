@@ -47,11 +47,7 @@ public class PGConnectionPoolDataSource extends BaseDataSource implements Connec
     /** Builds a native pool source from the current JavaBean state. */
     private PgConnectionPoolDataSource configureNative() {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
-        ds.setServerName(getServerName());
-        if (getPortNumber() != 0) {
-            ds.setPortNumber(getPortNumber());
-        }
-        ds.setDatabaseName(getDatabaseName());
+        copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
         return ds;
     }
 

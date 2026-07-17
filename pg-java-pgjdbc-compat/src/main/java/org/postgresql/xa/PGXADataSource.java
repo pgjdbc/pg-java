@@ -32,11 +32,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
     /** Builds a native XA source from the current JavaBean state. */
     private PgXADataSource configureNative() {
         PgXADataSource ds = new PgXADataSource();
-        ds.setServerName(getServerName());
-        if (getPortNumber() != 0) {
-            ds.setPortNumber(getPortNumber());
-        }
-        ds.setDatabaseName(getDatabaseName());
+        copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
         return ds;
     }
 }
