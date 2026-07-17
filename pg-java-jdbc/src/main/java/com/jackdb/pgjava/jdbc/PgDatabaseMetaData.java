@@ -908,12 +908,15 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String generatedExpr = major >= 12 ? "a.attgenerated" : "''";
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
                 + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
+                + "t.typtype AS typtype, t.typbasetype AS basetype, t.typtypmod AS domtypmod, "
+                + "t.typnotnull AS domnotnull, "
                 + "pg_catalog.format_type(a.atttypid, a.atttypmod) AS typname, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
                 + "pg_catalog.col_description(c.oid, a.attnum) AS remarks, "
                 + identityExpr + " AS identity, " + generatedExpr + " AS generated "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
+                + "JOIN pg_catalog.pg_type t ON t.oid = a.atttypid "
                 + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
                 + "WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') "
                 + "AND n.nspname LIKE ? AND c.relname LIKE ? AND a.attname LIKE ? "
@@ -922,7 +925,29 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 sql, List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)), rs -> {
                     int oid = rs.getInt("typid");
                     int typmod = rs.getInt("typmod");
-                    boolean notNull = rs.getBoolean("notnull");
+                    // A domain column carries the domain's OID and no column typmod; its size, scale and
+                    // NOT NULL come from the domain's base type and the domain's own typtypmod/typnotnull,
+                    // matching pgjdbc. A base type is its own base with the column typmod.
+                    boolean domain = "d".equals(rs.getString("typtype"));
+                    int baseOid = domain ? rs.getInt("basetype") : oid;
+                    Integer columnSize;
+                    Integer decimalDigits;
+                    if (domain) {
+                        int domTypmod = rs.getInt("domtypmod");
+                        decimalDigits = PgTypes.scale(baseOid, typmod);
+                        if (domTypmod == -1) {
+                            columnSize = PgTypes.precision(baseOid, typmod);
+                        } else if (baseOid == Oids.NUMERIC) {
+                            decimalDigits = PgTypes.scale(baseOid, domTypmod);
+                            columnSize = PgTypes.precision(baseOid, domTypmod);
+                        } else {
+                            columnSize = domTypmod;
+                        }
+                    } else {
+                        columnSize = PgTypes.precision(oid, typmod);
+                        decimalDigits = PgTypes.scale(oid, typmod);
+                    }
+                    boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
                     boolean identity = !rs.getString("identity").isEmpty();
                     boolean generated = !rs.getString("generated").isEmpty();
                     return new Object[] {
@@ -932,9 +957,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                         rs.getString("col"),
                         PgTypes.sqlType(oid),
                         rs.getString("typname"),
-                        PgTypes.precision(oid, typmod),
+                        columnSize,
                         null,
-                        PgTypes.scale(oid, typmod),
+                        decimalDigits,
                         10,
                         notNull ? columnNoNulls : columnNullable,
                         rs.getString("remarks"),
