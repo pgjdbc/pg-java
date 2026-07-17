@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgServerMessage;
-import com.jackdb.pgjava.jdbc.PgExceptionFactories;
 import com.jackdb.pgjava.jdbc.SqlExceptionFactory;
+import com.jackdb.pgjava.jdbc.SqlExceptionFactoryRegistry;
 import java.sql.SQLException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,14 +28,14 @@ class SqlExceptionFactoryInstallTest {
     @BeforeEach
     @AfterEach
     void clearFactory() {
-        PgExceptionFactories.reset();
+        SqlExceptionFactoryRegistry.reset();
     }
 
     @Test
     void classLoadAloneDoesNotInstallTheFactory() throws Exception {
         // The static initializer must not install the factory; only a real connection does.
         Class.forName("org.postgresql.Driver");
-        assertNull(PgExceptionFactories.current(), "class-load must not install the JVM-global factory");
+        assertNull(SqlExceptionFactoryRegistry.current(), "class-load must not install the JVM-global factory");
     }
 
     @Test
@@ -43,7 +43,7 @@ class SqlExceptionFactoryInstallTest {
         // connect() installs it on the first compat connection; exercise that install path directly.
         Driver.installExceptionFactory();
 
-        SqlExceptionFactory factory = PgExceptionFactories.current();
+        SqlExceptionFactory factory = SqlExceptionFactoryRegistry.current();
         assertNotNull(factory, "the first compat connection must install an exception factory");
 
         PgException serverError = new PgException(new PgServerMessage(

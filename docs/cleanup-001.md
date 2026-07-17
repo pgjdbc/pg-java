@@ -197,9 +197,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   collaborators (`InsertShape`, `ValuesTemplate`, `RewriteResult`, `CountSemantics`)
   live in `jdbc.batch` -- move them into `batch`. *(Tests moved with them; whether
   jdbc.batch stays an exported package is an N7.3 surface decision.)*
-- [ ] **J9.** Exception-helper naming triad: `PgSqlExceptions` (mapper),
+- [x] **J9.** Exception-helper naming triad: `PgSqlExceptions` (mapper),
   `SqlExceptionFactory` (SPI), `PgExceptionFactories` (single-slot registry) -- rename
-  for role clarity.
+  for role clarity. *(Done: the registry is now `SqlExceptionFactoryRegistry`; the
+  mapper and SPI names already state their roles and stay.)*
 - [x] **J10.** `SqlParser` is public with zero consumers outside jdbc (verified) --
   package-private.
 - [x] **J11.** `PgConnection` telescoping constructors (:67-95, only the 4-arg used) --

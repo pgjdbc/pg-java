@@ -30,7 +30,7 @@ class PgSqlExceptionsTest {
 
     @AfterEach
     void clearFactory() {
-        PgExceptionFactories.reset();
+        SqlExceptionFactoryRegistry.reset();
     }
 
     private static PgException serverError(String sqlState, String message) {
@@ -176,15 +176,15 @@ class PgSqlExceptionsTest {
     @Test
     void installedFactoryOverridesTheDefaultMapping() {
         SQLException sentinel = new SQLException("from factory");
-        PgExceptionFactories.install(pg -> sentinel);
+        SqlExceptionFactoryRegistry.install(pg -> sentinel);
         // Even an integrity violation, which would normally map to a specific subtype, is delegated.
         assertSame(sentinel, PgSqlExceptions.wrap(serverError("23505", "duplicate key")));
     }
 
     @Test
     void resetRestoresTheDefaultMapping() {
-        PgExceptionFactories.install(pg -> new SQLException("from factory"));
-        PgExceptionFactories.reset();
+        SqlExceptionFactoryRegistry.install(pg -> new SQLException("from factory"));
+        SqlExceptionFactoryRegistry.reset();
         assertInstanceOf(
                 SQLIntegrityConstraintViolationException.class,
                 PgSqlExceptions.wrap(serverError("23505", "duplicate key")));

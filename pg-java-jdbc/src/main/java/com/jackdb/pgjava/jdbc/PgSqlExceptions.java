@@ -47,7 +47,7 @@ final class PgSqlExceptions {
     private static SQLException fromPgException(PgException pg) {
         // A layer atop the JDBC driver (the pgjdbc compat driver) may install a factory that maps
         // server errors to its own SQLException subtype -- e.g. PSQLException (H3, N4.1).
-        SqlExceptionFactory factory = PgExceptionFactories.current();
+        SqlExceptionFactory factory = SqlExceptionFactoryRegistry.current();
         if (factory != null) {
             return factory.create(pg);
         }

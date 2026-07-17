@@ -15,11 +15,11 @@ import java.util.Objects;
  * installing a factory affects the whole JVM; {@link #reset()} exists so tests can restore the
  * default.
  */
-public final class PgExceptionFactories {
+public final class SqlExceptionFactoryRegistry {
 
     private static volatile SqlExceptionFactory factory;
 
-    private PgExceptionFactories() {}
+    private SqlExceptionFactoryRegistry() {}
 
     /** Installs the factory used to convert core server errors to {@link java.sql.SQLException}s. */
     public static void install(SqlExceptionFactory newFactory) {

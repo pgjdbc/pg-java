@@ -2,7 +2,7 @@ package org.postgresql;
 
 import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.jdbc.PgDriver;
-import com.jackdb.pgjava.jdbc.PgExceptionFactories;
+import com.jackdb.pgjava.jdbc.SqlExceptionFactoryRegistry;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -139,7 +139,7 @@ public final class Driver implements java.sql.Driver {
      * subtypes (A12-M13). Idempotent (the factory is a single global).
      */
     static void installExceptionFactory() {
-        PgExceptionFactories.install(PSQLException::from);
+        SqlExceptionFactoryRegistry.install(PSQLException::from);
     }
 
     /** Deregisters the compatibility driver from the {@link DriverManager}. */
