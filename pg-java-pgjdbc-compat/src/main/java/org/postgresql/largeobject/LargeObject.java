@@ -130,10 +130,20 @@ public class LargeObject implements AutoCloseable {
     /** An {@link InputStream} reading {@code bufferSize}-byte chunks, capped at {@code limit} ({@code -1} for no cap). */
     public InputStream getInputStream(int bufferSize, long limit) throws SQLException {
         int chunk = Math.max(1, bufferSize);
+        long start = tell64();
         return new InputStream() {
             private byte[] buffer = new byte[0];
             private int pos;
             private long remaining = limit < 0 ? Long.MAX_VALUE : limit;
+            // The large-object position at the END of `buffer`; the stream's logical position is this minus
+            // the bytes buffered but not yet consumed. mark/reset seek the object, so they are supported.
+            private long objectPos = start;
+            private long markObjectPos = -1;
+            private long markRemaining;
+
+            private long logicalPos() {
+                return objectPos - (buffer.length - pos);
+            }
 
             @Override
             public int read() throws IOException {
@@ -159,6 +169,57 @@ public class LargeObject implements AutoCloseable {
                 return n;
             }
 
+            @Override
+            public boolean markSupported() {
+                return true;
+            }
+
+            @Override
+            public void mark(int readlimit) {
+                markObjectPos = logicalPos();
+                markRemaining = remaining;
+            }
+
+            @Override
+            public void reset() throws IOException {
+                if (markObjectPos < 0) {
+                    throw new IOException("reset without a preceding mark");
+                }
+                seekTo(markObjectPos);
+                remaining = markRemaining;
+            }
+
+            @Override
+            public long skip(long n) throws IOException {
+                if (n <= 0) {
+                    return 0;
+                }
+                long current = logicalPos();
+                long objectSize;
+                try {
+                    objectSize = LargeObject.this.size64();
+                } catch (SQLException e) {
+                    throw new IOException(e);
+                }
+                long available = Math.min(remaining, objectSize - current);
+                long skipped = Math.min(n, Math.max(0, available));
+                seekTo(current + skipped);
+                remaining -= skipped;
+                return skipped;
+            }
+
+            /** Seeks the object to {@code target} and drops the read-ahead buffer. */
+            private void seekTo(long target) throws IOException {
+                try {
+                    LargeObject.this.seek64(target, SEEK_SET);
+                } catch (SQLException e) {
+                    throw new IOException(e);
+                }
+                buffer = new byte[0];
+                pos = 0;
+                objectPos = target;
+            }
+
             /** Ensures the buffer has unread data; false at end-of-object or once the cap is hit. */
             private boolean fill() throws IOException {
                 if (remaining <= 0) {
@@ -172,6 +233,7 @@ public class LargeObject implements AutoCloseable {
                 } catch (SQLException e) {
                     throw new IOException(e);
                 }
+                objectPos += buffer.length;
                 pos = 0;
                 return buffer.length > 0;
             }
