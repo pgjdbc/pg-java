@@ -26,12 +26,12 @@ class PGPropertyTest {
         // a mapping bypassed the catalog (e.g. via a stray local entry for a cataloged name).
         for (PGProperty property : PGProperty.values()) {
             PgPropertyMappings.Mapping mapping = PgPropertyMappings.get(property.getName());
-            assertEquals(property.getDefaultValue(), mapping.defaultValue, property.getName() + " default");
-            assertEquals(property.getDescription(), mapping.description, property.getName() + " description");
+            assertEquals(property.getDefaultValue(), mapping.defaultValue(), property.getName() + " default");
+            assertEquals(property.getDescription(), mapping.description(), property.getName() + " description");
         }
         // The pgjdbc-documented defaults the two tables used to disagree on.
-        assertEquals("10", PgPropertyMappings.get("connectTimeout").defaultValue);
-        assertEquals("5000", PgPropertyMappings.get("sslResponseTimeout").defaultValue);
+        assertEquals("10", PgPropertyMappings.get("connectTimeout").defaultValue());
+        assertEquals("5000", PgPropertyMappings.get("sslResponseTimeout").defaultValue());
     }
 
     @Test

@@ -141,7 +141,9 @@ class AuthenticationPluginAdapterTest {
 
     @Test
     void propertyIsEmulatedAndNotForwardedToCore() {
-        assertEquals(Support.EMULATED, PgPropertyMappings.get("authenticationPluginClassName").support);
+        assertEquals(
+                Support.EMULATED,
+                PgPropertyMappings.get("authenticationPluginClassName").support());
 
         Properties info = new Properties();
         info.setProperty("user", "bob");

@@ -42,29 +42,17 @@ final class PgPropertyMappings {
         UNSUPPORTED
     }
 
-    /** A single pgjdbc property and how pg-java handles it. */
-    static final class Mapping {
-        final String pgName;
-        final String coreName; // non-null only for MAPPED
-        final UnaryOperator<String> valueMapper; // null = identity
-        final Support support;
-        final String defaultValue; // may be null
-        final String description;
-
-        private Mapping(
-                String pgName,
-                String coreName,
-                UnaryOperator<String> valueMapper,
-                Support support,
-                String defaultValue,
-                String description) {
-            this.pgName = pgName;
-            this.coreName = coreName;
-            this.valueMapper = valueMapper;
-            this.support = support;
-            this.defaultValue = defaultValue;
-            this.description = description;
-        }
+    /**
+     * A single pgjdbc property and how pg-java handles it: {@code coreName} is non-null only for
+     * MAPPED, {@code valueMapper} null means identity, {@code defaultValue} may be null.
+     */
+    record Mapping(
+            String pgName,
+            String coreName,
+            UnaryOperator<String> valueMapper,
+            Support support,
+            String defaultValue,
+            String description) {
 
         /** Applies the value translator (if any) to a property value. */
         String mapValue(String value) {
@@ -119,16 +107,13 @@ final class PgPropertyMappings {
     // -- Value translators for properties whose pgjdbc spelling differs from core's. --
 
     private static String mapPreferQueryMode(String v) {
-        switch (v.trim().toLowerCase(Locale.ROOT)) {
-            case "extendedforprepared":
-                return "extended-for-prepared";
-            case "extendedcacheeverything":
-                // Closest core equivalent: extended protocol with caching enabled. Documented
-                // approximation; core has no separate "cache everything" knob.
-                return "extended";
-            default:
-                return v;
-        }
+        return switch (v.trim().toLowerCase(Locale.ROOT)) {
+            case "extendedforprepared" -> "extended-for-prepared";
+            // Closest core equivalent: extended protocol with caching enabled. Documented
+            // approximation; core has no separate "cache everything" knob.
+            case "extendedcacheeverything" -> "extended";
+            default -> v;
+        };
     }
 
     private static String mapAutosave(String v) {
@@ -160,15 +145,10 @@ final class PgPropertyMappings {
         if (v == null) {
             return "off";
         }
-        switch (v.trim().toLowerCase(Locale.ROOT)) {
-            case "true":
-            case "on":
-            case "yes":
-            case "1":
-                return "on";
-            default:
-                return "off";
-        }
+        return switch (v.trim().toLowerCase(Locale.ROOT)) {
+            case "true", "on", "yes", "1" -> "on";
+            default -> "off";
+        };
     }
 
     static {

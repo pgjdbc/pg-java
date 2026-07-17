@@ -239,11 +239,11 @@ public final class Driver implements java.sql.Driver {
                 warnOnce(name, "unknown pgjdbc connection property; ignoring");
                 continue;
             }
-            if (mapping.support == Support.UNSUPPORTED) {
+            if (mapping.support() == Support.UNSUPPORTED) {
                 warnOnce(name, "connection property is not supported by pg-java; ignoring");
                 continue;
             }
-            if (mapping.support == Support.EMULATED) {
+            if (mapping.support() == Support.EMULATED) {
                 if (name.equals("currentSchema")) {
                     searchPath = value;
                 }
@@ -252,10 +252,10 @@ public final class Driver implements java.sql.Driver {
             }
             // MAPPED.
             String coreValue = mapping.mapValue(value);
-            if ("options".equals(mapping.coreName)) {
+            if ("options".equals(mapping.coreName())) {
                 explicitOptions = coreValue;
             } else {
-                coreParams.put(mapping.coreName, coreValue);
+                coreParams.put(mapping.coreName(), coreValue);
             }
         }
         String mergedOptions = mergeOptions(explicitOptions, searchPath);
@@ -408,13 +408,13 @@ public final class Driver implements java.sql.Driver {
         // Report the pgjdbc property names this driver actually honors (mapped or emulated).
         List<DriverPropertyInfo> props = new ArrayList<>();
         for (Mapping mapping : PgPropertyMappings.all().values()) {
-            if (mapping.support == Support.UNSUPPORTED) {
+            if (mapping.support() == Support.UNSUPPORTED) {
                 continue;
             }
-            String current = info == null ? null : info.getProperty(mapping.pgName);
+            String current = info == null ? null : info.getProperty(mapping.pgName());
             DriverPropertyInfo prop =
-                    new DriverPropertyInfo(mapping.pgName, current != null ? current : mapping.defaultValue);
-            prop.description = mapping.description;
+                    new DriverPropertyInfo(mapping.pgName(), current != null ? current : mapping.defaultValue());
+            prop.description = mapping.description();
             props.add(prop);
         }
         return props.toArray(new DriverPropertyInfo[0]);
