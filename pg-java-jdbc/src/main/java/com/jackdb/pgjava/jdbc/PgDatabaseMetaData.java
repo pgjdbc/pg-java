@@ -1072,7 +1072,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     private ResultSet foreignKeys(String where, List<Object> params, String orderBy) throws SQLException {
         String sql = "SELECT pn.nspname AS pkschem, pc.relname AS pktbl, pa.attname AS pkcol, "
                 + "fn.nspname AS fkschem, fc.relname AS fktbl, fa.attname AS fkcol, k.ord AS seq, "
-                + "con.confupdtype AS upd, con.confdeltype AS del, con.conname AS fkname, pcon.conname AS pkname, "
+                + "con.confupdtype AS upd, con.confdeltype AS del, con.conname AS fkname, pkidx.relname AS pkname, "
                 + "con.condeferrable AS deferrable, con.condeferred AS deferred "
                 + "FROM pg_catalog.pg_constraint con "
                 + "JOIN pg_catalog.pg_class fc ON fc.oid = con.conrelid "
@@ -1082,7 +1082,15 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(fkattnum, pkattnum, ord) ON true "
                 + "JOIN pg_catalog.pg_attribute fa ON fa.attrelid = fc.oid AND fa.attnum = k.fkattnum "
                 + "JOIN pg_catalog.pg_attribute pa ON pa.attrelid = pc.oid AND pa.attnum = k.pkattnum "
-                + "LEFT JOIN pg_catalog.pg_constraint pcon ON pcon.conrelid = pc.oid AND pcon.contype = 'p' "
+                // PK_NAME is the name of the unique index the foreign key references -- which may back a PRIMARY
+                // KEY or a plain UNIQUE constraint. A foreign key has a normal ('n') pg_depend edge to that index,
+                // so resolve it there rather than assuming the parent's primary key.
+                + "LEFT JOIN LATERAL ("
+                + "SELECT ic.relname FROM pg_catalog.pg_depend dep "
+                + "JOIN pg_catalog.pg_class ic ON ic.oid = dep.refobjid AND ic.relkind = 'i' "
+                + "WHERE dep.classid = 'pg_constraint'::regclass AND dep.objid = con.oid "
+                + "AND dep.refclassid = 'pg_class'::regclass AND dep.deptype = 'n' LIMIT 1"
+                + ") pkidx ON true "
                 + "WHERE con.contype = 'f' AND " + where + " ORDER BY " + orderBy;
         List<Object[]> rows = query(sql, params, rs -> new Object[] {
             catalogName(),
