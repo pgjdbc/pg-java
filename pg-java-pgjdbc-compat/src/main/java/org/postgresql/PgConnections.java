@@ -1,7 +1,6 @@
 package org.postgresql;
 
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -61,52 +60,27 @@ final class PgConnections {
             // Vendor methods (including PGConnection.createArrayOf(String, Object)) go to the view;
             // the native createArrayOf(String, Object[]) is declared on Connection and falls through.
             if (method.getDeclaringClass() == PGConnection.class) {
-                return invokeOn(api, method, args);
+                return CompatProxies.invokeOn(api, method, args);
             }
             switch (method.getName()) {
                 case "createStatement", "prepareStatement", "prepareCall" -> {
                     // Statements get the pgjdbc vendor ring too (org.postgresql.PGStatement), and
                     // inherit the connection-level defaults, mirroring pgjdbc.
-                    Statement statement = (Statement) invokeOn(delegate, method, args);
+                    Statement statement = (Statement) CompatProxies.invokeOn(delegate, method, args);
                     Statement wrapped = PgStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold);
                     if (settings.defaultFetchSize > 0) {
                         wrapped.setFetchSize(settings.defaultFetchSize);
                     }
                     return wrapped;
                 }
-                case "unwrap" -> {
-                    Class<?> iface = (Class<?>) args[0];
-                    return iface.isInstance(proxy) ? proxy : delegate.unwrap(iface);
-                }
-                case "isWrapperFor" -> {
-                    Class<?> iface = (Class<?>) args[0];
-                    return iface.isInstance(proxy) || delegate.isWrapperFor(iface);
-                }
-                case "hashCode" -> {
-                    return System.identityHashCode(proxy);
-                }
-                case "equals" -> {
-                    return proxy == args[0];
-                }
-                case "toString" -> {
-                    return "PgCompatConnection[" + delegate + "]";
-                }
                 case "getTransactionState" -> {
                     // org.postgresql.core.BaseConnection vendor method served over the same core connection.
                     return api.getTransactionState();
                 }
                 default -> {
-                    return invokeOn(delegate, method, args);
+                    Object common = CompatProxies.invokeCommon(proxy, delegate, "PgCompatConnection", method, args);
+                    return common != null ? common : CompatProxies.invokeOn(delegate, method, args);
                 }
-            }
-        }
-
-        /** Invokes {@code method} on {@code target}, unwrapping the reflective exception wrapper. */
-        private static Object invokeOn(Object target, Method method, Object[] args) throws Throwable {
-            try {
-                return method.invoke(target, args);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
             }
         }
     }

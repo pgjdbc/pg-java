@@ -1,7 +1,6 @@
 package org.postgresql;
 
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.CallableStatement;
@@ -79,49 +78,29 @@ final class PgStatements {
                                 + " is not supported by the pg-java pgjdbc compat driver");
                 };
             }
-            switch (method.getName()) {
-                case "unwrap" -> {
-                    Class<?> iface = (Class<?>) args[0];
-                    return iface.isInstance(proxy) ? proxy : delegate.unwrap(iface);
-                }
-                case "isWrapperFor" -> {
-                    Class<?> iface = (Class<?>) args[0];
-                    return iface.isInstance(proxy) || delegate.isWrapperFor(iface);
-                }
-                case "getConnection" -> {
-                    return connectionProxy;
-                }
-                case "hashCode" -> {
-                    return System.identityHashCode(proxy);
-                }
-                case "equals" -> {
-                    return proxy == args[0];
-                }
-                case "toString" -> {
-                    return "PgCompatStatement[" + delegate + "]";
-                }
-                case "setObject" -> {
-                    // A PGobject holding a null value binds SQL NULL (pgjdbc semantics); the native codec
-                    // would otherwise encode its null text as an empty string. All other values fall through.
-                    if (args != null && args.length >= 2 && args[1] instanceof PGobject pg && pg.isNull()) {
-                        setNull(args[0]);
-                        return null;
-                    }
-                }
-                default -> {
-                    // fall through to the native statement
-                }
+            if (method.getName().equals("getConnection")) {
+                return connectionProxy;
             }
-            try {
-                Object result = method.invoke(delegate, args);
-                // Result sets returned to the caller carry the compat getObject(col, Class) contract.
-                if (result instanceof ResultSet rs) {
-                    return PgResultSets.wrap(rs);
-                }
-                return result;
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
+            if (method.getName().equals("setObject")
+                    && args != null
+                    && args.length >= 2
+                    && args[1] instanceof PGobject pg
+                    && pg.isNull()) {
+                // A PGobject holding a null value binds SQL NULL (pgjdbc semantics); the native codec
+                // would otherwise encode its null text as an empty string. All other values fall through.
+                setNull(args[0]);
+                return null;
             }
+            Object common = CompatProxies.invokeCommon(proxy, delegate, "PgCompatStatement", method, args);
+            if (common != null) {
+                return common;
+            }
+            Object result = CompatProxies.invokeOn(delegate, method, args);
+            // Result sets returned to the caller carry the compat getObject(col, Class) contract.
+            if (result instanceof ResultSet rs) {
+                return PgResultSets.wrap(rs);
+            }
+            return result;
         }
 
         /** Binds SQL NULL for a parameter addressed by index (int) or, on a callable, by name (String). */

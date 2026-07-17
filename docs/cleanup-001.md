@@ -253,9 +253,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 ### Medium
 
-- [ ] **P5.** Dynamic-proxy handler boilerplate (unwrap/isWrapperFor/hashCode/equals/
+- [x] **P5.** Dynamic-proxy handler boilerplate (unwrap/isWrapperFor/hashCode/equals/
   toString + reflective-invoke unwrapping) copy-pasted between `PgConnections:51-100`
-  and `PgStatements:60-113` -- shared base handler.
+  and `PgStatements:60-113` -- shared base handler. *(Done: static `CompatProxies`
+  helpers rather than a base class -- each handler keeps its own routing.)*
 - [x] **P6.** `configureNative()` identical in `PGConnectionPoolDataSource:48-56` and
   `PGXADataSource:33-41` -- shared helper on `BaseDataSource`.
   *(Done: `copyIdentityTo` taking setter refs; the natives share no base type.)*
