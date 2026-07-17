@@ -1151,8 +1151,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getIndexInfo(String catalog, String schema, String table, boolean unique, boolean approximate)
             throws SQLException {
+        // For an expression (functional) index column, indkey is 0 and no pg_attribute row exists; report the
+        // expression text from pg_get_indexdef for that position, exactly as pgjdbc does, so COLUMN_NAME is never
+        // null. Plain columns still report their attname.
         String sql = "SELECT n.nspname AS schem, ct.relname AS tbl, NOT ix.indisunique AS nonuniq, "
-                + "ci.relname AS idx, k.ord AS ord, a.attname AS col "
+                + "ci.relname AS idx, k.ord AS ord, "
+                + "CASE WHEN k.attnum = 0 THEN pg_catalog.pg_get_indexdef(ci.oid, k.ord::int, false) "
+                + "ELSE a.attname END AS col "
                 + "FROM pg_catalog.pg_index ix "
                 + "JOIN pg_catalog.pg_class ct ON ct.oid = ix.indrelid "
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
