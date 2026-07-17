@@ -15,13 +15,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Malicious-server / channel-binding downgrade decisions in {@link ScramAuthentication} (N2.7,
+ * Malicious-server / channel-binding downgrade decisions in {@link ScramMechanism} (N2.7,
  * analysis-002). These pure-unit cases feed crafted SASL mechanism lists and TLS/channel-binding
  * state through {@code begin(...)} via {@link FakeAuthExchange}, asserting that a server which
  * strips or withholds the {@code -PLUS} mechanism cannot silently downgrade a client that demands
  * channel binding, and that {@code prefer} still degrades gracefully. No server is required.
  */
-class ScramAuthenticationDowngradeTest {
+class ScramMechanismDowngradeTest {
 
     private static final byte[] BINDING = {1, 2, 3, 4, 5, 6, 7, 8};
 
@@ -34,8 +34,8 @@ class ScramAuthenticationDowngradeTest {
                 .build();
     }
 
-    private static ScramAuthentication begin(FakeAuthExchange exchange, List<String> mechanisms) {
-        return ScramAuthentication.begin(
+    private static ScramMechanism begin(FakeAuthExchange exchange, List<String> mechanisms) {
+        return ScramMechanism.begin(
                 new AuthenticationRequest.Sasl(mechanisms), exchange, Secret.of("scram-pass".toCharArray()));
     }
 
@@ -69,7 +69,7 @@ class ScramAuthenticationDowngradeTest {
         // TLS and binding data are available, but the server offers only the non-PLUS mechanism:
         // prefer must fall back to plain SCRAM rather than fail.
         FakeAuthExchange exchange = new FakeAuthExchange(config(ChannelBindingMode.PREFER), true, BINDING);
-        ScramAuthentication scram = begin(exchange, List.of("SCRAM-SHA-256"));
+        ScramMechanism scram = begin(exchange, List.of("SCRAM-SHA-256"));
 
         SASLInitialResponse sent = assertInstanceOf(SASLInitialResponse.class, exchange.sent.get(0));
         assertEquals("SCRAM-SHA-256", sent.mechanism(), "prefer without a -PLUS offer must send plain SCRAM");

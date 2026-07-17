@@ -28,7 +28,7 @@ public final class StandardAuthenticator implements Authenticator {
     private static final Logger LOG = LoggerFactory.getLogger(StandardAuthenticator.class);
 
     private final AuthenticationProvider provider;
-    private ScramAuthentication scram;
+    private ScramMechanism scram;
 
     /** Uses the configured password as the credential. */
     public StandardAuthenticator() {
@@ -49,7 +49,7 @@ public final class StandardAuthenticator implements Authenticator {
             case AuthenticationRequest.CleartextPassword ignored -> cleartextPassword(exchange);
             case AuthenticationRequest.Md5Password md5 -> md5Password(md5, exchange);
             case AuthenticationRequest.Sasl sasl ->
-                scram = ScramAuthentication.begin(sasl, exchange, requireSecret(AuthMethod.SCRAM, exchange));
+                scram = ScramMechanism.begin(sasl, exchange, requireSecret(AuthMethod.SCRAM, exchange));
             case AuthenticationRequest.SaslContinue cont -> requireScram().continueExchange(cont, exchange);
             case AuthenticationRequest.SaslFinal fin -> requireScram().finish(fin);
             case AuthenticationRequest.Gss ignored -> throw unsupportedMechanism("GSSAPI");
@@ -81,7 +81,7 @@ public final class StandardAuthenticator implements Authenticator {
         }
     }
 
-    private ScramAuthentication requireScram() {
+    private ScramMechanism requireScram() {
         if (scram == null) {
             throw new PgAuthenticationException("received a SASL continuation before the SASL exchange began");
         }
@@ -107,7 +107,7 @@ public final class StandardAuthenticator implements Authenticator {
         try (Secret password = requireSecret(AuthMethod.MD5, exchange)) {
             byte[] passwordBytes = password.toUtf8Bytes();
             byte[] userBytes = exchange.config().user().getBytes(StandardCharsets.UTF_8);
-            byte[] encoded = Md5Authentication.encode(passwordBytes, userBytes, request.salt());
+            byte[] encoded = Md5Mechanism.encode(passwordBytes, userBytes, request.salt());
             Arrays.fill(passwordBytes, (byte) 0);
             try {
                 exchange.send(new PasswordMessage(encoded));

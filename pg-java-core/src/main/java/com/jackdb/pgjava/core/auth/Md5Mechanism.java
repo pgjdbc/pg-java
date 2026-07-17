@@ -15,9 +15,9 @@ import java.util.Arrays;
  * MD5 digest. MD5 is deprecated by the server; deployments can refuse it via the require_auth
  * policy. Intermediate buffers are zeroed after use (ADR-0010).
  */
-final class Md5Authentication {
+final class Md5Mechanism {
 
-    private Md5Authentication() {}
+    private Md5Mechanism() {}
 
     /** The {@code "md5..."} response bytes for a password, username, and 4-byte salt. */
     static byte[] encode(byte[] password, byte[] username, byte[] salt) {

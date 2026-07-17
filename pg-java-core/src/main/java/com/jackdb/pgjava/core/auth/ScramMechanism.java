@@ -23,14 +23,14 @@ import java.util.List;
  * downgrade protection. PostgreSQL ignores the SCRAM username (the startup user is
  * authoritative), so {@code "*"} is sent (ADR-0009).
  */
-final class ScramAuthentication {
+final class ScramMechanism {
 
     private static final String TLS_SERVER_END_POINT = "tls-server-end-point";
 
     private final ScramClient client;
     private final Secret password;
 
-    private ScramAuthentication(ScramClient client, Secret password) {
+    private ScramMechanism(ScramClient client, Secret password) {
         this.client = client;
         this.password = password;
     }
@@ -41,7 +41,7 @@ final class ScramAuthentication {
      * until {@link #close} zeroes it. If this method throws before returning, it zeroes
      * {@code password} itself, since no instance escapes to own it.
      */
-    static ScramAuthentication begin(AuthenticationRequest.Sasl request, AuthExchange exchange, Secret password) {
+    static ScramMechanism begin(AuthenticationRequest.Sasl request, AuthExchange exchange, Secret password) {
         try {
             List<String> advertised = request.mechanisms();
             boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
@@ -62,7 +62,7 @@ final class ScramAuthentication {
             String clientFirst = client.clientFirstMessage().toString();
             exchange.send(new SASLInitialResponse(
                     client.getScramMechanism().getName(), clientFirst.getBytes(StandardCharsets.UTF_8)));
-            return new ScramAuthentication(client, password);
+            return new ScramMechanism(client, password);
         } catch (RuntimeException e) {
             password.close();
             throw e;

@@ -20,7 +20,7 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Exercises the {@code AuthenticationMD5Password} flow ({@code Md5Authentication}) against a real
+ * Exercises the {@code AuthenticationMD5Password} flow ({@code Md5Mechanism}) against a real
  * PostgreSQL configured for md5 host authentication (ADR-0009, ADR-0003).
  *
  * <p>Forcing genuine md5 takes two steps. {@code POSTGRES_HOST_AUTH_METHOD=md5} sets

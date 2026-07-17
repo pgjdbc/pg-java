@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
  * The SCRAM secret is driver-owned and must be zeroed on every exit, including a failed login (which
  * never reaches the SASL final message). Regression coverage for N2.8 (analysis-003 S1/S2).
  */
-class ScramAuthenticationSecretTest {
+class ScramMechanismSecretTest {
 
     private static PgConnectionConfig config() {
         return PgConnectionConfig.builder()
@@ -31,8 +31,8 @@ class ScramAuthenticationSecretTest {
     void closeZeroesTheDriverOwnedSecret() {
         FakeAuthExchange exchange = new FakeAuthExchange(config(), false, null);
         Secret secret = Secret.of("scram-pass".toCharArray());
-        ScramAuthentication scram =
-                ScramAuthentication.begin(new AuthenticationRequest.Sasl(List.of("SCRAM-SHA-256")), exchange, secret);
+        ScramMechanism scram =
+                ScramMechanism.begin(new AuthenticationRequest.Sasl(List.of("SCRAM-SHA-256")), exchange, secret);
 
         assertInstanceOf(SASLInitialResponse.class, exchange.sent.get(0));
         // finish() no longer zeroes the secret; it survives until cleanup() -> close().
@@ -51,7 +51,7 @@ class ScramAuthenticationSecretTest {
 
         assertThrows(
                 PgAuthenticationException.class,
-                () -> ScramAuthentication.begin(
+                () -> ScramMechanism.begin(
                         new AuthenticationRequest.Sasl(List.of("SCRAM-SHA-256-PLUS")), exchange, secret));
         assertTrue(secret.isCleared(), "begin() must zero the secret it owns when it throws");
     }

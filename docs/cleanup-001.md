@@ -132,9 +132,13 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   `executeUnnamed` (:432), `executePreparedInternal` (:639) -- `sendArmed` helper.
   *(The batch path keeps its own handling: it flips `busy` before the try and reports
   committed-prefix counts.)*
-- [ ] **C15.** `core.auth` naming: `-Authenticator` vs `-Authentication` vs `Auth-`
+- [x] **C15.** `core.auth` naming: `-Authenticator` vs `-Authentication` vs `Auth-`
   prefixes (`Md5Authentication`/`ScramAuthentication` are mechanisms, not
-  Authenticators) -- standardize and document the role split.
+  Authenticators) -- standardize and document the role split. *(Done: the package-private
+  algorithm helpers are now `Md5Mechanism`/`ScramMechanism`; the role split
+  (Authenticator strategy / AuthenticationProvider SPI / mechanisms) is documented in
+  the package-info added under C19. The public `Authenticator`/`AuthExchange` names are
+  Experimental API and stay.)*
 - [x] **C16.** `PgPipeline.StatementKey` hand-writes equals/hashCode (record candidate);
   it and `CoreConnection.cacheKey` use two different key strategies for the same
   concept -- unify. *(Done: flattened string key matching the connection's shape; a
