@@ -17,7 +17,7 @@ import org.postgresql.util.PSQLState;
 
 /**
  * The concrete {@link PGConnection} vendor view over a pg-java connection (N4.3). Installed by the
- * compat {@link Driver} behind the connection proxy ({@link PgConnections}); reachable through
+ * compat {@link Driver} behind the connection proxy ({@link CompatConnections}); reachable through
  * {@code connection.unwrap(PGConnection.class)}.
  *
  * <p>The core-backed accessors ({@link #getBackendPID()}, {@link #getCopyAPI()},
@@ -26,7 +26,7 @@ import org.postgresql.util.PSQLState;
  * {@link CoreConnection}. The remaining pgjdbc methods are stubbed and throw until the corresponding
  * core knob is wired.
  */
-final class PgConnectionImpl implements PGConnection {
+final class CompatConnectionView implements PGConnection {
 
     private static final String UNSUPPORTED_SUFFIX = " is not supported by the pg-java pgjdbc compat layer";
 
@@ -36,7 +36,7 @@ final class PgConnectionImpl implements PGConnection {
     /** The unwrapped core connection, resolved lazily on first core-backed call. */
     private CoreConnection core;
 
-    PgConnectionImpl(Connection delegate, VendorSettings settings) {
+    CompatConnectionView(Connection delegate, VendorSettings settings) {
         this.delegate = delegate;
         this.settings = settings;
     }

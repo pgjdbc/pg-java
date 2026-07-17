@@ -294,9 +294,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   pgjdbc compat.)
 - [x] **P17.** `PGProperty` typed accessors call its own `@Deprecated get(...)` -- use
   `getOrDefault`.
-- [ ] **P18.** Internal helpers `PgConnections`/`PgStatements`/`PgConnectionImpl` sit
+- [x] **P18.** Internal helpers `PgConnections`/`PgStatements`/`PgConnectionImpl` sit
   package-private inside the public `org.postgresql` package with names colliding with
   core/jdbc types -- consider clearly-internal names (e.g. `CompatConnectionProxy`).
+  *(Done: `CompatConnections` / `CompatStatements` / `CompatConnectionView`.)*
 
 ## Intentional -- reviewed and deliberately not tasks
 

@@ -10,16 +10,16 @@ import java.sql.Statement;
  * Installs the pgjdbc vendor-extension ring on a pg-java connection (N4.3). {@link #wrap(Connection)}
  * returns a dynamic proxy that is both a {@link Connection} and an {@link PGConnection}: ordinary
  * JDBC calls forward to the native connection unchanged, while the pgjdbc vendor methods are served
- * by a {@link PgConnectionImpl} over the same connection. Because the proxy implements
+ * by a {@link CompatConnectionView} over the same connection. Because the proxy implements
  * {@link PGConnection}, ported pgjdbc code that casts to it, or calls
  * {@code connection.unwrap(PGConnection.class)}, works.
  *
  * <p>This mirrors the logical-handle proxy the native driver already uses for pooled connections,
  * rather than hand-delegating the full {@link Connection} surface.
  */
-final class PgConnections {
+final class CompatConnections {
 
-    private PgConnections() {}
+    private CompatConnections() {}
 
     /** Wraps {@code delegate} with pgjdbc's default vendor settings. */
     static Connection wrap(Connection delegate) {
@@ -32,7 +32,7 @@ final class PgConnections {
         // any query runs, so getObject/binding match pgjdbc (N4.3).
         org.postgresql.internal.CompatTypes.install(delegate);
         return (Connection) Proxy.newProxyInstance(
-                PgConnections.class.getClassLoader(),
+                CompatConnections.class.getClassLoader(),
                 new Class<?>[] {
                     Connection.class,
                     PGConnection.class,
@@ -47,12 +47,12 @@ final class PgConnections {
 
         private final Connection delegate;
         private final VendorSettings settings;
-        private final PgConnectionImpl api;
+        private final CompatConnectionView api;
 
         Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
             this.settings = settings;
-            this.api = new PgConnectionImpl(delegate, settings);
+            this.api = new CompatConnectionView(delegate, settings);
         }
 
         @Override
@@ -67,7 +67,7 @@ final class PgConnections {
                     // Statements get the pgjdbc vendor ring too (org.postgresql.PGStatement), and
                     // inherit the connection-level defaults, mirroring pgjdbc.
                     Statement statement = (Statement) CompatProxies.invokeOn(delegate, method, args);
-                    Statement wrapped = PgStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold);
+                    Statement wrapped = CompatStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold);
                     if (settings.defaultFetchSize > 0) {
                         wrapped.setFetchSize(settings.defaultFetchSize);
                     }

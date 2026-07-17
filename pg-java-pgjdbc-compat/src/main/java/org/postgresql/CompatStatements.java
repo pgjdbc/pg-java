@@ -14,7 +14,7 @@ import org.postgresql.util.PGobject;
 
 /**
  * Installs the pgjdbc {@link PGStatement} vendor ring on a native statement, mirroring what
- * {@link PgConnections} does for connections: the returned proxy implements the statement's JDBC
+ * {@link CompatConnections} does for connections: the returned proxy implements the statement's JDBC
  * interface plus {@link PGStatement}, so ported pgjdbc code that casts to it, or calls
  * {@code statement.unwrap(PGStatement.class)}, works.
  *
@@ -22,9 +22,9 @@ import org.postgresql.util.PGobject;
  * read-back compatibility; the pg-java driver's actual preparation is governed by the connection's
  * prepared-statement cache (see {@link PGStatement}).
  */
-final class PgStatements {
+final class CompatStatements {
 
-    private PgStatements() {}
+    private CompatStatements() {}
 
     /**
      * Wraps {@code delegate} so it also answers the pgjdbc {@link PGStatement} vendor API.
@@ -39,7 +39,7 @@ final class PgStatements {
             jdbcInterface = PreparedStatement.class;
         }
         return (Statement) Proxy.newProxyInstance(
-                PgStatements.class.getClassLoader(),
+                CompatStatements.class.getClassLoader(),
                 new Class<?>[] {jdbcInterface, PGStatement.class},
                 new Handler(delegate, connectionProxy, prepareThreshold));
     }

@@ -4,7 +4,7 @@ import org.postgresql.jdbc.PreferQueryMode;
 
 /**
  * The per-connection pgjdbc vendor state shared between the connection proxy
- * ({@link PgConnections}) and the {@link PGConnection} view ({@link PgConnectionImpl}): the
+ * ({@link CompatConnections}) and the {@link PGConnection} view ({@link CompatConnectionView}): the
  * requested query mode and the connection-level defaults new statements inherit. Seeded from the
  * connection properties at connect time.
  */

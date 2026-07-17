@@ -60,11 +60,11 @@ class NativeImageMetadataTest {
     @Test
     void proxyConfigDeclaresAllVendorProxies() throws Exception {
         String json = readResource(BASE + "proxy-config.json");
-        // PgConnections.wrap: Connection + PGConnection.
+        // CompatConnections.wrap: Connection + PGConnection.
         assertTrue(
                 json.contains(Connection.class.getName()) && json.contains(PGConnection.class.getName()),
                 "proxy-config.json must declare the Connection + PGConnection vendor proxy");
-        // PgStatements.wrap: each of Statement / PreparedStatement / CallableStatement + PGStatement.
+        // CompatStatements.wrap: each of Statement / PreparedStatement / CallableStatement + PGStatement.
         assertTrue(json.contains(Statement.class.getName()), "must declare a Statement proxy");
         assertTrue(json.contains(PreparedStatement.class.getName()), "must declare a PreparedStatement proxy");
         assertTrue(json.contains(CallableStatement.class.getName()), "must declare a CallableStatement proxy");
@@ -74,7 +74,7 @@ class NativeImageMetadataTest {
     @Test
     void vendorProxyInterfaceSetsAreValidOnTheJvm() {
         // Prove the JDK accepts the declared interface combinations so native-image can materialize
-        // the proxy classes; these mirror PgConnections.wrap and PgStatements.wrap exactly.
+        // the proxy classes; these mirror CompatConnections.wrap and CompatStatements.wrap exactly.
         Object connProxy = Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[] {Connection.class, PGConnection.class}, (p, m, a) -> null);
         assertTrue(connProxy instanceof Connection && connProxy instanceof PGConnection);

@@ -28,13 +28,13 @@ class PgConnectionCompatTest {
 
     @Test
     void wrappedConnectionIsAlsoPgConnection() {
-        Connection wrapped = PgConnections.wrap(fakeConnection(new FakeConnection()));
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
         assertInstanceOf(PGConnection.class, wrapped);
     }
 
     @Test
     void unwrapAndIsWrapperForRecognizePgConnection() throws SQLException {
-        Connection wrapped = PgConnections.wrap(fakeConnection(new FakeConnection()));
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertSame(wrapped, wrapped.unwrap(PGConnection.class));
         assertSame(wrapped, wrapped.unwrap(Connection.class));
@@ -44,7 +44,7 @@ class PgConnectionCompatTest {
 
     @Test
     void unwrapOfForeignInterfaceDelegatesToNativeConnection() {
-        Connection wrapped = PgConnections.wrap(fakeConnection(new FakeConnection()));
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
         // The fake reports itself as a wrapper for nothing, so the delegated unwrap throws.
         assertThrows(SQLException.class, () -> wrapped.unwrap(CoreConnection.class));
         assertFalse(assertDoesNotThrowBoolean(() -> wrapped.isWrapperFor(CoreConnection.class)));
@@ -53,7 +53,7 @@ class PgConnectionCompatTest {
     @Test
     void ordinaryJdbcCallsForwardToNativeConnection() throws SQLException {
         FakeConnection fake = new FakeConnection();
-        Connection wrapped = PgConnections.wrap(fakeConnection(fake));
+        Connection wrapped = CompatConnections.wrap(fakeConnection(fake));
 
         wrapped.setAutoCommit(false);
 
@@ -64,7 +64,7 @@ class PgConnectionCompatTest {
     @Test
     void createArrayOfPassesThroughObjectArray() throws SQLException {
         FakeConnection fake = new FakeConnection();
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(fake));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(fake));
 
         Object[] elements = {1, 2, 3};
         pg.createArrayOf("int4", elements);
@@ -76,7 +76,7 @@ class PgConnectionCompatTest {
     @Test
     void createArrayOfBoxesPrimitiveArray() throws SQLException {
         FakeConnection fake = new FakeConnection();
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(fake));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(fake));
 
         pg.createArrayOf("int4", new int[] {7, 8});
 
@@ -86,7 +86,7 @@ class PgConnectionCompatTest {
 
     @Test
     void escapeIdentifierQuotesAndDoublesInternalQuotes() throws SQLException {
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertEquals("\"plain\"", pg.escapeIdentifier("plain"));
         assertEquals("\"we\"\"ird\"", pg.escapeIdentifier("we\"ird"));
@@ -96,7 +96,7 @@ class PgConnectionCompatTest {
 
     @Test
     void escapeLiteralDoublesQuotesWithoutSurroundingQuotes() throws SQLException {
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         // pgjdbc's escapeLiteral escapes the interior only; the caller adds the surrounding quotes.
         assertEquals("O''Brien", pg.escapeLiteral("O'Brien"));
@@ -108,7 +108,7 @@ class PgConnectionCompatTest {
 
     @Test
     void vendorSettingsRoundTripAndSeedFromDefaults() throws SQLException {
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         // pgjdbc defaults: extended mode, prepare threshold 5, fetch size 0.
         assertEquals(org.postgresql.jdbc.PreferQueryMode.EXTENDED, pg.getPreferQueryMode());
@@ -127,7 +127,7 @@ class PgConnectionCompatTest {
 
     @Test
     void statementsCarryThePgStatementRing() throws SQLException {
-        Connection wrapped = PgConnections.wrap(fakeConnection(new FakeConnection()));
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         java.sql.Statement statement = wrapped.createStatement();
         assertInstanceOf(PGStatement.class, statement);
@@ -149,14 +149,14 @@ class PgConnectionCompatTest {
     void cancelQueryDelegatesToCore() {
         // cancelQuery() delegates to CoreConnection.cancel(); the fake cannot yield a core, so the
         // unwrap failure surfaces as a SQLException rather than the old feature-not-supported stub.
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertThrows(SQLException.class, pg::cancelQuery);
     }
 
     @Test
     void uncheckedStubsThrowUnsupportedOperation() {
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertThrows(UnsupportedOperationException.class, () -> pg.addDataType("t", "C"));
         assertThrows(UnsupportedOperationException.class, () -> pg.setAdaptiveFetch(true));
@@ -166,7 +166,7 @@ class PgConnectionCompatTest {
     @Test
     void coreBackedAccessorsDegradeGracefullyWithoutCore() {
         // The fake cannot yield a CoreConnection, so these fall back rather than throw.
-        PGConnection pg = (PGConnection) PgConnections.wrap(fakeConnection(new FakeConnection()));
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertEquals(0, pg.getBackendPID());
         assertNull(pg.getParameterStatus("server_version"));

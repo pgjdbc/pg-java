@@ -190,7 +190,7 @@ public final class Driver implements java.sql.Driver {
             connection.setReadOnly(true);
         }
         // Install the pgjdbc vendor-extension ring (N4.3) so unwrap(PGConnection.class) and casts work.
-        return PgConnections.wrap(connection, vendorSettings(url, info));
+        return CompatConnections.wrap(connection, vendorSettings(url, info));
     }
 
     /** Seeds the connection's pgjdbc vendor state from the requested connection properties. */
