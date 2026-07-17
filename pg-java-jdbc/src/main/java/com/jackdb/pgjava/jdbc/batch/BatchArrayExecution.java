@@ -1,8 +1,6 @@
-package com.jackdb.pgjava.jdbc;
+package com.jackdb.pgjava.jdbc.batch;
 
 import com.jackdb.pgjava.core.TypedNull;
-import com.jackdb.pgjava.jdbc.batch.CountSemantics;
-import com.jackdb.pgjava.jdbc.batch.RewriteResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,7 +10,7 @@ import java.util.Optional;
  * and, if so, transpose the batched rows into the array parameters. Pure and side-effect free so the
  * decision logic is unit-testable without a connection; {@code PgPreparedStatement} executes the plan.
  */
-final class BatchArrayExecution {
+public final class BatchArrayExecution {
 
     private BatchArrayExecution() {}
 
@@ -21,7 +19,7 @@ final class BatchArrayExecution {
      * the normal parser), the per-column array parameters transposed from the batch (each element is a
      * {@code List} that binds as one PostgreSQL array), and the update-count semantics.
      */
-    record Plan(String rewrittenSql, List<Object> arrayParameters, CountSemantics countSemantics) {}
+    public record Plan(String rewrittenSql, List<Object> arrayParameters, CountSemantics countSemantics) {}
 
     /**
      * Plans an array rewrite for {@code batch} from an already-resolved {@code result} (cached per
@@ -30,7 +28,7 @@ final class BatchArrayExecution {
      * across the batch -- an all-null column carries no element type, so the bound array would be untyped
      * and {@code unnest(...)} could not resolve it.
      */
-    static Optional<Plan> plan(RewriteResult result, int parameterCount, List<Object[]> batch) {
+    public static Optional<Plan> plan(RewriteResult result, int parameterCount, List<Object[]> batch) {
         if (batch.isEmpty()) {
             return Optional.empty();
         }

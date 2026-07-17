@@ -193,9 +193,10 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [x] **J7.** `PgDriver` lists the four JDBC-only property keys twice, incl. 4-deep
   nested `stripQueryParam(...)` (:384-405) -- one `JDBC_ONLY_KEYS` set, loop it.
   *(Done: `JDBC_ONLY_PROPERTIES`.)*
-- [ ] **J8.** `BatchArrayExecution`/`BatchMultiValuesExecution` live in `jdbc` while all
+- [x] **J8.** `BatchArrayExecution`/`BatchMultiValuesExecution` live in `jdbc` while all
   collaborators (`InsertShape`, `ValuesTemplate`, `RewriteResult`, `CountSemantics`)
-  live in `jdbc.batch` -- move them into `batch`.
+  live in `jdbc.batch` -- move them into `batch`. *(Tests moved with them; whether
+  jdbc.batch stays an exported package is an N7.3 surface decision.)*
 - [ ] **J9.** Exception-helper naming triad: `PgSqlExceptions` (mapper),
   `SqlExceptionFactory` (SPI), `PgExceptionFactories` (single-slot registry) -- rename
   for role clarity.

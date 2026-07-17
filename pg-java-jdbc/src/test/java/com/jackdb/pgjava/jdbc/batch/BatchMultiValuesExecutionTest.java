@@ -1,14 +1,10 @@
-package com.jackdb.pgjava.jdbc;
+package com.jackdb.pgjava.jdbc.batch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.TypedNull;
-import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
-import com.jackdb.pgjava.jdbc.batch.CountSemantics;
-import com.jackdb.pgjava.jdbc.batch.InsertMultiValuesRewriter;
-import com.jackdb.pgjava.jdbc.batch.ValuesTemplate;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;

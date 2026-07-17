@@ -1,7 +1,5 @@
-package com.jackdb.pgjava.jdbc;
+package com.jackdb.pgjava.jdbc.batch;
 
-import com.jackdb.pgjava.jdbc.batch.CountSemantics;
-import com.jackdb.pgjava.jdbc.batch.ValuesTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,7 +10,7 @@ import java.util.Optional;
  * to stay under the protocol's bind-parameter cap. Pure and side-effect free so the decision logic is
  * unit-testable without a connection; {@code PgPreparedStatement} executes the plan.
  */
-final class BatchMultiValuesExecution {
+public final class BatchMultiValuesExecution {
 
     private BatchMultiValuesExecution() {}
 
@@ -25,17 +23,17 @@ final class BatchMultiValuesExecution {
      * it depends only on the (cached) template and {@code rowCount}, so the executor resolves it through
      * {@link #chunkSql} and caches it per row count rather than rebuilding it per flush (N5.7).
      */
-    record Chunk(List<Object> parameters, int rowCount) {}
+    public record Chunk(List<Object> parameters, int rowCount) {}
 
     /** A ready-to-run multi-values batch: the per-chunk statements and the update-count semantics. */
-    record Plan(List<Chunk> chunks, int totalElements, CountSemantics countSemantics) {}
+    public record Plan(List<Chunk> chunks, int totalElements, CountSemantics countSemantics) {}
 
     /**
      * Plans a multi-values rewrite for {@code batch} from an already-resolved {@code template} (cached
      * per prepared statement, task 10), or empty to fall back to the per-element loop. Declines when the
      * batch is empty, a tuple slot maps out of range, or one row alone would exceed the bind-parameter cap.
      */
-    static Optional<Plan> plan(ValuesTemplate template, int parameterCount, List<Object[]> batch) {
+    public static Optional<Plan> plan(ValuesTemplate template, int parameterCount, List<Object[]> batch) {
         if (batch.isEmpty()) {
             return Optional.empty();
         }
@@ -99,7 +97,7 @@ final class BatchMultiValuesExecution {
      * instead of rebuilding both on every flush (N5.7). Row counts are powers of two, so a statement
      * sees only a handful of distinct values.
      */
-    static String chunkSql(ValuesTemplate template, int rowCount) {
+    public static String chunkSql(ValuesTemplate template, int rowCount) {
         String tuple = tuple(template.tupleParameterCount());
         StringBuilder sql = new StringBuilder(template.prefix().length()
                 + rowCount * (tuple.length() + 2)
