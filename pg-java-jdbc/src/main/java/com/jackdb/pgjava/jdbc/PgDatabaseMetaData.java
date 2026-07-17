@@ -15,12 +15,13 @@ import java.util.List;
  * flags, and transaction support. The primary catalog query methods -- {@code getTables},
  * {@code getColumns}, {@code getSchemas}, {@code getCatalogs}, {@code getPrimaryKeys},
  * {@code getImportedKeys}/{@code getExportedKeys}/{@code getCrossReference}, {@code getIndexInfo},
- * {@code getProcedures}, {@code getFunctions}, {@code getProcedureColumns}, the {@code *Privileges},
- * and the UDT queries -- run real {@code pg_catalog} queries (N3.3). A set of secondary methods
- * ({@code getFunctionColumns}, {@code getBestRowIdentifier}, {@code getVersionColumns},
- * {@code getAttributes}, {@code getPseudoColumns}, {@code getSuperTypes}/{@code getSuperTables},
- * {@code getClientInfoProperties}) still return correctly-shaped but empty result sets; populating
- * them is the remaining N3.3 work. See {@code docs/jdbc-conformance-matrix.md}.
+ * {@code getProcedures}, {@code getFunctions}, {@code getProcedureColumns},
+ * {@code getFunctionColumns}, the {@code *Privileges}, and the UDT queries -- run real
+ * {@code pg_catalog} queries (N3.3). A set of secondary methods ({@code getBestRowIdentifier},
+ * {@code getVersionColumns}, {@code getAttributes}, {@code getPseudoColumns},
+ * {@code getSuperTypes}/{@code getSuperTables}, {@code getClientInfoProperties}) still return
+ * correctly-shaped but empty result sets; populating them is the remaining N3.3 work. See
+ * {@code docs/jdbc-conformance-matrix.md}.
  */
 final class PgDatabaseMetaData implements DatabaseMetaData {
 
@@ -1490,8 +1491,76 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public ResultSet getFunctionColumns(
-            String catalog, String schemaPattern, String functionNamePattern, String columnNamePattern) {
-        return ResultSets.empty(
+            String catalog, String schemaPattern, String functionNamePattern, String columnNamePattern)
+            throws SQLException {
+        // Same signature introspection as getProcedureColumns, in the JDBC 4.0 function shape (17 columns,
+        // functionColumn* constants): a functionReturn column for a scalar return, one column per argument,
+        // and functionColumnResult columns for a composite return type's attributes.
+        String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, p.prorettype AS rettype, "
+                + "t.typtype AS rettyptype, t.typrelid AS rettyprelid, p.proargtypes::text AS argtypes, "
+                + "p.proallargtypes::text AS allargtypes, p.proargmodes::text AS argmodes, "
+                + "p.proargnames::text AS argnames "
+                + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+                + "JOIN pg_catalog.pg_type t ON t.oid = p.prorettype "
+                + "WHERE n.nspname LIKE ? AND p.proname LIKE ? "
+                + "ORDER BY n.nspname, p.proname, p.oid";
+        List<Object[]> rows = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setObject(1, pattern(schemaPattern));
+            ps.setObject(2, pattern(functionNamePattern));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String schem = rs.getString("schem");
+                    String name = rs.getString("name");
+                    String specific = name + "_" + rs.getInt("oid");
+                    int retType = rs.getInt("rettype");
+                    String retKind = rs.getString("rettyptype");
+                    int retRelid = rs.getInt("rettyprelid");
+                    int[] inArgs = parseOidVector(rs.getString("argtypes"));
+                    int[] allArgs = parseIntArrayLiteral(rs.getString("allargtypes"));
+                    String[] modes = parseTextArrayLiteral(rs.getString("argmodes"));
+                    String[] names = parseTextArrayLiteral(rs.getString("argnames"));
+                    int[] argOids = allArgs != null ? allArgs : inArgs;
+
+                    boolean singleColumnReturn = "b".equals(retKind)
+                            || "d".equals(retKind)
+                            || "e".equals(retKind)
+                            || ("p".equals(retKind) && modes == null);
+                    if (singleColumnReturn) {
+                        rows.add(functionColumnRow(
+                                schem, name, "returnValue", DatabaseMetaData.functionReturn, retType, 0, specific));
+                    }
+                    for (int i = 0; i < argOids.length; i++) {
+                        String colName = names != null && i < names.length ? names[i] : "$" + (i + 1);
+                        int mode = DatabaseMetaData.functionColumnIn;
+                        if (modes != null && i < modes.length) {
+                            mode = switch (modes[i]) {
+                                case "o" -> DatabaseMetaData.functionColumnOut;
+                                case "b" -> DatabaseMetaData.functionColumnInOut;
+                                case "t" -> DatabaseMetaData.functionColumnResult;
+                                default -> DatabaseMetaData.functionColumnIn; // i (in), v (variadic)
+                            };
+                        }
+                        rows.add(functionColumnRow(schem, name, colName, mode, argOids[i], i + 1, specific));
+                    }
+                    boolean compositeReturn = "c".equals(retKind) || ("p".equals(retKind) && modes != null);
+                    if (compositeReturn && retRelid != 0) {
+                        for (Object[] attr : compositeAttributes(retRelid)) {
+                            rows.add(functionColumnRow(
+                                    schem,
+                                    name,
+                                    (String) attr[0],
+                                    DatabaseMetaData.functionColumnResult,
+                                    (int) attr[1],
+                                    0,
+                                    specific));
+                        }
+                    }
+                }
+            }
+        }
+        return ResultSets.of(
+                rows,
                 "FUNCTION_CAT",
                 "FUNCTION_SCHEM",
                 "FUNCTION_NAME",
@@ -1509,6 +1578,30 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 "ORDINAL_POSITION",
                 "IS_NULLABLE",
                 "SPECIFIC_NAME");
+    }
+
+    /** One getFunctionColumns row (17-column JDBC 4.0 shape) for a column of type {@code typeOid}. */
+    private Object[] functionColumnRow(
+            String schem, String funcName, String colName, int columnType, int typeOid, int ordinal, String specific) {
+        return new Object[] {
+            catalogName(),
+            schem,
+            funcName,
+            colName,
+            (short) columnType,
+            PgTypes.sqlType(typeOid),
+            PgTypes.typeName(typeOid),
+            null,
+            null,
+            null,
+            null,
+            (short) DatabaseMetaData.functionNullableUnknown,
+            null,
+            null,
+            ordinal,
+            "",
+            specific
+        };
     }
 
     @Override
