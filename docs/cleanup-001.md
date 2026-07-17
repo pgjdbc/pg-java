@@ -207,7 +207,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   pairs (:563-623 vs :692-742) -- consolidate carefully (semantics differ for tz types).
 - [x] **J14.** `SqlParser.parse:42` allocates `int[2]` with an explicitly unused slot.
 - [ ] **J15.** `PgDatabaseMetaData` inlines large column-name array literals per method.
-- [ ] **J16.** `PgStatement` holds both `queryTimeoutSeconds` and a `Duration` -- derive
+- [x] **J16.** `PgStatement` holds both `queryTimeoutSeconds` and a `Duration` -- derive
   one from the other.
 - [ ] **J17.** `PgCallableStatement.outColumn` linear-scans a `TreeSet` per accessor
   (~40 call sites) -- precompute an index map.
