@@ -16,9 +16,25 @@ class PgArrayTest {
 
     @Test
     void toListFlattensAndNestsObjectArrays() {
-        assertEquals(List.of(1, 2, 3), PgArray.toList(new Object[] {1, 2, 3}));
-        List<Object> nested = PgArray.toList(new Object[] {new Object[] {1, 2}, new Object[] {3, 4}});
+        assertEquals(List.of(1, 2, 3), PgArray.toList(new Object[] {1, 2, 3}, Oids.INT4));
+        List<Object> nested = PgArray.toList(new Object[] {new Object[] {1, 2}, new Object[] {3, 4}}, Oids.INT4);
         assertEquals(List.of(List.of(1, 2), List.of(3, 4)), nested);
+    }
+
+    @Test
+    void toListAcceptsPrimitiveAndMultiDimArrays() {
+        assertEquals(List.of(true, false), PgArray.toList(new boolean[] {true, false}, Oids.BOOL));
+        assertEquals(List.of(List.of(1, 2), List.of(3, 4)), PgArray.toList(new int[][] {{1, 2}, {3, 4}}, Oids.INT4));
+    }
+
+    @Test
+    void toListKeepsByteaElementsWhole() {
+        byte[] a = {1, 2};
+        byte[] b = {3};
+        List<Object> out = PgArray.toList(new byte[][] {a, b}, Oids.BYTEA);
+        assertEquals(2, out.size());
+        assertArrayEquals(a, (byte[]) out.get(0));
+        assertArrayEquals(b, (byte[]) out.get(1));
     }
 
     @Test
