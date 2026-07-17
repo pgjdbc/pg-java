@@ -209,7 +209,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [ ] **J15.** `PgDatabaseMetaData` inlines large column-name array literals per method.
 - [x] **J16.** `PgStatement` holds both `queryTimeoutSeconds` and a `Duration` -- derive
   one from the other.
-- [ ] **J17.** `PgCallableStatement.outColumn` linear-scans a `TreeSet` per accessor
+- [x] **J17.** `PgCallableStatement.outColumn` linear-scans a `TreeSet` per accessor
   (~40 call sites) -- precompute an index map.
 
 ## pg-java-pgjdbc-compat (+ bench)

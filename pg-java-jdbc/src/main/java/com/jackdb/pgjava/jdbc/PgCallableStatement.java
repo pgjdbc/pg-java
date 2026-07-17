@@ -219,19 +219,27 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         return currentResultSet;
     }
 
-    /** Maps a registered OUT parameter index to its 1-based output column. */
+    /** Lazily built index over {@code outParameters}; null until first use, reset on registration. */
+    private Map<Integer, Integer> outColumnByParameter;
+
+    /**
+     * Maps a registered OUT parameter index to its 1-based output column. Backed by a lazily built
+     * map (invalidated by {@code registerOutParameter}) instead of a per-call scan: the ~40 typed
+     * accessors each route through here (cleanup-001 J17).
+     */
     private int outColumn(int parameterIndex) {
         if (outParameters.isEmpty()) {
             return parameterIndex;
         }
-        int position = 1;
-        for (int out : outParameters) {
-            if (out == parameterIndex) {
-                return position;
+        if (outColumnByParameter == null) {
+            Map<Integer, Integer> byParameter = new HashMap<>();
+            int position = 1;
+            for (int out : outParameters) {
+                byParameter.put(out, position++);
             }
-            position++;
+            outColumnByParameter = byParameter;
         }
-        return parameterIndex;
+        return outColumnByParameter.getOrDefault(parameterIndex, parameterIndex);
     }
 
     // -- OUT parameter registration (positional only). --
@@ -239,16 +247,19 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     @Override
     public void registerOutParameter(int parameterIndex, int sqlType) {
         outParameters.add(parameterIndex);
+        outColumnByParameter = null;
     }
 
     @Override
     public void registerOutParameter(int parameterIndex, int sqlType, int scale) {
         outParameters.add(parameterIndex);
+        outColumnByParameter = null;
     }
 
     @Override
     public void registerOutParameter(int parameterIndex, int sqlType, String typeName) {
         outParameters.add(parameterIndex);
+        outColumnByParameter = null;
     }
 
     @Override
