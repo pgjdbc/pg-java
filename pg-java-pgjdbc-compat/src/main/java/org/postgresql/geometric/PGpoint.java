@@ -16,6 +16,9 @@ public class PGpoint extends PGobject implements Serializable, Cloneable {
     public double x;
     public double y;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGpoint() {
         setType("point");
     }
@@ -33,6 +36,11 @@ public class PGpoint extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         String body = stripParens(value.trim());
         int comma = body.indexOf(',');
         if (comma < 0) {
@@ -44,7 +52,7 @@ public class PGpoint extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
-        return "(" + x + "," + y + ")";
+        return isNull ? null : "(" + x + "," + y + ")";
     }
 
     @Override

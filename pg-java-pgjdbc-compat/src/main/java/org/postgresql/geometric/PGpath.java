@@ -14,6 +14,9 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
     public boolean open;
     public PGpoint[] points;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGpath() {
         setType("path");
     }
@@ -31,6 +34,11 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         String v = value.trim();
         if (v.isEmpty()) {
             throw new SQLException("malformed path: " + value);
@@ -41,6 +49,9 @@ public class PGpath extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
+        if (isNull) {
+            return null;
+        }
         StringBuilder sb = new StringBuilder(open ? "[" : "(");
         for (int i = 0; i < points.length; i++) {
             if (i > 0) {

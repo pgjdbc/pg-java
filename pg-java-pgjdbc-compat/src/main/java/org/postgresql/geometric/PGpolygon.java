@@ -10,6 +10,9 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
 
     public PGpoint[] points;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGpolygon() {
         setType("polygon");
     }
@@ -26,11 +29,19 @@ public class PGpolygon extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         points = PGpoint.parsePoints(value);
     }
 
     @Override
     public String getValue() {
+        if (isNull) {
+            return null;
+        }
         StringBuilder sb = new StringBuilder("(");
         for (int i = 0; i < points.length; i++) {
             if (i > 0) {

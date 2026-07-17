@@ -30,6 +30,8 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
     // getValue()->parse round-trip agree exactly instead of drifting through a double.
     private int wholeSeconds;
     private int microSeconds;
+    // True when this value is SQL NULL; getValue() then returns null rather than a zero interval.
+    private boolean isNull;
 
     /** Constructs a zero interval. */
     public PGInterval() {
@@ -66,6 +68,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
 
     /** Sets all six components at once. */
     public void setValue(int years, int months, int days, int hours, int minutes, double seconds) {
+        this.isNull = false;
         this.years = years;
         this.months = months;
         this.days = days;
@@ -78,6 +81,7 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
     public void setValue(String value) throws SQLException {
         setValue(0, 0, 0, 0, 0, 0);
         if (value == null) {
+            isNull = true;
             return;
         }
         String text = value.trim();
@@ -93,6 +97,9 @@ public class PGInterval extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
+        if (isNull) {
+            return null;
+        }
         // Mirror pgjdbc: skip zero units, and render seconds from whole+micros components with
         // fixed (non-scientific) formatting, so PostgreSQL accepts the text on input.
         StringBuilder sb = new StringBuilder(64);

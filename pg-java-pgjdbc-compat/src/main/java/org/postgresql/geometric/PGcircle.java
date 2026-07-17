@@ -11,6 +11,9 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
     public PGpoint center;
     public double radius;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGcircle() {
         setType("circle");
     }
@@ -32,6 +35,11 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         String v = value.trim();
         int close = v.indexOf(')');
         if (v.isEmpty() || v.charAt(0) != '<' || close < 0) {
@@ -48,7 +56,7 @@ public class PGcircle extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
-        return "<" + center + "," + radius + ">";
+        return isNull ? null : "<" + center + "," + radius + ">";
     }
 
     @Override

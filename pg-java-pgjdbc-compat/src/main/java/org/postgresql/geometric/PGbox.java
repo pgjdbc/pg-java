@@ -10,6 +10,9 @@ public class PGbox extends PGobject implements Serializable, Cloneable {
 
     public PGpoint[] point;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGbox() {
         setType("box");
     }
@@ -30,6 +33,11 @@ public class PGbox extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         PGpoint[] points = PGpoint.parsePoints(value);
         if (points.length != 2) {
             throw new SQLException("a box requires exactly two points: " + value);
@@ -39,7 +47,7 @@ public class PGbox extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
-        return point[0] + "," + point[1];
+        return isNull ? null : point[0] + "," + point[1];
     }
 
     @Override

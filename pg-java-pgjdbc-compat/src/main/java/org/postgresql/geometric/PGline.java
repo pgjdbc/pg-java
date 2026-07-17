@@ -14,6 +14,9 @@ public class PGline extends PGobject implements Serializable, Cloneable {
     public double b;
     public double c;
 
+    /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */
+    public boolean isNull;
+
     public PGline() {
         setType("line");
     }
@@ -64,6 +67,11 @@ public class PGline extends PGobject implements Serializable, Cloneable {
 
     @Override
     public void setValue(String value) throws SQLException {
+        if (value == null) {
+            isNull = true;
+            return;
+        }
+        isNull = false;
         String v = value.trim();
         if (v.length() < 2 || v.charAt(0) != '{' || v.charAt(v.length() - 1) != '}') {
             throw new SQLException("malformed line: " + value);
@@ -79,7 +87,7 @@ public class PGline extends PGobject implements Serializable, Cloneable {
 
     @Override
     public String getValue() {
-        return "{" + a + "," + b + "," + c + "}";
+        return isNull ? null : "{" + a + "," + b + "," + c + "}";
     }
 
     @Override
