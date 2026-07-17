@@ -43,7 +43,7 @@ public class PGpath extends PGobject {
             throw new SQLException("malformed path: " + value);
         }
         open = v.charAt(0) == '[';
-        points = PGpoint.parsePoints(v);
+        points = GeometryText.parsePoints(v);
     }
 
     @Override
@@ -51,14 +51,7 @@ public class PGpath extends PGobject {
         if (isNull) {
             return null;
         }
-        StringBuilder sb = new StringBuilder(open ? "[" : "(");
-        for (int i = 0; i < points.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(points[i]);
-        }
-        return sb.append(open ? "]" : ")").toString();
+        return GeometryText.renderPoints(open ? "[" : "(", points, open ? "]" : ")");
     }
 
     public boolean isOpen() {

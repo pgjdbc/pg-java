@@ -260,7 +260,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [x] **P6.** `configureNative()` identical in `PGConnectionPoolDataSource:48-56` and
   `PGXADataSource:33-41` -- shared helper on `BaseDataSource`.
   *(Done: `copyIdentityTo` taking setter refs; the natives share no base type.)*
-- [ ] **P7.** Geometric text helpers hang off `PGpoint` (:64-99) but serve 6 sibling
+- [x] **P7.** Geometric text helpers hang off `PGpoint` (:64-99) but serve 6 sibling
   types, and the point-list render loop is duplicated in `PGpath`/`PGpolygon` --
   package-private `GeometryText` util.
 - [x] **P8.** Dead code: unused `PgConnections.wrap(Connection)` (:26) and

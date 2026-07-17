@@ -37,7 +37,7 @@ public class PGbox extends PGobject {
             return;
         }
         isNull = false;
-        PGpoint[] points = PGpoint.parsePoints(value);
+        PGpoint[] points = GeometryText.parsePoints(value);
         if (points.length != 2) {
             throw new SQLException("a box requires exactly two points: " + value);
         }

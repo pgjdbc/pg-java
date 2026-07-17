@@ -33,7 +33,7 @@ public class PGpolygon extends PGobject {
             return;
         }
         isNull = false;
-        points = PGpoint.parsePoints(value);
+        points = GeometryText.parsePoints(value);
     }
 
     @Override
@@ -41,14 +41,7 @@ public class PGpolygon extends PGobject {
         if (isNull) {
             return null;
         }
-        StringBuilder sb = new StringBuilder("(");
-        for (int i = 0; i < points.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(points[i]);
-        }
-        return sb.append(')').toString();
+        return GeometryText.renderPoints("(", points, ")");
     }
 
     @Override

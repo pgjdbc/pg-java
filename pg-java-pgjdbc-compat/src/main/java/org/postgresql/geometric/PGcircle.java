@@ -50,7 +50,7 @@ public class PGcircle extends PGobject {
             throw new SQLException("malformed circle (missing radius): " + value);
         }
         String radiusText = v.substring(comma + 1).replace(">", "").trim();
-        radius = PGpoint.parseCoordinate(radiusText, value);
+        radius = GeometryText.parseCoordinate(radiusText, value);
     }
 
     @Override

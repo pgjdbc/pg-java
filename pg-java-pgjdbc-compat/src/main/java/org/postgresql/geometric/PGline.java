@@ -79,9 +79,9 @@ public class PGline extends PGobject {
         if (parts.length != 3) {
             throw new SQLException("a line requires exactly three coefficients: " + value);
         }
-        a = PGpoint.parseCoordinate(parts[0], value);
-        b = PGpoint.parseCoordinate(parts[1], value);
-        c = PGpoint.parseCoordinate(parts[2], value);
+        a = GeometryText.parseCoordinate(parts[0], value);
+        b = GeometryText.parseCoordinate(parts[1], value);
+        c = GeometryText.parseCoordinate(parts[2], value);
     }
 
     @Override
