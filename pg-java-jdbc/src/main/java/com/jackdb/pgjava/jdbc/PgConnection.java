@@ -557,10 +557,21 @@ public final class PgConnection implements Connection {
 
     @Override
     public Array createArrayOf(String typeName, Object[] elements) throws SQLException {
+        return createArrayOf(typeName, (Object) elements);
+    }
+
+    /**
+     * Array factory accepting any array shape, including primitive and multi-dimensional arrays
+     * ({@code boolean[]}, {@code int[][]}, ...) that do not fit the JDBC {@code Object[]} signature. This
+     * mirrors pgjdbc's widened {@code createArrayOf(String, Object)} so ported code that binds a primitive
+     * array works.
+     */
+    public Array createArrayOf(String typeName, Object elements) throws SQLException {
         if (elements == null) {
             throw new SQLException("createArrayOf elements must not be null");
         }
-        return new PgArray(PgArray.toList(elements), PgTypes.oidForName(typeName));
+        int elementOid = PgTypes.oidForName(typeName);
+        return new PgArray(PgArray.toList(elements, elementOid), elementOid);
     }
 
     @Override

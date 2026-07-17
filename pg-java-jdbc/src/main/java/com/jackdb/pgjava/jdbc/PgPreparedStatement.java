@@ -762,12 +762,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         if (array instanceof PgArray pgArray) {
             return pgArray.elements();
         }
-        Object javaArray = array.getArray();
-        if (javaArray instanceof Object[] elements) {
-            return PgArray.toList(elements);
-        }
-        throw new SQLFeatureNotSupportedException(
-                "setArray does not support arrays with a primitive base type: " + javaArray.getClass());
+        // A foreign Array implementation: read its Java array (which may have a primitive base type) and
+        // normalize it, keyed by its base type so a bytea element's byte[] is kept whole.
+        int elementOid = PgTypes.oidForName(array.getBaseTypeName());
+        return PgArray.toList(array.getArray(), elementOid);
     }
 
     /** Recursively converts JDBC element types (Date/Time/...) to the Java objects the codecs expect. */

@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc;
 
+import com.jackdb.pgjava.core.Oids;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -29,11 +30,21 @@ final class PgArray implements Array {
         return elements;
     }
 
-    /** Converts a (possibly nested) Java {@code Object[]} into the nested-list form arrays bind as. */
-    static List<Object> toList(Object[] array) {
-        List<Object> out = new ArrayList<>(array.length);
-        for (Object element : array) {
-            out.add(element instanceof Object[] nested ? toList(nested) : element);
+    /**
+     * Converts a (possibly nested) Java array into the nested-list form arrays bind as, via reflection so
+     * primitive arrays ({@code int[]}, {@code boolean[]}, {@code int[][]}, ...) are accepted alongside
+     * {@code Object[]}. A {@code byte[]} is the scalar value of a {@code bytea} element, so it is kept whole
+     * rather than recursed into when {@code elementOid} is {@code bytea}.
+     */
+    static List<Object> toList(Object array, int elementOid) {
+        int length = java.lang.reflect.Array.getLength(array);
+        List<Object> out = new ArrayList<>(length);
+        for (int i = 0; i < length; i++) {
+            Object element = java.lang.reflect.Array.get(array, i);
+            boolean nested = element != null
+                    && element.getClass().isArray()
+                    && !(elementOid == Oids.BYTEA && element instanceof byte[]);
+            out.add(nested ? toList(element, elementOid) : element);
         }
         return out;
     }
@@ -50,7 +61,7 @@ final class PgArray implements Array {
 
     @Override
     public Object getArray() {
-        return toArray(elements);
+        return toArray(elements, elementOid);
     }
 
     @Override
@@ -60,7 +71,7 @@ final class PgArray implements Array {
 
     @Override
     public Object getArray(long index, int count) throws SQLException {
-        return toArray(slice(index, count));
+        return toArray(slice(index, count), elementOid);
     }
 
     @Override
@@ -75,14 +86,55 @@ final class PgArray implements Array {
         return elements.subList((int) (index - 1), (int) (index - 1) + count);
     }
 
-    /** Materializes a (possibly nested) list to a Java array, recursing into nested lists. */
-    private static Object[] toArray(List<?> list) {
-        Object[] out = new Object[list.size()];
+    /**
+     * Materializes a (possibly nested) list to a typed Java array, matching pgjdbc: a {@code text[]}
+     * yields {@code String[]}, an {@code int4[]} yields {@code Integer[]}, and a multi-dimensional array
+     * yields the corresponding nested array type. The component type is the runtime class of the first
+     * non-null element, falling back to the element type's mapped class for an empty or all-null array.
+     */
+    private static Object toArray(List<?> list, int elementOid) {
+        boolean nested = false;
+        for (Object value : list) {
+            if (value instanceof List) {
+                nested = true;
+                break;
+            }
+        }
+        if (nested) {
+            Object[] rows = new Object[list.size()];
+            Class<?> component = Object[].class;
+            for (int i = 0; i < list.size(); i++) {
+                Object value = list.get(i);
+                Object row = value instanceof List<?> inner ? toArray(inner, elementOid) : value;
+                rows[i] = row;
+                if (row != null) {
+                    component = row.getClass();
+                }
+            }
+            Object out = java.lang.reflect.Array.newInstance(component, rows.length);
+            System.arraycopy(rows, 0, out, 0, rows.length);
+            return out;
+        }
+        Class<?> component = componentType(list, elementOid);
+        Object out = java.lang.reflect.Array.newInstance(component, list.size());
         for (int i = 0; i < list.size(); i++) {
-            Object value = list.get(i);
-            out[i] = value instanceof List<?> nested ? toArray(nested) : value;
+            java.lang.reflect.Array.set(out, i, list.get(i));
         }
         return out;
+    }
+
+    /** The Java component class for a leaf array: the first non-null element's class, else the OID's. */
+    private static Class<?> componentType(List<?> list, int elementOid) {
+        for (Object value : list) {
+            if (value != null) {
+                return value.getClass();
+            }
+        }
+        try {
+            return Class.forName(PgTypes.className(elementOid));
+        } catch (ClassNotFoundException e) {
+            return Object.class;
+        }
     }
 
     @Override
