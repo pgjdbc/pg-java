@@ -16,9 +16,9 @@ import java.util.List;
  * {@code getColumns}, {@code getSchemas}, {@code getCatalogs}, {@code getPrimaryKeys},
  * {@code getImportedKeys}/{@code getExportedKeys}/{@code getCrossReference}, {@code getIndexInfo},
  * {@code getProcedures}, {@code getFunctions}, {@code getProcedureColumns},
- * {@code getFunctionColumns}, the {@code *Privileges}, and the UDT queries -- run real
- * {@code pg_catalog} queries (N3.3). A set of secondary methods ({@code getBestRowIdentifier},
- * {@code getVersionColumns}, {@code getAttributes}, {@code getPseudoColumns},
+ * {@code getFunctionColumns}, {@code getBestRowIdentifier}, the {@code *Privileges}, and the UDT
+ * queries -- run real {@code pg_catalog} queries (N3.3). A set of secondary methods
+ * ({@code getVersionColumns}, {@code getAttributes}, {@code getPseudoColumns},
  * {@code getSuperTypes}/{@code getSuperTables}, {@code getClientInfoProperties}) still return
  * correctly-shaped but empty result sets; populating them is the remaining N3.3 work. See
  * {@code docs/jdbc-conformance-matrix.md}.
@@ -1677,8 +1677,40 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     @Override
-    public ResultSet getBestRowIdentifier(String catalog, String schema, String table, int scope, boolean nullable) {
-        return ResultSets.empty(
+    public ResultSet getBestRowIdentifier(String catalog, String schema, String table, int scope, boolean nullable)
+            throws SQLException {
+        // The best row identifier is the primary key: its columns are inherently NOT NULL and stable, so the
+        // requested scope and nullable arguments do not narrow the result. A catalog naming a different database
+        // yields nothing (we only see the connected one).
+        List<Object[]> rows;
+        if (catalog != null && !catalog.equals(catalogName())) {
+            rows = new ArrayList<>();
+        } else {
+            String sql = "SELECT a.attname AS col, a.atttypid AS tid, a.atttypmod AS tmod "
+                    + "FROM pg_catalog.pg_index ix "
+                    + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
+                    + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
+                    + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
+                    + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
+                    + "ORDER BY k.ord";
+            rows = query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> {
+                int oid = rs.getInt("tid");
+                int typmod = rs.getInt("tmod");
+                return new Object[] {
+                    (short) scope,
+                    rs.getString("col"),
+                    PgTypes.sqlType(oid),
+                    PgTypes.typeName(oid),
+                    PgTypes.precision(oid, typmod),
+                    null,
+                    null,
+                    (short) bestRowNotPseudo
+                };
+            });
+        }
+        return ResultSets.of(
+                rows,
                 "SCOPE",
                 "COLUMN_NAME",
                 "DATA_TYPE",
