@@ -51,6 +51,9 @@ public abstract class AbstractCompatPostgresIT {
         String image = System.getProperty(IMAGE_PROPERTY, DEFAULT_IMAGE);
         PostgreSQLContainer<?> container =
                 new PostgreSQLContainer<>(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"));
+        // Start the server with prepared transactions enabled so the XA two-phase commit path is actually
+        // exercised (max_prepared_transactions defaults to 0). Keep Testcontainers' fsync=off speed-up.
+        container.withCommand("postgres", "-c", "fsync=off", "-c", "max_prepared_transactions=10");
         container.start();
         return container;
     }
