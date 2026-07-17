@@ -102,6 +102,13 @@ final class PgTypes {
             case Oids.TIMESTAMP -> "timestamp";
             case Oids.TIMESTAMPTZ -> "timestamptz";
             case Oids.INTERVAL -> "interval";
+            case Oids.POINT -> "point";
+            case Oids.LINE -> "line";
+            case Oids.LSEG -> "lseg";
+            case Oids.BOX -> "box";
+            case Oids.PATH -> "path";
+            case Oids.POLYGON -> "polygon";
+            case Oids.CIRCLE -> "circle";
             case Oids.INET -> "inet";
             case Oids.CIDR -> "cidr";
             case Oids.MACADDR -> "macaddr";
