@@ -1,12 +1,11 @@
 package org.postgresql.geometric;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 import java.util.Objects;
 import org.postgresql.util.PGobject;
 
 /** pgjdbc-compatible PostgreSQL {@code circle} ({@code <(x,y),r>}) geometric type (N4.3). */
-public class PGcircle extends PGobject implements Serializable, Cloneable {
+public class PGcircle extends PGobject {
 
     public PGpoint center;
     public double radius;

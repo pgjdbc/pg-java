@@ -1,6 +1,5 @@
 package org.postgresql.geometric;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 import org.postgresql.util.PGobject;
 
@@ -8,7 +7,7 @@ import org.postgresql.util.PGobject;
  * pgjdbc-compatible PostgreSQL {@code line} ({@code {a,b,c}}) infinite line, represented by the
  * linear equation {@code a*x + b*y + c = 0} (N4.3).
  */
-public class PGline extends PGobject implements Serializable, Cloneable {
+public class PGline extends PGobject {
 
     public double a;
     public double b;

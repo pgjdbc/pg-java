@@ -1,6 +1,5 @@
 package org.postgresql.geometric;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +10,7 @@ import org.postgresql.util.PGobject;
  * driver has no dedicated geometric codec, so these values move over the wire as their canonical
  * text form; this class parses and renders that form so pgjdbc client code compiles and round-trips.
  */
-public class PGpoint extends PGobject implements Serializable, Cloneable {
+public class PGpoint extends PGobject {
 
     public double x;
     public double y;

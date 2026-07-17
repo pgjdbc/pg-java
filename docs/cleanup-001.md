@@ -275,7 +275,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   lambda.
 - [x] **P15.** `PGSimpleDataSource:24-32` `getConnection` overrides only call super --
   remove.
-- [ ] **P16.** Geometric subclasses redeclare `implements Serializable, Cloneable`
+- [x] **P16.** Geometric subclasses redeclare `implements Serializable, Cloneable`
   already on `PGobject` -- drop the noise. (Keep `point` vs `points` field names:
   pgjdbc compat.)
 - [ ] **P17.** `PGProperty` typed accessors call its own `@Deprecated get(...)` -- use

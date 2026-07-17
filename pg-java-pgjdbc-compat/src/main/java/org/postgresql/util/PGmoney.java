@@ -1,6 +1,5 @@
 package org.postgresql.util;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 
 /**
@@ -8,7 +7,7 @@ import java.sql.SQLException;
  * {@code double} plus a null flag. Parsing matches pgjdbc: a leading {@code (} marks a negative
  * amount, the single-character currency symbol is stripped, and grouping commas are removed.
  */
-public class PGmoney extends PGobject implements Serializable, Cloneable {
+public class PGmoney extends PGobject {
 
     /** The amount. Public by pgjdbc convention; client code reads it directly. */
     public double val;

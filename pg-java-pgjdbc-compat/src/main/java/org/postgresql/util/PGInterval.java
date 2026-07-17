@@ -1,7 +1,6 @@
 package org.postgresql.util;
 
 import com.jackdb.pgjava.core.PgInterval;
-import java.io.Serializable;
 import java.sql.SQLException;
 import java.util.Calendar;
 import java.util.Date;
@@ -19,7 +18,7 @@ import java.util.Locale;
  * {@link #getValue()} renders the space-delimited form, which PostgreSQL accepts on input.
  * {@link #from(PgInterval)} and {@link #toPgInterval()} bridge to the core value.
  */
-public class PGInterval extends PGobject implements Serializable, Cloneable {
+public class PGInterval extends PGobject {
 
     private int years;
     private int months;

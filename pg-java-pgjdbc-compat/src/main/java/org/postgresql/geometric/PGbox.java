@@ -1,12 +1,11 @@
 package org.postgresql.geometric;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 import java.util.Arrays;
 import org.postgresql.util.PGobject;
 
 /** pgjdbc-compatible PostgreSQL {@code box} ({@code (x1,y1),(x2,y2)}) rectangle (N4.3). */
-public class PGbox extends PGobject implements Serializable, Cloneable {
+public class PGbox extends PGobject {
 
     public PGpoint[] point;
 

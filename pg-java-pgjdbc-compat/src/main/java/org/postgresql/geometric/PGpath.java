@@ -1,6 +1,5 @@
 package org.postgresql.geometric;
 
-import java.io.Serializable;
 import java.sql.SQLException;
 import java.util.Arrays;
 import org.postgresql.util.PGobject;
@@ -9,7 +8,7 @@ import org.postgresql.util.PGobject;
  * pgjdbc-compatible PostgreSQL {@code path} geometric type (N4.3). A closed path renders as
  * {@code ((x1,y1),...)} and an open path as {@code [(x1,y1),...]}.
  */
-public class PGpath extends PGobject implements Serializable, Cloneable {
+public class PGpath extends PGobject {
 
     public boolean open;
     public PGpoint[] points;
