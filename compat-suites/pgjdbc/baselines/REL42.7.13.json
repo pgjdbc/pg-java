@@ -139,14 +139,8 @@
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.foreignKeysToUniqueIndexes()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcReturningComposite()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcReturningComposite()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcReturningTable()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcReturningTable()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithDirection()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithDirection()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithNames()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithNames()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithoutNames()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithoutNames()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.functionColumns()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.functionColumns()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.getColumnsCharOctetLength()",
@@ -419,7 +413,6 @@
     "org.postgresql.test.jdbc2.StatementTest.closeInProgressStatement()",
     "org.postgresql.test.jdbc2.StatementTest.closeInProgressStatementProtocol32()",
     "org.postgresql.test.jdbc2.StatementTest.concurrentIsValid()",
-    "org.postgresql.test.jdbc2.StatementTest.concurrentWarningReadAndClear()",
     "org.postgresql.test.jdbc2.StatementTest.dateFuncWithParam()",
     "org.postgresql.test.jdbc2.StatementTest.dateFunctions()",
     "org.postgresql.test.jdbc2.StatementTest.dollarInComment()",
@@ -910,8 +903,8 @@
   },
   "testcase_counts": {
     "total": 7093,
-    "passed": 6251,
-    "failed": 788,
+    "passed": 6258,
+    "failed": 781,
     "skipped": 54
   }
 }
