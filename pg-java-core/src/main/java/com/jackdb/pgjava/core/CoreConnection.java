@@ -1919,6 +1919,17 @@ public final class CoreConnection implements PgConnection {
         return transactionStatus != TransactionStatus.IDLE;
     }
 
+    /**
+     * The current transaction status as its PostgreSQL {@code ReadyForQuery} code: {@code 'I'} (idle),
+     * {@code 'T'} (in a transaction block) or {@code 'E'} (in a failed transaction block). Exposed as a
+     * {@code char} so callers outside the core module can distinguish the three states without depending
+     * on the protocol {@link TransactionStatus} enum (N4.4), keeping the {@code jdbc -> core -> protocol}
+     * layering.
+     */
+    public char transactionStatusCode() {
+        return (char) transactionStatus.code();
+    }
+
     /** Whether the connection has broken (socket/protocol failure) and is no longer reusable. */
     public boolean isBroken() {
         // A write failure closes the transport without going through markBroken(); treat a transport
