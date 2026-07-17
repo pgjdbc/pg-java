@@ -2,6 +2,7 @@ package org.postgresql.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -49,8 +50,20 @@ class XaCompatIT extends AbstractCompatPostgresIT {
         return ds;
     }
 
+    /** Whether the server permits {@code PREPARE TRANSACTION} (max_prepared_transactions > 0). */
+    private static boolean preparedTransactionsEnabled() throws SQLException {
+        try (Connection con = connect();
+                Statement st = con.createStatement();
+                ResultSet rs = st.executeQuery("SHOW max_prepared_transactions")) {
+            return rs.next() && rs.getInt(1) > 0;
+        }
+    }
+
     @Test
     void twoPhaseCommitPersistsAcrossPrepareAndCommit() throws Exception {
+        assumeTrue(
+                preparedTransactionsEnabled(),
+                "two-phase commit needs the server started with max_prepared_transactions > 0");
         PGXADataSource ds = dataSource();
         XAConnection xaConn = ds.getXAConnection();
         try {
