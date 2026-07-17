@@ -4,7 +4,6 @@ import com.jackdb.pgjava.core.PgCopyInStream;
 import com.jackdb.pgjava.core.PgException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.sql.SQLException;
 import org.postgresql.util.ByteStreamWriter;
 import org.postgresql.util.PSQLException;
@@ -39,12 +38,7 @@ class CopyInImpl implements CopyIn {
         requireActive();
         ByteArrayOutputStream collected = new ByteArrayOutputStream(Math.max(16, from.getLength()));
         try {
-            from.writeTo(new ByteStreamWriter.ByteStreamTarget() {
-                @Override
-                public OutputStream getOutputStream() {
-                    return collected;
-                }
-            });
+            from.writeTo(() -> collected);
         } catch (IOException e) {
             throw new PSQLException("failed to produce copy data", PSQLState.IO_ERROR, e);
         }

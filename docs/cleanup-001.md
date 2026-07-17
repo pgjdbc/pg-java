@@ -271,7 +271,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 - [ ] **P13.** `PgPropertyMappings.Mapping` is an immutable 6-field carrier -- make it a
   record; convert its legacy colon-switch value translators to arrow form.
-- [ ] **P14.** `CopyInImpl:42-47` instantiates a functional interface anonymously --
+- [x] **P14.** `CopyInImpl:42-47` instantiates a functional interface anonymously --
   lambda.
 - [x] **P15.** `PGSimpleDataSource:24-32` `getConnection` overrides only call super --
   remove.
