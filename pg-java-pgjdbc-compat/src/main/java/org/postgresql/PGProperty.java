@@ -205,17 +205,17 @@ public enum PGProperty {
     }
 
     public boolean getBoolean(Properties properties) {
-        return Boolean.parseBoolean(get(properties));
+        return Boolean.parseBoolean(getOrDefault(properties));
     }
 
     /** Parses the value (or default) as an int. */
     public int getInt(Properties properties) {
-        return Integer.parseInt(get(properties));
+        return Integer.parseInt(getOrDefault(properties));
     }
 
     /** Parses the value (or default) as an Integer, or {@code null} if neither is set. */
     public Integer getInteger(Properties properties) {
-        String value = get(properties);
+        String value = getOrDefault(properties);
         return value == null ? null : Integer.valueOf(value);
     }
 
@@ -225,7 +225,7 @@ public enum PGProperty {
     }
 
     public DriverPropertyInfo toDriverPropertyInfo(Properties properties) {
-        DriverPropertyInfo info = new DriverPropertyInfo(name, get(properties));
+        DriverPropertyInfo info = new DriverPropertyInfo(name, getOrDefault(properties));
         info.required = required;
         info.description = description;
         info.choices = choices != null && choices.length > 0 ? choices.clone() : null;

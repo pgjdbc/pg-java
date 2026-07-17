@@ -278,7 +278,7 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 - [x] **P16.** Geometric subclasses redeclare `implements Serializable, Cloneable`
   already on `PGobject` -- drop the noise. (Keep `point` vs `points` field names:
   pgjdbc compat.)
-- [ ] **P17.** `PGProperty` typed accessors call its own `@Deprecated get(...)` -- use
+- [x] **P17.** `PGProperty` typed accessors call its own `@Deprecated get(...)` -- use
   `getOrDefault`.
 - [ ] **P18.** Internal helpers `PgConnections`/`PgStatements`/`PgConnectionImpl` sit
   package-private inside the public `org.postgresql` package with names colliding with
