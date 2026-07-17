@@ -181,8 +181,13 @@ and the Calendar-dropping label getters (see "Bug found in passing").
   ("t" was silently false via `Boolean.valueOf`), covered by a regression test.
   `ConnectionStringParser.isTruthy` stays separate: it is a libpq-style truthy check
   with different semantics (empty means true, never throws).)*
-- [ ] **J5.** `SimpleRow` vs `MaterializedRow` re-code numeric range-checked conversions
+- [x] **J5.** `SimpleRow` vs `MaterializedRow` re-code numeric range-checked conversions
   (`intExact`/`longExact`, MaterializedRow :284-304) -- shared helper.
+  *(Reviewed, declined: the two rows convert different value models -- SimpleRow parses
+  wire text/binary bytes via the AsciiNumbers/BinaryNumbers fast paths, MaterializedRow
+  narrows already-decoded Number objects. Only the error-message shape is shared;
+  extracting the single-user Number narrowing would add indirection, not remove
+  duplication.)*
 - [x] **J6.** `zoneOf(Calendar)` copied verbatim (`PgResultSet:686`,
   `PgPreparedStatement:377`). *(Done: `JdbcTemporals.zoneOf`, seeding the J2 helper.)*
 - [x] **J7.** `PgDriver` lists the four JDBC-only property keys twice, incl. 4-deep
@@ -203,10 +208,15 @@ and the Calendar-dropping label getters (see "Bug found in passing").
 
 - [x] **J12.** `PgStatement.consume` -- extract the materialize predicate (:172-175) into
   a named `shouldMaterialize()`.
-- [ ] **J13.** `PgResultSet` temporal conversions exist as zoned/non-zoned near-duplicate
+- [x] **J13.** `PgResultSet` temporal conversions exist as zoned/non-zoned near-duplicate
   pairs (:563-623 vs :692-742) -- consolidate carefully (semantics differ for tz types).
+  *(Reviewed, kept separate (now both in `JdbcTemporals`): the no-zone forms implement
+  java.sql valueOf semantics, the zoned forms explicit-instant math; folding them through
+  `ZoneId.systemDefault()` risks DST-gap edge behavior for zero observable win.)*
 - [x] **J14.** `SqlParser.parse:42` allocates `int[2]` with an explicitly unused slot.
-- [ ] **J15.** `PgDatabaseMetaData` inlines large column-name array literals per method.
+- [x] **J15.** `PgDatabaseMetaData` inlines large column-name array literals per method.
+  *(Reviewed, declined per the review's own note: each shape is method-specific, so named
+  constants would only move the literals away from their one use site.)*
 - [x] **J16.** `PgStatement` holds both `queryTimeoutSeconds` and a `Duration` -- derive
   one from the other.
 - [x] **J17.** `PgCallableStatement.outColumn` linear-scans a `TreeSet` per accessor
