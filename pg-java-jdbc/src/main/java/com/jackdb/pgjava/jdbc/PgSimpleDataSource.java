@@ -125,6 +125,13 @@ public final class PgSimpleDataSource implements DataSource {
                 info.setProperty("connect_timeout", seconds);
             }
         }
+        // This DataSource holds its own native driver and is explicitly the native one, so it must claim
+        // the jdbc:postgresql: scheme even when a compat/pgjdbc org.postgresql.Driver is co-registered --
+        // otherwise the driver's AUTO yield policy (ADR-0015) would return null and the DataSource would be
+        // unusable. An explicit claimPostgresqlScheme (URL query or property) still wins.
+        if (!info.containsKey("claimPostgresqlScheme")) {
+            info.setProperty("claimPostgresqlScheme", "always");
+        }
         Connection connection = driver.connect(effectiveUrl(), info);
         if (connection == null) {
             throw new SQLException("invalid data source URL: " + effectiveUrl());
