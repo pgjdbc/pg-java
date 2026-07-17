@@ -34,7 +34,12 @@ final class PgConnections {
         org.postgresql.internal.CompatTypes.install(delegate);
         return (Connection) Proxy.newProxyInstance(
                 PgConnections.class.getClassLoader(),
-                new Class<?>[] {Connection.class, PGConnection.class, org.postgresql.jdbc.PgConnection.class},
+                new Class<?>[] {
+                    Connection.class,
+                    PGConnection.class,
+                    org.postgresql.jdbc.PgConnection.class,
+                    org.postgresql.core.BaseConnection.class
+                },
                 new Handler(delegate, settings));
     }
 
@@ -85,6 +90,10 @@ final class PgConnections {
                 }
                 case "toString" -> {
                     return "PgCompatConnection[" + delegate + "]";
+                }
+                case "getTransactionState" -> {
+                    // org.postgresql.core.BaseConnection vendor method served over the same core connection.
+                    return api.getTransactionState();
                 }
                 default -> {
                     return invokeOn(delegate, method, args);

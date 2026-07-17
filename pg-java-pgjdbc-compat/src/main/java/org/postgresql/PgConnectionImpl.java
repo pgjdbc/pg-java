@@ -97,6 +97,15 @@ final class PgConnectionImpl implements PGConnection {
         return delegate.createArrayOf(typeName, widen(elements));
     }
 
+    /** Maps the backend's transaction status code to pgjdbc's {@link org.postgresql.core.TransactionState}. */
+    public org.postgresql.core.TransactionState getTransactionState() throws SQLException {
+        return switch (core().transactionStatusCode()) {
+            case 'T' -> org.postgresql.core.TransactionState.OPEN;
+            case 'E' -> org.postgresql.core.TransactionState.FAILED;
+            default -> org.postgresql.core.TransactionState.IDLE;
+        };
+    }
+
     @Override
     public Map<String, String> getParameterStatuses() {
         try {
