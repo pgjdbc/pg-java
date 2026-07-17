@@ -34,7 +34,7 @@ final class PgConnections {
         org.postgresql.internal.CompatTypes.install(delegate);
         return (Connection) Proxy.newProxyInstance(
                 PgConnections.class.getClassLoader(),
-                new Class<?>[] {Connection.class, PGConnection.class},
+                new Class<?>[] {Connection.class, PGConnection.class, org.postgresql.jdbc.PgConnection.class},
                 new Handler(delegate, settings));
     }
 
