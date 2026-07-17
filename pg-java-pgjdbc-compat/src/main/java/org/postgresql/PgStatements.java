@@ -7,7 +7,11 @@ import java.lang.reflect.Proxy;
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
+import org.postgresql.util.PGobject;
 
 /**
  * Installs the pgjdbc {@link PGStatement} vendor ring on a native statement, mirroring what
@@ -96,13 +100,36 @@ final class PgStatements {
                 case "toString" -> {
                     return "PgCompatStatement[" + delegate + "]";
                 }
-                default -> {
-                    try {
-                        return method.invoke(delegate, args);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
+                case "setObject" -> {
+                    // A PGobject holding a null value binds SQL NULL (pgjdbc semantics); the native codec
+                    // would otherwise encode its null text as an empty string. All other values fall through.
+                    if (args != null && args.length >= 2 && args[1] instanceof PGobject pg && pg.isNull()) {
+                        setNull(args[0]);
+                        return null;
                     }
                 }
+                default -> {
+                    // fall through to the native statement
+                }
+            }
+            try {
+                Object result = method.invoke(delegate, args);
+                // Result sets returned to the caller carry the compat getObject(col, Class) contract.
+                if (result instanceof ResultSet rs) {
+                    return PgResultSets.wrap(rs);
+                }
+                return result;
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }
+
+        /** Binds SQL NULL for a parameter addressed by index (int) or, on a callable, by name (String). */
+        private void setNull(Object parameter) throws SQLException {
+            if (parameter instanceof Integer index) {
+                ((PreparedStatement) delegate).setNull(index, Types.OTHER);
+            } else {
+                ((CallableStatement) delegate).setNull((String) parameter, Types.OTHER);
             }
         }
     }
