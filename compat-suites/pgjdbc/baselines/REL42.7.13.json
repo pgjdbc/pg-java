@@ -141,8 +141,6 @@
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcReturningComposite()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithDirection()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.funcWithDirection()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.functionColumns()",
-    "org.postgresql.test.jdbc2.DatabaseMetaDataTest.functionColumns()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.getColumnsCharOctetLength()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.getColumnsCharOctetLength()",
     "org.postgresql.test.jdbc2.DatabaseMetaDataTest.getSQLKeywords()",
@@ -903,8 +901,8 @@
   },
   "testcase_counts": {
     "total": 7093,
-    "passed": 6258,
-    "failed": 781,
+    "passed": 6260,
+    "failed": 779,
     "skipped": 54
   }
 }
