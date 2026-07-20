@@ -140,8 +140,8 @@ main() {
     # sweep builds once up front and skips it for every cell after.
     if [ "${BUILD}" != "0" ]; then
         log "building the reactor (bench jar + module jars + dependency classpaths)"
-        mvn -q -DskipTests install
-        mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
+        "${ROOT}/mvnw" -q -DskipTests install
+        "${ROOT}/mvnw" -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
     else
         log "skipping build (BUILD=0); reusing existing target/ artifacts"
     fi

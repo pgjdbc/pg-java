@@ -118,8 +118,8 @@ main() {
 
     # 1. Build the reactor once, up front, so the benchmark cells run with BUILD=0.
     log "[1/4] building the reactor..."
-    mvn -q -DskipTests install
-    mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
+    "${ROOT}/mvnw" -q -DskipTests install
+    "${ROOT}/mvnw" -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
 
     # 2. Recreate the benchmark-tuned postgres container from scratch so the run
     # starts against a clean database (no schema or rows left by a prior run).

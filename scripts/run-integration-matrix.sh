@@ -51,7 +51,7 @@ main() {
         log_file="$log_dir/$(echo "$image" | tr ':/' '__').log"
         echo "==> Integration tests against $image (log: $log_file)"
 
-        if mvn -B -ntp verify -Pintegration-tests -Dpg.it.image="$image" >"$log_file" 2>&1; then
+        if ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image="$image" >"$log_file" 2>&1; then
             results["$image"]="PASS"
             echo "    PASS"
         else

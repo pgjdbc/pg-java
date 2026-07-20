@@ -46,8 +46,8 @@ main() {
 
     # Build the reactor once here so every swept cell can run with BUILD=0.
     log "building the reactor once for the whole sweep"
-    mvn -q -DskipTests install
-    mvn -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
+    "${ROOT}/mvnw" -q -DskipTests install
+    "${ROOT}/mvnw" -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/bench-cp.txt
 
     local total=0 size rewrite
     for size in ${BATCH_SIZES}; do

@@ -46,7 +46,7 @@ main() {
     log "${coord} not cached; resolving from Maven..."
     # dependency:copy pulls the artifact (downloading to the local repo if needed)
     # and drops the jar at an exact path we control -- no globbing the local repo.
-    mvn -q org.apache.maven.plugins:maven-dependency-plugin:3.6.1:copy \
+    "${ROOT}/mvnw" -q org.apache.maven.plugins:maven-dependency-plugin:3.6.1:copy \
         -Dartifact="${coord}" \
         -DoutputDirectory="${DRIVERS_DIR}" \
         -Dmdep.stripVersion=false \
