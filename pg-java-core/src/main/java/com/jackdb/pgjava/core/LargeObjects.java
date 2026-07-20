@@ -26,7 +26,8 @@ final class LargeObjects {
     static final int LO_TRUNCATE = 1004;
 
     // 64-bit seek/tell/truncate variants (PostgreSQL 9.3+, so present on every supported server,
-    // ADR-0004).
+    // ADR-0004). Older servers in the best-effort matrix reach these through the 32-bit fallbacks
+    // in PgLargeObject, gated on Capabilities.supportsLargeObject64().
     static final int LO_LSEEK64 = 3170;
     static final int LO_TELL64 = 3171;
     static final int LO_TRUNCATE64 = 3172;

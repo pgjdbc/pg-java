@@ -12,6 +12,11 @@ import com.jackdb.pgjava.protocol.ProtocolConstants;
  */
 public record Capabilities(ServerVersion serverVersion, int negotiatedProtocolVersion) {
 
+    /** The 64-bit large-object fastpath ({@code lo_lseek64}/{@code lo_tell64}/{@code lo_truncate64}), PG9.3+. */
+    public boolean supportsLargeObject64() {
+        return serverVersion.atLeast(9, 3);
+    }
+
     /** SCRAM (SASL) authentication, PG10+. */
     public boolean supportsScram() {
         return serverVersion.atLeastMajor(10);
