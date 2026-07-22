@@ -943,7 +943,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String identityExpr = major >= 10 ? "a.attidentity" : "''";
         String generatedExpr = major >= 12 ? "a.attgenerated" : "''";
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
-                + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
+                + "row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
+                + "a.attnotnull AS notnull, a.atttypmod AS typmod, "
                 + "t.typtype AS typtype, t.typbasetype AS basetype, t.typtypmod AS domtypmod, "
                 + "t.typnotnull AS domnotnull, "
                 + "t.typname AS typname, "
@@ -1341,7 +1342,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT t.typname AS name, t.oid AS oid FROM pg_catalog.pg_type t "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                 + "WHERE t.typtype IN ('b','e') AND n.nspname NOT LIKE 'pg\\_toast%' "
-                + "AND t.typinput <> 'array_in'::regproc "
+                + "AND t.typinput <> 'pg_catalog.array_in'::regproc "
                 + "ORDER BY t.typname";
         List<Object[]> rows = query(sql, List.of(), rs -> {
             int oid = rs.getInt("oid");
