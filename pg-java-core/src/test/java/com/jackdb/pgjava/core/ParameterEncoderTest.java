@@ -155,6 +155,19 @@ class ParameterEncoderTest {
     }
 
     @Test
+    void typedTextDeclaresItsOidAndSendsTheTextAsIs() {
+        // 90210 stands in for a per-database extension type OID (e.g. hstore) no codec knows.
+        Encoded encoded = encode(new TypedText(90210, "\"a\"=>\"1\""));
+        assertEquals(90210, encoded.typeOids()[0]);
+        assertEquals("\"a\"=>\"1\"", text(encoded.values()[0]));
+    }
+
+    @Test
+    void typedTextRejectsNullText() {
+        assertThrows(IllegalArgumentException.class, () -> new TypedText(90210, null));
+    }
+
+    @Test
     void bindsIntegerListAsInt4Array() {
         Encoded encoded = encode(List.of(1, 2, 3));
         assertEquals(Oids.INT4_ARRAY, encoded.typeOids()[0]);
