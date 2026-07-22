@@ -46,6 +46,21 @@ earlier runs (classification, exclusions, runnable-file counts) was valid.
 | AdaptiveFetchSizeTest and friends | various | **Documented non-goal.** Adaptive fetch is not implemented; tests fail honestly (and no longer leak connections on teardown). |
 | Long tail (72 classes, 459 tests) | various | Triage after the big clusters. |
 
+Long-tail conversions landed 2026-07-22 (verified by dedicated compat ITs /
+unit tests; awaiting the next full-suite run for the baseline refresh):
+
+- **UUIDArrayTest** `test1DWithSetObject`/`test2DWithSetObject` -- untyped
+  `setObject` with a raw Java array now binds a PG array instead of the
+  array's `toString()` (native jdbc `convert()` -> `PgArray.toList`).
+- **BitFieldTest** (both) -- native `getObject` returns Boolean for a
+  single-bit `bit`, and the compat ResultSet proxy wraps `bit(n>1)`/`varbit`
+  text as `PGobject` (`BitFieldCompatIT`).
+- **HStoreTest** (all 5) -- hstore's per-database OID is resolved lazily and
+  an `HstoreCodec` registers on the core connection: `getObject` -> `Map`,
+  metadata reports `hstore`/`java.util.Map`, and a `Map` parameter binds as
+  typed hstore through the new core `TypedText` carrier (`HstoreCompatIT`,
+  `org.postgresql.util.HStoreConverter`).
+
 ## Hang-class bugs found and fixed by this suite (regression-tested in core/jdbc)
 
 - Login deadline was one-shot but the sslmode=prefer retry opened an unbounded
