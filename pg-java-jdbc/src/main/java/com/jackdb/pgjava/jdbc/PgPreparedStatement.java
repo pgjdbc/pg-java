@@ -277,7 +277,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case URL u -> u.toString();
             case java.sql.Blob b -> b.getBytes(1, checkedLength(b.length()));
             case java.sql.Clob c -> c.getSubString(1, checkedLength(c.length()));
-            case java.sql.SQLXML x -> x.getString();
+            case java.sql.SQLXML x -> new TypedText(Oids.XML, x.getString());
             case Reader r -> readAll(r);
             case InputStream in -> readAll(in);
             case Array a -> convertList(arrayToList(a));
@@ -858,7 +858,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setSQLXML(int parameterIndex, SQLXML xmlObject) throws SQLException {
-        bind(parameterIndex, xmlObject == null ? null : xmlObject.getString());
+        // Declare the xml type: a plain String binds as varchar, which the server refuses to
+        // assign to an xml column ("column is of type xml but expression is of type character
+        // varying" -- Hibernate-suite XmlMappingTests).
+        bind(parameterIndex, xmlObject == null ? typedNull(Oids.XML) : new TypedText(Oids.XML, xmlObject.getString()));
     }
 
     // -- Batch: each entry is a parameter snapshot replayed as an update (C23.13). --
