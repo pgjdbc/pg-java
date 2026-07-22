@@ -312,8 +312,10 @@ final class PgResultSet implements ResultSet {
         } catch (RuntimeException e) {
             // The core parse only accepts the canonical lowercase t/f/1/0/yes/no/on/off spellings. JDBC's
             // getBoolean is looser (spec Appendix B, Table B-6, and pgjdbc): accept those tokens
-            // case-insensitively and trimmed -- metadata columns are text 'YES'/'NO' -- and any number by
-            // the 0 => false / non-zero => true convention, before surfacing the strict conversion error.
+            // case-insensitively and trimmed -- metadata columns are text 'YES'/'NO' -- and a numeric
+            // value that is exactly 1 or 0 (so "1.0" from a float/numeric column converts). Any other
+            // number, and any unconvertible value, is a coercion error: SQLSTATE 42846 with pgjdbc's
+            // message, which its suite asserts verbatim (ResultSetTest.testBoolean*, testBadBoolean).
             Boolean token = booleanFromToken(column);
             if (token != null) {
                 lastWasNull = false;
@@ -321,8 +323,23 @@ final class PgResultSet implements ResultSet {
             }
             BigDecimal numeric = numericText(column);
             if (numeric != null) {
-                lastWasNull = false;
-                return numeric.signum() != 0;
+                if (numeric.compareTo(BigDecimal.ONE) == 0) {
+                    lastWasNull = false;
+                    return true;
+                }
+                if (numeric.signum() == 0) {
+                    lastWasNull = false;
+                    return false;
+                }
+            }
+            String text;
+            try {
+                text = currentRow.getString(column);
+            } catch (RuntimeException ignored) {
+                text = null;
+            }
+            if (text != null) {
+                throw new SQLException("Cannot cast to boolean: \"" + text + "\"", "42846", e);
             }
             throw PgSqlExceptions.wrap(e);
         }

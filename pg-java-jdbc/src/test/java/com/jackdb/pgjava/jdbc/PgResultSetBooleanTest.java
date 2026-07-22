@@ -40,10 +40,24 @@ class PgResultSetBooleanTest {
     }
 
     @Test
+    void numbersOtherThanOneAndZeroAreACoercionError() throws SQLException {
+        // JDBC (and pgjdbc): only 1 and 0 convert; 2/5/-1 are errors with SQLSTATE 42846 and
+        // pgjdbc's exact message (its suite asserts it verbatim).
+        for (String value : new String[] {"2", "5", "-1", "2.0"}) {
+            PgResultSet rs = resultSet(value);
+            assertTrue(rs.next());
+            SQLException e = assertThrows(SQLException.class, () -> rs.getBoolean(1));
+            org.junit.jupiter.api.Assertions.assertEquals("42846", e.getSQLState(), value);
+            org.junit.jupiter.api.Assertions.assertEquals("Cannot cast to boolean: \"" + value + "\"", e.getMessage());
+        }
+    }
+
+    @Test
     void nonNumericTextStillFailsLoudly() throws SQLException {
         PgResultSet rs = resultSet("banana");
         assertTrue(rs.next());
-        assertThrows(SQLException.class, () -> rs.getBoolean(1));
+        SQLException e = assertThrows(SQLException.class, () -> rs.getBoolean(1));
+        org.junit.jupiter.api.Assertions.assertEquals("42846", e.getSQLState());
     }
 
     /**
