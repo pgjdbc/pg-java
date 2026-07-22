@@ -1274,7 +1274,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT n.nspname AS schem, ct.relname AS tbl, NOT ix.indisunique AS nonuniq, "
                 + "ci.relname AS idx, k.ord AS ord, "
                 + "CASE WHEN k.attnum = 0 THEN pg_catalog.pg_get_indexdef(ci.oid, k.ord::int, false) "
-                + "ELSE a.attname END AS col "
+                + "ELSE a.attname END AS col, "
+                + "CASE WHEN (ix.indoption[k.ord - 1] & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
+                + "pg_catalog.pg_get_expr(ix.indpred, ix.indrelid) AS filter, "
+                + "pg_catalog.obj_description(ci.oid, 'pg_class') AS remarks "
                 + "FROM pg_catalog.pg_index ix "
                 + "JOIN pg_catalog.pg_class ct ON ct.oid = ix.indrelid "
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
@@ -1293,11 +1296,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             (short) tableIndexOther,
             (short) rs.getInt("ord"),
             rs.getString("col"),
-            "A",
+            rs.getString("dir"),
             0L,
             0L,
-            null
+            rs.getString("filter"),
+            rs.getString("remarks")
         });
+        // REMARKS (the index's comment) is pgjdbc's extra 14th column beyond the JDBC shape.
         return ResultSets.of(
                 rows,
                 "TABLE_CAT",
@@ -1312,7 +1317,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 "ASC_OR_DESC",
                 "CARDINALITY",
                 "PAGES",
-                "FILTER_CONDITION");
+                "FILTER_CONDITION",
+                "REMARKS");
     }
 
     /** The built-in scalar types surfaced by {@code getTypeInfo}, as PostgreSQL type OIDs. */
