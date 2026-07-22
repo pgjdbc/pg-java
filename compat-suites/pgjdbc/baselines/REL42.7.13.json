@@ -31,18 +31,6 @@
     "org.postgresql.test.jdbc2.BatchExecuteTest.testMultiStatementSqlInAddBatch()",
     "org.postgresql.test.jdbc2.BatchExecuteTest.testNoServerPrepareOneRow()",
     "org.postgresql.test.jdbc2.BatchExecuteTest.testNoServerPrepareOneRow()",
-    "org.postgresql.test.jdbc2.BatchExecuteTest.testSelectInBatch()",
-    "org.postgresql.test.jdbc2.BatchExecuteTest.testSelectInBatch()",
-    "org.postgresql.test.jdbc2.BatchExecuteTest.testSelectInBatch()",
-    "org.postgresql.test.jdbc2.BatchExecuteTest.testSelectInBatch()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
-    "org.postgresql.test.jdbc2.BatchFailureTest.run()",
     "org.postgresql.test.jdbc2.BatchedInsertReWriteEnabledTest.test32767Binds()",
     "org.postgresql.test.jdbc2.BatchedInsertReWriteEnabledTest.test32767Binds()",
     "org.postgresql.test.jdbc2.BatchedInsertReWriteEnabledTest.test32767Binds()",
@@ -713,8 +701,8 @@
   },
   "testcase_counts": {
     "total": 7096,
-    "passed": 6450,
-    "failed": 592,
+    "passed": 6462,
+    "failed": 580,
     "skipped": 54
   }
 }
