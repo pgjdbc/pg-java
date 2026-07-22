@@ -467,11 +467,10 @@ public class PgStatement implements Statement {
      *   <li>A server error rolls the whole window back with its implicit transaction (matching the
      *       prepared-statement batch's chunk-atomic N5.2 semantics), so the
      *       {@link BatchUpdateException} carries only the counts of prior, fully-committed windows.
-     *   <li>A row-returning entry is not a server error: its window has no failing statement and so
-     *       commits at the Sync. The batch still fails (JDBC forbids result-set entries), but the
-     *       window's real counts are reported -- {@link Statement#EXECUTE_FAILED} for the offending
-     *       entries, the true update count for the rest -- so a caller's recovery does not re-run
-     *       entries the server already committed.
+     *   <li>A row-returning entry is tolerated, matching pgjdbc: its rows are read and discarded and
+     *       it reports an update count of 0 (pgjdbc-suite BatchExecuteTest.testSelectInBatch). JDBC
+     *       permits a driver to reject result-set entries, but the drop-in target does not, and code
+     *       written against pgjdbc batches SELECTs.
      * </ul>
      */
     private long[] pipelinedLargeBatch(List<String> nativeSqls) throws SQLException {
@@ -488,22 +487,17 @@ public class PgStatement implements Statement {
                 pipeline.sync();
                 // Read every handle in the window before deciding its outcome: a server error
                 // anywhere in the window rolled it back (its effects, and any earlier entry's, are
-                // gone), whereas a window that only produced result sets committed at its Sync. We
-                // cannot tell which from the first offender alone, so collect both signals.
-                boolean rowReturning = false;
+                // gone).
                 PgException serverError = null;
                 for (int i = done; i < windowEnd; i++) {
                     try (PgResultStream rs = handles[i - done].results()) {
                         if (rs.metadata().columnCount() > 0) {
-                            // JDBC forbids result-set entries in a batch (A9-F1). Mark the offender
-                            // and keep reading -- if the window commits, the rest carry real counts.
-                            rowReturning = true;
-                            counts[i] = Statement.EXECUTE_FAILED;
-                            // Drain to the entry's completion inside the try: a row-returning
-                            // statement can still fail mid-execute (e.g. division by zero after its
-                            // RowDescription), and that error -- which rolled the window back --
-                            // must win over the "returned a result set" outcome, not vanish in
-                            // close(). Reading to the end surfaces it as the window's server error.
+                            // A row-returning entry: discard its rows and report 0 (pgjdbc
+                            // tolerance, above). Draining inside the try matters -- the statement
+                            // can still fail mid-execute (e.g. division by zero after its
+                            // RowDescription), and that error, which rolled the window back, must
+                            // surface as the window's server error rather than vanish in close().
+                            counts[i] = 0L;
                             while (rs.next()) {
                                 // discard rows; only the terminal status matters
                             }
@@ -527,15 +521,6 @@ public class PgStatement implements Statement {
                             serverError.sqlState(),
                             failedBatchCounts(counts, done, counts.length),
                             serverError);
-                }
-                if (rowReturning) {
-                    // No server error: the window committed. Report its real counts through
-                    // windowEnd (offenders EXECUTE_FAILED) so recovery does not re-run them.
-                    throw batchFailure(
-                            "a batched statement returned a result set",
-                            null,
-                            padFailedCounts(counts, windowEnd, counts.length),
-                            null);
                 }
                 try {
                     // The window's entries all reported CommandComplete, but its implicit COMMIT
@@ -561,14 +546,13 @@ public class PgStatement implements Statement {
             for (int i = 0; i < sqlBatch.size(); i++) {
                 try {
                     if (execute(sqlBatch.get(i))) {
+                        // A row-returning entry: tolerated as in the pipelined path (pgjdbc
+                        // parity) -- its rows are discarded and it reports 0.
                         closeCurrentResult();
-                        throw batchFailure(
-                                "a batched statement returned a result set",
-                                null,
-                                padFailedCounts(counts, i, counts.length),
-                                null);
+                        counts[i] = 0L;
+                    } else {
+                        counts[i] = updateCount;
                     }
-                    counts[i] = updateCount;
                 } catch (SQLException e) {
                     throw batchFailure(e.getMessage(), e.getSQLState(), failedBatchCounts(counts, i, counts.length), e);
                 }

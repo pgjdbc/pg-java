@@ -133,33 +133,27 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
-    void rowReturningStatementBatchEntryFailsTheBatch() throws Exception {
+    void rowReturningStatementBatchEntryIsToleratedWithZeroCount() throws Exception {
+        // JDBC permits rejecting result-set entries, but the drop-in target (pgjdbc) tolerates
+        // them -- rows discarded, count 0 (pgjdbc-suite BatchExecuteTest.testSelectInBatch).
         try (Connection conn = connect();
                 Statement st = conn.createStatement()) {
             st.execute("create temporary table b2r (id int)");
             st.addBatch("insert into b2r (id) values (1)");
             st.addBatch("select id from b2r");
-            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
-            assertTrue(
-                    e.getMessage().contains("returned a result set"),
-                    "row-returning entries must fail the batch: " + e.getMessage());
+            assertArrayEquals(new int[] {1, 0}, st.executeBatch());
         }
     }
 
     @Test
-    void rowReturningEntryInACommittedWindowReportsRealCounts() throws Exception {
+    void rowReturningEntryMidWindowReportsZeroAmongRealCounts() throws Exception {
         try (Connection conn = connect();
                 Statement st = conn.createStatement()) {
             st.execute("create temporary table b2c (id int)");
             st.addBatch("insert into b2c (id) values (1)");
-            st.addBatch("select id from b2c"); // row-returning offender, mid-window
+            st.addBatch("select id from b2c"); // row-returning, mid-window: discarded, count 0
             st.addBatch("insert into b2c (id) values (2)");
-            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
-            assertTrue(e.getMessage().contains("returned a result set"), e.getMessage());
-            // The window has no failing statement, so it commits at its Sync: both inserts applied.
-            // Their real counts are reported with EXECUTE_FAILED for the SELECT, so a caller's
-            // recovery does not re-run (and duplicate) the entries the server already committed.
-            assertArrayEquals(new long[] {1, Statement.EXECUTE_FAILED, 1}, e.getLargeUpdateCounts());
+            assertArrayEquals(new long[] {1, 0, 1}, st.executeLargeBatch());
             try (ResultSet rs = st.executeQuery("select count(*) from b2c")) {
                 assertTrue(rs.next());
                 assertEquals(2, rs.getInt(1));
