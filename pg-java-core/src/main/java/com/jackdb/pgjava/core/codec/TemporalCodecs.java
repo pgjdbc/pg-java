@@ -333,6 +333,29 @@ final class TemporalCodecs {
         }
     }
 
+    /**
+     * Rounds to PostgreSQL's microsecond resolution, half-up, matching what the server itself does
+     * to a finer-grained literal: a bound {@code Instant.now()} with nanosecond precision must read
+     * back as the server would have stored its text form. The infinity sentinels pass through
+     * (LocalDateTime.MAX would overflow on the carry).
+     */
+    static LocalDateTime roundToMicros(LocalDateTime value) {
+        int rem = value.getNano() % 1_000;
+        if (rem == 0 || value.equals(LocalDateTime.MAX) || value.equals(LocalDateTime.MIN)) {
+            return value;
+        }
+        return rem >= 500 ? value.plusNanos(1_000 - rem) : value.minusNanos(rem);
+    }
+
+    /** See {@link #roundToMicros(LocalDateTime)}. */
+    static OffsetDateTime roundToMicros(OffsetDateTime value) {
+        int rem = value.getNano() % 1_000;
+        if (rem == 0 || value.equals(OffsetDateTime.MAX) || value.equals(OffsetDateTime.MIN)) {
+            return value;
+        }
+        return rem >= 500 ? value.plusNanos(1_000 - rem) : value.minusNanos(rem);
+    }
+
     static final class TimestampCodec extends AbstractCodec<LocalDateTime> {
         TimestampCodec() {
             super(LocalDateTime.class, Oids.TIMESTAMP);
@@ -376,6 +399,7 @@ final class TemporalCodecs {
         @Override
         public void encodeBinaryTo(PgWriteBuffer buf, LocalDateTime value, CodecContext context) {
             // int8 microseconds since 2000-01-01, the inverse of decodeBinary; MAX/MIN are +/-infinity.
+            value = roundToMicros(value);
             long micros = value.equals(LocalDateTime.MAX)
                     ? Long.MAX_VALUE
                     : value.equals(LocalDateTime.MIN)
@@ -396,6 +420,7 @@ final class TemporalCodecs {
 
         @Override
         protected String encodeAsText(LocalDateTime value, CodecContext context) {
+            value = roundToMicros(value);
             if (value.equals(LocalDateTime.MAX)) {
                 return "infinity";
             }
@@ -471,6 +496,7 @@ final class TemporalCodecs {
         public void encodeBinaryTo(PgWriteBuffer buf, OffsetDateTime value, CodecContext context) {
             // int8 microseconds since 2000-01-01 UTC (offset-less), the inverse of decodeBinary;
             // toInstant() collapses the offset so any equal instant encodes identically.
+            value = roundToMicros(value);
             long micros = value.equals(OffsetDateTime.MAX)
                     ? Long.MAX_VALUE
                     : value.equals(OffsetDateTime.MIN)
@@ -491,6 +517,7 @@ final class TemporalCodecs {
 
         @Override
         protected String encodeAsText(OffsetDateTime value, CodecContext context) {
+            value = roundToMicros(value);
             if (value.equals(OffsetDateTime.MAX)) {
                 return "infinity";
             }
