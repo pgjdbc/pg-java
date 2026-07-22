@@ -89,7 +89,7 @@ class SqlParserTest {
     @Test
     void expandsFnEscapeWithParameters() {
         ParsedSql p = parse("select {fn ifnull(?, ?)}");
-        assertEquals("select coalesce($1, $2)", p.nativeSql());
+        assertEquals("select coalesce($1,$2)", p.nativeSql());
         assertEquals(2, p.parameterCount());
     }
 
@@ -119,7 +119,23 @@ class SqlParserTest {
 
     @Test
     void translatesUserWithoutParentheses() {
-        assertEquals("select current_user", parse("select {fn user()}").nativeSql());
+        // pgjdbc spells it "user" (equivalent to current_user); ported code asserts on nativeSQL.
+        assertEquals("select user", parse("select {fn user()}").nativeSql());
+    }
+
+    @Test
+    void translatesTimestampAddToIntervalArithmetic() {
+        // Spelled exactly as pgjdbc does (pgjdbc-suite ReplaceProcessingTest asserts on nativeSQL).
+        assertEquals(
+                "select (CAST( $1||' year' as interval)+ now())",
+                parse("select {fn timestampadd(SQL_TSI_YEAR, ?, {fn now()})}").nativeSql());
+        assertEquals(
+                "select (CAST( 5||' hour' as interval)+ t)",
+                parse("select {fn timestampadd(SQL_TSI_HOUR, 5, t)}").nativeSql());
+        // Unsupported unit or arity passes through untranslated, as before.
+        assertEquals(
+                "select timestampadd(SQL_TSI_QUARTER, 1, t)",
+                parse("select {fn timestampadd(SQL_TSI_QUARTER, 1, t)}").nativeSql());
     }
 
     @Test
@@ -175,7 +191,7 @@ class SqlParserTest {
     @Test
     void statementModeLeavesQuestionMarksAlone() {
         ParsedSql p = SqlParser.parse("select {fn ifnull(a, b)} where x = ?", true, false);
-        assertEquals("select coalesce(a, b) where x = ?", p.nativeSql());
+        assertEquals("select coalesce(a,b) where x = ?", p.nativeSql());
         assertEquals(0, p.parameterCount());
     }
 

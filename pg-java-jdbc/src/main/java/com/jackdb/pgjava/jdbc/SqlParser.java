@@ -248,14 +248,44 @@ final class SqlParser {
         String trailing = body.substring(close + 1);
         String translated =
                 switch (name) {
-                    case "ifnull" -> "coalesce(" + String.join(", ", args) + ")";
-                    case "user" -> "current_user"; // no-arg special form; must not carry ()
+                    // Joined without spaces, matching pgjdbc's spelling exactly: ported code
+                    // asserts on Connection.nativeSQL output (pgjdbc-suite ReplaceProcessingTest).
+                    case "ifnull" -> "coalesce(" + String.join(",", args) + ")";
+                    case "user" -> "user"; // no-arg special form; must not carry () (pgjdbc parity)
                     case "database" -> "current_database()";
                     case "dayofmonth" -> args.size() == 1 ? "extract(day from " + args.get(0) + ")" : null;
                     case "locate" -> translateLocate(args);
+                    case "timestampadd" -> translateTimestampAdd(args);
                     default -> null;
                 };
         return translated == null ? body : translated + trailing;
+    }
+
+    /**
+     * Translates JDBC {@code TIMESTAMPADD(SQL_TSI_unit, count, ts)} to interval arithmetic,
+     * spelled exactly as pgjdbc does ({@code (CAST( count||' unit' as interval)+ ts)}), since
+     * ported code asserts on {@code nativeSQL} output. An unknown unit (SQL_TSI_QUARTER,
+     * SQL_TSI_FRAC_SECOND -- unsupported in pgjdbc too) or argument count passes through.
+     */
+    private static String translateTimestampAdd(List<String> args) {
+        if (args.size() != 3) {
+            return null;
+        }
+        String unit =
+                switch (args.get(0).trim().toUpperCase(Locale.ROOT)) {
+                    case "SQL_TSI_YEAR" -> "year";
+                    case "SQL_TSI_MONTH" -> "month";
+                    case "SQL_TSI_WEEK" -> "week";
+                    case "SQL_TSI_DAY" -> "day";
+                    case "SQL_TSI_HOUR" -> "hour";
+                    case "SQL_TSI_MINUTE" -> "minute";
+                    case "SQL_TSI_SECOND" -> "second";
+                    default -> null;
+                };
+        if (unit == null) {
+            return null;
+        }
+        return "(CAST( " + args.get(1) + "||' " + unit + "' as interval)+ " + args.get(2) + ")";
     }
 
     /**
