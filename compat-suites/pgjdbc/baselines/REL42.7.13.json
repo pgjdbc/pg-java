@@ -2,20 +2,11 @@
   "ref": "3297557c6a8059d0d6e3522c79f0bd9a6f82ee07",
   "pg": "16",
   "failed": [
-    "org.postgresql.jdbc.BitFieldTest.TestGetObjectForBitFields()",
-    "org.postgresql.jdbc.BitFieldTest.TestSetBitParameter()",
-    "org.postgresql.jdbc.UUIDArrayTest.test1DWithSetObject()",
-    "org.postgresql.jdbc.UUIDArrayTest.test2DWithSetObject()",
     "org.postgresql.replication.ReplicationConnectionTest.replicationCommandResultSetAccessByIndex()",
     "org.postgresql.replication.ReplicationConnectionTest.replicationCommandResultSetAccessByName()",
     "org.postgresql.test.core.LogServerMessagePropertyTest.batchExplicitlyEnabled()",
     "org.postgresql.test.core.LogServerMessagePropertyTest.batchWithDefaults()",
     "org.postgresql.test.core.LogServerMessagePropertyTest.withLogServerErrorDetailDisabled()",
-    "org.postgresql.test.extensions.HStoreTest.testHStoreSelect()",
-    "org.postgresql.test.extensions.HStoreTest.testHStoreSelectNullValue()",
-    "org.postgresql.test.extensions.HStoreTest.testHStoreSend()",
-    "org.postgresql.test.extensions.HStoreTest.testHStoreSendEscaped()",
-    "org.postgresql.test.extensions.HStoreTest.testHStoreUsingPSSetObject4()",
     "org.postgresql.test.jdbc2.AutoSaveTransactionSettingsTest.setLocalTransactionIsolationLevelAsFirstStatement()",
     "org.postgresql.test.jdbc2.AutoSaveTransactionSettingsTest.setLocalTransactionIsolationLevelAsFirstStatement()",
     "org.postgresql.test.jdbc2.AutoSaveTransactionSettingsTest.setSessionTransactionIsolationLevelAsFirstStatement()",
@@ -722,8 +713,8 @@
   },
   "testcase_counts": {
     "total": 7096,
-    "passed": 6441,
-    "failed": 601,
+    "passed": 6450,
+    "failed": 592,
     "skipped": 54
   }
 }
