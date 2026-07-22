@@ -144,15 +144,16 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // pgjdbc's curated list: PostgreSQL keywords that are not SQL:2003 keywords (its suite
         // checks uniqueness, the SQL:2003 exclusion, and the presence of e.g. "reindex").
         return "abort,access,aggregate,also,analyse,analyze,backward,bit,cache,checkpoint,class,"
-                + "cluster,comment,comments,concurrently,connection,conversion,copy,csv,database,"
-                + "delimiter,delimiters,disable,do,enable,encoding,encrypted,exclusive,explain,"
-                + "force,forward,freeze,greatest,handler,header,hold,ilike,immutable,implicit,"
-                + "index,indexes,inherit,inherits,instead,isnull,least,limit,listen,load,location,"
-                + "lock,mode,move,nothing,notify,notnull,nowait,off,offset,oids,operator,owned,"
-                + "owner,password,prepared,procedural,quote,reassign,recheck,reindex,rename,"
-                + "replace,reset,restrict,returning,rule,setof,share,show,stable,statistics,stdin,"
-                + "stdout,storage,strict,sysid,tablespace,temp,template,truncate,trusted,"
-                + "unencrypted,unlisten,until,vacuum,valid,validator,verbose,volatile";
+                + "cluster,comment,comments,concurrently,connection,conversion,copy,csv,"
+                + "database,delimiter,delimiters,disable,do,enable,encoding,encrypted,exclusive,"
+                + "explain,force,forward,freeze,greatest,handler,header,ilike,immutable,"
+                + "implicit,index,indexes,inherit,inherits,instead,isnull,least,limit,listen,"
+                + "load,location,lock,mode,move,nothing,notify,notnull,nowait,off,offset,oids,"
+                + "operator,owned,owner,password,prepared,procedural,quote,reassign,recheck,"
+                + "reindex,rename,replace,reset,restrict,returning,rule,setof,share,show,stable,"
+                + "statistics,stdin,stdout,storage,strict,sysid,tablespace,temp,template,"
+                + "truncate,trusted,unencrypted,unlisten,until,vacuum,valid,validator,verbose,"
+                + "volatile";
     }
 
     @Override
