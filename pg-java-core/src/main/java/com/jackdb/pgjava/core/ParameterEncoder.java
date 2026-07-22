@@ -115,6 +115,10 @@ final class ParameterEncoder {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
         } else if (parameter instanceof TypedNull typedNull) {
             typeOids[i] = typedNull.typeOid();
+        } else if (parameter instanceof TypedText typedText) {
+            // A dynamically-typed text value: declare its OID and send the text as-is.
+            typeOids[i] = typedText.typeOid();
+            slots[i] = typedText.text().getBytes(context.encoding());
         } else if (parameter instanceof String string) {
             typeOids[i] = ParameterTyping.stringParameterOid(stringType);
             slots[i] = string.getBytes(context.encoding());
