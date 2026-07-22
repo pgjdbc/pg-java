@@ -74,6 +74,11 @@ Deliberate divergences, kept (these stay in the failed set):
   the statement's actual server-prepared state; a faithful answer needs the
   core to expose per-statement promotion state (tracked in
   docs/follow-up.md).
+- **ArrayTest.testSetObjectFromJavaArray** (partial) -- pgjdbc rejects
+  setObject with a generic Object[] (its array encoders key on the array's
+  component type); pg-java infers the element type from the values and binds
+  it successfully. A capability superset: kept (the test's failure-expected
+  clauses fail honestly).
 - **BatchDeadlockTest** (8) -- asserts on pgjdbc's internal wire-trace log
   lines ('FE=> Describe/Execute/Sync') captured from the java.util.logging
   'org.postgresql' logger. pg-java logs through slf4j with its own message
