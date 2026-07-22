@@ -314,7 +314,25 @@ public final class PgConnection implements Connection {
     @Override
     public int getTransactionIsolation() throws SQLException {
         checkOpen();
-        return fromIsolationLevel(core.transactionIsolation());
+        // The level can change under the client-side config via SQL (SET [SESSION|LOCAL]
+        // TRANSACTION ISOLATION LEVEL ..., or a BEGIN with an isolation clause), so ask the server,
+        // as pgjdbc does. Inside a transaction this reports the transaction's level; outside it,
+        // the session default the next transaction will use.
+        try (PgResultStream rs = core.execute("SHOW transaction_isolation")) {
+            if (!rs.next()) {
+                throw new SQLException("SHOW transaction_isolation returned no row");
+            }
+            String level = rs.currentRow().getString(1);
+            return switch (level) {
+                case "read uncommitted" -> Connection.TRANSACTION_READ_UNCOMMITTED;
+                case "read committed" -> Connection.TRANSACTION_READ_COMMITTED;
+                case "repeatable read" -> Connection.TRANSACTION_REPEATABLE_READ;
+                case "serializable" -> Connection.TRANSACTION_SERIALIZABLE;
+                default -> throw new SQLException("unexpected transaction_isolation value: " + level);
+            };
+        } catch (RuntimeException e) {
+            throw PgSqlExceptions.wrap(e);
+        }
     }
 
     private static IsolationLevel toIsolationLevel(int level) throws SQLException {
@@ -324,18 +342,6 @@ public final class PgConnection implements Connection {
             case Connection.TRANSACTION_REPEATABLE_READ -> IsolationLevel.REPEATABLE_READ;
             case Connection.TRANSACTION_SERIALIZABLE -> IsolationLevel.SERIALIZABLE;
             default -> throw new SQLException("invalid transaction isolation level: " + level);
-        };
-    }
-
-    private static int fromIsolationLevel(IsolationLevel level) {
-        if (level == null) {
-            return Connection.TRANSACTION_READ_COMMITTED; // the PostgreSQL default
-        }
-        return switch (level) {
-            case READ_UNCOMMITTED -> Connection.TRANSACTION_READ_UNCOMMITTED;
-            case READ_COMMITTED -> Connection.TRANSACTION_READ_COMMITTED;
-            case REPEATABLE_READ -> Connection.TRANSACTION_REPEATABLE_READ;
-            case SERIALIZABLE -> Connection.TRANSACTION_SERIALIZABLE;
         };
     }
 
