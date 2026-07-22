@@ -1,5 +1,15 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
+Current gated baseline (2026-07-22, after the burn-down session): **7096
+testcases -> 6487 passed / 555 failed / 54 skipped**. Remaining clusters,
+ranked: DatabaseMetaDataTest (62), PreparedStatementTest (59), ResultSetTest
+(57), BlobTest+Jdbc3BlobTest (36, needs the large-object-backed Blob/Clob --
+tracked N4.7), Jdbc3CallableStatementTest (24, CALL/INOUT -- tracked N3.9),
+PreparedStatement64KBindsTest (18), UpdateableResultTest (16),
+XADataSourceTest (15), ByteStreamWriterTest (13, pgjdbc-internal API), plus
+the documented kept divergences below and a long tail. The big three are
+"mixed triage one by one"; the rest are mostly tracked milestones.
+
 The committed baseline records the honest state of the compat driver against
 pgjdbc's own suite: **7093 testcases -> 6198 passed, 841 failed, 54 skipped**
 (gated baseline as of 2026-07-15; the original honest baseline was
