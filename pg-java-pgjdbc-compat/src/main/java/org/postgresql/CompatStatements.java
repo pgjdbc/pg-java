@@ -32,7 +32,8 @@ final class CompatStatements {
      * {@code connectionProxy} is returned from {@code getConnection()} so statement callers land
      * back on the vendor-wrapped connection.
      */
-    static Statement wrap(Statement delegate, Connection connectionProxy, int prepareThreshold, HstoreSupport hstore) {
+    static Statement wrap(
+            Statement delegate, Connection connectionProxy, VendorSettings settings, HstoreSupport hstore) {
         Class<?> jdbcInterface = Statement.class;
         if (delegate instanceof CallableStatement) {
             jdbcInterface = CallableStatement.class;
@@ -42,7 +43,7 @@ final class CompatStatements {
         return (Statement) Proxy.newProxyInstance(
                 CompatStatements.class.getClassLoader(),
                 new Class<?>[] {jdbcInterface, PGStatement.class},
-                new Handler(delegate, connectionProxy, prepareThreshold, hstore));
+                new Handler(delegate, connectionProxy, settings, hstore));
     }
 
     /** Routes each proxied call to the vendor state, the wrapper contract, or the native statement. */
@@ -50,18 +51,30 @@ final class CompatStatements {
 
         private final Statement delegate;
         private final Connection connectionProxy;
+        private final VendorSettings settings;
         private final HstoreSupport hstore;
         private int prepareThreshold;
 
-        Handler(Statement delegate, Connection connectionProxy, int prepareThreshold, HstoreSupport hstore) {
+        Handler(Statement delegate, Connection connectionProxy, VendorSettings settings, HstoreSupport hstore) {
             this.delegate = delegate;
             this.connectionProxy = connectionProxy;
-            this.prepareThreshold = prepareThreshold;
+            this.settings = settings;
+            this.prepareThreshold = settings.prepareThreshold;
             this.hstore = hstore;
         }
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            try {
+                return invokeInner(proxy, method, args);
+            } catch (SQLException e) {
+                // logServerErrorDetail=false: strip sensitive server fields from the message before
+                // the exception leaves the vendor surface.
+                throw settings.logServerErrorDetail ? e : ServerErrorRedaction.redact(e);
+            }
+        }
+
+        private Object invokeInner(Object proxy, Method method, Object[] args) throws Throwable {
             if (method.getDeclaringClass() == PGStatement.class) {
                 return switch (method.getName()) {
                     case "getLastOID" -> 0L;
@@ -114,7 +127,7 @@ final class CompatStatements {
             Object result = CompatProxies.invokeOn(delegate, method, args);
             // Result sets returned to the caller carry the compat getObject(col, Class) contract.
             if (result instanceof ResultSet rs) {
-                return PgResultSets.wrap(rs, hstore);
+                return PgResultSets.wrap(rs, hstore, !settings.logServerErrorDetail);
             }
             return result;
         }

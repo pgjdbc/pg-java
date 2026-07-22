@@ -35,9 +35,11 @@ final class PgResultSets {
     private PgResultSets() {}
 
     /** Wraps {@code delegate} so its reads answer the pgjdbc contracts above. */
-    static ResultSet wrap(ResultSet delegate, HstoreSupport hstore) {
+    static ResultSet wrap(ResultSet delegate, HstoreSupport hstore, boolean redactServerErrors) {
         return (ResultSet) Proxy.newProxyInstance(
-                PgResultSets.class.getClassLoader(), new Class<?>[] {ResultSet.class}, new Handler(delegate, hstore));
+                PgResultSets.class.getClassLoader(),
+                new Class<?>[] {ResultSet.class},
+                new Handler(delegate, hstore, redactServerErrors));
     }
 
     /**
@@ -60,17 +62,29 @@ final class PgResultSets {
 
         private final ResultSet delegate;
         private final HstoreSupport hstore;
+        private final boolean redactServerErrors;
 
         /** Lazy per-column special type names ({@link #NOT_SPECIAL} for others); see {@link #specialTypeName}. */
         private String[] specialTypeNames;
 
-        Handler(ResultSet delegate, HstoreSupport hstore) {
+        Handler(ResultSet delegate, HstoreSupport hstore, boolean redactServerErrors) {
             this.delegate = delegate;
             this.hstore = hstore;
+            this.redactServerErrors = redactServerErrors;
         }
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            try {
+                return invokeInner(proxy, method, args);
+            } catch (SQLException e) {
+                // logServerErrorDetail=false: strip sensitive server fields from the message before
+                // the exception leaves the vendor surface (a streaming read can carry one).
+                throw redactServerErrors ? ServerErrorRedaction.redact(e) : e;
+            }
+        }
+
+        private Object invokeInner(Object proxy, Method method, Object[] args) throws Throwable {
             switch (method.getName()) {
                 case "getObject" -> {
                     // getObject(int|String, Class): only the typed overload (args[1] is a Class) carries

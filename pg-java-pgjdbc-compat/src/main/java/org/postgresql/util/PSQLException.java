@@ -35,6 +35,16 @@ public class PSQLException extends SQLException {
         this.serverError = serverError;
     }
 
+    /**
+     * pgjdbc API: when {@code detail} is false (the {@code logServerErrorDetail=false} connection
+     * property), the exception message carries only the non-sensitive part of the server error --
+     * severity and primary message, without Detail/Hint, which can embed data values.
+     */
+    public PSQLException(ServerErrorMessage serverError, boolean detail) {
+        super(detail ? serverError.toString() : serverError.getNonSensitiveErrorMessage(), serverError.getSQLState());
+        this.serverError = serverError;
+    }
+
     private PSQLException(ServerErrorMessage serverError, Throwable cause) {
         super(serverError.toString(), serverError.getSQLState(), cause);
         this.serverError = serverError;

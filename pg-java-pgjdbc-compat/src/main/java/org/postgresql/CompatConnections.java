@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
@@ -59,6 +60,16 @@ final class CompatConnections {
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            try {
+                return invokeInner(proxy, method, args);
+            } catch (SQLException e) {
+                // logServerErrorDetail=false: strip sensitive server fields from the message before
+                // the exception leaves the vendor surface.
+                throw settings.logServerErrorDetail ? e : ServerErrorRedaction.redact(e);
+            }
+        }
+
+        private Object invokeInner(Object proxy, Method method, Object[] args) throws Throwable {
             // Vendor methods (including PGConnection.createArrayOf(String, Object)) go to the view;
             // the native createArrayOf(String, Object[]) is declared on Connection and falls through.
             if (method.getDeclaringClass() == PGConnection.class) {
@@ -69,8 +80,7 @@ final class CompatConnections {
                     // Statements get the pgjdbc vendor ring too (org.postgresql.PGStatement), and
                     // inherit the connection-level defaults, mirroring pgjdbc.
                     Statement statement = (Statement) CompatProxies.invokeOn(delegate, method, args);
-                    Statement wrapped =
-                            CompatStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold, hstore);
+                    Statement wrapped = CompatStatements.wrap(statement, (Connection) proxy, settings, hstore);
                     if (settings.defaultFetchSize > 0) {
                         wrapped.setFetchSize(settings.defaultFetchSize);
                     }

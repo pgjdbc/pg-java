@@ -204,6 +204,10 @@ public final class Driver implements java.sql.Driver {
         int requestedThreshold = intProperty(url, info, "prepareThreshold", settings.prepareThreshold);
         settings.prepareThreshold = VendorSettings.normalizePrepareThreshold(requestedThreshold);
         settings.defaultFetchSize = intProperty(url, info, "defaultRowFetchSize", settings.defaultFetchSize);
+        String logDetail = rawProperty(url, info, "logServerErrorDetail");
+        if (logDetail != null) {
+            settings.logServerErrorDetail = Boolean.parseBoolean(logDetail.trim());
+        }
         return settings;
     }
 

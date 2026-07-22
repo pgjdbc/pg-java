@@ -16,6 +16,8 @@ final class VendorSettings {
     PreferQueryMode preferQueryMode;
     int prepareThreshold;
     int defaultFetchSize;
+    /** pgjdbc's logServerErrorDetail: false strips server Detail/Hint from exception messages. */
+    boolean logServerErrorDetail = true;
 
     VendorSettings(PreferQueryMode preferQueryMode, int prepareThreshold, int defaultFetchSize) {
         this.preferQueryMode = preferQueryMode;

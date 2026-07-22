@@ -140,6 +140,22 @@ public class ServerErrorMessage implements Serializable {
         return routine;
     }
 
+    /**
+     * The error text without the potentially-sensitive parts (Detail/Hint carry data values, e.g. a
+     * duplicate key's value): severity and primary message only. pgjdbc API; used when the
+     * {@code logServerErrorDetail} connection property is false.
+     */
+    public String getNonSensitiveErrorMessage() {
+        StringBuilder sb = new StringBuilder();
+        if (severity != null) {
+            sb.append(severity).append(": ");
+        }
+        if (message != null) {
+            sb.append(message);
+        }
+        return sb.toString();
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
