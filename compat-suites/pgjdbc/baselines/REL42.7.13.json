@@ -258,7 +258,6 @@
     "org.postgresql.test.jdbc3.CompositeTest.nullArrayElement()",
     "org.postgresql.test.jdbc3.CompositeTest.simpleArgumentSelect()",
     "org.postgresql.test.jdbc3.CompositeTest.tableMetadata()",
-    "org.postgresql.test.jdbc3.DatabaseMetaDataTest.getColumnsForDomain()",
     "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallIfNoReturnTest.testInvokeFunction()",
     "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallIfNoReturnTest.testInvokeProcedure()",
     "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallTest.testInvokeFunction()",
