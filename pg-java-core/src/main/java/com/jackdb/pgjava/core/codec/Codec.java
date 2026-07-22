@@ -39,6 +39,16 @@ public interface Codec<T> {
         return declared.length > 0 ? declared[0] : Oids.UNSPECIFIED;
     }
 
+    /**
+     * The PostgreSQL type name this codec handles, or {@code null} when it has none to declare.
+     * Built-in type names are known statically, so built-in codecs leave this null; a codec
+     * registered for a dynamically-resolved type (an extension type such as {@code hstore}, whose
+     * OID is assigned per database) can report the name here so result-set metadata reflects it.
+     */
+    default String typeName() {
+        return null;
+    }
+
     /** Decodes a non-null wire value in the given format into the Java value. */
     T decode(ByteSlice value, int formatCode, CodecContext context);
 

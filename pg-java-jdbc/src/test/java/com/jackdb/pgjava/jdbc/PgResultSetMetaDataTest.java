@@ -34,6 +34,18 @@ class PgResultSetMetaDataTest {
     }
 
     @Test
+    void unknownOidWithoutARegisteredCodecKeepsTheStaticFallbacks() throws SQLException {
+        // 90210 stands in for an extension-type OID no codec is registered for. Detached (null
+        // statement) and non-PgStatement cases cannot consult a registry, so the static "unknown"/
+        // String fallbacks stay; the codec-backed path is covered end-to-end by HstoreCompatIT.
+        RowMetadata metadata = rowMetadata(new Column("v", 90210, -1, 0, 0));
+        ResultSetMetaData md = new PgResultSetMetaData(metadata, null);
+
+        assertEquals("unknown", md.getColumnTypeName(1));
+        assertEquals(String.class.getName(), md.getColumnClassName(1));
+    }
+
+    @Test
     void resolvesSchemaAndTableNamesFromCatalog() throws SQLException {
         RowMetadata metadata = rowMetadata(new Column("id", 23, -1, 1234, 1));
         CatalogStub catalog = new CatalogStub(Map.of(1234, new String[] {"public", "accounts"}));

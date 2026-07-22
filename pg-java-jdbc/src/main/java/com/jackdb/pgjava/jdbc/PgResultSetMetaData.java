@@ -3,6 +3,8 @@ package com.jackdb.pgjava.jdbc;
 import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.Oids;
 import com.jackdb.pgjava.core.RowMetadata;
+import com.jackdb.pgjava.core.codec.Codec;
+import com.jackdb.pgjava.core.codec.CodecRegistry;
 import java.sql.Connection;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -60,12 +62,40 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public String getColumnTypeName(int column) throws SQLException {
-        return PgTypes.typeName(column(column).typeOid());
+        int oid = column(column).typeOid();
+        String name = PgTypes.typeName(oid);
+        if ("unknown".equals(name)) {
+            // An OID the static table does not know may still have a per-connection codec (a
+            // dynamically-resolved extension type such as hstore); report the name it declares.
+            Codec<?> codec = registeredCodec(oid);
+            if (codec != null && codec.typeName() != null) {
+                return codec.typeName();
+            }
+        }
+        return name;
     }
 
     @Override
     public String getColumnClassName(int column) throws SQLException {
-        return PgTypes.className(column(column).typeOid());
+        int oid = column(column).typeOid();
+        if ("unknown".equals(PgTypes.typeName(oid))) {
+            // Same as getColumnTypeName: a per-connection codec decodes this OID to its Java type,
+            // so the class name getObject callers should expect is the codec's, not String.
+            Codec<?> codec = registeredCodec(oid);
+            if (codec != null) {
+                return codec.javaType().getName();
+            }
+        }
+        return PgTypes.className(oid);
+    }
+
+    /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
+    private Codec<?> registeredCodec(int oid) {
+        if (!(statement instanceof PgStatement pg)) {
+            return null;
+        }
+        CodecRegistry registry = pg.core.codecs();
+        return registry.hasOid(oid) ? registry.forOid(oid) : null;
     }
 
     @Override
