@@ -89,6 +89,12 @@ Deliberate divergences, kept (these stay in the failed set):
   component type); pg-java infers the element type from the values and binds
   it successfully. A capability superset: kept (the test's failure-expected
   clauses fail honestly).
+- **timestamptz/timetz JDBC type codes** -- pgjdbc reports Types.TIMESTAMP (93)
+  and Types.TIME (92) for the with-timezone types; pg-java reports the JDBC
+  4.2-correct TIMESTAMP_WITH_TIMEZONE (2014) / TIME_WITH_TIMEZONE (2013)
+  everywhere (metadata and result sets). Correctness kept over legacy parity;
+  fails DatabaseMetaDataTest.tables()/funcWithDirection()/
+  funcReturningComposite() on their DATA_TYPE assertions.
 - **NotifyTest (flaky, held out)** -- notifyArgument() and
   asyncNotifyWithEndlessTimeoutAndMessagesAvailableWhenStartingListening()
   each failed once in the 2026-07-22 runs and passed in every other: all
