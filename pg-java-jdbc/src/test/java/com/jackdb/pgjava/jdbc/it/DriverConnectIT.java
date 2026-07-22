@@ -46,6 +46,23 @@ class DriverConnectIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void invalidResultSetParamsAreRejected() throws Exception {
+        // Unknown ResultSet type/concurrency/holdability values are invalid parameters (22023),
+        // as pgjdbc rejects them (pgjdbc-suite ResultSetTest.testCreateStatementWithInvalid*).
+        try (Connection conn = connect()) {
+            SQLException e = assertThrows(SQLException.class, () -> conn.createStatement(-1, -1, -1));
+            assertEquals("22023", e.getSQLState());
+            e = assertThrows(
+                    SQLException.class, () -> conn.createStatement(java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE, -1));
+            assertEquals("22023", e.getSQLState());
+            e = assertThrows(SQLException.class, () -> conn.prepareStatement("SELECT 1", -1, -1, -1));
+            assertEquals("22023", e.getSQLState());
+            e = assertThrows(SQLException.class, () -> conn.prepareCall("SELECT 1", -1, -1, -1));
+            assertEquals("22023", e.getSQLState());
+        }
+    }
+
+    @Test
     void getTransactionIsolationReflectsSqlLevelSet() throws Exception {
         // The level can change via SQL, invisibly to any client-side cache, so the getter asks the
         // server (as pgjdbc does): SET TRANSACTION as the transaction's first statement, the

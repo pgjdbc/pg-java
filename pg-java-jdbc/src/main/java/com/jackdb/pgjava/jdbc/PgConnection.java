@@ -134,7 +134,23 @@ public final class PgConnection implements Connection {
     public Statement createStatement(int resultSetType, int resultSetConcurrency, int resultSetHoldability)
             throws SQLException {
         checkOpen();
+        checkResultSetParams(resultSetType, resultSetConcurrency, resultSetHoldability);
         return new PgStatement(this, resultSetType, resultSetConcurrency);
+    }
+
+    /** Rejects unknown ResultSet type/concurrency/holdability values (invalid parameter, 22023). */
+    private static void checkResultSetParams(int type, int concurrency, int holdability) throws SQLException {
+        if (type != ResultSet.TYPE_FORWARD_ONLY
+                && type != ResultSet.TYPE_SCROLL_INSENSITIVE
+                && type != ResultSet.TYPE_SCROLL_SENSITIVE) {
+            throw new SQLException("Unknown ResultSet type setting: " + type + ".", "22023");
+        }
+        if (concurrency != ResultSet.CONCUR_READ_ONLY && concurrency != ResultSet.CONCUR_UPDATABLE) {
+            throw new SQLException("Unknown ResultSet concurrency setting: " + concurrency + ".", "22023");
+        }
+        if (holdability != ResultSet.HOLD_CURSORS_OVER_COMMIT && holdability != ResultSet.CLOSE_CURSORS_AT_COMMIT) {
+            throw new SQLException("Unknown ResultSet holdability setting: " + holdability + ".", "22023");
+        }
     }
 
     @Override
@@ -152,6 +168,7 @@ public final class PgConnection implements Connection {
     public PreparedStatement prepareStatement(
             String sql, int resultSetType, int resultSetConcurrency, int resultSetHoldability) throws SQLException {
         checkOpen();
+        checkResultSetParams(resultSetType, resultSetConcurrency, resultSetHoldability);
         return new PgPreparedStatement(
                 this, sql, resultSetType, resultSetConcurrency, Statement.NO_GENERATED_KEYS, null);
     }
@@ -194,6 +211,7 @@ public final class PgConnection implements Connection {
     public CallableStatement prepareCall(
             String sql, int resultSetType, int resultSetConcurrency, int resultSetHoldability) throws SQLException {
         checkOpen();
+        checkResultSetParams(resultSetType, resultSetConcurrency, resultSetHoldability);
         return new PgCallableStatement(this, sql, resultSetType, resultSetConcurrency);
     }
 
