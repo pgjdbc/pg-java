@@ -918,9 +918,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         } catch (PgBatchException e) {
             // The core carries the counts of the fully-committed windows before the failing one; pad
             // to the batch length with EXECUTE_FAILED (and honour autocommit) for the JDBC contract.
+            // The message goes through the standard wrap so it matches the non-batch form (server
+            // detail/hint folded in; a compat factory's format honored).
             long[] committed = e.updateCounts();
+            SQLException wrapped = PgSqlExceptions.wrap(e);
             throw PgStatement.batchFailure(
-                    e.getMessage(), e.sqlState(), failedBatchCounts(committed, committed.length, total), e);
+                    wrapped.getMessage(),
+                    wrapped.getSQLState(),
+                    failedBatchCounts(committed, committed.length, total),
+                    e);
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         } finally {

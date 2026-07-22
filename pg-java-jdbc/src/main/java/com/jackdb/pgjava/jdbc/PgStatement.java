@@ -515,10 +515,13 @@ public class PgStatement implements Statement {
                 }
                 if (serverError != null) {
                     // Window-atomic: the failing window rolled back, so only prior windows' counts
-                    // are truthful -- the in-window counts collected above are discarded.
+                    // are truthful -- the in-window counts collected above are discarded. Route the
+                    // message through the standard wrap so it matches the non-batch form (server
+                    // detail/hint folded in; a compat factory's format honored).
+                    SQLException wrapped = PgSqlExceptions.wrap(serverError);
                     throw batchFailure(
-                            serverError.getMessage(),
-                            serverError.sqlState(),
+                            wrapped.getMessage(),
+                            wrapped.getSQLState(),
                             failedBatchCounts(counts, done, counts.length),
                             serverError);
                 }
@@ -530,7 +533,12 @@ public class PgStatement implements Statement {
                     pipeline.completeSection();
                 } catch (PgException e) {
                     // The window rolled back at COMMIT; only prior windows' counts are truthful.
-                    throw batchFailure(e.getMessage(), e.sqlState(), failedBatchCounts(counts, done, counts.length), e);
+                    SQLException wrapped = PgSqlExceptions.wrap(e);
+                    throw batchFailure(
+                            wrapped.getMessage(),
+                            wrapped.getSQLState(),
+                            failedBatchCounts(counts, done, counts.length),
+                            e);
                 }
                 done = windowEnd;
             }
