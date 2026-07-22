@@ -20,6 +20,21 @@ final class ServerErrorRedaction {
 
     private ServerErrorRedaction() {}
 
+    /**
+     * Shapes an outgoing exception the way the pgjdbc surface presents it: a plain
+     * {@link SQLException} (a driver-side validation/argument error carrying no subtype semantics)
+     * is retyped as {@link PSQLException} -- pgjdbc's universal exception type, which its callers
+     * catch directly -- and, when {@code redactServerErrors} is set, sensitive server message parts
+     * are stripped (see {@link #redact}). Typed {@code java.sql} subclasses pass through unchanged.
+     */
+    static SQLException shape(SQLException e, boolean redactServerErrors) {
+        SQLException shaped = e;
+        if (shaped.getClass() == SQLException.class) {
+            shaped = new PSQLException(shaped.getMessage(), shaped.getSQLState(), shaped);
+        }
+        return redactServerErrors ? redact(shaped) : shaped;
+    }
+
     /** Rebuilds {@code e} without sensitive message parts, or returns it unchanged when not needed. */
     static SQLException redact(SQLException e) {
         if (e instanceof PSQLException p && p.getServerErrorMessage() != null) {

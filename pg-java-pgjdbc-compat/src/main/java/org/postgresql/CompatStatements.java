@@ -68,9 +68,9 @@ final class CompatStatements {
             try {
                 return invokeInner(proxy, method, args);
             } catch (SQLException e) {
-                // logServerErrorDetail=false: strip sensitive server fields from the message before
-                // the exception leaves the vendor surface.
-                throw settings.logServerErrorDetail ? e : ServerErrorRedaction.redact(e);
+                // Present the exception the way pgjdbc's surface does: plain SQLExceptions retype
+                // to PSQLException, and logServerErrorDetail=false strips sensitive message parts.
+                throw ServerErrorRedaction.shape(e, !settings.logServerErrorDetail);
             }
         }
 

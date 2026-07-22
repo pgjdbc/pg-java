@@ -78,9 +78,10 @@ final class PgResultSets {
             try {
                 return invokeInner(proxy, method, args);
             } catch (SQLException e) {
-                // logServerErrorDetail=false: strip sensitive server fields from the message before
-                // the exception leaves the vendor surface (a streaming read can carry one).
-                throw redactServerErrors ? ServerErrorRedaction.redact(e) : e;
+                // Present the exception the way pgjdbc's surface does: plain SQLExceptions retype
+                // to PSQLException, and logServerErrorDetail=false strips sensitive message parts
+                // (a streaming read can carry a server error).
+                throw ServerErrorRedaction.shape(e, redactServerErrors);
             }
         }
 

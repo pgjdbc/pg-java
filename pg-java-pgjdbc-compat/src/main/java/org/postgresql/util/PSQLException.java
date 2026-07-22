@@ -50,7 +50,7 @@ public class PSQLException extends SQLException {
         this.serverError = serverError;
     }
 
-    private PSQLException(String message, String sqlState, Throwable cause) {
+    public PSQLException(String message, String sqlState, Throwable cause) {
         super(message, sqlState, cause);
         this.serverError = null;
     }
