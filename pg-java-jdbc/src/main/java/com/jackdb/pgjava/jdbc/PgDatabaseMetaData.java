@@ -141,7 +141,18 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public String getSQLKeywords() {
-        return "abort,analyse,analyze,ilike,isnull,limit,notnull,offset,returning";
+        // pgjdbc's curated list: PostgreSQL keywords that are not SQL:2003 keywords (its suite
+        // checks uniqueness, the SQL:2003 exclusion, and the presence of e.g. "reindex").
+        return "abort,access,aggregate,also,analyse,analyze,backward,bit,cache,checkpoint,class,"
+                + "cluster,comment,comments,concurrently,connection,conversion,copy,csv,database,"
+                + "delimiter,delimiters,disable,do,enable,encoding,encrypted,exclusive,explain,"
+                + "force,forward,freeze,greatest,handler,header,hold,ilike,immutable,implicit,"
+                + "index,indexes,inherit,inherits,instead,isnull,least,limit,listen,load,location,"
+                + "lock,mode,move,nothing,notify,notnull,nowait,off,offset,oids,operator,owned,"
+                + "owner,password,prepared,procedural,quote,reassign,recheck,reindex,rename,"
+                + "replace,reset,restrict,returning,rule,setof,share,show,stable,statistics,stdin,"
+                + "stdout,storage,strict,sysid,tablespace,temp,template,truncate,trusted,"
+                + "unencrypted,unlisten,until,vacuum,valid,validator,verbose,volatile";
     }
 
     @Override
@@ -836,6 +847,16 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return value == null ? "%" : value;
     }
 
+    /**
+     * Whether the catalog argument selects this database (pgjdbc parity): null means "any", and
+     * only the current database name matches otherwise -- the argument is not a pattern, and JDBC's
+     * empty string means "entities without a catalog", which PostgreSQL has none of. Methods return
+     * an empty result for a non-selecting catalog.
+     */
+    private boolean catalogSelects(String catalog) {
+        return catalog == null || catalog.equals(catalogName());
+    }
+
     private String catalogName() {
         return connection.config().database();
     }
@@ -852,21 +873,24 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "ORDER BY c.relkind, n.nspname, c.relname";
         List<String> wanted = types == null ? null : List.of(types);
         List<Object[]> rows = new ArrayList<>();
-        for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> {
-            String type = tableType(rs.getString("kind"), rs.getString("schem"));
-            return new Object[] {
-                catalogName(),
-                rs.getString("schem"),
-                rs.getString("name"),
-                type,
-                rs.getString("remarks"),
-                null,
-                null,
-                null,
-                null,
-                null
-            };
-        })) {
+        List<Object[]> found = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> {
+                    String type = tableType(rs.getString("kind"), rs.getString("schem"));
+                    return new Object[] {
+                        catalogName(),
+                        rs.getString("schem"),
+                        rs.getString("name"),
+                        type,
+                        rs.getString("remarks"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                    };
+                });
+        for (Object[] row : found) {
             if (wanted == null || wanted.contains((String) row[3])) {
                 rows.add(row);
             }
@@ -932,90 +956,94 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') "
                 + "AND n.nspname LIKE ? AND c.relname LIKE ? AND a.attname LIKE ? "
                 + "ORDER BY n.nspname, c.relname, a.attnum";
-        List<Object[]> rows = query(
-                sql, List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)), rs -> {
-                    int oid = rs.getInt("typid");
-                    int typmod = rs.getInt("typmod");
-                    // A domain column carries the domain's OID and no column typmod; its size, scale and
-                    // NOT NULL come from the domain's base type and the domain's own typtypmod/typnotnull,
-                    // matching pgjdbc. A base type is its own base with the column typmod.
-                    boolean domain = "d".equals(rs.getString("typtype"));
-                    int baseOid = domain ? rs.getInt("basetype") : oid;
-                    Integer columnSize;
-                    Integer decimalDigits;
-                    if (domain) {
-                        int domTypmod = rs.getInt("domtypmod");
-                        decimalDigits = PgTypes.scale(baseOid, typmod);
-                        if (domTypmod == -1) {
-                            columnSize = PgTypes.precision(baseOid, typmod);
-                        } else if (baseOid == Oids.NUMERIC) {
-                            decimalDigits = PgTypes.scale(baseOid, domTypmod);
-                            columnSize = PgTypes.precision(baseOid, domTypmod);
-                        } else {
-                            columnSize = domTypmod;
-                        }
-                    } else {
-                        columnSize = PgTypes.precision(oid, typmod);
-                        decimalDigits = PgTypes.scale(oid, typmod);
-                    }
-                    boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
-                    boolean identity = !rs.getString("identity").isEmpty();
-                    boolean generated = !rs.getString("generated").isEmpty();
-                    // TYPE_NAME is pg_type.typname (pgjdbc parity: arrays as "_int4", not the
-                    // format_type spelling), with a nextval() default promoting the integer types
-                    // to their serial spellings and marking the column auto-increment, as pgjdbc
-                    // does (DatabaseMetaDataTest serialColumns/arrayTypeInfo).
-                    String typeName = rs.getString("typname");
-                    String def = rs.getString("def");
-                    boolean autoIncrement = identity;
-                    if (def != null && def.contains("nextval(")) {
-                        autoIncrement = true;
-                        typeName = switch (typeName) {
-                            case "int2" -> "smallserial";
-                            case "int4" -> "serial";
-                            case "int8" -> "bigserial";
-                            default -> typeName;
-                        };
-                    }
-                    // Character and binary types report CHAR_OCTET_LENGTH equal to COLUMN_SIZE.
-                    int sqlType = PgTypes.sqlType(oid);
-                    Integer charOctetLength =
-                            switch (sqlType) {
-                                case java.sql.Types.CHAR,
-                                        java.sql.Types.VARCHAR,
-                                        java.sql.Types.LONGVARCHAR,
-                                        java.sql.Types.BINARY,
-                                        java.sql.Types.VARBINARY,
-                                        java.sql.Types.LONGVARBINARY -> columnSize;
-                                default -> null;
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(
+                        sql,
+                        List.of(pattern(schemaPattern), pattern(tableNamePattern), pattern(columnNamePattern)),
+                        rs -> {
+                            int oid = rs.getInt("typid");
+                            int typmod = rs.getInt("typmod");
+                            // A domain column carries the domain's OID and no column typmod; its size, scale and
+                            // NOT NULL come from the domain's base type and the domain's own typtypmod/typnotnull,
+                            // matching pgjdbc. A base type is its own base with the column typmod.
+                            boolean domain = "d".equals(rs.getString("typtype"));
+                            int baseOid = domain ? rs.getInt("basetype") : oid;
+                            Integer columnSize;
+                            Integer decimalDigits;
+                            if (domain) {
+                                int domTypmod = rs.getInt("domtypmod");
+                                decimalDigits = PgTypes.scale(baseOid, typmod);
+                                if (domTypmod == -1) {
+                                    columnSize = PgTypes.precision(baseOid, typmod);
+                                } else if (baseOid == Oids.NUMERIC) {
+                                    decimalDigits = PgTypes.scale(baseOid, domTypmod);
+                                    columnSize = PgTypes.precision(baseOid, domTypmod);
+                                } else {
+                                    columnSize = domTypmod;
+                                }
+                            } else {
+                                columnSize = PgTypes.precision(oid, typmod);
+                                decimalDigits = PgTypes.scale(oid, typmod);
+                            }
+                            boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
+                            boolean identity = !rs.getString("identity").isEmpty();
+                            boolean generated = !rs.getString("generated").isEmpty();
+                            // TYPE_NAME is pg_type.typname (pgjdbc parity: arrays as "_int4", not the
+                            // format_type spelling), with a nextval() default promoting the integer types
+                            // to their serial spellings and marking the column auto-increment, as pgjdbc
+                            // does (DatabaseMetaDataTest serialColumns/arrayTypeInfo).
+                            String typeName = rs.getString("typname");
+                            String def = rs.getString("def");
+                            boolean autoIncrement = identity;
+                            if (def != null && def.contains("nextval(")) {
+                                autoIncrement = true;
+                                typeName = switch (typeName) {
+                                    case "int2" -> "smallserial";
+                                    case "int4" -> "serial";
+                                    case "int8" -> "bigserial";
+                                    default -> typeName;
+                                };
+                            }
+                            // Character and binary types report CHAR_OCTET_LENGTH equal to COLUMN_SIZE.
+                            int sqlType = PgTypes.sqlType(oid);
+                            Integer charOctetLength =
+                                    switch (sqlType) {
+                                        case java.sql.Types.CHAR,
+                                                java.sql.Types.VARCHAR,
+                                                java.sql.Types.LONGVARCHAR,
+                                                java.sql.Types.BINARY,
+                                                java.sql.Types.VARBINARY,
+                                                java.sql.Types.LONGVARBINARY -> columnSize;
+                                        default -> null;
+                                    };
+                            return new Object[] {
+                                catalogName(),
+                                rs.getString("schem"),
+                                rs.getString("tbl"),
+                                rs.getString("col"),
+                                sqlType,
+                                typeName,
+                                columnSize,
+                                null,
+                                decimalDigits,
+                                10,
+                                notNull ? columnNoNulls : columnNullable,
+                                rs.getString("remarks"),
+                                def,
+                                0,
+                                0,
+                                charOctetLength,
+                                rs.getInt("ord"),
+                                notNull ? "NO" : "YES",
+                                null,
+                                null,
+                                null,
+                                null,
+                                autoIncrement ? "YES" : "NO",
+                                generated ? "YES" : "NO"
                             };
-                    return new Object[] {
-                        catalogName(),
-                        rs.getString("schem"),
-                        rs.getString("tbl"),
-                        rs.getString("col"),
-                        sqlType,
-                        typeName,
-                        columnSize,
-                        null,
-                        decimalDigits,
-                        10,
-                        notNull ? columnNoNulls : columnNullable,
-                        rs.getString("remarks"),
-                        def,
-                        0,
-                        0,
-                        charOctetLength,
-                        rs.getInt("ord"),
-                        notNull ? "NO" : "YES",
-                        null,
-                        null,
-                        null,
-                        null,
-                        autoIncrement ? "YES" : "NO",
-                        generated ? "YES" : "NO"
-                    };
-                });
+                        });
         return ResultSets.of(
                 rows,
                 "TABLE_CAT",
@@ -1054,8 +1082,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT nspname AS schem FROM pg_catalog.pg_namespace "
                 + "WHERE nspname LIKE ? AND nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%' "
                 + "ORDER BY nspname";
-        List<Object[]> rows =
-                query(sql, List.of(pattern(schemaPattern)), rs -> new Object[] {rs.getString("schem"), catalogName()});
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schemaPattern)), rs ->
+                        new Object[] {rs.getString("schem"), catalogName()});
         return ResultSets.of(rows, "TABLE_SCHEM", "TABLE_CATALOG");
     }
 
@@ -1351,8 +1381,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind = 'p' AND n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname";
-        List<Object[]> rows =
-                query(sql, List.of(pattern(schemaPattern), pattern(procedureNamePattern)), rs -> new Object[] {
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schemaPattern), pattern(procedureNamePattern)), rs -> new Object[] {
                     catalogName(),
                     rs.getString("schem"),
                     rs.getString("name"),
@@ -1393,6 +1424,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "WHERE n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname, p.oid";
         List<Object[]> rows = new ArrayList<>();
+        if (!catalogSelects(catalog)) {
+            return procedureColumnsResult(rows);
+        }
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, pattern(schemaPattern));
             ps.setObject(2, pattern(procedureNamePattern));
@@ -1455,6 +1489,11 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 }
             }
         }
+        return procedureColumnsResult(rows);
+    }
+
+    /** The getProcedureColumns result-set shape over {@code rows}. */
+    private static ResultSet procedureColumnsResult(List<Object[]> rows) {
         return ResultSets.of(
                 rows,
                 "PROCEDURE_CAT",
@@ -1575,8 +1614,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind IN ('f','a','w') AND n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname";
-        List<Object[]> rows =
-                query(sql, List.of(pattern(schemaPattern), pattern(functionNamePattern)), rs -> new Object[] {
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schemaPattern), pattern(functionNamePattern)), rs -> new Object[] {
                     catalogName(),
                     rs.getString("schem"),
                     rs.getString("name"),
@@ -1604,6 +1644,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "WHERE n.nspname LIKE ? AND p.proname LIKE ? "
                 + "ORDER BY n.nspname, p.proname, p.oid";
         List<Object[]> rows = new ArrayList<>();
+        if (!catalogSelects(catalog)) {
+            return functionColumnsResult(rows);
+        }
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, pattern(schemaPattern));
             ps.setObject(2, pattern(functionNamePattern));
@@ -1658,6 +1701,11 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 }
             }
         }
+        return functionColumnsResult(rows);
+    }
+
+    /** The getFunctionColumns result-set shape over {@code rows}. */
+    private static ResultSet functionColumnsResult(List<Object[]> rows) {
         return ResultSets.of(
                 rows,
                 "FUNCTION_CAT",
