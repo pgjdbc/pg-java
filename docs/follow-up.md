@@ -1,5 +1,19 @@
 # Follow-ups deferred by the milestone loop
 
+## Compat isUseServerPrepare -- faithful server-prepared state (2026-07-22)
+
+The compat `PGStatement.isUseServerPrepare` shim answers `prepareThreshold != 0`
+(a static approximation), so it reads true after a single execution with the
+default threshold of 5 (pgjdbc-suite `BatchExecuteTest.testNoServerPrepareOneRow`).
+A faithful answer needs plumbing: the core would expose whether a statement's
+SQL is currently promoted to a named prepared statement (a
+`PreparedStatementCache` lookup that must not perturb LRU order), the JDBC
+`PgPreparedStatement` would surface it, and the compat statement proxy would
+consult it. pgjdbc's semantics also count a multi-row batch as promoting
+(their `testServerPrepareMultipleRows` expects true after a 3-row batch under
+threshold 5), so the exposed state must reflect batch execution too, not just
+the per-execute counter.
+
 Items the permission-constrained local loop could not complete with a small, safe,
 locally-verifiable change (no Docker, unit tests only). Each is deferred to the noted
 milestone -- mostly N3.6 (integration tests against a live PostgreSQL), where the

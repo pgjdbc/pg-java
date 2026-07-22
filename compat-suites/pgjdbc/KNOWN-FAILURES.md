@@ -46,6 +46,35 @@ earlier runs (classification, exclusions, runnable-file counts) was valid.
 | AdaptiveFetchSizeTest and friends | various | **Documented non-goal.** Adaptive fetch is not implemented; tests fail honestly (and no longer leak connections on teardown). |
 | Long tail (72 classes, 459 tests) | various | Triage after the big clusters. |
 
+Batch-cluster conversions landed 2026-07-22 (second wave):
+
+- **BatchFailureTest** FAIL_VIA_SELECT_RUNTIME/LAST_ROW (8) -- a row-returning
+  entry that fails mid-execute now surfaces the server error (window-atomic,
+  all EXECUTE_FAILED) instead of a stale "returned a result set" outcome whose
+  counts disagreed with the rolled-back window.
+- **BatchExecuteTest.testSelectInBatch** (4) -- plain Statement batches now
+  tolerate row-returning entries (rows discarded, count 0), matching pgjdbc;
+  the prepared-statement batch path stays strict, as pgjdbc's does.
+- **AutoSaveTransactionSettingsTest** (6) -- autosave=always no longer installs
+  its savepoint before a transaction's first statement (pgjdbc #3307), so
+  SET TRANSACTION ISOLATION LEVEL works.
+
+Deliberate divergences, kept (these stay in the failed set):
+
+- **BatchExecuteTest.testMultiStatementSqlInAddBatch** (4) -- pgjdbc rejects
+  multi-statement SQL at addBatch (0A000); pg-java supports it via the
+  sequential batch loop. A capability superset: kept.
+- **BatchExecuteTest.testBatchWithRepeatedInsertStatement /
+  testBatchWithTwoMultiInsertStatements** (4, insertRewrite=true) -- pgjdbc
+  reports SUCCESS_NO_INFO (-2) for rewritten inserts; pg-java's rewrite
+  reports exact per-element counts (CountSemantics.ONE_PER_ELEMENT,
+  ADR-0014, documented as exact-and-spec-correct). More informative: kept.
+- **BatchExecuteTest.testNoServerPrepareOneRow** (2) -- the compat
+  PGStatement.isUseServerPrepare shim answers from the prepare threshold, not
+  the statement's actual server-prepared state; a faithful answer needs the
+  core to expose per-statement promotion state (tracked in
+  docs/follow-up.md).
+
 Long-tail conversions landed 2026-07-22 (verified by dedicated compat ITs /
 unit tests; awaiting the next full-suite run for the baseline refresh):
 
