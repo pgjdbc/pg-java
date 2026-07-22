@@ -1052,7 +1052,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                                 null,
                                 null,
                                 null,
-                                null,
+                                // SOURCE_DATA_TYPE: the domain's base-type JDBC code for a
+                                // DISTINCT column (pgjdbc parity), null otherwise.
+                                domain ? (short) PgTypes.sqlType(baseOid) : null,
                                 autoIncrement ? "YES" : "NO",
                                 generated ? "YES" : "NO"
                             };
