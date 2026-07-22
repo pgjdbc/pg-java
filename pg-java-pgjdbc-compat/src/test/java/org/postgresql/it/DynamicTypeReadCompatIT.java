@@ -44,7 +44,9 @@ class DynamicTypeReadCompatIT extends AbstractCompatPostgresIT {
     }
 
     @Test
-    void enumReadsAsPGobjectWithResolvedTypeName() throws SQLException {
+    void enumReadsAsStringWithResolvedTypeName() throws SQLException {
+        // pgjdbc maps an enum to VARCHAR: getObject returns the String value (not PGobject), while
+        // metadata still reports the enum's catalog name (pgjdbc-suite StringTypeParameterTest).
         try (Connection con = connect()) {
             try (Statement st = con.createStatement()) {
                 st.execute("DROP TYPE IF EXISTS dtr_mood");
@@ -54,9 +56,7 @@ class DynamicTypeReadCompatIT extends AbstractCompatPostgresIT {
                     ResultSet rs = ps.executeQuery()) {
                 assertEquals("dtr_mood", rs.getMetaData().getColumnTypeName(1));
                 assertTrue(rs.next());
-                PGobject pgo = assertInstanceOf(PGobject.class, rs.getObject(1));
-                assertEquals("dtr_mood", pgo.getType());
-                assertEquals("happy", pgo.getValue());
+                assertEquals("happy", rs.getObject(1));
             } finally {
                 try (Statement st = con.createStatement()) {
                     st.execute("DROP TYPE IF EXISTS dtr_mood");
@@ -73,6 +73,18 @@ class DynamicTypeReadCompatIT extends AbstractCompatPostgresIT {
             assertTrue(rs.next());
             assertEquals("plain", rs.getObject(1));
             assertEquals(42, rs.getObject(2));
+        }
+    }
+
+    @Test
+    void genuinelyUnknownTypedValuesStayStrings() throws SQLException {
+        // A bare literal is the actual 'unknown' pseudo-type (OID 705); its read shape and its
+        // metadata name must not change (pgjdbc-suite StringTypeParameterTest, NotifyTest).
+        try (Connection con = connect();
+                Statement st = con.createStatement();
+                ResultSet rs = st.executeQuery("SELECT 'bare'")) {
+            assertTrue(rs.next());
+            assertEquals("bare", rs.getObject(1));
         }
     }
 }

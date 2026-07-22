@@ -18,8 +18,9 @@ import org.postgresql.util.HStoreConverter;
  *   <li>{@code hstore}: the first caller that needs it runs one {@code pg_type} lookup by name,
  *       and a hit registers an {@link HstoreCodec} on the core connection so reads decode to
  *       {@code Map} and result-set metadata reports the type from then on.
- *   <li>{@link #typeNameForOid}: generic OID -&gt; {@code typname} resolution, used to surface
- *       unknown-typed reads as {@link org.postgresql.util.PGobject} carrying the real type name.
+ *   <li>{@link #typeForOid}: generic OID -&gt; {@code typname}/{@code typtype} resolution, used to
+ *       surface unknown-typed reads the way pgjdbc shapes them (PGobject for composite/base/range
+ *       types, String for enums) and to report real type names in result-set metadata.
  * </ul>
  *
  * <p>Outcomes are cached for the connection's life. A lookup that fails with {@link SQLException}
@@ -86,26 +87,43 @@ public final class HstoreSupport {
         }
     }
 
-    /** Per-connection OID -> pg_type.typname cache for {@link #typeNameForOid}; null values mark misses. */
-    private final java.util.Map<Integer, String> typeNames = new java.util.HashMap<>();
+    /** A dynamically-resolved type: its {@code pg_type} name and its {@code typtype} class. */
+    public record DynamicType(String name, char typtype) {
+
+        /**
+         * Whether pgjdbc reads this type's untyped {@code getObject} as a {@code PGobject}: base
+         * ('b'), composite ('c'), and range/multirange ('r'/'m') types do; an enum ('e') reads as
+         * String (pgjdbc maps it to VARCHAR), and a pseudo-type ('p', e.g. {@code unknown}) keeps
+         * the native shape.
+         */
+        public boolean readsAsPGobject() {
+            return typtype == 'b' || typtype == 'c' || typtype == 'r' || typtype == 'm';
+        }
+    }
+
+    /** Per-connection OID -> {@link DynamicType} cache for {@link #typeForOid}; null values mark misses. */
+    private final java.util.Map<Integer, DynamicType> types = new java.util.HashMap<>();
 
     /**
-     * Resolves a type OID the static tables do not know (a user-defined composite, enum, domain,
-     * or extension type -- their OIDs are assigned per database) to its {@code pg_type} name, one
-     * catalog lookup per distinct OID per connection, cached for the connection's life. Returns
-     * null when the OID cannot be resolved (unknown, or the lookup transiently failed -- a failed
-     * lookup is not cached, so an aborted transaction does not poison the cache).
+     * Resolves a type OID the static tables do not know (a user-defined composite, enum, or
+     * extension type -- their OIDs are assigned per database) to its {@code pg_type} name and
+     * class, one catalog lookup per distinct OID per connection, cached for the connection's life.
+     * Returns null when the OID cannot be resolved (unknown, or the lookup transiently failed -- a
+     * failed lookup is not cached, so an aborted transaction does not poison the cache).
      */
-    public synchronized String typeNameForOid(int oid) {
-        if (typeNames.containsKey(oid)) {
-            return typeNames.get(oid);
+    public synchronized DynamicType typeForOid(int oid) {
+        if (types.containsKey(oid)) {
+            return types.get(oid);
         }
-        try (java.sql.PreparedStatement ps = connection.prepareStatement("SELECT typname FROM pg_type WHERE oid = ?")) {
+        try (java.sql.PreparedStatement ps =
+                connection.prepareStatement("SELECT typname, typtype FROM pg_type WHERE oid = ?")) {
             ps.setInt(1, oid);
             try (ResultSet rs = ps.executeQuery()) {
-                String name = rs.next() ? rs.getString(1) : null;
-                typeNames.put(oid, name); // cache the miss too: the OID will not appear later
-                return name;
+                DynamicType type = rs.next()
+                        ? new DynamicType(rs.getString(1), rs.getString(2).charAt(0))
+                        : null;
+                types.put(oid, type); // cache the miss too: the OID will not appear later
+                return type;
             }
         } catch (SQLException e) {
             return null; // transient (busy stream, aborted transaction): retry on next need

@@ -182,10 +182,12 @@ final class PgResultSets {
                 cached = switch (typeName) {
                     case "bit", "varbit", "hstore" -> typeName;
                     case "unknown" -> {
-                        // Still unknown to the static tables: resolve the real name from the
-                        // catalog by the column's OID; those types get the PGobject read shape.
-                        String resolved = resolveDynamicTypeName(delegate.getMetaData(), columnIndex, hstore);
-                        yield resolved != null ? resolved : NOT_SPECIAL;
+                        // Still unknown to the static tables: resolve name and class from the
+                        // catalog by the column's OID. Only the classes pgjdbc reads as PGobject
+                        // (composite/base/range) get the wrap; an enum stays a String read.
+                        HstoreSupport.DynamicType resolved =
+                                resolveDynamicType(delegate.getMetaData(), columnIndex, hstore);
+                        yield resolved != null && resolved.readsAsPGobject() ? resolved.name() : NOT_SPECIAL;
                     }
                     default -> NOT_SPECIAL; // a statically-known type: the native shape matches pgjdbc
                 };
@@ -220,17 +222,18 @@ final class PgResultSets {
     }
 
     /**
-     * Resolves an unknown-typed column's real type name from the catalog by its OID, reached
-     * through the native metadata's {@code unwrap(RowMetadata.class)}. Returns null when the OID is
-     * not exposed (detached/foreign metadata) or the catalog does not know it.
+     * Resolves an unknown-typed column's real type (name and class) from the catalog by its OID,
+     * reached through the native metadata's {@code unwrap(RowMetadata.class)}. Returns null when
+     * the OID is not exposed (detached/foreign metadata) or the catalog does not know it.
      */
-    private static String resolveDynamicTypeName(ResultSetMetaData md, int columnIndex, HstoreSupport hstore) {
+    private static HstoreSupport.DynamicType resolveDynamicType(
+            ResultSetMetaData md, int columnIndex, HstoreSupport hstore) {
         try {
             if (!md.isWrapperFor(com.jackdb.pgjava.core.RowMetadata.class)) {
                 return null;
             }
             int oid = md.unwrap(com.jackdb.pgjava.core.RowMetadata.class).columnTypeOid(columnIndex);
-            return hstore.typeNameForOid(oid);
+            return hstore.typeForOid(oid);
         } catch (SQLException e) {
             return null;
         }
@@ -258,10 +261,11 @@ final class PgResultSets {
                     }
                     if ("unknown".equals(name)) {
                         // A type the static tables do not know: report the real catalog name, as
-                        // pgjdbc does (composite/enum/domain/extension types).
-                        String resolved = resolveDynamicTypeName(delegate, column, hstore);
-                        if (resolved != null) {
-                            return resolved;
+                        // pgjdbc does (composite/enum/extension types). Pseudo-types (the actual
+                        // 'unknown' type) keep the native name.
+                        HstoreSupport.DynamicType resolved = resolveDynamicType(delegate, column, hstore);
+                        if (resolved != null && resolved.typtype() != 'p') {
+                            return resolved.name();
                         }
                     }
                     return name;
