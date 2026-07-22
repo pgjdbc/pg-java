@@ -123,4 +123,34 @@ class SavepointsIT extends AbstractPostgresIT {
             assertEquals(2L, count(c));
         }
     }
+
+    @Test
+    void autosaveAlwaysDoesNotSavepointTheTransactionsFirstStatement() {
+        // SET TRANSACTION ISOLATION LEVEL must be the transaction's first statement and must not
+        // run in a subtransaction, so no autosave savepoint may precede it (pgjdbc #3307).
+        try (CoreConnection c = PgConnections.connect(
+                connectionConfig().autosave(Autosave.ALWAYS).build())) {
+            createTempTable(c);
+            c.setAutoCommit(false);
+            c.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE").close();
+            insert(c, "A");
+            c.commit();
+            assertEquals(1L, count(c));
+        }
+    }
+
+    @Test
+    void autosaveAlwaysRecoversWhenTheFirstStatementFails() {
+        // The first statement runs without a savepoint (nothing to protect); its failure aborts an
+        // empty transaction, which recovery rolls back outright so the next statement proceeds.
+        try (CoreConnection c = PgConnections.connect(
+                connectionConfig().autosave(Autosave.ALWAYS).build())) {
+            createTempTable(c);
+            c.setAutoCommit(false);
+            assertThrows(PgException.class, () -> c.execute("SELECT 1/0").close());
+            insert(c, "A");
+            c.commit();
+            assertEquals(1L, count(c));
+        }
+    }
 }

@@ -1488,12 +1488,23 @@ public final class CoreConnection implements PgConnection {
      * Opens a transaction lazily when autocommit is off and none is in progress, and (in
      * {@link Autosave#ALWAYS} mode) establishes an internal savepoint before the statement so a
      * failure can be rolled back to without aborting the whole transaction.
+     *
+     * <p>No savepoint is installed before the transaction's <em>first</em> statement: there is
+     * nothing in the transaction to protect yet, and a preceding {@code SAVEPOINT} would both make
+     * {@code SET TRANSACTION ISOLATION LEVEL} non-first and put it in a subtransaction, which the
+     * server rejects (pgjdbc #3307; pgjdbc-suite AutoSaveTransactionSettingsTest). A first
+     * statement that fails aborts an empty transaction, which {@link #requireUsableTransaction}
+     * recovers by rolling back outright.
      */
     private void ensureTransactionOpen() {
+        boolean justOpened = false;
         if (!autoCommit && transactionStatus == TransactionStatus.IDLE) {
             runCommand(beginCommand());
+            justOpened = true;
         }
-        if (config.autosave() == Autosave.ALWAYS && transactionStatus == TransactionStatus.IN_TRANSACTION) {
+        if (config.autosave() == Autosave.ALWAYS
+                && transactionStatus == TransactionStatus.IN_TRANSACTION
+                && !justOpened) {
             if (autosaveActive) {
                 runCommand("RELEASE SAVEPOINT pg_java_autosave");
             }
@@ -1511,8 +1522,15 @@ public final class CoreConnection implements PgConnection {
         if (transactionStatus != TransactionStatus.FAILED) {
             return;
         }
-        if (config.autosave() == Autosave.ALWAYS && autosaveActive) {
-            runCommand("ROLLBACK TO SAVEPOINT pg_java_autosave");
+        if (config.autosave() == Autosave.ALWAYS) {
+            if (autosaveActive) {
+                runCommand("ROLLBACK TO SAVEPOINT pg_java_autosave");
+                return;
+            }
+            // The failed statement was the transaction's first (no savepoint is installed before
+            // it; see ensureTransactionOpen): the transaction is empty, so recover by rolling it
+            // back outright -- ensureTransactionOpen reopens it for the statement about to run.
+            runCommand("ROLLBACK");
             return;
         }
         throw new PgException(
