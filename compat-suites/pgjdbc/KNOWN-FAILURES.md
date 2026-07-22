@@ -89,6 +89,13 @@ Deliberate divergences, kept (these stay in the failed set):
   component type); pg-java infers the element type from the values and binds
   it successfully. A capability superset: kept (the test's failure-expected
   clauses fail honestly).
+- **NotifyTest (flaky, held out)** -- notifyArgument() and
+  asyncNotifyWithEndlessTimeoutAndMessagesAvailableWhenStartingListening()
+  each failed once in the 2026-07-22 runs and passed in every other: all
+  NotifyTest methods LISTEN on the same channel name ('mynotification'), so
+  under parallel method execution another test's NOTIFY can cross-deliver.
+  Held out of the gated failed set (the gate flags a recurrence rather than
+  silently expecting failure), like MiscTest.singleThreadCancel.
 - **BatchDeadlockTest** (8) -- asserts on pgjdbc's internal wire-trace log
   lines ('FE=> Describe/Execute/Sync') captured from the java.util.logging
   'org.postgresql' logger. pg-java logs through slf4j with its own message
