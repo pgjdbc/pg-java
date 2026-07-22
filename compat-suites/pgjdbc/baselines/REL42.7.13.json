@@ -341,7 +341,6 @@
     "org.postgresql.test.jdbc3.CompositeTest.compositeFromTable()",
     "org.postgresql.test.jdbc3.CompositeTest.nullArrayElement()",
     "org.postgresql.test.jdbc3.CompositeTest.simpleArgumentSelect()",
-    "org.postgresql.test.jdbc3.CompositeTest.simpleSelect()",
     "org.postgresql.test.jdbc3.CompositeTest.tableMetadata()",
     "org.postgresql.test.jdbc3.DatabaseMetaDataTest.getColumnsForDomain()",
     "org.postgresql.test.jdbc3.DatabaseMetaDataTest.getColumnsForDomain_whenCatalogArgPercentSign_expectNoResults()",
@@ -417,14 +416,10 @@
     "org.postgresql.test.jdbc3.TestReturningTest.testMixedCase()",
     "org.postgresql.test.jdbc3.TestReturningTest.testMixedCase()",
     "org.postgresql.test.jdbc3.TestReturningTest.testMixedCase()",
-    "org.postgresql.test.jdbc4.ArrayTest.createNullArray()",
-    "org.postgresql.test.jdbc4.ArrayTest.createNullArray()",
     "org.postgresql.test.jdbc4.ArrayTest.testCasingComposite()",
     "org.postgresql.test.jdbc4.ArrayTest.testCasingComposite()",
     "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayOfMultiJson()",
     "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayOfMultiJson()",
-    "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayOfNull()",
-    "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayOfNull()",
     "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayWithNonStandardDelimiter()",
     "org.postgresql.test.jdbc4.ArrayTest.testCreateArrayWithNonStandardDelimiter()",
     "org.postgresql.test.jdbc4.ArrayTest.testCreateEmptyArrayOfIntViaAlias()",
@@ -681,8 +676,8 @@
   },
   "testcase_counts": {
     "total": 7096,
-    "passed": 6482,
-    "failed": 560,
+    "passed": 6487,
+    "failed": 555,
     "skipped": 54
   }
 }
