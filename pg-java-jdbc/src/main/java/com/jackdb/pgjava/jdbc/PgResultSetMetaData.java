@@ -223,11 +223,16 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         if (iface.isInstance(this)) {
             return iface.cast(this);
         }
+        // Expose the core column metadata (type OIDs, modifiers) to layers above; the compat
+        // driver uses this to resolve dynamically-assigned type OIDs through the catalog.
+        if (iface == RowMetadata.class) {
+            return iface.cast(metadata);
+        }
         throw new SQLException("not a wrapper for " + iface.getName());
     }
 
     @Override
     public boolean isWrapperFor(Class<?> iface) {
-        return iface.isInstance(this);
+        return iface.isInstance(this) || iface == RowMetadata.class;
     }
 }

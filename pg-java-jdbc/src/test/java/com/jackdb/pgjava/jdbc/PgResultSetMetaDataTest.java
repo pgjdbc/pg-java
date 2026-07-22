@@ -34,6 +34,14 @@ class PgResultSetMetaDataTest {
     }
 
     @Test
+    void unwrapsToTheCoreRowMetadata() throws SQLException {
+        RowMetadata metadata = rowMetadata(new Column("v", 90210, -1, 0, 0));
+        ResultSetMetaData md = new PgResultSetMetaData(metadata, null);
+        assertTrue(md.isWrapperFor(RowMetadata.class));
+        assertEquals(90210, md.unwrap(RowMetadata.class).columnTypeOid(1));
+    }
+
+    @Test
     void unknownOidWithoutARegisteredCodecKeepsTheStaticFallbacks() throws SQLException {
         // 90210 stands in for an extension-type OID no codec is registered for. Detached (null
         // statement) and non-PgStatement cases cannot consult a registry, so the static "unknown"/
