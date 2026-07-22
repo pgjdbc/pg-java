@@ -178,12 +178,6 @@
     "org.postgresql.test.jdbc2.ResultSetTest.testTimestamp()",
     "org.postgresql.test.jdbc2.ResultSetTest.testgetByte()",
     "org.postgresql.test.jdbc2.ResultSetTest.testgetByte()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetInt()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetInt()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetLong()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetLong()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetShort()",
-    "org.postgresql.test.jdbc2.ResultSetTest.testgetShort()",
     "org.postgresql.test.jdbc2.ServerPreparedStmtTest.testBooleanIntegerBind()",
     "org.postgresql.test.jdbc2.ServerPreparedStmtTest.testMultistatement()",
     "org.postgresql.test.jdbc2.SocketTimeoutTest.socketTimeoutEnforcement()",
@@ -365,7 +359,6 @@
     "org.postgresql.test.jdbc4.XmlTest.testSetNull()",
     "org.postgresql.test.jdbc4.XmlTest.testStAXRead()",
     "org.postgresql.test.jdbc4.XmlTest.testStAXWrite()",
-    "org.postgresql.test.jdbc4.XmlTest.testStreamWrite()",
     "org.postgresql.test.jdbc4.XmlTest.testUpdateRS()",
     "org.postgresql.test.jdbc4.jdbc41.AbortTest.abortWithNullExecutor()",
     "org.postgresql.test.jdbc4.jdbc41.CloseOnCompletionTest.multipleResultSet()",
@@ -425,8 +418,6 @@
     "org.postgresql.test.jdbc42.PreparedStatementTest.testSetNumber()",
     "org.postgresql.test.jdbc42.PreparedStatementTest.testTimeTzSetNull()",
     "org.postgresql.test.jdbc42.PreparedStatementTest.testTimestampTzSetNull()",
-    "org.postgresql.test.jdbc42.SetObject310Test.testLocalDateTimeRounding()",
-    "org.postgresql.test.jdbc42.SetObject310Test.testLocalDateTimeRounding()",
     "org.postgresql.test.jdbc42.SetObject310Test.testTimeStampRounding()",
     "org.postgresql.test.jdbc42.SetObject310Test.testTimeStampRoundingWithType()",
     "org.postgresql.test.jdbc42.SimpleJdbc42Test.testSupportsRefCursors()",
@@ -577,8 +568,8 @@
   },
   "testcase_counts": {
     "total": 7096,
-    "passed": 6585,
-    "failed": 457,
+    "passed": 6595,
+    "failed": 447,
     "skipped": 54
   }
 }
