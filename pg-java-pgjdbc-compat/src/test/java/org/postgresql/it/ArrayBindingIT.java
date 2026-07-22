@@ -2,7 +2,7 @@ package org.postgresql.it;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Array;
@@ -80,9 +80,19 @@ class ArrayBindingIT extends AbstractCompatPostgresIT {
     }
 
     @Test
-    void nullElementsRejected() throws SQLException {
+    void nullElementsMakeASqlNullArray() throws SQLException {
+        // pgjdbc semantics (ArrayTest.createNullArray): a null elements array is a SQL NULL of the
+        // declared array type, not a rejection.
         try (Connection con = connect()) {
-            assertThrows(SQLException.class, () -> con.createArrayOf("int4", null));
+            Array array = con.createArrayOf("int4", null);
+            assertNull(array.getArray());
+            try (PreparedStatement ps = con.prepareStatement("SELECT ?::int4[]")) {
+                ps.setArray(1, array);
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertNull(rs.getArray(1));
+                }
+            }
         }
     }
 }
