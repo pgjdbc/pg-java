@@ -74,6 +74,41 @@ final class PgTypes {
         };
     }
 
+    /**
+     * The built-in array type OID whose element type is {@code elementOid}, or
+     * {@link Oids#UNSPECIFIED} if none is known. The inverse of {@link #arrayElementOid}; used to
+     * declare an array parameter's type when its elements cannot infer one (an all-null or empty
+     * {@code createArrayOf} array).
+     */
+    static int arrayOidForElement(int elementOid) {
+        return switch (elementOid) {
+            case Oids.BOOL -> Oids.BOOL_ARRAY;
+            case Oids.BYTEA -> Oids.BYTEA_ARRAY;
+            case Oids.CHAR -> Oids.CHAR_ARRAY;
+            case Oids.NAME -> Oids.NAME_ARRAY;
+            case Oids.INT2 -> Oids.INT2_ARRAY;
+            case Oids.INT4 -> Oids.INT4_ARRAY;
+            case Oids.INT8 -> Oids.INT8_ARRAY;
+            case Oids.OID -> Oids.OID_ARRAY;
+            case Oids.TEXT -> Oids.TEXT_ARRAY;
+            case Oids.BPCHAR -> Oids.BPCHAR_ARRAY;
+            case Oids.VARCHAR -> Oids.VARCHAR_ARRAY;
+            case Oids.FLOAT4 -> Oids.FLOAT4_ARRAY;
+            case Oids.FLOAT8 -> Oids.FLOAT8_ARRAY;
+            case Oids.NUMERIC -> Oids.NUMERIC_ARRAY;
+            case Oids.UUID -> Oids.UUID_ARRAY;
+            case Oids.JSON -> Oids.JSON_ARRAY;
+            case Oids.JSONB -> Oids.JSONB_ARRAY;
+            case Oids.DATE -> Oids.DATE_ARRAY;
+            case Oids.TIME -> Oids.TIME_ARRAY;
+            case Oids.TIMETZ -> Oids.TIMETZ_ARRAY;
+            case Oids.TIMESTAMP -> Oids.TIMESTAMP_ARRAY;
+            case Oids.TIMESTAMPTZ -> Oids.TIMESTAMPTZ_ARRAY;
+            case Oids.INTERVAL -> Oids.INTERVAL_ARRAY;
+            default -> Oids.UNSPECIFIED;
+        };
+    }
+
     /** The PostgreSQL type name reported for a type OID (for {@code getColumnTypeName}). */
     static String typeName(int oid) {
         return switch (oid) {

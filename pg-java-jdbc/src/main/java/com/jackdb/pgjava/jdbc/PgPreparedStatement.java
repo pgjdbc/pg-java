@@ -8,6 +8,7 @@ import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.RowMetadata;
 import com.jackdb.pgjava.core.TypedNull;
+import com.jackdb.pgjava.core.TypedText;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayExecution;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchMultiValuesExecution;
@@ -762,7 +763,49 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             bind(parameterIndex, null);
             return;
         }
+        if (x instanceof PgArray pgArray) {
+            int arrayOid = PgTypes.arrayOidForElement(pgArray.elementOid());
+            if (pgArray.elements() == null) {
+                // createArrayOf(type, null): a SQL NULL of the declared array type.
+                bind(parameterIndex, typedNull(arrayOid));
+                return;
+            }
+            if (arrayOid != Oids.UNSPECIFIED && !hasNonNullLeaf(pgArray.elements())) {
+                // All-null or empty elements cannot infer an element type; declare the requested
+                // array type explicitly so e.g. createArrayOf("int8", {null,null}) round-trips as
+                // int8[] instead of an untyped literal the server folds to text.
+                bind(parameterIndex, new TypedText(arrayOid, nullOnlyArrayLiteral(pgArray.elements())));
+                return;
+            }
+        }
         bind(parameterIndex, convertList(arrayToList(x)));
+    }
+
+    /** Whether the (possibly nested) list holds at least one non-null, non-list value. */
+    private static boolean hasNonNullLeaf(List<?> list) {
+        for (Object element : list) {
+            if (element instanceof List<?> nested) {
+                if (hasNonNullLeaf(nested)) {
+                    return true;
+                }
+            } else if (element != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Renders an all-null (possibly nested) element list as an array literal ({@code {NULL,NULL}}). */
+    private static String nullOnlyArrayLiteral(List<?> list) {
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            Object element = list.get(i);
+            sb.append(element instanceof List<?> nested ? nullOnlyArrayLiteral(nested) : "NULL");
+        }
+        return sb.append('}').toString();
     }
 
     /** Extracts the (possibly nested) element list from a JDBC array for binding. */

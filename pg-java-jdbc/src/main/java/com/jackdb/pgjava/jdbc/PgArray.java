@@ -25,9 +25,14 @@ final class PgArray implements Array {
         this.elementOid = elementOid;
     }
 
-    /** The backing (possibly nested) element list, for binding this array as a parameter. */
+    /** The backing (possibly nested) element list, or null for a SQL NULL array (createArrayOf(type, null)). */
     List<?> elements() {
         return elements;
+    }
+
+    /** The declared element type OID, for typing a bind whose elements cannot infer one. */
+    int elementOid() {
+        return elementOid;
     }
 
     /**
@@ -61,7 +66,7 @@ final class PgArray implements Array {
 
     @Override
     public Object getArray() {
-        return toArray(elements, elementOid);
+        return elements == null ? null : toArray(elements, elementOid);
     }
 
     @Override

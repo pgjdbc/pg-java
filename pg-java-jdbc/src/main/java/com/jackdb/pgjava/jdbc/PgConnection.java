@@ -573,10 +573,12 @@ public final class PgConnection implements Connection {
      * array works.
      */
     public Array createArrayOf(String typeName, Object elements) throws SQLException {
-        if (elements == null) {
-            throw new SQLException("createArrayOf elements must not be null");
-        }
         int elementOid = PgTypes.oidForName(typeName);
+        if (elements == null) {
+            // A null elements array is a SQL NULL of the array type (pgjdbc semantics): a real
+            // Array whose getArray() is null, binding as a typed NULL.
+            return new PgArray(null, elementOid);
+        }
         return new PgArray(PgArray.toList(elements, elementOid), elementOid);
     }
 
