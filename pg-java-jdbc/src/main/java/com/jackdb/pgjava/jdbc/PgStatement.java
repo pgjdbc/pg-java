@@ -499,6 +499,14 @@ public class PgStatement implements Statement {
                             // and keep reading -- if the window commits, the rest carry real counts.
                             rowReturning = true;
                             counts[i] = Statement.EXECUTE_FAILED;
+                            // Drain to the entry's completion inside the try: a row-returning
+                            // statement can still fail mid-execute (e.g. division by zero after its
+                            // RowDescription), and that error -- which rolled the window back --
+                            // must win over the "returned a result set" outcome, not vanish in
+                            // close(). Reading to the end surfaces it as the window's server error.
+                            while (rs.next()) {
+                                // discard rows; only the terminal status matters
+                            }
                         } else {
                             ResultSummary summary = rs.summary();
                             counts[i] = summary != null ? summary.affectedRowsOrElse(0L) : 0L;

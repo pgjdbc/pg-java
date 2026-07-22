@@ -191,6 +191,30 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
     }
 
     @Test
+    void rowReturningEntryFailingMidExecuteRollsTheWholeWindowBack() throws Exception {
+        try (Connection conn = connect();
+                Statement st = conn.createStatement()) {
+            st.execute("create temporary table b2f (id int)");
+            st.addBatch("insert into b2f (id) values (1)");
+            st.addBatch("insert into b2f (id) values (2)");
+            // Row-returning AND failing mid-execute: the RowDescription arrives, then the execute
+            // errors (division by zero over the empty aggregate). The server error must win over
+            // the "returned a result set" outcome -- the window rolled back (pgjdbc-suite
+            // BatchFailureTest, FAIL_VIA_SELECT_RUNTIME).
+            st.addBatch("select 0/count(*) where 1=2");
+            BatchUpdateException e = assertThrows(BatchUpdateException.class, st::executeBatch);
+            assertEquals("22012", e.getSQLState());
+            assertArrayEquals(
+                    new long[] {Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED, Statement.EXECUTE_FAILED},
+                    e.getLargeUpdateCounts());
+            try (ResultSet rs = st.executeQuery("select count(*) from b2f")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void preparedBatchClearsParametersBatchOnFailure() throws Exception {
         try (Connection conn = connect()) {
             try (Statement st = conn.createStatement()) {
