@@ -508,6 +508,16 @@ final class PgResultSet implements ResultSet {
             case Oids.TIMESTAMP:
             case Oids.TIMESTAMPTZ:
                 return getTimestamp(columnIndex);
+            case Oids.BIT: {
+                // pgjdbc returns Boolean for a single-bit value (plain bit / bit(1)) and keeps the
+                // 0/1 text form for wider bit strings (its compat surface wraps those as PGobject).
+                // Decided by value length, as pgjdbc does, rather than typmod.
+                String bits = getString(columnIndex);
+                if (bits == null) {
+                    return null;
+                }
+                return bits.length() == 1 ? Boolean.valueOf(bits.charAt(0) == '1') : bits;
+            }
             default:
                 break;
         }
