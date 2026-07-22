@@ -148,6 +148,8 @@ final class PgResultSets {
                 // The codec registered after this row's value decoded as text; re-decode through it.
                 return delegate.getObject(columnIndex);
             }
+            // bit/varbit, or a dynamically-resolved type the driver has no mapping for (composite,
+            // enum, domain, extension type): pgjdbc surfaces these as a PGobject carrying the text.
             PGobject object = new PGobject();
             object.setType(typeName);
             object.setValue(text);
@@ -155,8 +157,10 @@ final class PgResultSets {
         }
 
         /**
-         * The column's type name if its untyped read has a special pgjdbc shape (bit, varbit,
-         * hstore), else null. An unknown-typed column triggers one hstore resolution so a
+         * The column's type name if its untyped read has a special pgjdbc shape -- bit, varbit,
+         * hstore, or any type the static tables do not know (composite/enum/domain/extension,
+         * resolved from the catalog by OID) -- else null for types whose native read shape already
+         * matches pgjdbc. An unknown-typed column triggers one hstore resolution so a
          * fresh-connection read can identify it. Resolved through the metadata once per column and
          * cached so per-row String reads of ordinary text columns stay cheap.
          */
@@ -177,7 +181,13 @@ final class PgResultSets {
                 }
                 cached = switch (typeName) {
                     case "bit", "varbit", "hstore" -> typeName;
-                    default -> NOT_SPECIAL;
+                    case "unknown" -> {
+                        // Still unknown to the static tables: resolve the real name from the
+                        // catalog by the column's OID; those types get the PGobject read shape.
+                        String resolved = resolveDynamicTypeName(delegate.getMetaData(), columnIndex, hstore);
+                        yield resolved != null ? resolved : NOT_SPECIAL;
+                    }
+                    default -> NOT_SPECIAL; // a statically-known type: the native shape matches pgjdbc
                 };
                 cache[columnIndex - 1] = cached;
             }
@@ -209,6 +219,23 @@ final class PgResultSets {
         }
     }
 
+    /**
+     * Resolves an unknown-typed column's real type name from the catalog by its OID, reached
+     * through the native metadata's {@code unwrap(RowMetadata.class)}. Returns null when the OID is
+     * not exposed (detached/foreign metadata) or the catalog does not know it.
+     */
+    private static String resolveDynamicTypeName(ResultSetMetaData md, int columnIndex, HstoreSupport hstore) {
+        try {
+            if (!md.isWrapperFor(com.jackdb.pgjava.core.RowMetadata.class)) {
+                return null;
+            }
+            int oid = md.unwrap(com.jackdb.pgjava.core.RowMetadata.class).columnTypeOid(columnIndex);
+            return hstore.typeNameForOid(oid);
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
     /** Routes metadata reads, resolving hstore before an unknown-typed column's names are reported. */
     private static final class MetaDataHandler implements InvocationHandler {
 
@@ -224,9 +251,18 @@ final class PgResultSets {
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             switch (method.getName()) {
                 case "getColumnTypeName" -> {
-                    String name = delegate.getColumnTypeName((Integer) args[0]);
+                    int column = (Integer) args[0];
+                    String name = delegate.getColumnTypeName(column);
                     if ("unknown".equals(name) && hstore.resolve() != HstoreSupport.ABSENT) {
-                        return delegate.getColumnTypeName((Integer) args[0]);
+                        name = delegate.getColumnTypeName(column);
+                    }
+                    if ("unknown".equals(name)) {
+                        // A type the static tables do not know: report the real catalog name, as
+                        // pgjdbc does (composite/enum/domain/extension types).
+                        String resolved = resolveDynamicTypeName(delegate, column, hstore);
+                        if (resolved != null) {
+                            return resolved;
+                        }
                     }
                     return name;
                 }

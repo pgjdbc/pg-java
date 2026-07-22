@@ -10,15 +10,21 @@ import java.util.Map;
 import org.postgresql.util.HStoreConverter;
 
 /**
- * Per-connection {@code hstore} type resolution (N4.7). hstore is an extension type, so its OID is
- * assigned per database; pgjdbc resolves it lazily from the catalog, and this mirrors that: the
- * first caller that needs it runs one {@code pg_type} lookup on the native connection, and a hit
- * registers an {@link HstoreCodec} on the core connection so reads decode to {@code Map} and
- * result-set metadata reports the type from then on.
+ * Per-connection dynamic-type resolution (N4.7): types whose OIDs are assigned per database --
+ * extension types, user-defined composites, enums, domains -- resolved lazily from the catalog,
+ * mirroring pgjdbc's TypeInfoCache. Two facilities:
  *
- * <p>The outcome (found or absent) is cached for the connection's life. A lookup that fails with
- * {@link SQLException} (connection busy with an open streaming result, aborted transaction) is
- * treated as transiently unavailable and retried on the next need.
+ * <ul>
+ *   <li>{@code hstore}: the first caller that needs it runs one {@code pg_type} lookup by name,
+ *       and a hit registers an {@link HstoreCodec} on the core connection so reads decode to
+ *       {@code Map} and result-set metadata reports the type from then on.
+ *   <li>{@link #typeNameForOid}: generic OID -&gt; {@code typname} resolution, used to surface
+ *       unknown-typed reads as {@link org.postgresql.util.PGobject} carrying the real type name.
+ * </ul>
+ *
+ * <p>Outcomes are cached for the connection's life. A lookup that fails with {@link SQLException}
+ * (connection busy with an open streaming result, aborted transaction) is treated as transiently
+ * unavailable and retried on the next need.
  */
 public final class HstoreSupport {
 
@@ -77,6 +83,32 @@ public final class HstoreSupport {
             return connection.isWrapperFor(CoreConnection.class) ? connection.unwrap(CoreConnection.class) : null;
         } catch (SQLException e) {
             return null;
+        }
+    }
+
+    /** Per-connection OID -> pg_type.typname cache for {@link #typeNameForOid}; null values mark misses. */
+    private final java.util.Map<Integer, String> typeNames = new java.util.HashMap<>();
+
+    /**
+     * Resolves a type OID the static tables do not know (a user-defined composite, enum, domain,
+     * or extension type -- their OIDs are assigned per database) to its {@code pg_type} name, one
+     * catalog lookup per distinct OID per connection, cached for the connection's life. Returns
+     * null when the OID cannot be resolved (unknown, or the lookup transiently failed -- a failed
+     * lookup is not cached, so an aborted transaction does not poison the cache).
+     */
+    public synchronized String typeNameForOid(int oid) {
+        if (typeNames.containsKey(oid)) {
+            return typeNames.get(oid);
+        }
+        try (java.sql.PreparedStatement ps = connection.prepareStatement("SELECT typname FROM pg_type WHERE oid = ?")) {
+            ps.setInt(1, oid);
+            try (ResultSet rs = ps.executeQuery()) {
+                String name = rs.next() ? rs.getString(1) : null;
+                typeNames.put(oid, name); // cache the miss too: the OID will not appear later
+                return name;
+            }
+        } catch (SQLException e) {
+            return null; // transient (busy stream, aborted transaction): retry on next need
         }
     }
 }
