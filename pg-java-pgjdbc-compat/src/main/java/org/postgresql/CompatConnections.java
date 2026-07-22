@@ -48,11 +48,13 @@ final class CompatConnections {
         private final Connection delegate;
         private final VendorSettings settings;
         private final CompatConnectionView api;
+        private final org.postgresql.internal.HstoreSupport hstore;
 
         Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
             this.settings = settings;
             this.api = new CompatConnectionView(delegate, settings);
+            this.hstore = new org.postgresql.internal.HstoreSupport(delegate);
         }
 
         @Override
@@ -67,7 +69,8 @@ final class CompatConnections {
                     // Statements get the pgjdbc vendor ring too (org.postgresql.PGStatement), and
                     // inherit the connection-level defaults, mirroring pgjdbc.
                     Statement statement = (Statement) CompatProxies.invokeOn(delegate, method, args);
-                    Statement wrapped = CompatStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold);
+                    Statement wrapped =
+                            CompatStatements.wrap(statement, (Connection) proxy, settings.prepareThreshold, hstore);
                     if (settings.defaultFetchSize > 0) {
                         wrapped.setFetchSize(settings.defaultFetchSize);
                     }

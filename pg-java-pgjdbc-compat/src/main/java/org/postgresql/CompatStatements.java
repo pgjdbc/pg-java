@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import org.postgresql.internal.HstoreSupport;
 import org.postgresql.util.PGobject;
 
 /**
@@ -31,7 +32,7 @@ final class CompatStatements {
      * {@code connectionProxy} is returned from {@code getConnection()} so statement callers land
      * back on the vendor-wrapped connection.
      */
-    static Statement wrap(Statement delegate, Connection connectionProxy, int prepareThreshold) {
+    static Statement wrap(Statement delegate, Connection connectionProxy, int prepareThreshold, HstoreSupport hstore) {
         Class<?> jdbcInterface = Statement.class;
         if (delegate instanceof CallableStatement) {
             jdbcInterface = CallableStatement.class;
@@ -41,7 +42,7 @@ final class CompatStatements {
         return (Statement) Proxy.newProxyInstance(
                 CompatStatements.class.getClassLoader(),
                 new Class<?>[] {jdbcInterface, PGStatement.class},
-                new Handler(delegate, connectionProxy, prepareThreshold));
+                new Handler(delegate, connectionProxy, prepareThreshold, hstore));
     }
 
     /** Routes each proxied call to the vendor state, the wrapper contract, or the native statement. */
@@ -49,12 +50,14 @@ final class CompatStatements {
 
         private final Statement delegate;
         private final Connection connectionProxy;
+        private final HstoreSupport hstore;
         private int prepareThreshold;
 
-        Handler(Statement delegate, Connection connectionProxy, int prepareThreshold) {
+        Handler(Statement delegate, Connection connectionProxy, int prepareThreshold, HstoreSupport hstore) {
             this.delegate = delegate;
             this.connectionProxy = connectionProxy;
             this.prepareThreshold = prepareThreshold;
+            this.hstore = hstore;
         }
 
         @Override
@@ -91,6 +94,19 @@ final class CompatStatements {
                 setNull(args[0]);
                 return null;
             }
+            if (method.getName().equals("setObject")
+                    && args != null
+                    && args.length >= 2
+                    && args[1] instanceof java.util.Map<?, ?> map) {
+                // pgjdbc binds a Map as hstore, typed with the database's resolved hstore OID (the
+                // native driver would bind the Map's toString). When the database has no hstore,
+                // fall through so behavior is unchanged.
+                Object bound = hstore.bindValue(map);
+                if (bound != null) {
+                    setValue(args[0], bound);
+                    return null;
+                }
+            }
             Object common = CompatProxies.invokeCommon(proxy, delegate, "PgCompatStatement", method, args);
             if (common != null) {
                 return common;
@@ -98,7 +114,7 @@ final class CompatStatements {
             Object result = CompatProxies.invokeOn(delegate, method, args);
             // Result sets returned to the caller carry the compat getObject(col, Class) contract.
             if (result instanceof ResultSet rs) {
-                return PgResultSets.wrap(rs);
+                return PgResultSets.wrap(rs, hstore);
             }
             return result;
         }
@@ -109,6 +125,15 @@ final class CompatStatements {
                 ((PreparedStatement) delegate).setNull(index, Types.OTHER);
             } else {
                 ((CallableStatement) delegate).setNull((String) parameter, Types.OTHER);
+            }
+        }
+
+        /** Binds a value for a parameter addressed by index (int) or, on a callable, by name (String). */
+        private void setValue(Object parameter, Object value) throws SQLException {
+            if (parameter instanceof Integer index) {
+                ((PreparedStatement) delegate).setObject(index, value);
+            } else {
+                ((CallableStatement) delegate).setObject((String) parameter, value);
             }
         }
     }

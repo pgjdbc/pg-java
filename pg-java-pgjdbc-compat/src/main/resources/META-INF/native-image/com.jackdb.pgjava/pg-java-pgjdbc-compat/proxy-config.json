@@ -44,5 +44,13 @@
     "interfaces": [
       "java.sql.ResultSet"
     ]
+  },
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgResultSets"
+    },
+    "interfaces": [
+      "java.sql.ResultSetMetaData"
+    ]
   }
 ]

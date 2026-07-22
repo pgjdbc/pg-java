@@ -5,40 +5,68 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import org.postgresql.internal.HstoreSupport;
 import org.postgresql.internal.PGobjectRegistry;
 import org.postgresql.util.PGobject;
 
 /**
- * Wraps a native {@link ResultSet} so its {@code getObject(col, Class)} follows pgjdbc's contract for a
- * SQL NULL read as a {@link PGobject} type: pgjdbc returns a <em>non-null</em> instance of the column
- * type's {@code PGobject} subclass carrying a null value (e.g. {@code getObject(1, PGobject.class)} on a
- * {@code null::box} returns a {@code PGbox} whose type is {@code "box"} and whose value is null), while
- * plain {@code getObject(col)} still returns Java {@code null}. Everything else forwards to the native
- * result set, which is JDBC-4.2 correct on its own.
+ * Wraps a native {@link ResultSet} so its reads follow pgjdbc's contracts where the native shapes
+ * differ:
+ *
+ * <ul>
+ *   <li>{@code getObject(col, Class)} on a SQL NULL read as a {@link PGobject} type returns a
+ *       <em>non-null</em> instance of the column type's {@code PGobject} subclass carrying a null
+ *       value (e.g. on a {@code null::box}, a {@code PGbox} whose value is null), while plain
+ *       {@code getObject(col)} still returns Java {@code null}.
+ *   <li>Untyped {@code getObject(col)} on a bit string wider than one bit, or any varbit, returns a
+ *       {@link PGobject} carrying the 0/1 text (the native driver returns the plain String).
+ *   <li>An {@code hstore} column reads as {@code Map} : the first encounter with an unknown-typed
+ *       column resolves the database's hstore OID through {@link HstoreSupport} (registering the
+ *       codec on the core connection), and {@link #wrapMetaData result-set metadata} reports
+ *       {@code hstore}/{@code java.util.Map} the way pgjdbc's does.
+ * </ul>
+ *
+ * <p>Everything else forwards to the native result set, which is JDBC-4.2 correct on its own.
  */
 final class PgResultSets {
 
     private PgResultSets() {}
 
-    /** Wraps {@code delegate} so its typed {@code getObject} answers pgjdbc's PGobject NULL contract. */
-    static ResultSet wrap(ResultSet delegate) {
+    /** Wraps {@code delegate} so its reads answer the pgjdbc contracts above. */
+    static ResultSet wrap(ResultSet delegate, HstoreSupport hstore) {
         return (ResultSet) Proxy.newProxyInstance(
-                PgResultSets.class.getClassLoader(), new Class<?>[] {ResultSet.class}, new Handler(delegate));
+                PgResultSets.class.getClassLoader(), new Class<?>[] {ResultSet.class}, new Handler(delegate, hstore));
+    }
+
+    /**
+     * Wraps a native {@link ResultSetMetaData} so an unknown-typed column triggers hstore resolution
+     * before its type/class name is reported: pgjdbc reports {@code hstore}/{@code java.util.Map}
+     * even when the metadata is read before any row (the native metadata answers both once the codec
+     * is registered).
+     */
+    static ResultSetMetaData wrapMetaData(ResultSetMetaData delegate, HstoreSupport hstore) {
+        return (ResultSetMetaData) Proxy.newProxyInstance(
+                PgResultSets.class.getClassLoader(),
+                new Class<?>[] {ResultSetMetaData.class},
+                new MetaDataHandler(delegate, hstore));
     }
 
     private static final class Handler implements InvocationHandler {
 
-        /** Sentinel cached for a column that is not bit/varbit (cannot collide with a type name). */
-        private static final String NOT_BIT = "";
+        /** Sentinel cached for a column with no special read shape (cannot collide with a type name). */
+        private static final String NOT_SPECIAL = "";
 
         private final ResultSet delegate;
+        private final HstoreSupport hstore;
 
-        /** Lazy per-column bit/varbit type names ({@link #NOT_BIT} for others); see {@link #bitTypeName}. */
-        private String[] bitTypeNames;
+        /** Lazy per-column special type names ({@link #NOT_SPECIAL} for others); see {@link #specialTypeName}. */
+        private String[] specialTypeNames;
 
-        Handler(ResultSet delegate) {
+        Handler(ResultSet delegate, HstoreSupport hstore) {
             this.delegate = delegate;
+            this.hstore = hstore;
         }
 
         @Override
@@ -50,11 +78,13 @@ final class PgResultSets {
                     if (args != null && args.length == 2 && args[1] instanceof Class<?> type) {
                         return getObject(args[0], type);
                     }
-                    // Untyped getObject(int|String): pgjdbc surfaces bit strings wider than one bit
-                    // and every varbit as a PGobject carrying the 0/1 text.
+                    // Untyped getObject(int|String): bit/varbit and hstore read shapes.
                     if (args != null && args.length == 1) {
                         return getObjectUntyped(args[0]);
                     }
+                }
+                case "getMetaData" -> {
+                    return wrapMetaData(delegate.getMetaData(), hstore);
                 }
                 case "unwrap" -> {
                     Class<?> iface = (Class<?>) args[0];
@@ -86,8 +116,9 @@ final class PgResultSets {
 
         /**
          * pgjdbc's untyped {@code getObject} returns a {@link PGobject} for a bit string wider than
-         * one bit ({@code bit(n>1)}) and for every {@code varbit}; the native driver returns Boolean
-         * for a single bit and the plain 0/1 String otherwise. Wrap the String forms.
+         * one bit ({@code bit(n>1)}) and for every {@code varbit} (the native driver returns Boolean
+         * for a single bit and the plain 0/1 String otherwise), and a {@code Map} for hstore (whose
+         * codec registers on first encounter, so the value may have decoded as text this once).
          */
         private Object getObjectUntyped(Object column) throws SQLException {
             int columnIndex = column instanceof Integer i ? i : delegate.findColumn((String) column);
@@ -95,9 +126,13 @@ final class PgResultSets {
             if (!(value instanceof String text)) {
                 return value;
             }
-            String typeName = bitTypeName(columnIndex);
+            String typeName = specialTypeName(columnIndex);
             if (typeName == null) {
                 return value;
+            }
+            if ("hstore".equals(typeName)) {
+                // The codec registered after this row's value decoded as text; re-decode through it.
+                return delegate.getObject(columnIndex);
             }
             PGobject object = new PGobject();
             object.setType(typeName);
@@ -106,13 +141,15 @@ final class PgResultSets {
         }
 
         /**
-         * The column's type name if it is bit/varbit, else null; resolved through the metadata once
-         * per column and cached so per-row String reads of ordinary text columns stay cheap.
+         * The column's type name if its untyped read has a special pgjdbc shape (bit, varbit,
+         * hstore), else null. An unknown-typed column triggers one hstore resolution so a
+         * fresh-connection read can identify it. Resolved through the metadata once per column and
+         * cached so per-row String reads of ordinary text columns stay cheap.
          */
-        private String bitTypeName(int columnIndex) throws SQLException {
-            String[] cache = bitTypeNames;
+        private String specialTypeName(int columnIndex) throws SQLException {
+            String[] cache = specialTypeNames;
             if (cache == null) {
-                cache = bitTypeNames = new String[delegate.getMetaData().getColumnCount()];
+                cache = specialTypeNames = new String[delegate.getMetaData().getColumnCount()];
             }
             if (columnIndex < 1 || columnIndex > cache.length) {
                 return null; // out-of-range surfaces from the delegate's own read, not from here
@@ -120,10 +157,17 @@ final class PgResultSets {
             String cached = cache[columnIndex - 1];
             if (cached == null) {
                 String typeName = delegate.getMetaData().getColumnTypeName(columnIndex);
-                cached = "bit".equals(typeName) || "varbit".equals(typeName) ? typeName : NOT_BIT;
+                if ("unknown".equals(typeName) && hstore.resolve() != HstoreSupport.ABSENT) {
+                    // The codec registration may have given the column a name (hstore); re-read it.
+                    typeName = delegate.getMetaData().getColumnTypeName(columnIndex);
+                }
+                cached = switch (typeName) {
+                    case "bit", "varbit", "hstore" -> typeName;
+                    default -> NOT_SPECIAL;
+                };
                 cache[columnIndex - 1] = cached;
             }
-            return NOT_BIT.equals(cached) ? null : cached;
+            return NOT_SPECIAL.equals(cached) ? null : cached;
         }
 
         private Object getObject(Object column, Class<?> type) throws SQLException {
@@ -147,6 +191,66 @@ final class PgResultSets {
             } catch (ReflectiveOperationException e) {
                 // No usable no-arg constructor: fall back to the native (null) value rather than fail.
                 return value;
+            }
+        }
+    }
+
+    /** Routes metadata reads, resolving hstore before an unknown-typed column's names are reported. */
+    private static final class MetaDataHandler implements InvocationHandler {
+
+        private final ResultSetMetaData delegate;
+        private final HstoreSupport hstore;
+
+        MetaDataHandler(ResultSetMetaData delegate, HstoreSupport hstore) {
+            this.delegate = delegate;
+            this.hstore = hstore;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            switch (method.getName()) {
+                case "getColumnTypeName" -> {
+                    String name = delegate.getColumnTypeName((Integer) args[0]);
+                    if ("unknown".equals(name) && hstore.resolve() != HstoreSupport.ABSENT) {
+                        return delegate.getColumnTypeName((Integer) args[0]);
+                    }
+                    return name;
+                }
+                case "getColumnClassName" -> {
+                    int column = (Integer) args[0];
+                    String name = delegate.getColumnClassName(column);
+                    if (String.class.getName().equals(name)
+                            && "unknown".equals(delegate.getColumnTypeName(column))
+                            && hstore.resolve() != HstoreSupport.ABSENT) {
+                        return delegate.getColumnClassName(column);
+                    }
+                    return name;
+                }
+                case "unwrap" -> {
+                    Class<?> iface = (Class<?>) args[0];
+                    return iface.isInstance(proxy) ? proxy : delegate.unwrap(iface);
+                }
+                case "isWrapperFor" -> {
+                    Class<?> iface = (Class<?>) args[0];
+                    return iface.isInstance(proxy) || delegate.isWrapperFor(iface);
+                }
+                case "hashCode" -> {
+                    return System.identityHashCode(proxy);
+                }
+                case "equals" -> {
+                    return proxy == args[0];
+                }
+                case "toString" -> {
+                    return "PgCompatResultSetMetaData[" + delegate + "]";
+                }
+                default -> {
+                    // fall through to the native metadata
+                }
+            }
+            try {
+                return method.invoke(delegate, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
             }
         }
     }
