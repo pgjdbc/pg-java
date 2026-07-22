@@ -123,14 +123,15 @@ class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
             Map<String, Object> id = columns.get(0);
             assertEquals("id", id.get("COLUMN_NAME"));
             assertEquals(Types.INTEGER, intOf(id, "DATA_TYPE"));
-            assertEquals("integer", id.get("TYPE_NAME"));
+            // TYPE_NAME is pg_type.typname (pgjdbc parity), not the format_type spelling.
+            assertEquals("int4", id.get("TYPE_NAME"));
             assertEquals(DatabaseMetaData.columnNoNulls, intOf(id, "NULLABLE"));
             assertEquals("NO", id.get("IS_NULLABLE"));
 
             Map<String, Object> name = columns.get(1);
             assertEquals("name", name.get("COLUMN_NAME"));
             assertEquals(Types.VARCHAR, intOf(name, "DATA_TYPE"));
-            assertEquals("character varying(20)", name.get("TYPE_NAME"));
+            assertEquals("varchar", name.get("TYPE_NAME"));
             assertEquals(20, intOf(name, "COLUMN_SIZE"));
             assertEquals(DatabaseMetaData.columnNoNulls, intOf(name, "NULLABLE"));
             assertEquals("NO", name.get("IS_NULLABLE"));
@@ -138,7 +139,7 @@ class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
             Map<String, Object> price = columns.get(2);
             assertEquals("price", price.get("COLUMN_NAME"));
             assertEquals(Types.NUMERIC, intOf(price, "DATA_TYPE"));
-            assertEquals("numeric(10,2)", price.get("TYPE_NAME"));
+            assertEquals("numeric", price.get("TYPE_NAME"));
             assertEquals(10, intOf(price, "COLUMN_SIZE"));
             assertEquals(2, intOf(price, "DECIMAL_DIGITS"));
             assertEquals(DatabaseMetaData.columnNullable, intOf(price, "NULLABLE"));

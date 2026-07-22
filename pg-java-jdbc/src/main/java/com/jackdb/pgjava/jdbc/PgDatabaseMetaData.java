@@ -848,13 +848,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT n.nspname AS schem, c.relname AS name, c.relkind AS kind, "
                 + "pg_catalog.obj_description(c.oid, 'pg_class') AS remarks "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname LIKE ? AND c.relname LIKE ? "
-                + "AND n.nspname NOT LIKE 'pg\\_temp%' AND n.nspname NOT LIKE 'pg\\_toast%' "
+                + "WHERE c.relkind IN ('r','p','v','m','f','i','I','S','c') AND n.nspname LIKE ? AND c.relname LIKE ? "
                 + "ORDER BY c.relkind, n.nspname, c.relname";
         List<String> wanted = types == null ? null : List.of(types);
         List<Object[]> rows = new ArrayList<>();
         for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> {
-            String type = tableType(rs.getString("kind"));
+            String type = tableType(rs.getString("kind"), rs.getString("schem"));
             return new Object[] {
                 catalogName(),
                 rs.getString("schem"),
@@ -886,13 +885,25 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 "REF_GENERATION");
     }
 
-    private static String tableType(String relkind) {
+    /**
+     * pgjdbc's TABLE_TYPE classification: the relkind picks the base kind and the schema decides
+     * the SYSTEM/TEMPORARY variants ({@code pg_catalog}/{@code information_schema} are system,
+     * {@code pg_toast} is toast, {@code pg_temp_*} are temporary).
+     */
+    private static String tableType(String relkind, String schema) {
+        boolean system = "pg_catalog".equals(schema) || "information_schema".equals(schema);
+        boolean toast = schema != null && schema.startsWith("pg_toast");
+        boolean temp = schema != null && schema.startsWith("pg_temp_");
         return switch (relkind) {
-            case "r" -> "TABLE";
-            case "p" -> "PARTITIONED TABLE";
-            case "v" -> "VIEW";
+            case "r" -> toast ? "SYSTEM TOAST TABLE" : system ? "SYSTEM TABLE" : temp ? "TEMPORARY TABLE" : "TABLE";
+            case "p" -> temp ? "TEMPORARY TABLE" : "PARTITIONED TABLE";
+            case "v" -> system ? "SYSTEM VIEW" : temp ? "TEMPORARY VIEW" : "VIEW";
             case "m" -> "MATERIALIZED VIEW";
             case "f" -> "FOREIGN TABLE";
+            case "i" -> toast ? "SYSTEM TOAST INDEX" : system ? "SYSTEM INDEX" : temp ? "TEMPORARY INDEX" : "INDEX";
+            case "I" -> "PARTITIONED INDEX";
+            case "S" -> temp ? "TEMPORARY SEQUENCE" : "SEQUENCE";
+            case "c" -> "TYPE";
             default -> "TABLE";
         };
     }
@@ -910,7 +921,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "a.attnum AS ord, a.attnotnull AS notnull, a.atttypmod AS typmod, "
                 + "t.typtype AS typtype, t.typbasetype AS basetype, t.typtypmod AS domtypmod, "
                 + "t.typnotnull AS domnotnull, "
-                + "pg_catalog.format_type(a.atttypid, a.atttypmod) AS typname, "
+                + "t.typname AS typname, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
                 + "pg_catalog.col_description(c.oid, a.attnum) AS remarks, "
                 + identityExpr + " AS identity, " + generatedExpr + " AS generated "
@@ -950,30 +961,58 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                     boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
                     boolean identity = !rs.getString("identity").isEmpty();
                     boolean generated = !rs.getString("generated").isEmpty();
+                    // TYPE_NAME is pg_type.typname (pgjdbc parity: arrays as "_int4", not the
+                    // format_type spelling), with a nextval() default promoting the integer types
+                    // to their serial spellings and marking the column auto-increment, as pgjdbc
+                    // does (DatabaseMetaDataTest serialColumns/arrayTypeInfo).
+                    String typeName = rs.getString("typname");
+                    String def = rs.getString("def");
+                    boolean autoIncrement = identity;
+                    if (def != null && def.contains("nextval(")) {
+                        autoIncrement = true;
+                        typeName = switch (typeName) {
+                            case "int2" -> "smallserial";
+                            case "int4" -> "serial";
+                            case "int8" -> "bigserial";
+                            default -> typeName;
+                        };
+                    }
+                    // Character and binary types report CHAR_OCTET_LENGTH equal to COLUMN_SIZE.
+                    int sqlType = PgTypes.sqlType(oid);
+                    Integer charOctetLength =
+                            switch (sqlType) {
+                                case java.sql.Types.CHAR,
+                                        java.sql.Types.VARCHAR,
+                                        java.sql.Types.LONGVARCHAR,
+                                        java.sql.Types.BINARY,
+                                        java.sql.Types.VARBINARY,
+                                        java.sql.Types.LONGVARBINARY -> columnSize;
+                                default -> null;
+                            };
                     return new Object[] {
                         catalogName(),
                         rs.getString("schem"),
                         rs.getString("tbl"),
                         rs.getString("col"),
-                        PgTypes.sqlType(oid),
-                        rs.getString("typname"),
+                        sqlType,
+                        typeName,
                         columnSize,
                         null,
                         decimalDigits,
                         10,
                         notNull ? columnNoNulls : columnNullable,
                         rs.getString("remarks"),
-                        rs.getString("def"),
+                        def,
                         0,
                         0,
-                        null,
+                        charOctetLength,
                         rs.getInt("ord"),
                         notNull ? "NO" : "YES",
                         null,
                         null,
                         null,
                         null,
-                        identity ? "YES" : "NO",
+                        autoIncrement ? "YES" : "NO",
                         generated ? "YES" : "NO"
                     };
                 });
@@ -1028,10 +1067,32 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return ResultSets.of(rows, "TABLE_CAT");
     }
 
+    /** pgjdbc's table-type vocabulary, alphabetical: the classifications {@link #tableType} produces. */
+    private static final String[] TABLE_TYPES = {
+        "FOREIGN TABLE",
+        "INDEX",
+        "MATERIALIZED VIEW",
+        "PARTITIONED INDEX",
+        "PARTITIONED TABLE",
+        "SEQUENCE",
+        "SYSTEM INDEX",
+        "SYSTEM TABLE",
+        "SYSTEM TOAST INDEX",
+        "SYSTEM TOAST TABLE",
+        "SYSTEM VIEW",
+        "TABLE",
+        "TEMPORARY INDEX",
+        "TEMPORARY SEQUENCE",
+        "TEMPORARY TABLE",
+        "TEMPORARY VIEW",
+        "TYPE",
+        "VIEW"
+    };
+
     @Override
     public ResultSet getTableTypes() {
         List<Object[]> rows = new ArrayList<>();
-        for (String type : new String[] {"FOREIGN TABLE", "MATERIALIZED VIEW", "PARTITIONED TABLE", "TABLE", "VIEW"}) {
+        for (String type : TABLE_TYPES) {
             rows.add(new Object[] {type});
         }
         return ResultSets.of(rows, "TABLE_TYPE");
