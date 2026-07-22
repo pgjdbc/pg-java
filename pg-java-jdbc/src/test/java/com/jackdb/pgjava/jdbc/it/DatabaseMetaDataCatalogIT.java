@@ -338,6 +338,26 @@ class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    @Test
+    void getTypeInfoIsOrderedAndCoversTheBaseTypes() throws Exception { // analysis-005 F5, N4.7
+        try (Connection conn = connect();
+                ResultSet rs = conn.getMetaData().getTypeInfo()) {
+            int previous = Integer.MIN_VALUE;
+            java.util.Set<String> names = new java.util.HashSet<>();
+            while (rs.next()) {
+                int dataType = rs.getInt("DATA_TYPE");
+                assertTrue(dataType >= previous, "getTypeInfo must be ordered by DATA_TYPE");
+                previous = dataType;
+                names.add(rs.getString("TYPE_NAME"));
+            }
+            // A representative slice of the catalog-backed base types (pgjdbc-suite types()).
+            assertTrue(
+                    names.containsAll(java.util.List.of(
+                            "bool", "int4", "numeric", "point", "tsvector", "interval", "varbit", "inet")),
+                    "missing base types in " + names.size() + " rows");
+        }
+    }
+
     private static int intOf(Map<String, Object> row, String column) {
         Object value = row.get(column);
         assertNotNull(value, column + " must not be null in " + row);

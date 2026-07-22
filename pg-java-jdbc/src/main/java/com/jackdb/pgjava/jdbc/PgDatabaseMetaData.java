@@ -984,8 +984,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                                     columnSize = domTypmod;
                                 }
                             } else {
-                                columnSize = PgTypes.precision(oid, typmod);
-                                decimalDigits = PgTypes.scale(oid, typmod);
+                                // An array column reports its element type's size/scale for the
+                                // column typmod (numeric(5,2)[] -> 5/2), matching pgjdbc.
+                                int elementOid = PgTypes.arrayElementOid(oid);
+                                int sizeOid = elementOid != Oids.UNSPECIFIED ? elementOid : oid;
+                                columnSize = PgTypes.precision(sizeOid, typmod);
+                                decimalDigits = PgTypes.scale(sizeOid, typmod);
                             }
                             boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
                             boolean identity = !rs.getString("identity").isEmpty();
@@ -1131,6 +1135,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public ResultSet getPrimaryKeys(String catalog, String schema, String table) throws SQLException {
+        // An INCLUDE column (PG 11+) is part of indkey but not of the key proper; JDBC's primary
+        // key is only the first indnkeyatts entries, as pgjdbc reports.
+        String keyOnly = getDatabaseMajorVersion() >= 11 ? "AND k.ord <= ix.indnkeyatts " : "";
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, k.ord AS seq, ci.relname AS pk "
                 + "FROM pg_catalog.pg_index ix "
                 + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
@@ -1139,15 +1146,18 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
                 + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
+                + keyOnly
                 + "ORDER BY a.attname";
-        List<Object[]> rows = query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> new Object[] {
-            catalogName(),
-            rs.getString("schem"),
-            rs.getString("tbl"),
-            rs.getString("col"),
-            (short) rs.getInt("seq"),
-            rs.getString("pk")
-        });
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> new Object[] {
+                    catalogName(),
+                    rs.getString("schem"),
+                    rs.getString("tbl"),
+                    rs.getString("col"),
+                    (short) rs.getInt("seq"),
+                    rs.getString("pk")
+                });
         return ResultSets.of(rows, "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ", "PK_NAME");
     }
 
@@ -1156,7 +1166,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return foreignKeys(
                 "fc.relname = ? AND fn.nspname LIKE ?",
                 List.of(nullToEmpty(table), pattern(schema)),
-                "pn.nspname, pc.relname, k.ord");
+                // The constraint name before the ordinal keeps multiple foreign keys to the same
+                // parent contiguous (KEY_SEQ restarts per FK_NAME), as pgjdbc orders them.
+                "pn.nspname, pc.relname, con.conname, k.ord");
     }
 
     @Override
@@ -1164,7 +1176,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return foreignKeys(
                 "pc.relname = ? AND pn.nspname LIKE ?",
                 List.of(nullToEmpty(table), pattern(schema)),
-                "fn.nspname, fc.relname, k.ord");
+                "fn.nspname, fc.relname, con.conname, k.ord");
     }
 
     @Override
@@ -1321,21 +1333,22 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 "REMARKS");
     }
 
-    /** The built-in scalar types surfaced by {@code getTypeInfo}, as PostgreSQL type OIDs. */
-    private static final int[] TYPE_INFO_OIDS = {
-        Oids.BOOL, Oids.BYTEA, Oids.INT2, Oids.INT4, Oids.INT8, Oids.FLOAT4, Oids.FLOAT8, Oids.NUMERIC,
-        Oids.VARCHAR, Oids.TEXT, Oids.BPCHAR, Oids.NAME, Oids.DATE, Oids.TIME, Oids.TIMETZ, Oids.TIMESTAMP,
-        Oids.TIMESTAMPTZ, Oids.UUID, Oids.JSON, Oids.JSONB, Oids.XML
-    };
-
     @Override
-    public ResultSet getTypeInfo() {
-        List<Object[]> rows = new ArrayList<>();
-        for (int oid : TYPE_INFO_OIDS) {
+    public ResultSet getTypeInfo() throws SQLException {
+        // The full catalog of base and enum types, as pgjdbc reports (its suite checks for the
+        // presence of dozens of built-ins -- tsvector, pg_lsn, the geometric types, ...). Types the
+        // static tables know keep their JDBC type code; the rest report OTHER.
+        String sql = "SELECT t.typname AS name, t.oid AS oid FROM pg_catalog.pg_type t "
+                + "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
+                + "WHERE t.typtype IN ('b','e') AND n.nspname NOT LIKE 'pg\\_toast%' "
+                + "AND t.typinput <> 'array_in'::regproc "
+                + "ORDER BY t.typname";
+        List<Object[]> rows = query(sql, List.of(), rs -> {
+            int oid = rs.getInt("oid");
             int sqlType = PgTypes.sqlType(oid);
             boolean text = sqlType == java.sql.Types.VARCHAR || sqlType == java.sql.Types.CHAR;
-            rows.add(new Object[] {
-                PgTypes.typeName(oid),
+            return new Object[] {
+                rs.getString("name"),
                 sqlType,
                 PgTypes.precision(oid, -1),
                 text ? "'" : null,
@@ -1353,8 +1366,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 0,
                 0,
                 10
-            });
-        }
+            };
+        });
         // The JDBC contract orders getTypeInfo by DATA_TYPE (then by closeness of the mapping);
         // the sort is stable, so declaration order breaks ties within one DATA_TYPE.
         rows.sort(java.util.Comparator.comparingInt(row -> (Integer) row[1]));
@@ -1387,7 +1400,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind = 'p' AND n.nspname LIKE ? AND p.proname LIKE ? "
-                + "ORDER BY n.nspname, p.proname";
+                // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
+                + "ORDER BY n.nspname, p.proname, p.proname || '_' || p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(sql, List.of(pattern(schemaPattern), pattern(procedureNamePattern)), rs -> new Object[] {
@@ -1620,7 +1634,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind IN ('f','a','w') AND n.nspname LIKE ? AND p.proname LIKE ? "
-                + "ORDER BY n.nspname, p.proname";
+                // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
+                + "ORDER BY n.nspname, p.proname, p.proname || '_' || p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(sql, List.of(pattern(schemaPattern), pattern(functionNamePattern)), rs -> new Object[] {
@@ -1776,17 +1791,21 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "WHERE n.nspname LIKE ? AND c.relname = ? AND a.attname LIKE ? "
                 + "AND g.privilege_type IN ('SELECT','INSERT','UPDATE','REFERENCES') "
                 + "ORDER BY a.attname, g.privilege_type";
-        List<Object[]> rows = query(
-                sql, List.of(pattern(schema), nullToEmpty(table), pattern(columnNamePattern)), rs -> new Object[] {
-                    catalogName(),
-                    rs.getString("schem"),
-                    rs.getString("tbl"),
-                    rs.getString("col"),
-                    rs.getString("grantor"),
-                    rs.getString("grantee"),
-                    rs.getString("priv"),
-                    rs.getString("grantable")
-                });
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(
+                        sql,
+                        List.of(pattern(schema), nullToEmpty(table), pattern(columnNamePattern)),
+                        rs -> new Object[] {
+                            catalogName(),
+                            rs.getString("schem"),
+                            rs.getString("tbl"),
+                            rs.getString("col"),
+                            rs.getString("grantor"),
+                            rs.getString("grantee"),
+                            rs.getString("priv"),
+                            rs.getString("grantable")
+                        });
         return ResultSets.of(
                 rows,
                 "TABLE_CAT",
@@ -1891,35 +1910,48 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getUDTs(String catalog, String schemaPattern, String typeNamePattern, int[] types)
             throws SQLException {
+        // A qualified type-name pattern carries its own schema (and optionally a catalog part,
+        // which is ignored): "jdbc.testint8" and "cat.jdbc.testint8" both select schema jdbc,
+        // name testint8, as pgjdbc parses them.
+        if (typeNamePattern != null && typeNamePattern.contains(".")) {
+            String[] parts = typeNamePattern.split("\\.");
+            if (parts.length >= 2) {
+                schemaPattern = parts[parts.length - 2];
+                typeNamePattern = parts[parts.length - 1];
+            }
+        }
         String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, t.typbasetype AS basetype, "
                 + "pg_catalog.obj_description(t.oid, 'pg_type') AS remarks "
                 + "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                 + "WHERE t.typtype IN ('c','d','e') AND n.nspname LIKE ? AND t.typname LIKE ? "
                 + "ORDER BY n.nspname, t.typname";
         List<Object[]> rows = new ArrayList<>();
-        for (Object[] row : query(sql, List.of(pattern(schemaPattern), pattern(typeNamePattern)), rs -> {
-            String kind = rs.getString("kind");
-            int dataType =
-                    switch (kind) {
-                        case "c" -> java.sql.Types.STRUCT;
-                        case "d" -> java.sql.Types.DISTINCT;
-                        default -> java.sql.Types.VARCHAR;
+        List<Object[]> found = !catalogSelects(catalog)
+                ? List.of()
+                : query(sql, List.of(pattern(schemaPattern), pattern(typeNamePattern)), rs -> {
+                    String kind = rs.getString("kind");
+                    int dataType =
+                            switch (kind) {
+                                case "c" -> java.sql.Types.STRUCT;
+                                case "d" -> java.sql.Types.DISTINCT;
+                                default -> java.sql.Types.VARCHAR;
+                            };
+                    String className = "c".equals(kind) ? java.sql.Struct.class.getName() : String.class.getName();
+                    // BASE_TYPE (JDBC SMALLINT): for a DISTINCT type (a DOMAIN) it is the JDBC type of the domain's
+                    // underlying base type; null for composites and enums (matching pgjdbc).
+                    int baseTypeOid = rs.getInt("basetype");
+                    Short baseType = "d".equals(kind) && baseTypeOid != 0 ? (short) PgTypes.sqlType(baseTypeOid) : null;
+                    return new Object[] {
+                        catalogName(),
+                        rs.getString("schem"),
+                        rs.getString("name"),
+                        className,
+                        dataType,
+                        rs.getString("remarks"),
+                        baseType
                     };
-            String className = "c".equals(kind) ? java.sql.Struct.class.getName() : String.class.getName();
-            // BASE_TYPE (JDBC SMALLINT): for a DISTINCT type (a DOMAIN) it is the JDBC type of the domain's
-            // underlying base type; null for composites and enums (matching pgjdbc).
-            int baseTypeOid = rs.getInt("basetype");
-            Short baseType = "d".equals(kind) && baseTypeOid != 0 ? (short) PgTypes.sqlType(baseTypeOid) : null;
-            return new Object[] {
-                catalogName(),
-                rs.getString("schem"),
-                rs.getString("name"),
-                className,
-                dataType,
-                rs.getString("remarks"),
-                baseType
-            };
-        })) {
+                });
+        for (Object[] row : found) {
             if (types == null || containsInt(types, (Integer) row[4])) {
                 rows.add(row);
             }
@@ -1977,7 +2009,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public ResultSet getClientInfoProperties() {
-        return ResultSets.empty("NAME", "MAX_LEN", "DEFAULT_VALUE", "DESCRIPTION");
+        // ApplicationName is the one client-info property the driver supports (pgjdbc parity).
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(new Object[] {
+            "ApplicationName", 63, "", "The name of the application currently utilizing the connection."
+        });
+        return ResultSets.of(rows, "NAME", "MAX_LEN", "DEFAULT_VALUE", "DESCRIPTION");
     }
 
     @Override
