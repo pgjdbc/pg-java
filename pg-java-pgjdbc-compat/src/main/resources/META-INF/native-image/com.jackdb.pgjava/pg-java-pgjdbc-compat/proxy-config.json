@@ -1,16 +1,18 @@
 [
   {
     "condition": {
-      "typeReachable": "org.postgresql.PgConnections"
+      "typeReachable": "org.postgresql.CompatConnections"
     },
     "interfaces": [
       "java.sql.Connection",
-      "org.postgresql.PGConnection"
+      "org.postgresql.PGConnection",
+      "org.postgresql.jdbc.PgConnection",
+      "org.postgresql.core.BaseConnection"
     ]
   },
   {
     "condition": {
-      "typeReachable": "org.postgresql.PgStatements"
+      "typeReachable": "org.postgresql.CompatStatements"
     },
     "interfaces": [
       "java.sql.Statement",
@@ -19,7 +21,7 @@
   },
   {
     "condition": {
-      "typeReachable": "org.postgresql.PgStatements"
+      "typeReachable": "org.postgresql.CompatStatements"
     },
     "interfaces": [
       "java.sql.PreparedStatement",
@@ -28,11 +30,19 @@
   },
   {
     "condition": {
-      "typeReachable": "org.postgresql.PgStatements"
+      "typeReachable": "org.postgresql.CompatStatements"
     },
     "interfaces": [
       "java.sql.CallableStatement",
       "org.postgresql.PGStatement"
+    ]
+  },
+  {
+    "condition": {
+      "typeReachable": "org.postgresql.PgResultSets"
+    },
+    "interfaces": [
+      "java.sql.ResultSet"
     ]
   }
 ]

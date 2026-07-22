@@ -60,15 +60,42 @@ class NativeImageMetadataTest {
     @Test
     void proxyConfigDeclaresAllVendorProxies() throws Exception {
         String json = readResource(BASE + "proxy-config.json");
-        // CompatConnections.wrap: Connection + PGConnection.
+        // CompatConnections.wrap: Connection + PGConnection + the pgjdbc marker interfaces.
         assertTrue(
                 json.contains(Connection.class.getName()) && json.contains(PGConnection.class.getName()),
                 "proxy-config.json must declare the Connection + PGConnection vendor proxy");
+        assertTrue(
+                json.contains(org.postgresql.jdbc.PgConnection.class.getName())
+                        && json.contains(org.postgresql.core.BaseConnection.class.getName()),
+                "the connection proxy must declare all four interfaces CompatConnections.wrap uses");
         // CompatStatements.wrap: each of Statement / PreparedStatement / CallableStatement + PGStatement.
         assertTrue(json.contains(Statement.class.getName()), "must declare a Statement proxy");
         assertTrue(json.contains(PreparedStatement.class.getName()), "must declare a PreparedStatement proxy");
         assertTrue(json.contains(CallableStatement.class.getName()), "must declare a CallableStatement proxy");
         assertTrue(json.contains(PGStatement.class.getName()), "statement proxies must include PGStatement");
+        // PgResultSets.wrap: the ResultSet read-shape proxy.
+        assertTrue(json.contains(java.sql.ResultSet.class.getName()), "must declare a ResultSet proxy");
+    }
+
+    @Test
+    void proxyConfigConditionsNameRealClasses() throws Exception {
+        // The typeReachable conditions gate when native-image materializes each proxy; a stale class
+        // name (e.g. after a rename) silently disables the proxy in the image. Resolve every named
+        // class on the JVM to prove the conditions still point at real code.
+        String json = readResource(BASE + "proxy-config.json");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"typeReachable\"\\s*:\\s*\"([^\"]+)\"")
+                .matcher(json);
+        int conditions = 0;
+        while (m.find()) {
+            conditions++;
+            String className = m.group(1);
+            try {
+                Class.forName(className, false, getClass().getClassLoader());
+            } catch (ClassNotFoundException e) {
+                throw new AssertionError("proxy-config.json condition names a nonexistent class: " + className, e);
+            }
+        }
+        assertTrue(conditions > 0, "proxy-config.json must carry typeReachable conditions");
     }
 
     @Test
@@ -76,7 +103,14 @@ class NativeImageMetadataTest {
         // Prove the JDK accepts the declared interface combinations so native-image can materialize
         // the proxy classes; these mirror CompatConnections.wrap and CompatStatements.wrap exactly.
         Object connProxy = Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[] {Connection.class, PGConnection.class}, (p, m, a) -> null);
+                getClass().getClassLoader(),
+                new Class<?>[] {
+                    Connection.class,
+                    PGConnection.class,
+                    org.postgresql.jdbc.PgConnection.class,
+                    org.postgresql.core.BaseConnection.class
+                },
+                (p, m, a) -> null);
         assertTrue(connProxy instanceof Connection && connProxy instanceof PGConnection);
 
         for (Class<?> stmt : new Class<?>[] {Statement.class, PreparedStatement.class, CallableStatement.class}) {
