@@ -1275,7 +1275,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "ci.relname AS idx, k.ord AS ord, "
                 + "CASE WHEN k.attnum = 0 THEN pg_catalog.pg_get_indexdef(ci.oid, k.ord::int, false) "
                 + "ELSE a.attname END AS col, "
-                + "CASE WHEN (ix.indoption[k.ord - 1] & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
+                + "CASE WHEN (ix.indoption[(k.ord - 1)::int]::int & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
                 + "pg_catalog.pg_get_expr(ix.indpred, ix.indrelid) AS filter, "
                 + "pg_catalog.obj_description(ci.oid, 'pg_class') AS remarks "
                 + "FROM pg_catalog.pg_index ix "

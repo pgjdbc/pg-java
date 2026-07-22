@@ -1,5 +1,6 @@
 package com.jackdb.pgjava.jdbc.it;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -309,6 +310,34 @@ class DatabaseMetaDataCatalogIT extends AbstractJdbcPostgresIT {
     }
 
     /** Reads a numeric metadata column (Integer or Short depending on the JDBC contract) as int. */
+    @Test
+    void getIndexInfoReportsDirectionFilterAndRemarks() throws Exception {
+        try (Connection conn = connect();
+                Statement ddl = conn.createStatement()) {
+            ddl.execute("DROP TABLE IF EXISTS mdtest_ix");
+            ddl.execute("CREATE TABLE mdtest_ix (id int4, name text)");
+            ddl.execute("CREATE INDEX mdtest_ix_ad ON mdtest_ix (id ASC, name DESC)");
+            ddl.execute("CREATE INDEX mdtest_ix_part ON mdtest_ix (name) WHERE id > 5");
+            ddl.execute("COMMENT ON INDEX mdtest_ix_part IS 'partial index'");
+            java.util.Map<String, String[]> byIndexAndOrd = new java.util.HashMap<>();
+            try (ResultSet rs = conn.getMetaData().getIndexInfo(null, null, "mdtest_ix", false, false)) {
+                while (rs.next()) {
+                    byIndexAndOrd.put(rs.getString("INDEX_NAME") + "#" + rs.getInt("ORDINAL_POSITION"), new String[] {
+                        rs.getString("COLUMN_NAME"),
+                        rs.getString("ASC_OR_DESC"),
+                        rs.getString("FILTER_CONDITION"),
+                        rs.getString("REMARKS")
+                    });
+                }
+            }
+            assertArrayEquals(new String[] {"id", "A", null, null}, byIndexAndOrd.get("mdtest_ix_ad#1"));
+            assertArrayEquals(new String[] {"name", "D", null, null}, byIndexAndOrd.get("mdtest_ix_ad#2"));
+            assertArrayEquals(
+                    new String[] {"name", "A", "(id > 5)", "partial index"}, byIndexAndOrd.get("mdtest_ix_part#1"));
+            ddl.execute("DROP TABLE mdtest_ix");
+        }
+    }
+
     private static int intOf(Map<String, Object> row, String column) {
         Object value = row.get(column);
         assertNotNull(value, column + " must not be null in " + row);
