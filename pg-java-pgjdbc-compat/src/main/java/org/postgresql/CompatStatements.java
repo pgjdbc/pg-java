@@ -97,6 +97,11 @@ final class CompatStatements {
             if (method.getName().equals("getConnection")) {
                 return connectionProxy;
             }
+            if (method.getName().equals("toString") && delegate instanceof PreparedStatement) {
+                // pgjdbc renders a prepared statement's SQL with its parameter values interpolated;
+                // the native toString does that -- surface it instead of the proxy wrapper's name.
+                return delegate.toString();
+            }
             if (method.getName().equals("setObject")
                     && args != null
                     && args.length >= 2

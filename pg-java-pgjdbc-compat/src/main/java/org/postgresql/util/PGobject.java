@@ -12,10 +12,26 @@ import java.sql.SQLException;
  * form, which the driver binds under the unspecified OID (the server infers the type from context)
  * and which subclasses parse in {@link #setValue(String)}.
  */
-public class PGobject implements Serializable, Cloneable {
+public class PGobject implements Serializable, Cloneable, com.jackdb.pgjava.jdbc.SqlLiteral {
 
     protected String type;
     protected String value;
+
+    /**
+     * How this value appears in {@code PreparedStatement#toString()}'s interpolated form, matching
+     * pgjdbc's rendering: a hex-format bytea renders bare ({@code '\x..'::bytea}); anything else
+     * renders as a parenthesized, quoted, type-cast literal ({@code ('a''b'::bytea)}).
+     */
+    @Override
+    public String toSqlLiteral() {
+        if (value == null) {
+            return "NULL";
+        }
+        if ("bytea".equals(type) && value.startsWith("\\x")) {
+            return "'" + value + "'::bytea";
+        }
+        return "('" + value.replace("'", "''") + "'::" + type + ")";
+    }
 
     /** No-argument constructor required so the type can be instantiated reflectively. */
     public PGobject() {}
