@@ -250,7 +250,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     }
 
     /** Converts JDBC value types into the Java objects the core codecs expect. */
-    private static Object convert(Object value) throws SQLException {
+    static Object convert(Object value) throws SQLException {
         return switch (value) {
             case null -> null;
             case Date d -> sqlDateToLocalDate(d);
@@ -266,7 +266,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case Array a -> convertList(arrayToList(a));
             case Struct s -> new PgComposite(s.getSQLTypeName(), convertList(Arrays.asList(s.getAttributes())));
             case List<?> l -> convertList(l);
-            default -> value;
+            // A raw Java array (UUID[], String[][], int[], ...) binds as a PG array, matching
+            // pgjdbc's setObject. A byte[] is a bytea scalar, not an array, and a nested byte[]
+            // element stays whole for the same reason (see PgArray.toList).
+            default ->
+                value.getClass().isArray() && !(value instanceof byte[])
+                        ? convertList(PgArray.toList(value, Oids.BYTEA))
+                        : value;
         };
     }
 
