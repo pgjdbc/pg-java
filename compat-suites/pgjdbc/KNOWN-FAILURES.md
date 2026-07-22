@@ -74,6 +74,13 @@ Deliberate divergences, kept (these stay in the failed set):
   the statement's actual server-prepared state; a faithful answer needs the
   core to expose per-statement promotion state (tracked in
   docs/follow-up.md).
+- **BatchDeadlockTest** (8) -- asserts on pgjdbc's internal wire-trace log
+  lines ('FE=> Describe/Execute/Sync') captured from the java.util.logging
+  'org.postgresql' logger. pg-java logs through slf4j with its own message
+  format and does not emit pgjdbc's internal trace lines; matching them would
+  mean reproducing pgjdbc's private logging format. Highly pgjdbc-specific:
+  kept. (The deadlock-avoidance behavior itself -- windowed batch execution
+  with bounded pipelining -- is covered by pg-java's own batch ITs.)
 
 Long-tail conversions landed 2026-07-22 (verified by dedicated compat ITs /
 unit tests; awaiting the next full-suite run for the baseline refresh):
