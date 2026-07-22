@@ -260,11 +260,14 @@ final class PgResultSet implements ResultSet {
             BigDecimal numeric = numericText(column);
             if (numeric != null) {
                 try {
-                    int value = numeric.intValueExact();
+                    // A fractional value truncates toward zero (pgjdbc's (long)/(int) cast
+                    // semantics -- Hibernate reads extract(epoch ...) numerics via getLong);
+                    // out of range still surfaces the strict conversion error.
+                    int value = numeric.setScale(0, java.math.RoundingMode.DOWN).intValueExact();
                     lastWasNull = false;
                     return value;
-                } catch (ArithmeticException notExactInt) {
-                    // not an exact int (fractional or out of range) -- fall through to the strict error
+                } catch (ArithmeticException outOfRange) {
+                    // fall through to the strict error
                 }
             }
             throw PgSqlExceptions.wrap(e);
@@ -281,7 +284,9 @@ final class PgResultSet implements ResultSet {
             BigDecimal numeric = numericText(column);
             if (numeric != null) {
                 try {
-                    long value = numeric.longValueExact();
+                    // Same truncation semantics as readInt (pgjdbc's (long) cast).
+                    long value =
+                            numeric.setScale(0, java.math.RoundingMode.DOWN).longValueExact();
                     lastWasNull = false;
                     return value;
                 } catch (ArithmeticException notExactLong) {
