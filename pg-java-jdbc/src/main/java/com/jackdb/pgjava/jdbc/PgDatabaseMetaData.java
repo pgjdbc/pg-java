@@ -956,8 +956,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN pg_catalog.pg_type t ON t.oid = a.atttypid "
                 + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
                 + "WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') "
-                + "AND n.nspname LIKE ? AND c.relname LIKE ? AND a.attname LIKE ? "
+                + "AND n.nspname LIKE ? AND c.relname LIKE ? "
                 + "ORDER BY n.nspname, c.relname, a.attnum";
+        // ORDINAL_POSITION renumbers over the table's live columns; the column-name filter must
+        // not affect it, so it applies outside the window (getColumns(..., "quest") still reports
+        // the column's real ordinal).
+        sql = "SELECT * FROM (" + sql.replace(" ORDER BY n.nspname, c.relname, a.attnum", "") + ") cols "
+                + "WHERE cols.col LIKE ? ORDER BY cols.schem, cols.tbl, cols.ord";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(
@@ -1012,7 +1017,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                                 };
                             }
                             // Character and binary types report CHAR_OCTET_LENGTH equal to COLUMN_SIZE.
-                            int sqlType = PgTypes.sqlType(oid);
+                            // A domain column's DATA_TYPE is DISTINCT (pgjdbc parity); its TYPE_NAME
+                            // stays the domain's name.
+                            int sqlType = domain ? java.sql.Types.DISTINCT : PgTypes.sqlType(oid);
                             Integer charOctetLength =
                                     switch (sqlType) {
                                         case java.sql.Types.CHAR,
