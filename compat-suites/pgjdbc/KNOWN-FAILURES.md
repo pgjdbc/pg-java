@@ -89,6 +89,19 @@ Deliberate divergences, kept (these stay in the failed set):
   component type); pg-java infers the element type from the values and binds
   it successfully. A capability superset: kept (the test's failure-expected
   clauses fail honestly).
+- **PreparedStatement64KBindsTest.executeWith65535BindsWorks** (18, the
+  preferQueryMode=SIMPLE parameterizations) -- pgjdbc's SIMPLE mode inlines
+  parameter values into the SQL text (parenthesizing numerics, E'...'-quoting
+  strings against standard_conforming_strings, special-casing bytea/array/
+  null). pg-java's SIMPLE mode instead refuses server-side parameters with a
+  clear error ("use the EXTENDED or UNNAMED_ONLY query mode"). This is an
+  intentional non-goal: literalizing untrusted values back into SQL text is
+  the exact operation the extended protocol exists to avoid, and one missed
+  edge (e.g. a negative numeric after a unary minus forming a `--` comment,
+  a quote breaking out of a literal) is a query-corruption / injection
+  hazard, not a failed test. The reward is thin -- SIMPLE mode is a niche
+  (PgBouncer statement-mode / pre-3.0) corner, and every parameterized query
+  works over the default extended protocol. Kept: use EXTENDED for parameters.
 - **timestamptz/timetz JDBC type codes** -- pgjdbc reports Types.TIMESTAMP (93)
   and Types.TIME (92) for the with-timezone types; pg-java reports the JDBC
   4.2-correct TIMESTAMP_WITH_TIMEZONE (2014) / TIME_WITH_TIMEZONE (2013)
