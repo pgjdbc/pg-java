@@ -1111,10 +1111,16 @@ with per-lever detail is `docs/plans/performance.md`.
 
 - [ ] **N5.1** Measurement: the macro half landed (`pg-java-bench`,
   pgbench-style workloads across native/compat/pgjdbc, reports committed under
-  `docs/benchmarks/`); the **JMH micro-harness does not exist** (zero JMH in
-  the repo) and is the open half, along with an async-profiler runbook and a
-  tracked bytes/op results file. All committed numbers predate the
-  materialization rework -- N1.22 refreshes them first.
+  `docs/benchmarks/`). The **JMH micro-harness now exists** (`pg-java-bench-jmh`,
+  a build-only module depending on core/protocol directly): per-call decode,
+  encode, and frame reader/writer benchmarks, a runnable jar, a wiring smoke
+  test, and a README covering the bytes/op GC-profiler recipe and the
+  async-profiler runbook. First signal it surfaced: `timestampText` encode is
+  a clear outlier (~1500 ns/op vs ~5-90 for the others), confirming the N5.7
+  temporal-`encodeTextTo` suspect. Still open under N5.1: a *committed*
+  bytes/op results file (this box is not a controlled environment) and using
+  the harness to quantify N5.5/N5.7. All committed macro numbers predate the
+  materialization rework -- N1.22 refreshed them.
 - [x] **N5.2** Pipelined batch execution: windowed Bind/Execute runs bounded by
   count + an 8 MiB byte budget, chunk-atomic error semantics
   (`PgBatchException` -> `BatchUpdateException`), incremental per-set encode
