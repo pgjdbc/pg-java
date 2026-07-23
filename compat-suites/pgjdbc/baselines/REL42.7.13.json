@@ -377,18 +377,14 @@
     "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
     "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
     "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
+    "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
+    "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
+    "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
+    "org.postgresql.test.jdbc42.GetObject310InfinityTest.test()",
     "org.postgresql.test.jdbc42.GetObject310Test.testBcTimestamptz()",
     "org.postgresql.test.jdbc42.GetObject310Test.testBcTimestamptz()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalDateTime()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalDateTime()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalTime()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalTime()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalTimeInvalidType()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetLocalTimeInvalidType()",
     "org.postgresql.test.jdbc42.GetObject310Test.testGetOffsetTime()",
     "org.postgresql.test.jdbc42.GetObject310Test.testGetOffsetTime()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetTimestampWithTimeZone()",
-    "org.postgresql.test.jdbc42.GetObject310Test.testGetTimestampWithTimeZone()",
     "org.postgresql.test.jdbc42.LargeCountJdbc42Test.testExecuteLargeBatchValuesInsertSMALL()",
     "org.postgresql.test.jdbc42.LargeCountJdbc42Test.testExecuteLargeBatchValuesInsertSMALL()",
     "org.postgresql.test.jdbc42.LargeCountJdbc42Test.testExecuteLargeUpdatePreparedStatementSELECT()",
@@ -568,8 +564,8 @@
   },
   "testcase_counts": {
     "total": 7096,
-    "passed": 6595,
-    "failed": 447,
+    "passed": 6598,
+    "failed": 444,
     "skipped": 54
   }
 }
