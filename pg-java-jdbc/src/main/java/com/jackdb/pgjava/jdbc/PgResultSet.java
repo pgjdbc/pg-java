@@ -730,10 +730,60 @@ final class PgResultSet implements ResultSet {
                 cal.setTimeInMillis(ts.getTime());
                 value = cal;
             }
+        } else if (JAVA_TIME_TEMPORAL.contains(type)) {
+            return getJavaTimeTemporal(columnIndex, type);
         } else {
             value = read(columnIndex, (row, col) -> row.get(col, type));
         }
         return (T) value;
+    }
+
+    /** The java.time temporal target types {@code getObject(col, Class)} maps against the column OID. */
+    private static final java.util.Set<Class<?>> JAVA_TIME_TEMPORAL = java.util.Set.of(
+            java.time.LocalDate.class,
+            java.time.LocalTime.class,
+            java.time.LocalDateTime.class,
+            java.time.OffsetTime.class,
+            java.time.OffsetDateTime.class);
+
+    /**
+     * {@code getObject(col, <java.time type>)} keyed on the column's PostgreSQL type, matching
+     * pgjdbc (its GetObject310Test pins the matrix): each temporal column yields its natural type
+     * (and a {@code timestamp} also yields its {@link java.time.LocalDate} part; a {@code timestamptz}
+     * yields its {@link java.time.OffsetDateTime} normalized to UTC), while any other target is a
+     * type mismatch -- SQLSTATE 42821, as the compat surface's PSQLException. A SQL NULL returns
+     * {@code null} for any target.
+     */
+    private <T> T getJavaTimeTemporal(int columnIndex, Class<T> type) throws SQLException {
+        int oid = metadata.columnTypeOid(columnIndex);
+        Object raw = read(columnIndex, (row, col) -> row.getObject(col));
+        if (raw == null) {
+            return null;
+        }
+        Object result =
+                switch (oid) {
+                    case Oids.DATE -> type == java.time.LocalDate.class ? raw : null;
+                    case Oids.TIME -> type == java.time.LocalTime.class ? raw : null;
+                    case Oids.TIMETZ -> type == java.time.OffsetTime.class ? raw : null;
+                    case Oids.TIMESTAMP -> {
+                        if (type == java.time.LocalDateTime.class) {
+                            yield raw;
+                        }
+                        yield type == java.time.LocalDate.class && raw instanceof java.time.LocalDateTime ldt
+                                ? ldt.toLocalDate()
+                                : null;
+                    }
+                    case Oids.TIMESTAMPTZ ->
+                        type == java.time.OffsetDateTime.class && raw instanceof java.time.OffsetDateTime odt
+                                ? odt.withOffsetSameInstant(java.time.ZoneOffset.UTC)
+                                : null;
+                    default -> null;
+                };
+        if (result == null) {
+            throw new SQLException(
+                    "cannot convert column " + columnIndex + " (oid " + oid + ") to " + type.getName(), "42821");
+        }
+        return type.cast(result);
     }
 
     @Override

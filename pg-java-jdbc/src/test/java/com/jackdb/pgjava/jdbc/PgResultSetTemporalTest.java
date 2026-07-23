@@ -121,6 +121,68 @@ class PgResultSetTemporalTest {
     }
 
     @Test
+    void getObjectWithJavaTimeClassMapsByColumnType() throws SQLException {
+        // pgjdbc GetObject310Test: each temporal column yields its natural java.time type; a
+        // timestamp also yields its LocalDate part, and a timestamptz its OffsetDateTime as UTC.
+        LocalDate date = LocalDate.of(2026, 7, 2);
+        assertEquals(date, getObjectClass(Oids.DATE, date, LocalDate.class));
+
+        LocalTime time = LocalTime.of(4, 5, 6, 123_456_000);
+        assertEquals(time, getObjectClass(Oids.TIME, time, LocalTime.class));
+
+        java.time.OffsetTime otime = time.atOffset(ZoneOffset.ofHours(-8));
+        assertEquals(otime, getObjectClass(Oids.TIMETZ, otime, java.time.OffsetTime.class));
+
+        LocalDateTime ldt = LocalDateTime.of(2026, 7, 2, 4, 5, 6, 123_456_000);
+        assertEquals(ldt, getObjectClass(Oids.TIMESTAMP, ldt, LocalDateTime.class));
+        assertEquals(ldt.toLocalDate(), getObjectClass(Oids.TIMESTAMP, ldt, LocalDate.class));
+
+        OffsetDateTime odt = OffsetDateTime.of(ldt, ZoneOffset.ofHours(2));
+        assertEquals(
+                odt.withOffsetSameInstant(ZoneOffset.UTC), getObjectClass(Oids.TIMESTAMPTZ, odt, OffsetDateTime.class));
+    }
+
+    @Test
+    void getObjectWithMismatchedJavaTimeClassThrows42821() {
+        // The cross-category asks pgjdbc rejects with DATA_TYPE_MISMATCH (SQLSTATE 42821).
+        LocalTime time = LocalTime.of(4, 5, 6);
+        assertMismatch(Oids.TIME, time, java.time.OffsetTime.class);
+        assertMismatch(Oids.TIME, time, OffsetDateTime.class);
+        assertMismatch(Oids.TIME, time, LocalDate.class);
+        assertMismatch(Oids.TIME, time, LocalDateTime.class);
+
+        assertMismatch(Oids.TIMETZ, time.atOffset(ZoneOffset.ofHours(-8)), LocalTime.class);
+        assertMismatch(Oids.TIMETZ, time.atOffset(ZoneOffset.ofHours(-8)), LocalDateTime.class);
+
+        LocalDateTime ldt = LocalDateTime.of(2026, 7, 2, 4, 5, 6);
+        assertMismatch(Oids.TIMESTAMP, ldt, java.time.OffsetTime.class);
+
+        OffsetDateTime odt = OffsetDateTime.of(ldt, ZoneOffset.UTC);
+        assertMismatch(Oids.TIMESTAMPTZ, odt, LocalTime.class);
+        assertMismatch(Oids.TIMESTAMPTZ, odt, LocalDateTime.class);
+    }
+
+    @Test
+    void getObjectWithJavaTimeClassOnNullReturnsNull() throws SQLException {
+        PgResultSet rs = resultSet(Oids.TIMESTAMP, null);
+        assertTrue(rs.next());
+        assertNull(rs.getObject(1, LocalDateTime.class));
+        assertTrue(rs.wasNull());
+    }
+
+    private static <T> T getObjectClass(int typeOid, Object value, Class<T> type) throws SQLException {
+        PgResultSet rs = resultSet(typeOid, value);
+        assertTrue(rs.next());
+        return rs.getObject(1, type);
+    }
+
+    private static void assertMismatch(int typeOid, Object value, Class<?> type) {
+        SQLException e = org.junit.jupiter.api.Assertions.assertThrows(
+                SQLException.class, () -> getObjectClass(typeOid, value, type));
+        assertEquals("42821", e.getSQLState(), type.getSimpleName());
+    }
+
+    @Test
     void nullTemporalReturnsNullAndSetsWasNull() throws SQLException {
         PgResultSet rs = resultSet(Oids.TIMESTAMP, null);
         assertTrue(rs.next());
