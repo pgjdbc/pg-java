@@ -1,0 +1,121 @@
+package com.jackdb.pgjava.bench.jmh;
+
+import com.jackdb.pgjava.core.codec.Codec;
+import com.jackdb.pgjava.core.codec.CodecContext;
+import com.jackdb.pgjava.core.codec.CodecRegistry;
+import com.jackdb.pgjava.core.codec.Codecs;
+import com.jackdb.pgjava.protocol.Oids;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.concurrent.TimeUnit;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.BenchmarkMode;
+import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Level;
+import org.openjdk.jmh.annotations.Measurement;
+import org.openjdk.jmh.annotations.Mode;
+import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.Warmup;
+import org.openjdk.jmh.infra.Blackhole;
+
+/**
+ * Encode CPU for the scalar codecs: each benchmark encodes one bound value into a reused
+ * {@link PgWriteBuffer} (reset per invocation, so buffer growth is amortized and the number is the
+ * per-parameter encode CPU the Bind path pays). Binary where the codec prefers it (int/float),
+ * text for the string-form types (numeric/text/timestamp).
+ */
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.NANOSECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(1)
+@State(Scope.Thread)
+public class ScalarEncodeBenchmark {
+
+    private CodecContext context;
+    private final PgWriteBuffer buffer = new PgWriteBuffer(256);
+
+    private Codec<Object> int4;
+    private Codec<Object> int8;
+    private Codec<Object> float8;
+    private Codec<Object> numeric;
+    private Codec<Object> text;
+    private Codec<Object> timestamp;
+
+    private Integer intValue;
+    private Long longValue;
+    private Double doubleValue;
+    private BigDecimal numericValue;
+    private String textValue;
+    private LocalDateTime timestampValue;
+
+    @SuppressWarnings("unchecked")
+    private static Codec<Object> forOid(CodecRegistry registry, int oid) {
+        return (Codec<Object>) registry.forOid(oid);
+    }
+
+    @Setup(Level.Trial)
+    public void setUp() {
+        context = CodecContext.defaults();
+        CodecRegistry registry = Codecs.defaultRegistry();
+        int4 = forOid(registry, Oids.INT4);
+        int8 = forOid(registry, Oids.INT8);
+        float8 = forOid(registry, Oids.FLOAT8);
+        numeric = forOid(registry, Oids.NUMERIC);
+        text = forOid(registry, Oids.TEXT);
+        timestamp = forOid(registry, Oids.TIMESTAMP);
+
+        intValue = 0x12345678;
+        longValue = 0x0123456789abcdefL;
+        doubleValue = 3.141592653589793;
+        numericValue = new BigDecimal("12345.6789");
+        textValue = "the quick brown fox jumps over the lazy dog";
+        timestampValue = LocalDateTime.of(2026, 7, 23, 14, 25, 48, 130_861_000);
+    }
+
+    private void encodeBinary(Codec<Object> codec, Object value, Blackhole bh) {
+        buffer.reset();
+        codec.encodeBinaryTo(buffer, value, context);
+        bh.consume(buffer.length());
+    }
+
+    private void encodeText(Codec<Object> codec, Object value, Blackhole bh) {
+        buffer.reset();
+        codec.encodeTextTo(buffer, value, context);
+        bh.consume(buffer.length());
+    }
+
+    @Benchmark
+    public void int4Binary(Blackhole bh) {
+        encodeBinary(int4, intValue, bh);
+    }
+
+    @Benchmark
+    public void int8Binary(Blackhole bh) {
+        encodeBinary(int8, longValue, bh);
+    }
+
+    @Benchmark
+    public void float8Binary(Blackhole bh) {
+        encodeBinary(float8, doubleValue, bh);
+    }
+
+    @Benchmark
+    public void numericText(Blackhole bh) {
+        encodeText(numeric, numericValue, bh);
+    }
+
+    @Benchmark
+    public void text(Blackhole bh) {
+        encodeText(text, textValue, bh);
+    }
+
+    @Benchmark
+    public void timestampText(Blackhole bh) {
+        encodeText(timestamp, timestampValue, bh);
+    }
+}

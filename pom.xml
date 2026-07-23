@@ -26,6 +26,7 @@
         <module>pg-java-jdbc</module>
         <module>pg-java-pgjdbc-compat</module>
         <module>pg-java-bench</module>
+        <module>pg-java-bench-jmh</module>
         <module>pg-java-coverage</module>
         <module>pg-java-native-smoke</module>
     </modules>
