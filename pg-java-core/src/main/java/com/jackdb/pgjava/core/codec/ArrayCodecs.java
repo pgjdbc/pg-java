@@ -423,15 +423,29 @@ final class ArrayCodecs {
         }
     }
 
-    /** A small recursive-descent parser for the array text format. */
+    /**
+     * A small recursive-descent parser for the array text format, operating over the value's
+     * <em>bytes</em> (N5.7): the structural characters ({@code { } " \ ,} and whitespace) are all
+     * ASCII single-byte and never collide with a UTF-8 continuation byte, so a leaf element is a
+     * byte range sliced straight out of the value with a reused {@link ByteSlice} -- no per-element
+     * {@code substring}/{@code getBytes}/{@code ByteSlice} allocation the old char-based parser paid
+     * (~5 objects per element). An escaped quoted element is unescaped into a per-element scratch
+     * array (the rare path). The value is trimmed at the String level first (so any Unicode
+     * whitespace at the ends is removed), then encoded once to bytes.
+     */
     private static final class Parser {
-        private final String s;
+        private static final byte[] EMPTY = new byte[0];
+
+        private final byte[] b;
+        private final int end;
         private final Codec<?> element;
         private final CodecContext context;
+        private final ByteSlice slice = new ByteSlice(EMPTY, 0, 0);
         private int i;
 
         Parser(String text, Codec<?> element, CodecContext context) {
-            this.s = text.trim();
+            this.b = text.trim().getBytes(context.encoding());
+            this.end = b.length;
             this.element = element;
             this.context = context;
         }
@@ -439,20 +453,22 @@ final class ArrayCodecs {
         List<Object> parse() {
             skipDimensionPrefix();
             skipWhitespace();
-            if (i >= s.length() || s.charAt(i) != '{') {
-                throw new PgException("malformed array value: " + s);
+            if (i >= end || b[i] != '{') {
+                throw new PgException("malformed array value: " + text());
             }
             return parseArray();
         }
 
         /** Skips an optional explicit-bounds prefix such as {@code [1:3]=} or {@code [-2:0][1:2]=}. */
         private void skipDimensionPrefix() {
-            if (i < s.length() && s.charAt(i) == '[') {
-                int eq = s.indexOf('=', i);
-                if (eq < 0) {
-                    throw new PgException("malformed array dimension prefix: " + s);
+            if (i < end && b[i] == '[') {
+                while (i < end && b[i] != '=') {
+                    i++;
                 }
-                i = eq + 1;
+                if (i >= end) {
+                    throw new PgException("malformed array dimension prefix: " + text());
+                }
+                i++; // consume '='
             }
         }
 
@@ -460,78 +476,114 @@ final class ArrayCodecs {
             i++; // consume '{'
             List<Object> out = new ArrayList<>();
             skipWhitespace();
-            if (i < s.length() && s.charAt(i) == '}') {
+            if (i < end && b[i] == '}') {
                 i++;
                 return out;
             }
             while (true) {
                 skipWhitespace();
-                if (i >= s.length()) {
-                    throw new PgException("unterminated array value: " + s);
+                if (i >= end) {
+                    throw new PgException("unterminated array value: " + text());
                 }
-                out.add(s.charAt(i) == '{' ? parseArray() : parseElement());
+                out.add(b[i] == '{' ? parseArray() : parseElement());
                 skipWhitespace();
-                if (i >= s.length()) {
-                    throw new PgException("unterminated array value: " + s);
+                if (i >= end) {
+                    throw new PgException("unterminated array value: " + text());
                 }
-                char c = s.charAt(i++);
+                byte c = b[i++];
                 if (c == ',') {
                     continue;
                 }
                 if (c == '}') {
                     break;
                 }
-                throw new PgException("malformed array value near index " + (i - 1) + ": " + s);
+                throw new PgException("malformed array value near index " + (i - 1) + ": " + text());
             }
             return out;
         }
 
         private Object parseElement() {
-            if (s.charAt(i) == '"') {
-                return decode(parseQuoted());
+            if (b[i] == '"') {
+                return decodeQuoted();
             }
             int start = i;
-            while (i < s.length() && s.charAt(i) != ',' && s.charAt(i) != '}') {
+            while (i < end && b[i] != ',' && b[i] != '}') {
                 i++;
             }
-            String token = s.substring(start, i).trim();
-            if (token.equalsIgnoreCase("NULL")) {
+            // Trim surrounding ASCII whitespace from the raw token, as the old parser's trim() did.
+            int from = start;
+            int to = i;
+            while (from < to && isAsciiWhitespace(b[from])) {
+                from++;
+            }
+            while (to > from && isAsciiWhitespace(b[to - 1])) {
+                to--;
+            }
+            if (isNullToken(from, to)) {
                 return null; // an unquoted NULL is the SQL null; a quoted "NULL" is the string
             }
-            return decode(token);
+            return decodeRange(b, from, to - from);
         }
 
-        private String parseQuoted() {
+        /** Unescapes a {@code "..."} element into a scratch array and decodes it. */
+        private Object decodeQuoted() {
             i++; // consume opening quote
-            StringBuilder out = new StringBuilder();
-            while (i < s.length()) {
-                char c = s.charAt(i);
-                if (c == '\\' && i + 1 < s.length()) {
-                    out.append(s.charAt(i + 1));
+            byte[] out = new byte[Math.min(16, end - i)];
+            int n = 0;
+            while (i < end) {
+                byte c = b[i];
+                if (c == '\\' && i + 1 < end) {
+                    out = append(out, n++, b[i + 1]);
                     i += 2;
-                } else if (c == '"' && i + 1 < s.length() && s.charAt(i + 1) == '"') {
-                    out.append('"');
+                } else if (c == '"' && i + 1 < end && b[i + 1] == '"') {
+                    out = append(out, n++, (byte) '"');
                     i += 2;
                 } else if (c == '"') {
                     i++;
-                    return out.toString();
+                    return decodeRange(out, 0, n);
                 } else {
-                    out.append(c);
+                    out = append(out, n++, c);
                     i++;
                 }
             }
-            throw new PgException("unterminated quoted array element: " + s);
+            throw new PgException("unterminated quoted array element: " + text());
         }
 
-        private Object decode(String elementText) {
-            byte[] bytes = elementText.getBytes(context.encoding());
-            return element.decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
+        private static byte[] append(byte[] out, int n, byte value) {
+            if (n == out.length) {
+                out = java.util.Arrays.copyOf(out, out.length == 0 ? 8 : out.length * 2);
+            }
+            out[n] = value;
+            return out;
+        }
+
+        private Object decodeRange(byte[] bytes, int offset, int length) {
+            return element.decode(slice.set(bytes, offset, length), ProtocolConstants.FORMAT_TEXT, context);
+        }
+
+        /** Whether the raw token {@code [from, to)} is the case-insensitive word {@code NULL}. */
+        private boolean isNullToken(int from, int to) {
+            if (to - from != 4) {
+                return false;
+            }
+            return (b[from] | 0x20) == 'n'
+                    && (b[from + 1] | 0x20) == 'u'
+                    && (b[from + 2] | 0x20) == 'l'
+                    && (b[from + 3] | 0x20) == 'l';
         }
 
         private void skipWhitespace() {
-            while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+            while (i < end && isAsciiWhitespace(b[i])) {
                 i++;
             }
+        }
+
+        private static boolean isAsciiWhitespace(byte c) {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
+        }
+
+        private String text() {
+            return new String(b, context.encoding());
         }
     }
 }
