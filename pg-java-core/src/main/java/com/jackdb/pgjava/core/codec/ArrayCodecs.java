@@ -63,13 +63,28 @@ final class ArrayCodecs {
         }
     }
 
+    /**
+     * Element type OIDs whose text form is always safe unquoted inside an array literal: it holds
+     * only digits, sign, decimal point, exponent, or hyphens ({@code t}/{@code f} for bool, the
+     * hyphenated uuid) -- never a comma, brace, quote, backslash, whitespace, empty string, or the
+     * token {@code NULL}. For these the array encoder writes the element straight through the
+     * element codec (zero per-element allocation) instead of materializing and scanning its text.
+     * Excludes the temporals (their text has a space) and anything textual.
+     */
+    private static final java.util.Set<Integer> UNQUOTED_ELEMENT_OIDS = java.util.Set.of(
+            Oids.INT2, Oids.INT4, Oids.INT8, Oids.OID, Oids.FLOAT4, Oids.FLOAT8, Oids.NUMERIC, Oids.BOOL, Oids.UUID);
+
+    private static final byte[] NULL_BYTES = {'N', 'U', 'L', 'L'};
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     static final class ArrayCodec extends AbstractCodec<List> {
         private final Codec<?> element;
+        private final boolean elementUnquoted;
 
         ArrayCodec(int oid, Codec<?> element) {
             super(List.class, oid);
             this.element = element;
+            this.elementUnquoted = UNQUOTED_ELEMENT_OIDS.contains(element.primaryOid());
         }
 
         @Override
@@ -119,6 +134,47 @@ final class ArrayCodecs {
         @Override
         protected String encodeAsText(List value, CodecContext context) {
             return render(value, context);
+        }
+
+        /**
+         * Write-through array-literal encode (N5.7): appends straight into the wire buffer instead
+         * of building the whole literal as a String (the {@link #render} path, which allocates a
+         * StringBuilder plus a String and byte[] per element). For an unquoted element type
+         * ({@link #UNQUOTED_ELEMENT_OIDS}) the element goes through its own write-through encode with
+         * zero per-element allocation; other element types keep the exact quoting semantics by
+         * materializing and scanning their text. {@code encodeAsText}/{@code render} stay for
+         * {@code getString} parity and the by-value {@code encodeText}.
+         */
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, List value, CodecContext context) {
+            renderTo(buf, value, context);
+        }
+
+        private void renderTo(PgWriteBuffer buf, Object value, CodecContext context) {
+            if (value instanceof List<?> list) {
+                buf.writeByte('{');
+                for (int i = 0; i < list.size(); i++) {
+                    if (i > 0) {
+                        buf.writeByte(',');
+                    }
+                    renderTo(buf, list.get(i), context);
+                }
+                buf.writeByte('}');
+                return;
+            }
+            if (value == null) {
+                buf.writeBytes(NULL_BYTES);
+                return;
+            }
+            if (elementUnquoted) {
+                ((Codec<Object>) element).encodeTextTo(buf, value, context);
+                return;
+            }
+            // A quote-needing (or possibly-needing) element: preserve the exact String-based
+            // quoting, but write its bytes straight to the buffer rather than into an outer literal.
+            byte[] bytes = ((Codec<Object>) element).encodeText(value, context);
+            String quoted = quoteIfNeeded(new String(bytes, context.encoding()));
+            buf.writeBytes(quoted.getBytes(context.encoding()));
         }
 
         @Override
