@@ -51,6 +51,7 @@ public class ScalarDecodeBenchmark {
     private byte[] int8Binary;
     private byte[] float8Binary;
     private byte[] numericText;
+    private byte[] numericBinary;
     private byte[] textBytes;
     private byte[] timestampText;
 
@@ -69,8 +70,28 @@ public class ScalarDecodeBenchmark {
         int8Binary = new byte[] {0x01, 0x23, 0x45, 0x67, (byte) 0x89, (byte) 0xab, (byte) 0xcd, (byte) 0xef};
         float8Binary = new byte[] {0x40, 0x09, 0x21, (byte) 0xfb, 0x54, 0x44, 0x2d, 0x18};
         numericText = "12345.6789".getBytes(StandardCharsets.US_ASCII);
+        // Binary numeric 12345.6789: base-10000 digits [1, 2345, 6789], weight 1, sign +, dscale 4.
+        // (NumericCodec has no encodeBinaryTo -- numeric parameters go as text -- so the read-side
+        // binary form is built by hand here and self-verified below.)
+        numericBinary = shorts(3, 1, 0x0000, 4, 1, 2345, 6789);
         textBytes = "the quick brown fox jumps over the lazy dog".getBytes(StandardCharsets.UTF_8);
         timestampText = "2026-07-23 14:25:48.130861".getBytes(StandardCharsets.US_ASCII);
+
+        // Fail fast if the hand-built wire value is wrong -- benchmarking garbage is worse than none.
+        Object decoded = decode(numeric, numericBinary, ProtocolConstants.FORMAT_BINARY);
+        if (!new java.math.BigDecimal("12345.6789").equals(decoded)) {
+            throw new IllegalStateException("hand-built binary numeric decoded to " + decoded);
+        }
+    }
+
+    /** Packs big-endian int16 fields into a byte array (the numeric binary wire header + digits). */
+    private static byte[] shorts(int... values) {
+        byte[] out = new byte[values.length * 2];
+        for (int i = 0; i < values.length; i++) {
+            out[i * 2] = (byte) (values[i] >> 8);
+            out[i * 2 + 1] = (byte) values[i];
+        }
+        return out;
     }
 
     private Object decode(Codec<?> codec, byte[] bytes, int format) {
@@ -95,6 +116,11 @@ public class ScalarDecodeBenchmark {
     @Benchmark
     public void numericText(Blackhole bh) {
         bh.consume(decode(numeric, numericText, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void numericBinary(Blackhole bh) {
+        bh.consume(decode(numeric, numericBinary, ProtocolConstants.FORMAT_BINARY));
     }
 
     @Benchmark
