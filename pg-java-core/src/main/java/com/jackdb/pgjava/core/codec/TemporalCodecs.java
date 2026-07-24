@@ -666,6 +666,57 @@ final class TemporalCodecs {
         protected String encodeAsText(PgInterval value, CodecContext context) {
             return toIso8601(value);
         }
+
+        /**
+         * Write-through ISO-8601 encode (N5.7): appends the {@code P..Y..M..DT..H..M..S} form
+         * straight into the wire buffer, writing each field as ASCII digits. Replaces the
+         * {@link #encodeAsText} path, whose {@code String.format}/{@code replaceAll} in
+         * {@link #secondsField} allocated ~1.7 KB per interval. {@code encodeAsText}/{@code toIso8601}
+         * stay for {@code getString} and the by-value {@code encodeText}.
+         */
+        @Override
+        public void encodeTextTo(PgWriteBuffer buf, PgInterval value, CodecContext context) {
+            buf.writeByte('P');
+            writeAsciiDecimal(buf, value.years());
+            buf.writeByte('Y');
+            writeAsciiDecimal(buf, value.months());
+            buf.writeByte('M');
+            writeAsciiDecimal(buf, value.days());
+            buf.writeByte('D');
+            buf.writeByte('T');
+            writeAsciiDecimal(buf, value.hours());
+            buf.writeByte('H');
+            writeAsciiDecimal(buf, value.minutes());
+            buf.writeByte('M');
+            writeSecondsField(buf, value.seconds(), value.microseconds());
+            buf.writeByte('S');
+        }
+    }
+
+    /** Appends the combined whole-second and microsecond fields, trimming trailing fraction zeros. */
+    private static void writeSecondsField(PgWriteBuffer buf, int seconds, int microseconds) {
+        if (microseconds == 0) {
+            AbstractCodec.writeAsciiDecimal(buf, seconds);
+            return;
+        }
+        long totalMicros = seconds * 1_000_000L + microseconds;
+        if (totalMicros < 0) {
+            buf.writeByte('-');
+            totalMicros = -totalMicros;
+        }
+        AbstractCodec.writeAsciiDecimal(buf, totalMicros / 1_000_000);
+        buf.writeByte('.');
+        // Six fraction digits, most-significant first, stopping at the last non-zero digit.
+        int frac = (int) (totalMicros % 1_000_000);
+        int lastNonZero = 6;
+        for (int scale = 100_000, d = 1; d <= 6; d++, scale /= 10) {
+            if (frac / scale % 10 != 0) {
+                lastNonZero = d;
+            }
+        }
+        for (int scale = 100_000, d = 1; d <= lastNonZero; d++, scale /= 10) {
+            buf.writeByte('0' + (frac / scale % 10));
+        }
     }
 
     /**
