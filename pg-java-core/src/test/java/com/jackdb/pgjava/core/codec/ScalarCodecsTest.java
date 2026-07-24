@@ -584,6 +584,29 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void intervalWriteThroughMatchesEncodeText() { // N5.7: the allocation-free encodeTextTo
+        Codec<?> interval = registry.forOid(Oids.INTERVAL);
+        // The write-through encoder must produce byte-for-byte the ISO-8601 text across every field
+        // shape encodeAsText covers: whole seconds, each fraction width, sign, and the all-zero form.
+        PgInterval[] cases = {
+            new PgInterval(1, 2, 3, 4, 5, 6, 0),
+            PgInterval.ZERO,
+            new PgInterval(0, 0, 0, 0, 0, 1, 500_000),
+            new PgInterval(0, 0, 0, 0, 0, 0, 500_000),
+            new PgInterval(0, 0, 0, 0, 0, -1, -500_000),
+            new PgInterval(-2, -11, -15, -4, -5, -6, -123_456),
+            new PgInterval(0, 0, 0, 0, 0, 0, 1), // smallest fraction (0.000001)
+            new PgInterval(0, 0, 0, 0, 0, 9, 999_999)
+        };
+        @SuppressWarnings("unchecked")
+        Codec<Object> typed = (Codec<Object>) interval;
+        for (PgInterval value : cases) {
+            String expected = new String(typed.encodeText(value, context), StandardCharsets.US_ASCII);
+            assertWriteThroughMatchesEncodeText(interval, value, expected);
+        }
+    }
+
+    @Test
     void decodesBinaryIntegerFamily() {
         assertEquals((short) 42, decodeBinary(Oids.INT2, new byte[] {0x00, 0x2A}));
         assertEquals((short) -1, decodeBinary(Oids.INT2, new byte[] {(byte) 0xFF, (byte) 0xFF}));
