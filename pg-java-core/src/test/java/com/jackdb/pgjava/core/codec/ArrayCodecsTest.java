@@ -217,6 +217,55 @@ class ArrayCodecsTest {
         assertEquals("{a,\"b,c\"}", new String(encoded, StandardCharsets.UTF_8));
     }
 
+    /** The write-through {@code encodeTextTo} (N5.7) must produce byte-for-byte the {@code encodeText} literal. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void assertWriteThroughMatchesRender(int arrayOid, List<?> value) {
+        Codec codec = registry.forOid(arrayOid);
+        byte[] viaRender = codec.encodeText(value, context);
+        com.jackdb.pgjava.protocol.buffer.PgWriteBuffer buf = new com.jackdb.pgjava.protocol.buffer.PgWriteBuffer();
+        codec.encodeTextTo(buf, value, context);
+        assertArrayEquals(viaRender, buf.toByteArray(), "encodeTextTo vs render for " + value);
+    }
+
+    @Test
+    void writeThroughEncodeMatchesRenderForEveryElementShape() {
+        // Unquoted fast path (numeric/bool/uuid element) and the quoting fallback (text) must both
+        // match the String-building render exactly, including nested arrays and NULLs.
+        assertWriteThroughMatchesRender(Oids.INT4_ARRAY, List.of(1, 22, 333, -4));
+        assertWriteThroughMatchesRender(Oids.INT8_ARRAY, List.of(1L, 9_000_000_000L));
+        assertWriteThroughMatchesRender(Oids.NUMERIC_ARRAY, List.of(new BigDecimal("1.5"), new BigDecimal("-2.25")));
+        assertWriteThroughMatchesRender(Oids.BOOL_ARRAY, List.of(true, false));
+        assertWriteThroughMatchesRender(
+                Oids.TEXT_ARRAY, Arrays.asList("a", "b,c", "quote\"d", "back\\slash", " spaced ", "", "NULL", null));
+        assertWriteThroughMatchesRender(Oids.TEXT_ARRAY, List.of(List.of("x", "y,z"), List.of("w"))); // nested text[][]
+        assertWriteThroughMatchesRender(Oids.INT4_ARRAY, List.of(List.of(1, 2), List.of(3, 4))); // nested int[][]
+    }
+
+    @Test
+    void byteParserRoundTripsThroughRenderForEveryElementShape() {
+        // The byte-level parser (N5.7) must decode exactly what render produces, for the tricky
+        // shapes: embedded specials, whitespace, nulls, nested, and the numeric fast path.
+        assertRoundTrip(Oids.INT4_ARRAY, List.of(1, 22, 333));
+        assertRoundTrip(Oids.NUMERIC_ARRAY, List.of(new BigDecimal("1.5"), new BigDecimal("-2.25")));
+        assertRoundTrip(Oids.TEXT_ARRAY, Arrays.asList("a", "b,c", "quote\"d", "back\\slash", " spaced ", "", null));
+        assertRoundTrip(Oids.TEXT_ARRAY, List.of(List.of("x", "y,z"), List.of("w")));
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void assertRoundTrip(int arrayOid, List<?> value) {
+        Codec codec = registry.forOid(arrayOid);
+        byte[] literal = codec.encodeText(value, context);
+        Object decoded =
+                codec.decode(new ByteSlice(literal, 0, literal.length), ProtocolConstants.FORMAT_TEXT, context);
+        assertEquals(value, decoded, "round trip for " + value);
+    }
+
+    @Test
+    void byteParserHandlesLeadingWhitespaceAndDimensionPrefix() {
+        assertEquals(List.of(7, 8, 9), decode(Oids.INT4_ARRAY, "[2:4]={7,8,9}"));
+        assertEquals(List.of(1, 2), decode(Oids.INT4_ARRAY, "  { 1 , 2 } "));
+    }
+
     @SuppressWarnings("unchecked")
     private byte[] encodeBinary(int oid, List<?> value) {
         return ((Codec<Object>) registry.forOid(oid)).encodeBinary(value, context);
