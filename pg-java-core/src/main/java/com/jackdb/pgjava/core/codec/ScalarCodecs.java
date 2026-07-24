@@ -425,6 +425,79 @@ final class ScalarCodecs {
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
         }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        /**
+         * Encodes the exact inverse of {@link #decodeBinary}: the base-10000 wire form (N5.7). The
+         * value is split into base-10000 groups aligned on a 4-decimal-digit boundary at the point,
+         * then trimmed to the canonical shape the server emits (no leading or trailing zero groups;
+         * the display scale is carried in {@code dscale}, not padding digits). Round-trips through
+         * {@link #decodeBinary} and is accepted by {@code numeric_recv}. {@code encodeAsText}
+         * ({@code toPlainString}) stays for {@code getString} and the by-value {@code encodeText}.
+         */
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, BigDecimal value, CodecContext context) {
+            int dscale = Math.max(0, value.scale());
+            if (value.signum() == 0) {
+                buf.writeShort(0); // ndigits
+                buf.writeShort(0); // weight
+                buf.writeShort(NUMERIC_POS);
+                buf.writeShort(dscale);
+                return;
+            }
+            int sign = value.signum() < 0 ? NUMERIC_NEG : NUMERIC_POS;
+            BigDecimal abs = value.abs();
+
+            // The unscaled non-negative integer whose low `fracGroups` base-10000 groups are the
+            // fraction: pad the fractional decimal digits up to a multiple of four so the point
+            // falls on a group boundary.
+            int scale = abs.scale();
+            BigInteger unscaled;
+            int fracGroups;
+            if (scale <= 0) {
+                unscaled = abs.toBigInteger(); // an integer (possibly with trailing zeros)
+                fracGroups = 0;
+            } else {
+                int pad = (4 - scale % 4) % 4;
+                unscaled = abs.unscaledValue().multiply(BigInteger.TEN.pow(pad));
+                fracGroups = (scale + pad) / 4;
+            }
+
+            // Split into base-10000 groups, least significant first.
+            BigInteger base = BigInteger.valueOf(NBASE);
+            int[] groups = new int[unscaled.bitLength() / 13 + 2]; // >= digit count; 10000 > 2^13
+            int count = 0;
+            while (unscaled.signum() != 0) {
+                BigInteger[] qr = unscaled.divideAndRemainder(base);
+                groups[count++] = qr[1].intValue();
+                unscaled = qr[0];
+            }
+
+            // Trim leading (most-significant) and trailing (least-significant) all-zero groups: the
+            // canonical form the server sends. weight is the base-10000 exponent of the top group.
+            int hi = count - 1;
+            while (hi >= 0 && groups[hi] == 0) {
+                hi--;
+            }
+            int lo = 0;
+            while (lo <= hi && groups[lo] == 0) {
+                lo++;
+            }
+            int weight = hi - fracGroups;
+            int ndigits = hi - lo + 1;
+
+            buf.writeShort(ndigits);
+            buf.writeShort(weight);
+            buf.writeShort(sign);
+            buf.writeShort(dscale);
+            for (int i = hi; i >= lo; i--) {
+                buf.writeShort(groups[i]);
+            }
+        }
     }
 
     static final class TextCodec extends AbstractCodec<String> {

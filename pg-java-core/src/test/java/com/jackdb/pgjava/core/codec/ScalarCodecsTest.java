@@ -164,10 +164,10 @@ class ScalarCodecsTest {
     }
 
     @Test
-    void complexTypesDoNotPreferBinaryParameters() { // task 10
-        // Only the stable fixed-width scalars bind in binary; everything else stays text.
+    void textOnlyTypesDoNotPreferBinaryParameters() { // task 10; numeric/uuid added binary in P4
+        // Types with no binary parameter encoder stay text: strings and bytea. numeric and uuid
+        // now bind in binary (P4).
         assertFalse(registry.forType(String.class).prefersBinaryParameter());
-        assertFalse(registry.forType(java.math.BigDecimal.class).prefersBinaryParameter());
         assertFalse(registry.forType(byte[].class).prefersBinaryParameter());
     }
 

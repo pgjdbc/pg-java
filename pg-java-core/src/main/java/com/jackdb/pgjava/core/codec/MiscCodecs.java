@@ -4,6 +4,7 @@ import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
+import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -56,6 +57,19 @@ final class MiscCodecs {
         @Override
         public int preferredFormat() {
             return ProtocolConstants.FORMAT_BINARY;
+        }
+
+        @Override
+        public boolean prefersBinaryParameter() {
+            return true;
+        }
+
+        @Override
+        public void encodeBinaryTo(PgWriteBuffer buf, UUID value, CodecContext context) {
+            // The inverse of decodeBinary: the 16 raw bytes, high 8 big-endian then low 8. Binding
+            // a uuid parameter in binary avoids the 36-char text form and its parse (N5.7).
+            writeBinaryInt64(buf, value.getMostSignificantBits());
+            writeBinaryInt64(buf, value.getLeastSignificantBits());
         }
     }
 
