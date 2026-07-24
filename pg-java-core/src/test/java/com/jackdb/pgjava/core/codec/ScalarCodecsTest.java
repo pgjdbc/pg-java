@@ -140,6 +140,75 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void numericBinaryParameterRoundTripsThroughDecode() { // P4, N5.7: numeric now binds in binary
+        Codec<?> numeric = registry.forOid(Oids.NUMERIC);
+        assertTrue(numeric.prefersBinaryParameter());
+        // Edge cases: zero, integers, fractions of every scale, sign, group boundaries, trailing
+        // zeros carried by dscale, sub-group and multi-group magnitudes, and large/high-precision.
+        String[] cases = {
+            "0",
+            "0.00",
+            "1",
+            "-1",
+            "10",
+            "100",
+            "1000",
+            "10000",
+            "99999999",
+            "1.5",
+            "-1.5",
+            "0.1",
+            "0.0001",
+            "0.00001",
+            "12345.6789",
+            "-12345.6789",
+            "1.50",
+            "1.0000",
+            "0.10000",
+            "10000.0001",
+            "9999.9999",
+            "123456789012345678901234567890",
+            "-98765432109876543210.123456789",
+            "0.000000000000001",
+            "1000000000000000000000",
+            "3.14159265358979323846"
+        };
+        for (String s : cases) {
+            BigDecimal value = new BigDecimal(s);
+            byte[] bytes = ((Codec<Object>) numeric).encodeBinary(value, context);
+            BigDecimal decoded = (BigDecimal) decodeBinary(Oids.NUMERIC, bytes);
+            // Decode normalizes to the display scale; compare numerically and on that scale.
+            assertEquals(0, value.compareTo(decoded), "value round trip for " + s);
+            assertEquals(Math.max(0, value.scale()), decoded.scale(), "dscale for " + s);
+        }
+    }
+
+    @Test
+    void numericBinaryParameterMatchesTheHandBuiltWireForm() { // pins the canonical byte layout
+        // 12345.6789 -> ndigits=3, weight=1, sign=+, dscale=4, digits [1, 2345, 6789].
+        byte[] expected = shorts(3, 1, 0x0000, 4, 1, 2345, 6789);
+        byte[] actual =
+                ((Codec<Object>) registry.forOid(Oids.NUMERIC)).encodeBinary(new BigDecimal("12345.6789"), context);
+        assertArrayEquals(expected, actual);
+    }
+
+    private static byte[] shorts(int... values) {
+        byte[] out = new byte[values.length * 2];
+        for (int i = 0; i < values.length; i++) {
+            out[i * 2] = (byte) (values[i] >> 8);
+            out[i * 2 + 1] = (byte) values[i];
+        }
+        return out;
+    }
+
+    @Test
+    void uuidBinaryParameterRoundTripsThroughDecode() { // P4
+        assertBinaryRoundTrip(Oids.UUID, java.util.UUID.fromString("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"));
+        assertBinaryRoundTrip(Oids.UUID, new java.util.UUID(0L, 0L));
+        assertBinaryRoundTrip(Oids.UUID, new java.util.UUID(-1L, -1L));
+    }
+
+    @Test
     void binaryTemporalParameterEncoding() {
         // timestamp: exact microsecond round-trip through the codec's own binary decoder.
         assertBinaryRoundTrip(Oids.TIMESTAMP, LocalDateTime.of(2024, 1, 15, 12, 34, 56, 123_456_000));
@@ -166,7 +235,7 @@ class ScalarCodecsTest {
     @Test
     void textOnlyTypesDoNotPreferBinaryParameters() { // task 10; numeric/uuid added binary in P4
         // Types with no binary parameter encoder stay text: strings and bytea. numeric and uuid
-        // now bind in binary (P4).
+        // now bind in binary (P4) -- their encoders are round-tripped above.
         assertFalse(registry.forType(String.class).prefersBinaryParameter());
         assertFalse(registry.forType(byte[].class).prefersBinaryParameter());
     }
