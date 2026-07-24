@@ -430,6 +430,50 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void timestampTextDecodeAcceptsEveryFractionWidthAndOptionalSeconds() {
+        // The hand-rolled parser (N5.7, replacing DateTimeFormatter) must accept the full grammar
+        // PostgreSQL and our own wide-year/BC encode emit: 0..9 fraction digits, and the seconds
+        // that LocalTime.toString drops when zero.
+        assertEquals(LocalDateTime.of(2026, 7, 23, 14, 25, 48), decode(Oids.TIMESTAMP, "2026-07-23 14:25:48"));
+        assertEquals(
+                LocalDateTime.of(2026, 7, 23, 14, 25, 48, 100_000_000),
+                decode(Oids.TIMESTAMP, "2026-07-23 14:25:48.1"));
+        assertEquals(
+                LocalDateTime.of(2026, 7, 23, 14, 25, 48, 130_861_000),
+                decode(Oids.TIMESTAMP, "2026-07-23 14:25:48.130861"));
+        assertEquals(
+                LocalDateTime.of(2026, 7, 23, 14, 25, 48, 123_456_789),
+                decode(Oids.TIMESTAMP, "2026-07-23 14:25:48.123456789"));
+        // Missing seconds (our wide-year/BC encode via LocalTime.toString when seconds are zero).
+        assertEquals(LocalDateTime.of(10000, 1, 1, 12, 0, 0), decode(Oids.TIMESTAMP, "10000-01-01 12:00"));
+        // Short zero-padded years and the 24:00:00 end-of-day time still work.
+        assertEquals(LocalDateTime.of(999, 12, 31, 23, 59, 59), decode(Oids.TIMESTAMP, "0999-12-31 23:59:59"));
+        assertEquals(LocalTime.MAX, decode(Oids.TIME, "24:00:00"));
+        assertEquals(LocalTime.of(4, 5, 6, 123_456_000), decode(Oids.TIME, "04:05:06.123456"));
+    }
+
+    @Test
+    void malformedTemporalTextFailsLoudlyWithoutCrashing() {
+        // Truncated / non-digit / trailing-garbage input must throw a clean DateTimeException, not
+        // a StringIndexOutOfBounds or an over-allocation (the value can be attacker-supplied).
+        for (String bad : new String[] {
+            "",
+            "2026",
+            "2026-07",
+            "2026-07-23",
+            "2026-07-23 14",
+            "2026-07-23 14:25:xx",
+            "2026-07-23 14:25:48.",
+            "2026-07-23 14:25:48.1234567890",
+            "2026-07-23 14:25:48Z",
+            "not-a-date",
+            "2026-07-23T14:25:48"
+        }) {
+            assertThrows(RuntimeException.class, () -> decode(Oids.TIMESTAMP, bad), bad);
+        }
+    }
+
+    @Test
     void bcValuesRoundTripThroughEncodeAndDecode() { // N1.21: read-modify-write must not fail
         LocalDate date = LocalDate.of(-43, 3, 15);
         assertEquals(date, decode(Oids.DATE, encode(date)));

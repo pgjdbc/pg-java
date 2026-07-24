@@ -6,6 +6,7 @@ import com.jackdb.pgjava.protocol.Oids;
 import com.jackdb.pgjava.protocol.ProtocolConstants;
 import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -14,9 +15,6 @@ import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.time.chrono.IsoEra;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
-import java.time.format.SignStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 
@@ -44,26 +42,18 @@ final class TemporalCodecs {
     /** The date/timestamp binary epoch (2000-01-01 00:00:00) as a UTC instant, for timestamptz. */
     private static final Instant PG_EPOCH_INSTANT = PG_EPOCH_TIMESTAMP.toInstant(ZoneOffset.UTC);
 
-    /** PostgreSQL ISO date, unsigned proleptic year 4-10 digits (BC is carried by a trailing " BC"). */
-    private static final DateTimeFormatter LOCAL_DATE = new DateTimeFormatterBuilder()
-            .appendValue(ChronoField.YEAR, 4, 10, SignStyle.NEVER)
-            .appendLiteral('-')
-            .appendValue(ChronoField.MONTH_OF_YEAR, 2)
-            .appendLiteral('-')
-            .appendValue(ChronoField.DAY_OF_MONTH, 2)
-            .toFormatter();
-
-    /** PostgreSQL ISO local timestamp: date, a space, then ISO time with optional fractional seconds. */
-    private static final DateTimeFormatter LOCAL_DATE_TIME = new DateTimeFormatterBuilder()
-            .append(LOCAL_DATE)
-            .appendLiteral(' ')
-            .append(DateTimeFormatter.ISO_LOCAL_TIME)
-            .toFormatter();
+    // The date/time/timestamp text forms have a fixed, digit-positional grammar (PostgreSQL always
+    // emits ISO yyyy-mm-dd[ hh:mm:ss[.f..]], BC via a trailing " BC", zero-padded fields). Parsing
+    // it by hand rather than through DateTimeFormatter avoids that machinery's per-call allocation:
+    // a timestamp text decode went from ~1.5 KB/op (a Parsed/field-map/context graph per parse) to
+    // the java.time value plus at most a transient StringBuilder for the fraction (N5.7). The
+    // scanners validate ranges via LocalDate/LocalTime.of, so malformed input still fails loudly.
 
     /** Parses a PostgreSQL ISO date, honoring wide years and a trailing " BC" era marker. */
     private static LocalDate parseDate(String text) {
         boolean bc = text.endsWith(" BC");
-        LocalDate date = LocalDate.parse(bc ? text.substring(0, text.length() - 3) : text, LOCAL_DATE);
+        String body = bc ? text.substring(0, text.length() - 3) : text;
+        LocalDate date = parseDateAt(body, 0, body.length());
         return bc ? date.with(ChronoField.ERA, IsoEra.BCE.getValue()) : date;
     }
 
@@ -72,13 +62,126 @@ final class TemporalCodecs {
      * cannot represent; it maps to {@link LocalTime#MAX} (pgjdbc parity) instead of throwing.
      */
     private static LocalTime parseTime(String text) {
-        return text.equals("24:00:00") ? LocalTime.MAX : LocalTime.parse(text);
+        return parseTimeAt(text, 0, text.length());
     }
 
     /** Parses a PostgreSQL ISO local timestamp body (no timezone), applying the BC era when requested. */
     private static LocalDateTime parseLocalDateTime(String body, boolean bc) {
-        LocalDateTime local = LocalDateTime.parse(body, LOCAL_DATE_TIME);
+        int space = body.indexOf(' ');
+        if (space < 0) {
+            throw malformedTemporal(body);
+        }
+        LocalDate date = parseDateAt(body, 0, space);
+        LocalTime time = parseTimeAt(body, space + 1, body.length());
+        LocalDateTime local = LocalDateTime.of(date, time);
         return bc ? local.with(ChronoField.ERA, IsoEra.BCE.getValue()) : local;
+    }
+
+    /** Parses {@code yyyy-mm-dd} (unsigned year, 1+ digits) in {@code [start, end)} of {@code s}. */
+    private static LocalDate parseDateAt(String s, int start, int end) {
+        int firstDash = s.indexOf('-', start);
+        if (firstDash < start || firstDash >= end || firstDash == start) {
+            throw malformedTemporal(s);
+        }
+        int year = parseYear(s, start, firstDash);
+        int i = firstDash + 1;
+        int month = parseTwoDigits(s, i, end);
+        expect(s, i + 2, end, '-');
+        int day = parseTwoDigits(s, i + 3, end);
+        if (i + 5 != end) {
+            throw malformedTemporal(s);
+        }
+        return LocalDate.of(year, month, day);
+    }
+
+    /**
+     * Parses {@code hh:mm[:ss[.f..]]} in {@code [start, end)}, mapping {@code 24:00[:00]} to
+     * {@link LocalTime#MAX}. Seconds are optional because our own wide-year/BC encode renders the
+     * time via {@link LocalTime#toString()}, which drops {@code :ss} when it is zero (e.g.
+     * {@code 12:00}); PostgreSQL's own output always includes seconds.
+     */
+    private static LocalTime parseTimeAt(String s, int start, int end) {
+        int hour = parseTwoDigits(s, start, end);
+        expect(s, start + 2, end, ':');
+        int minute = parseTwoDigits(s, start + 3, end);
+        int i = start + 5;
+        int second = 0;
+        int nano = 0;
+        if (i < end && s.charAt(i) == ':') {
+            second = parseTwoDigits(s, i + 1, end);
+            i += 3;
+            if (i < end && s.charAt(i) == '.') {
+                i++;
+                int fracStart = i;
+                long frac = 0;
+                while (i < end) {
+                    int d = s.charAt(i) - '0';
+                    if (d < 0 || d > 9) {
+                        break;
+                    }
+                    frac = frac * 10 + d;
+                    i++;
+                }
+                int digits = i - fracStart;
+                if (digits < 1 || digits > 9) {
+                    throw malformedTemporal(s);
+                }
+                for (int p = digits; p < 9; p++) {
+                    frac *= 10;
+                }
+                nano = (int) frac;
+            }
+        }
+        if (i != end) {
+            throw malformedTemporal(s);
+        }
+        // PostgreSQL emits 24:00:00 for a time at end-of-day; LocalTime cannot hold hour 24.
+        if (hour == 24 && minute == 0 && second == 0 && nano == 0) {
+            return LocalTime.MAX;
+        }
+        return LocalTime.of(hour, minute, second, nano);
+    }
+
+    /** Parses the unsigned year in {@code [start, end)}, bounded to the {@link LocalDate} range. */
+    private static int parseYear(String s, int start, int end) {
+        long year = 0;
+        for (int j = start; j < end; j++) {
+            int d = s.charAt(j) - '0';
+            if (d < 0 || d > 9) {
+                throw malformedTemporal(s);
+            }
+            year = year * 10 + d;
+            if (year > 999_999_999L) {
+                throw malformedTemporal(s);
+            }
+        }
+        return (int) year;
+    }
+
+    /** Parses exactly two digits at {@code i} (which must be within {@code [., end)}). */
+    private static int parseTwoDigits(String s, int i, int end) {
+        if (i + 2 > end) {
+            throw malformedTemporal(s);
+        }
+        int d0 = s.charAt(i) - '0';
+        int d1 = s.charAt(i + 1) - '0';
+        if (d0 < 0 || d0 > 9 || d1 < 0 || d1 > 9) {
+            throw malformedTemporal(s);
+        }
+        return d0 * 10 + d1;
+    }
+
+    /** Requires {@code s.charAt(i) == c} within {@code [., end)}. */
+    private static void expect(String s, int i, int end, char c) {
+        if (i >= end || s.charAt(i) != c) {
+            throw malformedTemporal(s);
+        }
+    }
+
+    /** A bounded-message exception for malformed temporal text (the input may be attacker-supplied). */
+    private static DateTimeException malformedTemporal(String s) {
+        String snippet = s.length() <= 40 ? s : s.substring(0, 40) + "...";
+        return new DateTimeException("malformed temporal text: \"" + snippet + "\"");
     }
 
     /**
