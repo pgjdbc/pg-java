@@ -379,18 +379,18 @@ All six review questions are answered. Nothing below is open.
    efficiency (pgjdbc uses `S_1`/`C_1`). Two consequences: bare `pgjava` remains
    in `CoreConnection.java` after the migration, so the residue check must target
    `com.jackdb` only and not bare `pgjava`; and the eventual change is
-   server-observable, so it needs its own IT sweep. Recorded in
-   `docs/follow-up.md`.
+   server-observable, so it needs its own IT sweep. To be recorded in
+   `docs/follow-up.md` when the migration lands.
 6. **The `Pg` type-name prefix is intact.** No type renames in this migration.
    Promoting core's public API from `org.postgresql.client.core` to the root
    remains deferred to N7.3.
 
-## 11. Rehearsal: the prefix swap was executed and tested in a throwaway clone
+## 11. Rehearsal: the full migration was executed and tested in a throwaway clone
 
-Done 2026-07-25 against `bf9e1a1`, in a scratch clone, covering plan commits
-2-6 (packages only; coordinates and directory renames were not rehearsed). The
-result is **the plan's central claim holds** -- but only after three scripting
-bugs that each produced a wrong tree.
+Done 2026-07-25 in a scratch clone, covering plan commits 2-7. The result is
+**the plan's central claim holds** -- but only after seven scripting bugs, each
+of which produced a wrong tree. Every one was caught by a check or a test, not
+by reading the diff.
 
 ### Baseline, then result
 
@@ -415,7 +415,7 @@ the rename commits are not one-line-per-import diffs, and a reviewer should be
 told the reordering is Spotless output, not hand-editing. Run
 `spotless:apply` as part of each rename commit, not as a follow-up.
 
-### Three bugs the rehearsal caught (all silent-ish, all in the tooling)
+### Bugs the rehearsal caught in the package swap (commits 2-6)
 
 1. **The tree move must strip the whole `com/jackdb/pgjava` suffix.** Deriving
    the source root with repeated `dirname` goes up one level too few and leaves a
@@ -437,14 +437,43 @@ The rehearsal script lives in the session scratchpad rather than the repo; it is
 a one-shot tool, and the durable output is the checklist above. Worth committing
 under `scripts/` only if we want the migration reproducible after the fact.
 
+### Commit 7 rehearsed too (coordinates and module directories)
+
+Rehearsed separately on top of the swap, once decisions 2 and 3 were settled.
+End state: groupId `org.postgresql`, the eight module directories renamed to
+`postgresql-client*`, and **the checkout root left as `pg-java`** per decision 2,
+so the reactor is `pg-java/postgresql-client/`. Full green again, with counts
+still identical to baseline (1192 unit, 652 integration in 113 classes).
+
+Four more pitfalls, all found by running it:
+
+1. **Rename artifactIds longest-first.** A naive loop rewrites `pg-java-bench`
+   inside `pg-java-bench-jmh`, and `pg-java-jdbc` inside `pg-java-pgjdbc-compat`,
+   corrupting both. Sorting the rename map by descending key length fixes it.
+2. **The GraalVM metadata path is two directory levels**, `<groupId>/<artifactId>/`,
+   and both move. Renaming only the groupId level leaves a stale
+   `org.postgresql/pg-java-jdbc/` that GraalVM silently will not find.
+3. **The dotted groupId also lives inside metadata path *strings*** -- both
+   `NativeImageMetadataTest` `BASE` constants and `docs/graalvm-native-image.md`.
+   Those must become `org.postgresql` while the identically-spelled *package root*
+   `org.postgresql.client` must not change. The only safe discriminator is the
+   `META-INF/native-image/` prefix; a bare groupId substitution would rewrite the
+   package root and destroy the migration. **The guard tests caught this loudly**,
+   which is a live demonstration that section 8's mitigation actually works.
+4. **`spotless:apply` must run again after the coordinate rename.** The longer
+   artifactId pushes a path literal in `TransportBufferingTest` past the line
+   limit. So Spotless runs twice: once after the package swap, once after commit 7.
+
+A cross-check was added that validates each shipped metadata directory against
+its module's own artifactId (parsed from outside the `<parent>` block -- the first
+`<artifactId>` in a child pom is the parent's, which produced a false failure).
+
 ### Not covered
 
-- **Plan commit 7** (groupId to `org.postgresql`, artifactId and module-directory
-  renames). The swap incidentally left groupId at `org.postgresql.client`, which
-  is internally consistent but not the target; commit 7 also moves the GraalVM
-  metadata directory a second time.
 - **The compat suites.** Expensive, and they are the post-migration check per
-  section 8; committed baselines are unaffected by a docs-and-packages rehearsal.
+  section 8; committed baselines are unaffected by a rehearsal in a clone.
 - **The GraalVM native-image gate.** No GraalVM on this host, so the
   `native-smoke` profile did not activate; CI covers it. The two
-  `NativeImageMetadataTest` classes did run and pass.
+  `NativeImageMetadataTest` classes did run, and did their job.
+- **The repo name on the hosting side**, which decision 2's project rename
+  implies but no file in the tree controls.
