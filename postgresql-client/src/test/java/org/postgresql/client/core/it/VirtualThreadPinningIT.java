@@ -36,13 +36,25 @@ import org.postgresql.client.core.PgResultStream;
  *
  * <p>The {@code jdk.VirtualThreadPinned} threshold is set to zero so even sub-millisecond pins are
  * recorded (the default only captures pins longer than 20ms). Pins are filtered to those whose stack
- * trace enters {@code org.postgresql.client.core.transport}, isolating the driver from incidental
- * JDK/classloader pins and keeping the assertion stable.
+ * trace enters driver code ({@code org.postgresql}, minus this test's own package), isolating the
+ * driver from incidental JDK/classloader pins and keeping the assertion stable. The filter was
+ * originally scoped to {@code ...core.transport} alone, which could not see a pin anywhere else in
+ * the driver -- and did not see a real one in the compat layer's catalog lookups.
+ *
+ * <p>Two limits are worth stating rather than assuming away. This test only proves the workload it
+ * drives, and since JEP 491 (Java 24) {@code synchronized} no longer pins at all, so on a modern JDK
+ * it cannot fail for the reason it was written. {@code NoSynchronizedSourcePolicyTest} carries the
+ * rule statically on every JDK; this IT is the dynamic backstop for the pin sources a source scan
+ * cannot see (native frames, JDK internals reached from driver code).
  */
 @Timeout(120)
 class VirtualThreadPinningIT extends AbstractPostgresIT {
 
-    private static final String TRANSPORT_PACKAGE = "org.postgresql.client.core.transport";
+    /** Driver code: any pin whose stack enters this root counts... */
+    private static final String DRIVER_ROOT = "org.postgresql";
+
+    /** ...except frames from the integration harness itself, which is test code, not the driver. */
+    private static final String TEST_PACKAGE = "org.postgresql.client.core.it";
 
     /** More tasks than any plausible carrier pool (CPU count), yet under the server's default
      * {@code max_connections=100} since each task holds its own connection for its lifetime. */
@@ -111,7 +123,8 @@ class VirtualThreadPinningIT extends AbstractPostgresIT {
         }
         return stack.getFrames().stream()
                 .filter(frame -> frame.getMethod() != null && frame.getMethod().getType() != null)
-                .anyMatch(frame -> frame.getMethod().getType().getName().startsWith(TRANSPORT_PACKAGE));
+                .map(frame -> frame.getMethod().getType().getName())
+                .anyMatch(type -> type.startsWith(DRIVER_ROOT) && !type.startsWith(TEST_PACKAGE));
     }
 
     private static String describe(List<RecordedEvent> pins) {
