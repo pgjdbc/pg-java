@@ -1,5 +1,6 @@
 package org.postgresql.client.core.codec;
 
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.ByteSlice;
@@ -20,6 +21,7 @@ import org.postgresql.client.protocol.buffer.PgWriteBuffer;
  *
  * @param <T> the natural Java type for the handled PostgreSQL type
  */
+@Experimental
 public interface Codec<T> {
 
     /** The natural Java type this codec produces and accepts. */

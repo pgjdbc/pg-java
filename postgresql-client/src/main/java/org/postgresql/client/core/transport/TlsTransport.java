@@ -12,6 +12,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
 import org.postgresql.client.core.PgTlsException;
@@ -27,6 +28,7 @@ import org.postgresql.client.core.PgTlsException;
  * read timeouts map to {@link PgTimeoutException}, writes are guarded by a
  * {@link ReentrantLock} so a virtual thread is never pinned across I/O (ADR-0001).
  */
+@Experimental
 public final class TlsTransport implements Transport {
 
     private final SSLSocket socket;

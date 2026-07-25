@@ -1,5 +1,7 @@
 package org.postgresql.client.core.auth;
 
+import org.postgresql.client.core.Experimental;
+
 /**
  * Supplies the secret used to authenticate a single connection, resolved at connect time rather
  * than read from a static configured password. This is the indirection behind credential schemes
@@ -33,6 +35,7 @@ package org.postgresql.client.core.auth;
  * from untrusted input (see the JDBC {@code authenticationPluginClassName} property).
  */
 @FunctionalInterface
+@Experimental
 public interface AuthenticationProvider {
 
     /**

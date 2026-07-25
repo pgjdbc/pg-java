@@ -1,5 +1,6 @@
 package org.postgresql.client.core.auth;
 
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgAuthenticationException;
 import org.postgresql.client.protocol.message.AuthenticationRequest;
 
@@ -9,6 +10,7 @@ import org.postgresql.client.protocol.message.AuthenticationRequest;
  * or an unsupported mechanism) fails with a clear error. The credential-handling
  * authenticator is {@link StandardAuthenticator}.
  */
+@Experimental
 public final class TrustAuthenticator implements Authenticator {
 
     public static final TrustAuthenticator INSTANCE = new TrustAuthenticator();

@@ -1,5 +1,7 @@
 package org.postgresql.client.core.transport;
 
+import org.postgresql.client.core.Experimental;
+
 /**
  * The byte-level, blocking I/O abstraction the connection orchestration drives
  * (ADR-0001). Implementations wrap a socket (TCP or Unix-domain) or an in-memory script
@@ -13,6 +15,7 @@ package org.postgresql.client.core.transport;
  * <p>A transport is used by a single thread at a time; on Java 21+ that thread may be
  * virtual, and implementations must not pin it (no {@code synchronized} across I/O).
  */
+@Experimental
 public interface Transport extends AutoCloseable {
 
     /**

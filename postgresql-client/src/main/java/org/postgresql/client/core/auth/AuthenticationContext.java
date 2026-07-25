@@ -1,6 +1,7 @@
 package org.postgresql.client.core.auth;
 
 import org.postgresql.client.core.AuthMethod;
+import org.postgresql.client.core.Experimental;
 
 /**
  * The per-connection context handed to an {@link AuthenticationProvider} when the server requests a
@@ -19,5 +20,6 @@ import org.postgresql.client.core.AuthMethod;
  * @param database the target database name
  * @param isTls whether the connection is running over TLS
  */
+@Experimental
 public record AuthenticationContext(
         AuthMethod method, String user, String host, int port, String database, boolean isTls) {}

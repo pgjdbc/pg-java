@@ -6,6 +6,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgException;
 
 /**
@@ -23,6 +24,7 @@ import org.postgresql.client.core.PgException;
  * @param sessionZone the session time zone, used to render binary {@code timestamptz} instants
  *     with the session's offset (UTC by default)
  */
+@Experimental
 public record CodecContext(Charset encoding, boolean integerDatetimes, ZoneId sessionZone) {
 
     /** A default context: UTF-8 text, integer datetimes, UTC session zone. */

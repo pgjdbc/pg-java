@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
@@ -25,6 +26,7 @@ import org.postgresql.client.core.PgTimeoutException;
  * read in progress on another thread; query cancellation, by contrast, is out-of-band on
  * a separate side connection and does not close this transport (ADR-0004).
  */
+@Experimental
 public final class SocketTransport implements Transport {
 
     private final Socket socket;

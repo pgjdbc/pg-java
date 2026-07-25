@@ -2,6 +2,7 @@ package org.postgresql.client.core.codec;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.postgresql.client.core.Experimental;
 
 /**
  * Resolves a {@link Codec} by PostgreSQL type OID or by Java type (ADR-0011).
@@ -11,6 +12,7 @@ import java.util.Map;
  * can be added without leaking into other connections. An OID with no registered codec resolves
  * to the text/raw fallback, so every value is at least accessible (set in C10.2).
  */
+@Experimental
 public final class CodecRegistry {
 
     private final Map<Integer, Codec<?>> byOid = new HashMap<>();

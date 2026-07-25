@@ -10,6 +10,7 @@ import java.util.List;
  *
  * <p>Single-threaded per use, like the connection (ADR-0005).
  */
+@Experimental
 public final class CorePreparedStatement implements AutoCloseable {
 
     private final CoreConnection connection;

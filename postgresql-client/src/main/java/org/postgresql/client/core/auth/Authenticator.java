@@ -1,5 +1,6 @@
 package org.postgresql.client.core.auth;
 
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.protocol.message.AuthenticationRequest;
 
 /**
@@ -11,6 +12,7 @@ import org.postgresql.client.protocol.message.AuthenticationRequest;
  * <p>An {@code AuthenticationOk} is handled by the orchestration itself and never reaches an
  * authenticator.
  */
+@Experimental
 public interface Authenticator {
 
     void handle(AuthenticationRequest request, AuthExchange exchange);

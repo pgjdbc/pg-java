@@ -1,5 +1,7 @@
 package org.postgresql.client.core.codec;
 
+import org.postgresql.client.core.Experimental;
+
 /**
  * Renders a single field into a composite (row-type) literal, quoting and escaping as the server's
  * record input syntax requires. The inverse of the field parser in {@code UserTypeCodecs.CompositeCodec}:
@@ -7,6 +9,7 @@ package org.postgresql.client.core.codec;
  * ({@code ( ) ,}), a quote, a backslash, or whitespace, with {@code "} and {@code \} doubled inside.
  * A SQL NULL field is the empty, unquoted token and is handled by the caller (it never reaches here).
  */
+@Experimental
 public final class CompositeText {
 
     private CompositeText() {}

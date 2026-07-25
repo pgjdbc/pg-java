@@ -3,6 +3,7 @@ package org.postgresql.client.core.auth;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.postgresql.client.core.AuthMethod;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgAuthenticationException;
 import org.postgresql.client.core.Secret;
 import org.postgresql.client.protocol.message.AuthenticationRequest;
@@ -23,6 +24,7 @@ import org.slf4j.LoggerFactory;
  * which the orchestration calls on every handshake exit, success or failure (ADR-0010). The
  * caller-owned {@link Secret} in the configuration is left intact.
  */
+@Experimental
 public final class StandardAuthenticator implements Authenticator {
 
     private static final Logger LOG = LoggerFactory.getLogger(StandardAuthenticator.class);

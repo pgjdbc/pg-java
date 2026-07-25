@@ -2,6 +2,7 @@ package org.postgresql.client.core.codec;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgComposite;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.protocol.ProtocolConstants;
@@ -13,6 +14,7 @@ import org.postgresql.client.protocol.buffer.ByteSlice;
  * OIDs are per-database, ADR-0004). All decode the server text format (the conservative choice for
  * complex types, ADR-0011).
  */
+@Experimental
 public final class UserTypeCodecs {
 
     private UserTypeCodecs() {}

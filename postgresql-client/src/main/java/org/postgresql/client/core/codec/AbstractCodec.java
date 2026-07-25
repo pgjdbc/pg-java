@@ -1,5 +1,6 @@
 package org.postgresql.client.core.codec;
 
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.BinaryNumbers;
@@ -14,6 +15,7 @@ import org.postgresql.client.protocol.buffer.PgWriteBuffer;
  *
  * @param <T> the natural Java type
  */
+@Experimental
 public abstract class AbstractCodec<T> implements Codec<T> {
 
     private final Class<T> javaType;

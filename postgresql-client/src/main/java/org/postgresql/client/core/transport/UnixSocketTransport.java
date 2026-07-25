@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
+import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
 
@@ -32,6 +33,7 @@ import org.postgresql.client.core.PgTimeoutException;
  * any not-yet-read bytes buffered in the kernel, matching {@code SO_TIMEOUT} so the NOTIFY listener
  * poll tick and bounded {@code isValid} resume on the next read.
  */
+@Experimental
 public final class UnixSocketTransport implements Transport {
 
     // Read poll backoff bounds: start tight for low latency on fast local reads, cap the busy-poll
