@@ -1273,6 +1273,15 @@ public final class CoreConnection implements PgConnection {
         return sql.toString();
     }
 
+    /**
+     * The savepoint auto-management mode in force for this connection (ADR-0012, Phase 13). Fixed at
+     * connect time from the {@code autosave} property; exposed so the pgjdbc compat layer can answer
+     * {@code PGConnection.getAutosave()} without reaching into the config.
+     */
+    public Autosave autosave() {
+        return config.autosave();
+    }
+
     /** The transaction isolation level applied when a transaction opens, or {@code null} for default. */
     public IsolationLevel transactionIsolation() {
         return isolationLevel;

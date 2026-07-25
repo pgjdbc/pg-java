@@ -54,6 +54,29 @@ final class CompatConnectionView implements PGConnection {
     // -- Supported vendor surface. -------------------------------------------------------------
 
     @Override
+    public org.postgresql.jdbc.AutoSave getAutosave() {
+        try {
+            return switch (core().autosave()) {
+                case ALWAYS -> org.postgresql.jdbc.AutoSave.ALWAYS;
+                case NEVER -> org.postgresql.jdbc.AutoSave.NEVER;
+            };
+        } catch (SQLException e) {
+            // No core connection to ask (a wrapper over something else): report the default rather
+            // than failing a getter whose pgjdbc signature declares no checked exception.
+            return org.postgresql.jdbc.AutoSave.NEVER;
+        }
+    }
+
+    @Override
+    public void setAutosave(org.postgresql.jdbc.AutoSave autoSave) {
+        if (autoSave == getAutosave()) {
+            return; // already in that mode; ported code often re-sets the current value
+        }
+        throw new UnsupportedOperationException("setAutosave" + UNSUPPORTED_SUFFIX
+                + ": the autosave mode is fixed at connect time (set the autosave connection property)");
+    }
+
+    @Override
     public int getBackendPID() {
         try {
             return core().backendProcessId();

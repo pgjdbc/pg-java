@@ -17,7 +17,7 @@ import org.postgresql.util.PGobject;
  * <p>Supported today: {@link #getBackendPID()}, {@link #getCopyAPI()},
  * {@link #getLargeObjectAPI()}, {@link #getNotifications()} / {@link #getNotifications(int)},
  * {@link #createArrayOf(String, Object)}, {@link #getParameterStatuses()},
- * {@link #getParameterStatus(String)}, {@link #escapeIdentifier(String)} and
+ * {@link #getParameterStatus(String)}, {@link #getAutosave()}, {@link #escapeIdentifier(String)} and
  * {@link #escapeLiteral(String)}. The remaining methods are declared for source compatibility
  * and throw until the corresponding core knob is wired: the ones whose pgjdbc signature declares
  * {@link java.sql.SQLException} throw {@link java.sql.SQLFeatureNotSupportedException}, and the rest
@@ -97,6 +97,24 @@ public interface PGConnection {
     String escapeIdentifier(String identifier) throws SQLException;
 
     String escapeLiteral(String literal) throws SQLException;
+
+    /**
+     * The savepoint auto-management mode in force for this connection, from the {@code autosave}
+     * connection property (default {@link org.postgresql.jdbc.AutoSave#NEVER}).
+     *
+     * <p>pgjdbc's {@code CONSERVATIVE} has no separate implementation here: the property mapping
+     * treats it as {@code ALWAYS} (a savepoint around every statement), so a connection configured
+     * {@code autosave=conservative} reports {@code ALWAYS} -- the mode it is actually running.
+     */
+    org.postgresql.jdbc.AutoSave getAutosave();
+
+    /**
+     * Changes the savepoint auto-management mode. Not supported: the mode is fixed at connect time
+     * and the statement path reads it on every execute, so a live setter is a core change rather
+     * than a field write. Setting the mode the connection already has is accepted as a no-op, since
+     * ported code often "restores" the current value.
+     */
+    void setAutosave(org.postgresql.jdbc.AutoSave autoSave);
 
     /** Cancels the query currently running on this connection (not yet supported). */
     void cancelQuery() throws SQLException;
