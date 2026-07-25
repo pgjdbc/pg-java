@@ -1,12 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.Oids;
-import com.jackdb.pgjava.core.PgBooleans;
-import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.core.ScrollableResultStream;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
@@ -38,6 +31,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.PgBooleans;
+import org.postgresql.client.core.PgResultStream;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.core.ScrollableResultStream;
 
 /**
  * A JDBC {@link ResultSet} over a core {@link PgResultStream} (C23.7, C23.16).

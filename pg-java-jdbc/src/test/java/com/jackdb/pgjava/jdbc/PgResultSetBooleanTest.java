@@ -4,15 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgResultStream;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.protocol.Oids;
 
 /**
@@ -90,7 +90,7 @@ class PgResultSetBooleanTest {
             }
 
             @Override
-            public com.jackdb.pgjava.core.ResultSummary summary() {
+            public org.postgresql.client.core.ResultSummary summary() {
                 throw new UnsupportedOperationException();
             }
 

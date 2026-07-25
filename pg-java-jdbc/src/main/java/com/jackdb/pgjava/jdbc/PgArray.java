@@ -1,6 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.Oids;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -8,6 +7,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.postgresql.client.core.Oids;
 
 /**
  * A JDBC {@link Array} over a core array value (C23.16 slice / type-system integration). The core

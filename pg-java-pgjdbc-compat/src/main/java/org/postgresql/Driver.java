@@ -1,6 +1,5 @@
 package org.postgresql;
 
-import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import com.jackdb.pgjava.jdbc.PgDriver;
 import com.jackdb.pgjava.jdbc.SqlExceptionFactoryRegistry;
 import java.io.IOException;
@@ -23,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
+import org.postgresql.client.core.auth.AuthenticationProvider;
 import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.util.PSQLException;
 import org.slf4j.LoggerFactory;

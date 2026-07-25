@@ -1,14 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.BufferedResultStream;
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgPipeline;
-import com.jackdb.pgjava.core.PgPipelineStatement;
-import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.core.ResultSummary;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -19,6 +10,15 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.postgresql.client.core.BufferedResultStream;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgPipeline;
+import org.postgresql.client.core.PgPipelineStatement;
+import org.postgresql.client.core.PgResultStream;
+import org.postgresql.client.core.ResultSummary;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
 
 /**
  * A JDBC {@link Statement} over the core connection (C23.6).

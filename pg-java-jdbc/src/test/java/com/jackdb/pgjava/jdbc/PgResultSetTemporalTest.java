@@ -4,8 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,6 +17,8 @@ import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.protocol.Oids;
 
 /**

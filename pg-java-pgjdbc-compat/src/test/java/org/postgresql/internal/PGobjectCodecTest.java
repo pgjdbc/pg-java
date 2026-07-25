@@ -2,10 +2,10 @@ package org.postgresql.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.jackdb.pgjava.core.Oids;
-import com.jackdb.pgjava.core.codec.CodecContext;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.ByteSlice;
 import org.postgresql.geometric.PGbox;

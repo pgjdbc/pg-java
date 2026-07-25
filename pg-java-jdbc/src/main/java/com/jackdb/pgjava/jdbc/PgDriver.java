@@ -1,13 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.ConnectionStringParser;
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.core.PgConnectionListener;
-import com.jackdb.pgjava.core.PgConnections;
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.auth.AuthenticationProvider;
-import com.jackdb.pgjava.core.auth.StandardAuthenticator;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriters;
 import com.jackdb.pgjava.jdbc.batch.BatchRewriteSetting;
@@ -28,6 +20,14 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
+import org.postgresql.client.core.ConnectionStringParser;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.PgConnectionListener;
+import org.postgresql.client.core.PgConnections;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.auth.AuthenticationProvider;
+import org.postgresql.client.core.auth.StandardAuthenticator;
 import org.slf4j.LoggerFactory;
 
 /**

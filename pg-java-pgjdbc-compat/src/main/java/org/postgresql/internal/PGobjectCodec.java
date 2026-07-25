@@ -1,9 +1,9 @@
 package org.postgresql.internal;
 
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.codec.AbstractCodec;
-import com.jackdb.pgjava.core.codec.CodecContext;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.codec.AbstractCodec;
+import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.util.PGobject;
 
 /**

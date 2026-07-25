@@ -1,0 +1,235 @@
+package org.postgresql.client.core;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.postgresql.client.core.codec.Codec;
+import org.postgresql.client.core.codec.CodecRegistry;
+import org.postgresql.client.core.codec.UserTypeCodecs;
+
+/**
+ * A per-connection, per-database cache that resolves user-defined type OIDs (enums, domains,
+ * composites) to codecs by querying the catalog (C10.9, ADR-0004: user OIDs are per database and
+ * never cached globally).
+ *
+ * <p>Resolution runs catalog queries, so it requires the connection to be idle; it is therefore an
+ * explicit step (not performed mid-stream while rows are being decoded). Once an OID is resolved its
+ * codec is registered on the connection's registry and reused for subsequent queries.
+ *
+ * <p>{@link #clear()} invalidates the cache so the registered user codecs are removed and re-resolved
+ * on next use. It runs on {@link CoreConnection#reset()}, on a DISCARD, and before a same-connection
+ * DROP/ALTER of a TYPE or DOMAIN (A7-F4) -- the case that matters is {@code ALTER TYPE ... ADD
+ * ATTRIBUTE}, which keeps the OID but changes a composite's fields, leaving a cached codec stale.
+ * DDL on another connection is not observed here: a drop-and-recreate yields a new OID (so the stale
+ * entry is simply never queried again), and the residual same-OID alter on another session is cleared
+ * only by {@code reset()} or an explicit {@link CoreConnection#invalidateTypes()}.
+ */
+final class TypeCache {
+
+    private final CoreConnection connection;
+    private final CodecRegistry registry;
+    private final Set<Integer> attempted = new HashSet<>();
+    private final Set<Integer> registered = new HashSet<>();
+    private final Map<String, Integer> compositeOidByName = new HashMap<>();
+    private final Map<String, Integer> compositeArrayOidByName = new HashMap<>();
+
+    TypeCache(CoreConnection connection, CodecRegistry registry) {
+        this.connection = connection;
+        this.registry = registry;
+    }
+
+    /** Resolves the codec for {@code oid}, querying the catalog and registering it on first use. */
+    Codec<?> resolve(int oid) {
+        if (registry.hasOid(oid)) {
+            return registry.forOid(oid);
+        }
+        if (attempted.add(oid)) {
+            queryAndRegister(oid);
+        }
+        return registry.forOid(oid);
+    }
+
+    /**
+     * Resolves a composite (row) type by name to its codec for a bind parameter, querying the catalog
+     * on first use and caching the name-to-OID mapping (C10.9). Returns {@code null} when the name does
+     * not resolve to a composite type, so the encoder falls back to the record literal under the
+     * unspecified OID (server type inference). The lookup uses {@code to_regtype} (never throwing, so it
+     * cannot abort a caller's transaction); on servers without it (before 9.4) the fallback still binds
+     * a composite that has column or cast context.
+     */
+    Codec<?> resolveComposite(String typeName) {
+        Integer oid = compositeOidByName.get(typeName);
+        if (oid == null) {
+            oid = lookupOid(typeName);
+            if (oid == 0) {
+                return null; // unknown name: leave the literal/inference fallback in place
+            }
+            compositeOidByName.put(typeName, oid);
+        }
+        Codec<?> codec = resolve(oid);
+        return UserTypeCodecs.isComposite(codec) ? codec : null;
+    }
+
+    /** The already-resolved composite codec for {@code typeName}, or {@code null} if not yet cached. */
+    Codec<?> peekComposite(String typeName) {
+        Integer oid = compositeOidByName.get(typeName);
+        if (oid == null || !registry.hasOid(oid)) {
+            return null;
+        }
+        Codec<?> codec = registry.forOid(oid);
+        return UserTypeCodecs.isComposite(codec) ? codec : null;
+    }
+
+    /**
+     * Resolves the array type over the composite (row) type named {@code typeName} to its codec, for
+     * a bound {@code List} of composites (C10.9): the element resolves via
+     * {@link #resolveComposite}, the array OID comes from {@code pg_type.typarray}, and resolving
+     * that OID registers an array codec over the composite element codec. Returns {@code null} when
+     * the name does not resolve to a composite or its array type cannot be resolved, so the encoder
+     * falls back to the literal/inference path.
+     */
+    Codec<?> resolveCompositeArray(String typeName) {
+        Codec<?> element = resolveComposite(typeName);
+        if (element == null) {
+            return null;
+        }
+        Integer arrayOid = compositeArrayOidByName.get(typeName);
+        if (arrayOid == null) {
+            arrayOid = lookupArrayOid(element.primaryOid());
+            if (arrayOid == 0) {
+                return null;
+            }
+            compositeArrayOidByName.put(typeName, arrayOid);
+        }
+        Codec<?> codec = resolve(arrayOid);
+        return UserTypeCodecs.isArray(codec) ? codec : null;
+    }
+
+    /** The already-resolved composite-array codec for {@code typeName}, or {@code null} if not cached. */
+    Codec<?> peekCompositeArray(String typeName) {
+        Integer arrayOid = compositeArrayOidByName.get(typeName);
+        if (arrayOid == null || !registry.hasOid(arrayOid)) {
+            return null;
+        }
+        Codec<?> codec = registry.forOid(arrayOid);
+        return UserTypeCodecs.isArray(codec) ? codec : null;
+    }
+
+    /** Drops all cache-registered user codecs so they are re-resolved (DDL/search_path invalidation). */
+    void clear() {
+        registered.forEach(registry::remove);
+        registered.clear();
+        attempted.clear();
+        compositeOidByName.clear();
+        compositeArrayOidByName.clear();
+    }
+
+    /** The OID of {@code pg_type.typarray} for an element OID, or 0 when it has no array type. */
+    private int lookupArrayOid(int elementOid) {
+        String[] row = queryRow("SELECT typarray FROM pg_type WHERE oid = " + Integer.toUnsignedString(elementOid), 1);
+        if (row == null || row[0] == null) {
+            return 0;
+        }
+        return parseOid(row[0]);
+    }
+
+    /** Resolves a (possibly schema-qualified) type name to its OID, or 0 when it does not exist. */
+    private int lookupOid(String typeName) {
+        String literal = "'" + typeName.replace("'", "''") + "'";
+        String[] row = queryRow("SELECT to_regtype(" + literal + ")::oid", 1);
+        if (row == null || row[0] == null) {
+            return 0;
+        }
+        return parseOid(row[0]);
+    }
+
+    private void queryAndRegister(int oid) {
+        // oid::regtype::text is the search_path-aware type name (qualified/quoted only when needed),
+        // so a decoded composite's name round-trips through the to_regtype bind lookup.
+        String[] type = queryRow(
+                "SELECT typtype, typbasetype, typrelid, typelem, typcategory, oid::regtype::text"
+                        + " FROM pg_type WHERE oid = " + Integer.toUnsignedString(oid),
+                6);
+        if (type == null) {
+            return; // unknown OID: leave the text/raw fallback in place
+        }
+        // An array of a user-defined element type (typcategory 'A') is a base type ('b'), so it must be
+        // handled before the typtype switch: resolve the element codec and register an array codec over
+        // it so enum[]/composite[]/domain[] decode instead of falling back to the raw literal (C10.8).
+        if ("A".equals(type[4])) {
+            registerArray(oid, parseOid(type[3]));
+            return;
+        }
+        switch (type[0]) {
+            case "e" -> register(oid, UserTypeCodecs.enumCodec(oid));
+            case "d" -> {
+                int baseOid = parseOid(type[1]);
+                Codec<?> base = resolve(baseOid);
+                register(oid, UserTypeCodecs.domainCodec(oid, base));
+            }
+            case "c" -> registerComposite(oid, type[5], parseOid(type[2]));
+            default -> {
+                // a plain base type with no specific codec keeps the text/raw fallback
+            }
+        }
+    }
+
+    /** Registers an array codec over the resolved element codec; no-op if the element has no codec. */
+    private void registerArray(int oid, int elementOid) {
+        if (elementOid == 0) {
+            return;
+        }
+        Codec<?> element = resolve(elementOid);
+        if (element != null) {
+            register(oid, UserTypeCodecs.arrayCodec(oid, element));
+        }
+    }
+
+    private void registerComposite(int oid, String typeName, int relationOid) {
+        List<String> names = new ArrayList<>();
+        List<Integer> fieldOids = new ArrayList<>();
+        try (PgResultStream rs = connection.execute("SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
+                + Integer.toUnsignedString(relationOid)
+                + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
+            while (rs.next()) {
+                Row row = rs.currentRow();
+                names.add(row.getString(1));
+                fieldOids.add(parseOid(row.getString(2)));
+            }
+        }
+        // Field codecs resolve only after the attribute stream closes: a user-defined field type
+        // (e.g. a nested composite) needs its own catalog query, which requires the connection idle.
+        List<Codec<?>> codecs = new ArrayList<>(fieldOids.size());
+        for (int fieldOid : fieldOids) {
+            codecs.add(resolve(fieldOid));
+        }
+        register(oid, UserTypeCodecs.compositeCodec(oid, typeName, names, codecs));
+    }
+
+    private void register(int oid, Codec<?> codec) {
+        registry.register(codec);
+        registered.add(oid);
+    }
+
+    /** Runs a single-row query and returns the first {@code columns} string values, or null if empty. */
+    private String[] queryRow(String sql, int columns) {
+        try (PgResultStream rs = connection.execute(sql)) {
+            if (!rs.next()) {
+                return null;
+            }
+            Row row = rs.currentRow();
+            String[] values = new String[columns];
+            for (int c = 0; c < columns; c++) {
+                values[c] = row.getString(c + 1);
+            }
+            return values;
+        }
+    }
+
+    private static int parseOid(String text) {
+        return (int) Long.parseLong(text.trim());
+    }
+}

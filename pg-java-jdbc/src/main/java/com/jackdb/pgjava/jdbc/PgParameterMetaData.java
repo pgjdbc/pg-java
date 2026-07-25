@@ -1,8 +1,8 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.Oids;
 import java.sql.ParameterMetaData;
 import java.sql.SQLException;
+import org.postgresql.client.core.Oids;
 
 /**
  * {@link ParameterMetaData} for a prepared statement (C23.8).

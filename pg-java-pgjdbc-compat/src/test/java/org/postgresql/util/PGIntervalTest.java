@@ -3,9 +3,9 @@ package org.postgresql.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.jackdb.pgjava.core.PgInterval;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.PgInterval;
 
 /** Connection-free contract tests for the pgjdbc-compatible {@link PGInterval} (N4.3). */
 class PGIntervalTest {

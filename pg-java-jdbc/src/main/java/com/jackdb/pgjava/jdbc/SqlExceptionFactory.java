@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.PgException;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgException;
 
 /**
  * A strategy for turning a core {@link PgException} into a {@link SQLException} at the JDBC boundary.

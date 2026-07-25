@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.Oids;
 import java.sql.Types;
+import org.postgresql.client.core.Oids;
 
 /**
  * Maps PostgreSQL type OIDs to JDBC {@link Types} codes, type names, and Java class names (C23.9).

@@ -4,8 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -17,6 +15,8 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.RowMetadata;
 
 /** Unit tests for {@link PgResultSetMetaData} table-identity resolution (C23.16). */
 class PgResultSetMetaDataTest {

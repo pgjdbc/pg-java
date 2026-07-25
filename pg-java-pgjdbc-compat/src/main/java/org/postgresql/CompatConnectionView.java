@@ -1,13 +1,13 @@
 package org.postgresql;
 
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.PgNotification;
 import java.lang.reflect.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgNotification;
 import org.postgresql.copy.CopyManager;
 import org.postgresql.internal.PSQLExceptions;
 import org.postgresql.largeobject.LargeObjectManager;

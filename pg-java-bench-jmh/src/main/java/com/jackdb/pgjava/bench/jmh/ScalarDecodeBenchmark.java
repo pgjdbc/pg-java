@@ -1,9 +1,5 @@
 package com.jackdb.pgjava.bench.jmh;
 
-import com.jackdb.pgjava.core.codec.Codec;
-import com.jackdb.pgjava.core.codec.CodecContext;
-import com.jackdb.pgjava.core.codec.CodecRegistry;
-import com.jackdb.pgjava.core.codec.Codecs;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -18,6 +14,10 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
+import org.postgresql.client.core.codec.Codec;
+import org.postgresql.client.core.codec.CodecContext;
+import org.postgresql.client.core.codec.CodecRegistry;
+import org.postgresql.client.core.codec.Codecs;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.ByteSlice;

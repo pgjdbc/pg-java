@@ -344,10 +344,10 @@
                             </systemPropertyVariables>
                             <!-- Resolve jdk.jfr and let the patched test module read it for the
                                  non-pinning IT (N1.7); failsafe patches test classes into
-                                 com.jackdb.pgjava.core, which does not `requires jdk.jfr`.
+                                 org.postgresql.client.core, which does not `requires jdk.jfr`.
                                  @{argLine} preserves the JaCoCo integration agent's argLine. -->
                             <argLine>@{argLine} --add-modules jdk.jfr
-                                --add-reads com.jackdb.pgjava.core=jdk.jfr</argLine>
+                                --add-reads org.postgresql.client.core=jdk.jfr</argLine>
                         </configuration>
                         <executions>
                             <execution>

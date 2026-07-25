@@ -4,15 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.core.ResultSummary;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.PgResultStream;
+import org.postgresql.client.core.ResultSummary;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.protocol.Oids;
 
 /** {@code Statement.setMaxFieldSize} truncates String and byte[] column values; 0 means no limit (N1.2). */

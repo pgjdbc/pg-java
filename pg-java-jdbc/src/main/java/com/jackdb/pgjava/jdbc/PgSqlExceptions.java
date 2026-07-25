@@ -1,9 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgNotice;
-import com.jackdb.pgjava.core.PgServerMessage;
-import com.jackdb.pgjava.core.PgTimeoutException;
 import java.sql.SQLDataException;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
@@ -16,6 +12,10 @@ import java.sql.SQLTransactionRollbackException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.SQLWarning;
 import java.util.List;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgNotice;
+import org.postgresql.client.core.PgServerMessage;
+import org.postgresql.client.core.PgTimeoutException;
 
 /**
  * Maps the core {@link PgException} hierarchy onto the {@code java.sql} exception tree (C23.10).

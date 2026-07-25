@@ -1,10 +1,10 @@
 package org.postgresql.util;
 
-import com.jackdb.pgjava.core.PgInterval;
 import java.sql.SQLException;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import org.postgresql.client.core.PgInterval;
 
 /**
  * pgjdbc-compatible {@code interval} value (N4.3). Holds the six PostgreSQL interval components

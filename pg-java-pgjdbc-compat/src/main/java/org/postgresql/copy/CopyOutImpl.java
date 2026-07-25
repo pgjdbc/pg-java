@@ -1,8 +1,8 @@
 package org.postgresql.copy;
 
-import com.jackdb.pgjava.core.PgCopyOutStream;
-import com.jackdb.pgjava.core.PgException;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgCopyOutStream;
+import org.postgresql.client.core.PgException;
 import org.postgresql.util.PSQLException;
 
 /** The {@link CopyOut} implementation over the core {@link PgCopyOutStream}. */

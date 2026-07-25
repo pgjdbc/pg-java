@@ -1,11 +1,11 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.PgComposite;
 import java.sql.SQLException;
 import java.sql.Struct;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.postgresql.client.core.PgComposite;
 
 /**
  * A simple {@link Struct} (C23.16) over a composite value's attributes. The core composite codec

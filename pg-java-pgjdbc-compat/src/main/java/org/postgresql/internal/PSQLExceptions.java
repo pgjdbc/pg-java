@@ -1,8 +1,8 @@
 package org.postgresql.internal;
 
-import com.jackdb.pgjava.core.PgException;
 import java.sql.SQLException;
 import java.util.function.Supplier;
+import org.postgresql.client.core.PgException;
 import org.postgresql.util.PSQLException;
 
 /**

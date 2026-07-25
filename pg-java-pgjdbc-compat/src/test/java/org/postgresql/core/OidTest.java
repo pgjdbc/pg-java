@@ -19,7 +19,7 @@ class OidTest {
 
     @Test
     void constantsSharedWithTheCoreCatalogMatchIt() throws Exception {
-        // Every constant references com.jackdb.pgjava.core.Oids directly; this guards the ones a
+        // Every constant references org.postgresql.client.core.Oids directly; this guards the ones a
         // future edit might re-introduce as literals.
         int shared = 0;
         for (java.lang.reflect.Field field : Oid.class.getFields()) {
@@ -28,7 +28,7 @@ class OidTest {
             }
             java.lang.reflect.Field core;
             try {
-                core = com.jackdb.pgjava.core.Oids.class.getField(field.getName());
+                core = org.postgresql.client.core.Oids.class.getField(field.getName());
             } catch (NoSuchFieldException e) {
                 continue; // pgjdbc-only alias (REF_CURSOR / REF_CURSOR_ARRAY)
             }

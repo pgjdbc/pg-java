@@ -95,7 +95,7 @@ public final class PgApi {
         }
     }
 
-    private static final String CORE_CONNECTION = "com.jackdb.pgjava.core.CoreConnection";
+    private static final String CORE_CONNECTION = "org.postgresql.client.core.CoreConnection";
 
     /**
      * Whether the driver behind this connection exposes pg-java's native pipelining API
@@ -124,24 +124,24 @@ public final class PgApi {
             Class<?> coreClass = Class.forName(CORE_CONNECTION, true, loader);
             Object core = c.unwrap(coreClass);
             Method pipeline = coreClass.getMethod("pipeline");
-            Class<?> pipelineClass = Class.forName("com.jackdb.pgjava.core.PgPipeline", true, loader);
+            Class<?> pipelineClass = Class.forName("org.postgresql.client.core.PgPipeline", true, loader);
             Method queue = pipelineClass.getMethod("queue", String.class, java.util.List.class);
             Method queueBatch = pipelineClass.getMethod("queueBatch", String.class, java.util.List.class);
             Method sync = pipelineClass.getMethod("sync");
             Method closePipeline = pipelineClass.getMethod("close");
-            Class<?> statementClass = Class.forName("com.jackdb.pgjava.core.PgPipelineStatement", true, loader);
+            Class<?> statementClass = Class.forName("org.postgresql.client.core.PgPipelineStatement", true, loader);
             Method results = statementClass.getMethod("results");
-            Method batchCounts = Class.forName("com.jackdb.pgjava.core.PgPipelineBatch", true, loader)
+            Method batchCounts = Class.forName("org.postgresql.client.core.PgPipelineBatch", true, loader)
                     .getMethod("counts");
-            Class<?> streamClass = Class.forName("com.jackdb.pgjava.core.PgResultStream", true, loader);
+            Class<?> streamClass = Class.forName("org.postgresql.client.core.PgResultStream", true, loader);
             Method summary = streamClass.getMethod("summary");
             Method closeStream = streamClass.getMethod("close");
             Method next = streamClass.getMethod("next");
             Method currentRow = streamClass.getMethod("currentRow");
-            Class<?> rowClass = Class.forName("com.jackdb.pgjava.core.Row", true, loader);
+            Class<?> rowClass = Class.forName("org.postgresql.client.core.Row", true, loader);
             Method columnCount = rowClass.getMethod("columnCount");
             Method getObject = rowClass.getMethod("getObject", int.class);
-            Method affectedRows = Class.forName("com.jackdb.pgjava.core.ResultSummary", true, loader)
+            Method affectedRows = Class.forName("org.postgresql.client.core.ResultSummary", true, loader)
                     .getMethod("affectedRowsOrElse", long.class);
             for (Method m : new Method[] {
                 pipeline,

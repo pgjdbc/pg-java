@@ -1,10 +1,10 @@
 package org.postgresql;
 
-import com.jackdb.pgjava.core.AuthMethod;
-import com.jackdb.pgjava.core.PgAuthenticationException;
-import com.jackdb.pgjava.core.auth.AuthenticationContext;
-import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import java.sql.SQLException;
+import org.postgresql.client.core.AuthMethod;
+import org.postgresql.client.core.PgAuthenticationException;
+import org.postgresql.client.core.auth.AuthenticationContext;
+import org.postgresql.client.core.auth.AuthenticationProvider;
 import org.postgresql.plugin.AuthenticationPlugin;
 import org.postgresql.plugin.AuthenticationRequestType;
 import org.postgresql.util.PSQLException;

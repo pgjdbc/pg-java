@@ -1,7 +1,7 @@
 package org.postgresql.util;
 
-import com.jackdb.pgjava.core.PgServerMessage;
 import java.io.Serializable;
+import org.postgresql.client.core.PgServerMessage;
 
 /**
  * The structured fields of a PostgreSQL {@code ErrorResponse}/{@code NoticeResponse}, re-implemented

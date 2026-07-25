@@ -1,6 +1,5 @@
 package org.postgresql.copy;
 
-import com.jackdb.pgjava.core.CoreConnection;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import org.postgresql.client.core.CoreConnection;
 import org.postgresql.internal.PSQLExceptions;
 import org.postgresql.util.ByteStreamWriter;
 

@@ -4,14 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.auth.AuthenticationContext;
-import com.jackdb.pgjava.core.auth.AuthenticationProvider;
 import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.auth.AuthenticationContext;
+import org.postgresql.client.core.auth.AuthenticationProvider;
 
 /** Covers the JDBC driver loading an {@code authenticationPluginClassName} into a provider. */
 class AuthenticationPluginLoadingTest {

@@ -1,6 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.RowMetadata;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
+import org.postgresql.client.core.RowMetadata;
 
 /**
  * The updatable-result-set engine (C23.16) behind {@link PgResultSet#updateRow()},

@@ -6,9 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgServerMessage;
-import com.jackdb.pgjava.core.PgTimeoutException;
 import java.sql.SQLDataException;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
@@ -21,6 +18,9 @@ import java.sql.SQLTransactionRollbackException;
 import java.sql.SQLTransientConnectionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgServerMessage;
+import org.postgresql.client.core.PgTimeoutException;
 
 /**
  * Covers the SQLSTATE-class -> {@code java.sql.SQLException} subtype mapping in {@link PgSqlExceptions}

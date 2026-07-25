@@ -1,8 +1,8 @@
 package org.postgresql;
 
-import com.jackdb.pgjava.core.PgException;
 import java.sql.BatchUpdateException;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgException;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 

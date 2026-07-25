@@ -1,10 +1,10 @@
 package org.postgresql.core;
 
-import com.jackdb.pgjava.core.Oids;
 import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.postgresql.client.core.Oids;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 

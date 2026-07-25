@@ -5,10 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgServerMessage;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgServerMessage;
 
 class PSQLExceptionTest {
 

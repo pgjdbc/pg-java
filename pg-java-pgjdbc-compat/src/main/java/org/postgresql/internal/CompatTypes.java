@@ -1,9 +1,9 @@
 package org.postgresql.internal;
 
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.Oids;
 import java.sql.Connection;
 import java.sql.SQLException;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.Oids;
 import org.postgresql.geometric.PGbox;
 import org.postgresql.geometric.PGcircle;
 import org.postgresql.geometric.PGline;

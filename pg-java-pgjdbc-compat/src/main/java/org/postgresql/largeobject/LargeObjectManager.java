@@ -1,9 +1,9 @@
 package org.postgresql.largeobject;
 
-import com.jackdb.pgjava.core.CoreConnection;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import org.postgresql.client.core.CoreConnection;
 import org.postgresql.internal.PSQLExceptions;
 
 /**

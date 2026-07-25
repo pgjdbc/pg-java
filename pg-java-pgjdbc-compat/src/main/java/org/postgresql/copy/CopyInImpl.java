@@ -1,10 +1,10 @@
 package org.postgresql.copy;
 
-import com.jackdb.pgjava.core.PgCopyInStream;
-import com.jackdb.pgjava.core.PgException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgCopyInStream;
+import org.postgresql.client.core.PgException;
 import org.postgresql.util.ByteStreamWriter;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;

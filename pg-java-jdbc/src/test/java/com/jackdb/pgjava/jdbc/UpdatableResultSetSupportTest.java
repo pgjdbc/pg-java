@@ -3,11 +3,11 @@ package com.jackdb.pgjava.jdbc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.util.List;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.RowMetadata;
 
 /** Unit tests for the pure {@link UpdatableResultSetSupport} helpers (C23.16). */
 class UpdatableResultSetSupportTest {

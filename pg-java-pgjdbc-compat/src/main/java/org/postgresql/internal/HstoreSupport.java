@@ -1,12 +1,12 @@
 package org.postgresql.internal;
 
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.TypedText;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.TypedText;
 import org.postgresql.util.HStoreConverter;
 
 /**

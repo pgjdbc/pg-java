@@ -1,9 +1,9 @@
 package com.jackdb.pgjava.jdbc.batch;
 
-import com.jackdb.pgjava.core.TypedNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.postgresql.client.core.TypedNull;
 
 /**
  * Internal planning for the batch array-rewrite (ADR-0014): decide whether a batch can be rewritten

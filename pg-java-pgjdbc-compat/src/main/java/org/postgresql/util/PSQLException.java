@@ -1,8 +1,8 @@
 package org.postgresql.util;
 
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.PgServerMessage;
 import java.sql.SQLException;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgServerMessage;
 
 /**
  * The pgjdbc exception type, re-implemented for compatibility with

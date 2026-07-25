@@ -4,14 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
 
 /**
  * The scrollable (materialized) Row must enforce the same integer range checks as the forward-only

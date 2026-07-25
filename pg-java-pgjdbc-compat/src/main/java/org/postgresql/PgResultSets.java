@@ -230,10 +230,10 @@ final class PgResultSets {
     private static HstoreSupport.DynamicType resolveDynamicType(
             ResultSetMetaData md, int columnIndex, HstoreSupport hstore) {
         try {
-            if (!md.isWrapperFor(com.jackdb.pgjava.core.RowMetadata.class)) {
+            if (!md.isWrapperFor(org.postgresql.client.core.RowMetadata.class)) {
                 return null;
             }
-            int oid = md.unwrap(com.jackdb.pgjava.core.RowMetadata.class).columnTypeOid(columnIndex);
+            int oid = md.unwrap(org.postgresql.client.core.RowMetadata.class).columnTypeOid(columnIndex);
             return hstore.typeForOid(oid);
         } catch (SQLException e) {
             return null;

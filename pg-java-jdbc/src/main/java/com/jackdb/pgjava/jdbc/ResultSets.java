@@ -1,10 +1,10 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.Oids;
-import com.jackdb.pgjava.core.RowMetadata;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.RowMetadata;
 
 /**
  * Small factories for in-memory JDBC result sets (C23.12), used by {@link PgDatabaseMetaData} to

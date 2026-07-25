@@ -1,9 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.CoreConnection;
-import com.jackdb.pgjava.core.IsolationLevel;
-import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchValuesRewriter;
 import java.sql.Array;
@@ -29,6 +25,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
+import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.IsolationLevel;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.PgResultStream;
 
 /**
  * A JDBC {@link Connection} backed by a core {@link CoreConnection} (C23.4).

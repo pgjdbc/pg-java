@@ -6,14 +6,14 @@
  * logging API and the ongres SCRAM client. The protocol module is {@code requires transitive}
  * because core's public API exposes protocol types (for example the cancellation key).
  */
-module com.jackdb.pgjava.core {
+module org.postgresql.client.core {
     requires transitive org.postgresql.client.protocol;
     requires org.slf4j;
     requires com.ongres.scram.client;
     requires com.ongres.scram.common;
 
-    exports com.jackdb.pgjava.core;
-    exports com.jackdb.pgjava.core.auth;
-    exports com.jackdb.pgjava.core.codec;
-    exports com.jackdb.pgjava.core.transport;
+    exports org.postgresql.client.core;
+    exports org.postgresql.client.core.auth;
+    exports org.postgresql.client.core.codec;
+    exports org.postgresql.client.core.transport;
 }

@@ -1,21 +1,21 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.ColumnMetadata;
-import com.jackdb.pgjava.core.PgBooleans;
-import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.core.ResultSummary;
-import com.jackdb.pgjava.core.Row;
-import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.core.ScrollableResultStream;
 import java.util.List;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.PgBooleans;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.ResultSummary;
+import org.postgresql.client.core.Row;
+import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.core.ScrollableResultStream;
 
 /**
- * An in-memory {@link com.jackdb.pgjava.core.PgResultStream} over rows already drained from the
+ * An in-memory {@link org.postgresql.client.core.PgResultStream} over rows already drained from the
  * wire (C23.11), each held as a decoded {@code Object[]}. Used for the paths that need a mutable
  * decoded row: generated keys (an {@code INSERT ... RETURNING} result buffered so the affected-row
  * count can be read while the keys remain available and outlive the live cursor), synthetic
  * result sets built from literal values, and updatable result sets whose rows are edited in place.
- * Read-only wire results instead use {@link com.jackdb.pgjava.core.BufferedResultStream}, which
+ * Read-only wire results instead use {@link org.postgresql.client.core.BufferedResultStream}, which
  * retains raw bytes and decodes lazily (analysis-013 F1/F2/F13).
  */
 final class MaterializedResultStream implements ScrollableResultStream {
@@ -55,7 +55,7 @@ final class MaterializedResultStream implements ScrollableResultStream {
     }
 
     /** Drains a live stream into an in-memory, scrollable stream (for scroll-insensitive result sets). */
-    static MaterializedResultStream drain(com.jackdb.pgjava.core.PgResultStream live) {
+    static MaterializedResultStream drain(org.postgresql.client.core.PgResultStream live) {
         return drain(live, 0);
     }
 
@@ -65,7 +65,7 @@ final class MaterializedResultStream implements ScrollableResultStream {
      * to idle -- this is what lets the default (fetch-size 0) result sets coexist across
      * statements on one connection, the interleaving model the JDBC spec prescribes.
      */
-    static MaterializedResultStream drain(com.jackdb.pgjava.core.PgResultStream live, int maxRows) {
+    static MaterializedResultStream drain(org.postgresql.client.core.PgResultStream live, int maxRows) {
         RowMetadata metadata = live.metadata();
         int columns = metadata.columnCount();
         List<Object[]> rows = new java.util.ArrayList<>();

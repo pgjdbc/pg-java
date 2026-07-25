@@ -1,14 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.CorePreparedStatement;
-import com.jackdb.pgjava.core.Oids;
-import com.jackdb.pgjava.core.PgBatchException;
-import com.jackdb.pgjava.core.PgBooleans;
-import com.jackdb.pgjava.core.PgComposite;
-import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.core.TypedNull;
-import com.jackdb.pgjava.core.TypedText;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayExecution;
 import com.jackdb.pgjava.jdbc.batch.BatchArrayRewriter;
 import com.jackdb.pgjava.jdbc.batch.BatchMultiValuesExecution;
@@ -54,6 +45,15 @@ import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.postgresql.client.core.CorePreparedStatement;
+import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.PgBatchException;
+import org.postgresql.client.core.PgBooleans;
+import org.postgresql.client.core.PgComposite;
+import org.postgresql.client.core.PgResultStream;
+import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.core.TypedNull;
+import org.postgresql.client.core.TypedText;
 
 /**
  * A JDBC {@link PreparedStatement} over the core extended-query path (C23.8, milestone M5).

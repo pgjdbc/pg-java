@@ -1,11 +1,11 @@
 package org.postgresql.largeobject;
 
-import com.jackdb.pgjava.core.PgLargeObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.sql.SQLException;
 import java.util.Arrays;
+import org.postgresql.client.core.PgLargeObject;
 import org.postgresql.internal.PSQLExceptions;
 
 /**

@@ -1,6 +1,5 @@
 package com.jackdb.pgjava.jdbc;
 
-import com.jackdb.pgjava.core.Row;
 import java.sql.Date;
 import java.sql.SQLException;
 import java.sql.Time;
@@ -17,6 +16,7 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.SignStyle;
 import java.time.temporal.ChronoField;
 import java.util.Calendar;
+import org.postgresql.client.core.Row;
 
 /**
  * Temporal conversions between the core's natural {@code java.time} column values and the JDBC
