@@ -120,6 +120,11 @@ final class CompatConnectionView implements PGConnection {
         return delegate.createArrayOf(typeName, widen(elements));
     }
 
+    /** See {@link org.postgresql.core.BaseConnection#isColumnSanitiserDisabled()}: always false. */
+    public boolean isColumnSanitiserDisabled() {
+        return false;
+    }
+
     /** Maps the backend's transaction status code to pgjdbc's {@link org.postgresql.core.TransactionState}. */
     public org.postgresql.core.TransactionState getTransactionState() throws SQLException {
         return switch (core().transactionStatusCode()) {

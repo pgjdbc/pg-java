@@ -90,6 +90,9 @@ final class CompatConnections {
                     // org.postgresql.core.BaseConnection vendor method served over the same core connection.
                     return api.getTransactionState();
                 }
+                case "isColumnSanitiserDisabled" -> {
+                    return api.isColumnSanitiserDisabled();
+                }
                 default -> {
                     Object common = CompatProxies.invokeCommon(proxy, delegate, "PgCompatConnection", method, args);
                     return common != null ? common : CompatProxies.invokeOn(delegate, method, args);
