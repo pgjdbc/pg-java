@@ -2,21 +2,21 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.auth.AuthExchange;
 import com.jackdb.pgjava.core.auth.Authenticator;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
-import com.jackdb.pgjava.protocol.message.NegotiateProtocolVersion;
-import com.jackdb.pgjava.protocol.message.NoticeResponse;
-import com.jackdb.pgjava.protocol.message.ParameterStatus;
-import com.jackdb.pgjava.protocol.message.ReadyForQuery;
-import com.jackdb.pgjava.protocol.message.StartupMessage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.BackendKeyData;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.FrontendMessage;
+import org.postgresql.client.protocol.message.NegotiateProtocolVersion;
+import org.postgresql.client.protocol.message.NoticeResponse;
+import org.postgresql.client.protocol.message.ParameterStatus;
+import org.postgresql.client.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.StartupMessage;
 
 /**
  * Drives the PostgreSQL startup handshake over a {@link Transport} (ADR-0004): it sends

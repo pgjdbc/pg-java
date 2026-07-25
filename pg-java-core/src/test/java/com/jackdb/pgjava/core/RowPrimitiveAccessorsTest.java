@@ -8,11 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
 import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
 
 /**
  * Task 11: the primitive row accessors decode a text column without boxing, returning 0/false for
@@ -23,7 +23,7 @@ class RowPrimitiveAccessorsTest {
     /** Serves one single-column text row over the unnamed path so the served format is exactly text. */
     private static void withTextColumn(int typeOid, byte[] dataRow, Consumer<Row> assertion) {
         MockServer server = new MockServer().onMessage((s, f) -> {
-            if (f.type() != com.jackdb.pgjava.protocol.MessageType.Frontend.SYNC) {
+            if (f.type() != org.postgresql.client.protocol.MessageType.Frontend.SYNC) {
                 return;
             }
             s.send(

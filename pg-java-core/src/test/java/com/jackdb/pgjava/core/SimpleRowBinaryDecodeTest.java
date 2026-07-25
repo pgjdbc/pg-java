@@ -10,12 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.MessageType;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.MessageType;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
 
 /**
  * End-to-end (via the mock server) proof that the prepared path requests binary for stable scalars

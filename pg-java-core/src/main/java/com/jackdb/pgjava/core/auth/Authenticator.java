@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core.auth;
 
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
 
 /**
  * Handles the authentication exchange. The startup orchestration calls {@link #handle} for

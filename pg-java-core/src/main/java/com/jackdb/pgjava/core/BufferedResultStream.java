@@ -1,8 +1,8 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.DataRow;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.protocol.message.DataRow;
 
 /**
  * An in-memory, scrollable {@link PgResultStream} over rows drained from a live cursor, retaining

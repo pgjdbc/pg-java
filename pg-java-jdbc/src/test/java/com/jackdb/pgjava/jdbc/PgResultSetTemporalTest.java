@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,6 +19,7 @@ import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * The JDBC temporal getters convert the core's natural java.time value (decoded once via getObject)

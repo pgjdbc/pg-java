@@ -3,14 +3,14 @@ package com.jackdb.pgjava.core.auth;
 import com.jackdb.pgjava.core.ChannelBindingMode;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.Secret;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.SASLInitialResponse;
-import com.jackdb.pgjava.protocol.message.SASLResponse;
 import com.ongres.scram.client.ScramClient;
 import com.ongres.scram.common.StringPreparation;
 import com.ongres.scram.common.exception.ScramException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.SASLInitialResponse;
+import org.postgresql.client.protocol.message.SASLResponse;
 
 /**
  * Drives one SASL SCRAM exchange via the ongres scram-client, spanning the three server

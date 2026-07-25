@@ -7,14 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
-import com.jackdb.pgjava.protocol.framing.FrameReader;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.PgReadBuffer;
+import org.postgresql.client.protocol.framing.Frame;
+import org.postgresql.client.protocol.framing.FrameReader;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 class StartupOrchestratorTest {
 

@@ -3,10 +3,10 @@ package com.jackdb.pgjava.jdbc;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.Types;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * Unit tests for the write-side of {@link PgArray} used by {@code Connection.createArrayOf} and

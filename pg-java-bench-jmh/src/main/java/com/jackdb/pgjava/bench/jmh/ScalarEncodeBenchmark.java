@@ -4,8 +4,6 @@ import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.Codecs;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +19,8 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * Encode CPU for the scalar codecs: each benchmark encodes one bound value into a reused

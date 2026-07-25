@@ -9,12 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.buffer.PgReadBuffer;
+import org.postgresql.client.protocol.framing.Frame;
 
 /**
  * Pins the pipelined batch primitive {@link CoreConnection#executeBatch} (N5.2): the statement is
@@ -346,7 +346,7 @@ class CoreConnectionBatchTest {
 
         @Override
         public EncodeBomb decode(
-                com.jackdb.pgjava.protocol.buffer.ByteSlice value,
+                org.postgresql.client.protocol.buffer.ByteSlice value,
                 int formatCode,
                 com.jackdb.pgjava.core.codec.CodecContext context) {
             throw new UnsupportedOperationException();

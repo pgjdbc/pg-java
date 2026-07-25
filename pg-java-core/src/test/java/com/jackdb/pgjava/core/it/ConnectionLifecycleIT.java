@@ -10,9 +10,9 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.postgresql.client.protocol.message.BackendKeyData;
 
 /**
  * Exercises the {@link CoreConnection} lifecycle against a real PostgreSQL: open/valid state,

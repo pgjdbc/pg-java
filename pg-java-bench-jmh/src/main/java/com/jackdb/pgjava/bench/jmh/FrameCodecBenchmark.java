@@ -1,9 +1,5 @@
 package com.jackdb.pgjava.bench.jmh;
 
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
-import com.jackdb.pgjava.protocol.framing.FrameReader;
-import com.jackdb.pgjava.protocol.framing.FrameWriter;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -18,6 +14,10 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
+import org.postgresql.client.protocol.framing.Frame;
+import org.postgresql.client.protocol.framing.FrameReader;
+import org.postgresql.client.protocol.framing.FrameWriter;
 
 /**
  * The sans-I/O framing hot path: reading a block of typed frames out of the incremental

@@ -1,9 +1,9 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import java.util.Map;
 import java.util.Optional;
+import org.postgresql.client.protocol.message.BackendKeyData;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * The outcome of a successful startup handshake: the run-time parameters reported by the

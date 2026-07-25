@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 /**
  * ADR-0002 layering guard, enforced as a build gate. The JDBC and pgjdbc-compat modules depend on
  * core and must never import the protocol module directly -- they reach protocol only transitively
- * through core ({@code requires transitive com.jackdb.pgjava.protocol}), so the module system does
- * not forbid a stray {@code import com.jackdb.pgjava.protocol.*} and a compile still succeeds. That
+ * through core ({@code requires transitive org.postgresql.client.protocol}), so the module system does
+ * not forbid a stray {@code import org.postgresql.client.protocol.*} and a compile still succeeds. That
  * is exactly the drift analysis-013 F7 caught after N4.4 had been checked off (jdbc imported
  * protocol.Oids, compat imported protocol.message.BackendKeyData). This test fails if a direct
  * protocol import reappears in either module's main sources.
@@ -26,7 +26,7 @@ class ModuleLayeringTest {
     private static final List<String> GUARDED_MODULES =
             List.of("pg-java-jdbc/src/main/java", "pg-java-pgjdbc-compat/src/main/java");
 
-    private static final String BANNED_IMPORT_PREFIX = "import com.jackdb.pgjava.protocol";
+    private static final String BANNED_IMPORT_PREFIX = "import org.postgresql.client.protocol";
 
     @Test
     void jdbcAndCompatDoNotImportProtocolDirectly() {

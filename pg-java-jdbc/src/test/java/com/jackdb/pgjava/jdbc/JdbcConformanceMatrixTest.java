@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * Pins the cells of {@code docs/jdbc-conformance-matrix.md} that are reachable without a live

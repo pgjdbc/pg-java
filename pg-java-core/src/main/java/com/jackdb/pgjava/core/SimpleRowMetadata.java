@@ -1,12 +1,12 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.message.FieldDescription;
-import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.message.FieldDescription;
+import org.postgresql.client.protocol.message.RowDescription;
 
 /**
  * A {@link RowMetadata} backed by a RowDescription; column indices are 1-based. Stored as parallel

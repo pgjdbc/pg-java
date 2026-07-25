@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.core.auth;
 
 import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
+import org.postgresql.client.protocol.message.FrontendMessage;
 
 /**
  * The context an {@link Authenticator} acts within during the startup handshake: it writes

@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.DataRow;
 
 /**
  * The pull cursor over one pipelined statement's result (ADR-0019). Rows the pipeline read ahead

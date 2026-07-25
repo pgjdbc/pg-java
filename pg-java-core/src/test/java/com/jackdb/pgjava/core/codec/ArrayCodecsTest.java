@@ -8,15 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
 
 class ArrayCodecsTest {
 
@@ -222,7 +222,8 @@ class ArrayCodecsTest {
     private void assertWriteThroughMatchesRender(int arrayOid, List<?> value) {
         Codec codec = registry.forOid(arrayOid);
         byte[] viaRender = codec.encodeText(value, context);
-        com.jackdb.pgjava.protocol.buffer.PgWriteBuffer buf = new com.jackdb.pgjava.protocol.buffer.PgWriteBuffer();
+        org.postgresql.client.protocol.buffer.PgWriteBuffer buf =
+                new org.postgresql.client.protocol.buffer.PgWriteBuffer();
         codec.encodeTextTo(buf, value, context);
         assertArrayEquals(viaRender, buf.toByteArray(), "encodeTextTo vs render for " + value);
     }

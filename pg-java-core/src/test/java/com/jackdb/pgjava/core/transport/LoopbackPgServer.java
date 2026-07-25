@@ -1,12 +1,12 @@
 package com.jackdb.pgjava.core.transport;
 
-import com.jackdb.pgjava.protocol.framing.Frame;
-import com.jackdb.pgjava.protocol.framing.FrameReader;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import org.postgresql.client.protocol.framing.Frame;
+import org.postgresql.client.protocol.framing.FrameReader;
 
 /**
  * A loopback fake PostgreSQL server over a real {@link ServerSocket} for end-to-end tests

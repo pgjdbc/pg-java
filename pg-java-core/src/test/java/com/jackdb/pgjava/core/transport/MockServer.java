@@ -1,10 +1,10 @@
 package com.jackdb.pgjava.core.transport;
 
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
-import com.jackdb.pgjava.protocol.framing.FrameReader;
 import java.io.ByteArrayOutputStream;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.PgReadBuffer;
+import org.postgresql.client.protocol.framing.Frame;
+import org.postgresql.client.protocol.framing.FrameReader;
 
 /**
  * A programmable, in-memory mock PostgreSQL server for orchestration unit tests

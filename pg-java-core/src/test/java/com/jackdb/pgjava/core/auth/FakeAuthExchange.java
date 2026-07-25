@@ -1,10 +1,10 @@
 package com.jackdb.pgjava.core.auth;
 
 import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
-import com.jackdb.pgjava.protocol.message.PasswordMessage;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.protocol.message.FrontendMessage;
+import org.postgresql.client.protocol.message.PasswordMessage;
 
 /** A test {@link AuthExchange} that records the frontend messages an authenticator sends. */
 final class FakeAuthExchange implements AuthExchange {

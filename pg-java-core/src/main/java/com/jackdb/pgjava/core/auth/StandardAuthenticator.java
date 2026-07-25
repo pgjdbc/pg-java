@@ -3,10 +3,10 @@ package com.jackdb.pgjava.core.auth;
 import com.jackdb.pgjava.core.AuthMethod;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.Secret;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.PasswordMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.PasswordMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -1,10 +1,10 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.EmptyQueryResponse;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.RowDescription;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.EmptyQueryResponse;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.RowDescription;
 
 /**
  * A pull cursor over the simple-query protocol (ADR-0005): {@code next()} reads exactly enough

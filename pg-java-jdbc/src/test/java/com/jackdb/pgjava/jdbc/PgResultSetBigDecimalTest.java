@@ -8,12 +8,12 @@ import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.ResultSummary;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.Oids;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * Task 14: getBigDecimal returns a numeric column's already-decoded BigDecimal directly (and converts

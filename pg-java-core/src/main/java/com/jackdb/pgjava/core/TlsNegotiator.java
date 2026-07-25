@@ -2,11 +2,11 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.transport.SocketTransport;
 import com.jackdb.pgjava.core.transport.Transport;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
-import com.jackdb.pgjava.protocol.message.SSLRequest;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
+import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.message.SSLRequest;
 
 /**
  * Performs the PostgreSQL {@code SSLRequest} exchange and, if the server agrees, upgrades

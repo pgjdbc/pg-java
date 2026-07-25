@@ -1,10 +1,10 @@
 package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.BinaryNumbers;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * A base {@link Codec} for the common text-first case: it converts the wire slice to a String in
@@ -36,7 +36,7 @@ public abstract class AbstractCodec<T> implements Codec<T> {
 
     @Override
     public final int primaryOid() {
-        return oids.length > 0 ? oids[0] : com.jackdb.pgjava.protocol.Oids.UNSPECIFIED;
+        return oids.length > 0 ? oids[0] : org.postgresql.client.protocol.Oids.UNSPECIFIED;
     }
 
     @Override

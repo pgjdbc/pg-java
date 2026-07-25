@@ -1,16 +1,16 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.BindComplete;
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.EmptyQueryResponse;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.Execute;
-import com.jackdb.pgjava.protocol.message.Flush;
-import com.jackdb.pgjava.protocol.message.NoData;
-import com.jackdb.pgjava.protocol.message.ParseComplete;
-import com.jackdb.pgjava.protocol.message.RowDescription;
-import com.jackdb.pgjava.protocol.message.Sync;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.BindComplete;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.EmptyQueryResponse;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.Execute;
+import org.postgresql.client.protocol.message.Flush;
+import org.postgresql.client.protocol.message.NoData;
+import org.postgresql.client.protocol.message.ParseComplete;
+import org.postgresql.client.protocol.message.RowDescription;
+import org.postgresql.client.protocol.message.Sync;
 
 /**
  * A pull cursor over the extended query protocol (ADR-0005, ADR-0012). The caller has already

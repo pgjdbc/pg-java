@@ -6,14 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.PgMultirange;
 import com.jackdb.pgjava.core.PgRange;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
 
 class RangeCodecsTest {
 

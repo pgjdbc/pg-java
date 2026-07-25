@@ -1,11 +1,11 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
-import com.jackdb.pgjava.protocol.message.ReadyForQuery;
-import com.jackdb.pgjava.protocol.message.Sync;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.FrontendMessage;
+import org.postgresql.client.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.Sync;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * The windowed pipelining engine shared by the batch facade ({@link CoreConnection#executeBatch},

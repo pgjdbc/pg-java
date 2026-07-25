@@ -6,13 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
 
 class UserTypeCodecsTest {
 

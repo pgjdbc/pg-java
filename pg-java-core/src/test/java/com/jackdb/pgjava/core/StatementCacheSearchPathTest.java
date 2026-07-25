@@ -7,11 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.buffer.PgReadBuffer;
+import org.postgresql.client.protocol.framing.Frame;
 
 /**
  * Verifies the search_path sensitivity of the prepared-statement cache (ADR-0012, analysis-004

@@ -7,8 +7,8 @@ import com.jackdb.pgjava.core.auth.AuthExchange;
 import com.jackdb.pgjava.core.auth.Authenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
 
 /**
  * The orchestration must zero any driver-owned auth secret by calling {@link Authenticator#cleanup}

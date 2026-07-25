@@ -9,11 +9,11 @@ import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
 import com.jackdb.pgjava.core.Row;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * getBoolean over a numeric/float column. JDBC permits the conversion (spec Appendix B, Table B-6)

@@ -1,11 +1,11 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.NoticeResponse;
-import com.jackdb.pgjava.protocol.message.NotificationResponse;
-import com.jackdb.pgjava.protocol.message.ParameterStatus;
 import java.time.Duration;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.NoticeResponse;
+import org.postgresql.client.protocol.message.NotificationResponse;
+import org.postgresql.client.protocol.message.ParameterStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

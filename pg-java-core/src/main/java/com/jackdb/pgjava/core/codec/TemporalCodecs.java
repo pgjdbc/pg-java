@@ -2,10 +2,6 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgInterval;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,6 +13,10 @@ import java.time.ZoneOffset;
 import java.time.chrono.IsoEra;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * The built-in temporal codecs (ADR-0011), decoding the server's ISO text format (DateStyle=ISO,

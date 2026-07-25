@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.ErrorOrNotice;
+import org.postgresql.client.protocol.message.ErrorOrNotice;
 
 /**
  * Converts protocol-level {@code ErrorResponse}/{@code NoticeResponse} fields into the

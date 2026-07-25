@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.core.auth;
 
 import com.jackdb.pgjava.core.PgAuthenticationException;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
 
 /**
  * An authenticator for trust authentication only: the server is expected to send

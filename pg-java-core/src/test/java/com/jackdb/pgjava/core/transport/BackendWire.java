@@ -1,12 +1,12 @@
 package com.jackdb.pgjava.core.transport;
 
-import com.jackdb.pgjava.protocol.MessageType;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
-import com.jackdb.pgjava.protocol.framing.FrameWriter;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import org.postgresql.client.protocol.MessageType;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
+import org.postgresql.client.protocol.framing.FrameWriter;
 
 /**
  * Builds backend (server-to-client) message bytes for the mock server and orchestration

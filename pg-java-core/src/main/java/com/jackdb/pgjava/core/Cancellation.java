@@ -3,9 +3,9 @@ package com.jackdb.pgjava.core;
 import com.jackdb.pgjava.core.transport.SocketTransport;
 import com.jackdb.pgjava.core.transport.Transport;
 import com.jackdb.pgjava.core.transport.UnixSocketTransport;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
-import com.jackdb.pgjava.protocol.message.CancelRequest;
+import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.message.BackendKeyData;
+import org.postgresql.client.protocol.message.CancelRequest;
 
 /**
  * Sends an out-of-band {@code CancelRequest} on a fresh side connection (ADR-0004). The request

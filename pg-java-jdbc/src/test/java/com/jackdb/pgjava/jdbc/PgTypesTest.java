@@ -2,9 +2,9 @@ package com.jackdb.pgjava.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.Types;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 class PgTypesTest {
 

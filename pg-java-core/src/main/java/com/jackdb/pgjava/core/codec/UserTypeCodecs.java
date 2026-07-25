@@ -2,10 +2,10 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgComposite;
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
 
 /**
  * Codecs for user-defined types resolved per database (C10.9): enums, domains, and composites.

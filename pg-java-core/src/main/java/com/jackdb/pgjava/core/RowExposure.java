@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.DataRow;
 
 /**
  * Row-exposure mechanics shared by the pull and pipeline result streams: the current-row guard

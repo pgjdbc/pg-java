@@ -10,9 +10,9 @@ import com.jackdb.pgjava.core.IsolationLevel;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * Exercises transaction control against a real PostgreSQL: autocommit semantics, explicit

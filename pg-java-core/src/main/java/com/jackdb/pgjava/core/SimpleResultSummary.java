@@ -1,9 +1,9 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.CommandComplete;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.postgresql.client.protocol.message.CommandComplete;
 
 /** A {@link ResultSummary} derived from a CommandComplete tag (or an empty query). */
 final class SimpleResultSummary implements ResultSummary {

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Pins the core-owned {@link Oids} re-export against the framing-layer
- * {@link com.jackdb.pgjava.protocol.Oids} (N4.4): every {@code public static final int} constant in
+ * {@link org.postgresql.client.protocol.Oids} (N4.4): every {@code public static final int} constant in
  * the protocol catalog must have a same-named constant with the same value in the core catalog, so
  * the layer that lets jdbc avoid importing protocol cannot silently fall behind or drift.
  */
@@ -16,7 +16,7 @@ class CoreOidsParityTest {
 
     @Test
     void coreReexportsEveryProtocolOidWithTheSameValue() throws ReflectiveOperationException {
-        Class<?> protocolOids = com.jackdb.pgjava.protocol.Oids.class;
+        Class<?> protocolOids = org.postgresql.client.protocol.Oids.class;
         int checked = 0;
         for (Field field : protocolOids.getDeclaredFields()) {
             if (!isPublicStaticFinalInt(field)) {

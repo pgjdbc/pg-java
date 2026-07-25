@@ -1,7 +1,7 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.ProtocolDecoder;
-import com.jackdb.pgjava.protocol.framing.FrameReader;
+import org.postgresql.client.protocol.ProtocolDecoder;
+import org.postgresql.client.protocol.framing.FrameReader;
 
 /**
  * Optional, configurable memory caps enforced before a body is read (ADR-0008).

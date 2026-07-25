@@ -11,10 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.AuthMethod;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.PgConnectionConfig;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.PasswordMessage;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.PasswordMessage;
 
 class StandardAuthenticatorTest {
 

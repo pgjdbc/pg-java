@@ -1,13 +1,13 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.CopyData;
-import com.jackdb.pgjava.protocol.message.CopyDone;
-import com.jackdb.pgjava.protocol.message.CopyFail;
-import com.jackdb.pgjava.protocol.message.CopyInResponse;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.CopyData;
+import org.postgresql.client.protocol.message.CopyDone;
+import org.postgresql.client.protocol.message.CopyFail;
+import org.postgresql.client.protocol.message.CopyInResponse;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.ReadyForQuery;
 
 /**
  * A write stream over {@code COPY ... FROM STDIN} (Phase 17): {@link #write} sends a raw CopyData

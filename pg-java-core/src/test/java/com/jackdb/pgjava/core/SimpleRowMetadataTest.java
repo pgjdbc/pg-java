@@ -4,12 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.message.FieldDescription;
-import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.message.FieldDescription;
+import org.postgresql.client.protocol.message.RowDescription;
 
 /** Tests that {@link SimpleRowMetadata} threads the source table OID, attnum, and wire format. */
 class SimpleRowMetadataTest {

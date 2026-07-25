@@ -5,12 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.jackdb.pgjava.core.transport.ScriptedTransport;
 import com.jackdb.pgjava.core.transport.Transport;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
-import com.jackdb.pgjava.protocol.message.Flush;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
-import com.jackdb.pgjava.protocol.message.Sync;
 import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.message.Flush;
+import org.postgresql.client.protocol.message.FrontendMessage;
+import org.postgresql.client.protocol.message.Sync;
 
 /**
  * Covers {@link WireChannel#send} after the outbound path was switched to a reused encoder drained

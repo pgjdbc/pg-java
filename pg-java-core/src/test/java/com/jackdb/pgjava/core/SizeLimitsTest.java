@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.protocol.ProtocolDecoder;
-import com.jackdb.pgjava.protocol.ProtocolException;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.ProtocolDecoder;
+import org.postgresql.client.protocol.ProtocolException;
 
 class SizeLimitsTest {
 

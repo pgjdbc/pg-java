@@ -10,10 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.auth.TrustAuthenticator;
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.MockServer;
-import com.jackdb.pgjava.protocol.framing.Frame;
 import java.util.ArrayDeque;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.framing.Frame;
 
 /**
  * Pins the general pipelining API (ADR-0019, C11.4/N6.4) against the scripted in-memory server:
@@ -649,12 +649,12 @@ class PgPipelineTest {
 
         @Override
         public int[] oids() {
-            return new int[] {com.jackdb.pgjava.protocol.Oids.TEXT};
+            return new int[] {org.postgresql.client.protocol.Oids.TEXT};
         }
 
         @Override
         public EncodeBomb decode(
-                com.jackdb.pgjava.protocol.buffer.ByteSlice value,
+                org.postgresql.client.protocol.buffer.ByteSlice value,
                 int formatCode,
                 com.jackdb.pgjava.core.codec.CodecContext context) {
             throw new UnsupportedOperationException();

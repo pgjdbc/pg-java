@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.protocol.message.CommandComplete;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.message.CommandComplete;
 
 class SimpleResultSummaryTest {
 

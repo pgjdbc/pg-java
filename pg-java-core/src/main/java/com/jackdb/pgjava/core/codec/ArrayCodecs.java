@@ -1,12 +1,12 @@
 package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * Array codecs (C10.8). A single {@link ArrayCodec} captures the element codec and parses the

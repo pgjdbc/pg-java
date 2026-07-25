@@ -1,11 +1,11 @@
 package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.codec.Codec;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.message.DataRow;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.BinaryNumbers;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.message.DataRow;
 
 /**
  * A transient {@link Row} over a {@link DataRow} (ADR-0005). Column indices are 1-based; a SQL

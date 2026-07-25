@@ -2,11 +2,11 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.transport.TlsTransport;
 import com.jackdb.pgjava.core.transport.Transport;
-import com.jackdb.pgjava.protocol.ProtocolDecoder;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.FrontendMessage;
 import java.security.cert.X509Certificate;
+import org.postgresql.client.protocol.ProtocolDecoder;
+import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.FrontendMessage;
 
 /**
  * The per-connection message pipe: encodes frontend messages onto a {@link Transport}

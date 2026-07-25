@@ -3,25 +3,25 @@ package com.jackdb.pgjava.core.transport;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.ProtocolDecoder;
-import com.jackdb.pgjava.protocol.ProtocolEncoder;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.DataRow;
-import com.jackdb.pgjava.protocol.message.ParameterStatus;
-import com.jackdb.pgjava.protocol.message.PasswordMessage;
-import com.jackdb.pgjava.protocol.message.Query;
-import com.jackdb.pgjava.protocol.message.ReadyForQuery;
-import com.jackdb.pgjava.protocol.message.RowDescription;
-import com.jackdb.pgjava.protocol.message.SSLRequest;
-import com.jackdb.pgjava.protocol.message.StartupMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.ProtocolDecoder;
+import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.BackendKeyData;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.ParameterStatus;
+import org.postgresql.client.protocol.message.PasswordMessage;
+import org.postgresql.client.protocol.message.Query;
+import org.postgresql.client.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.RowDescription;
+import org.postgresql.client.protocol.message.SSLRequest;
+import org.postgresql.client.protocol.message.StartupMessage;
 
 class MockServerTest {
 

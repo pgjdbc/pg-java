@@ -1,15 +1,15 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.BackendMessage;
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.DataRow;
-import com.jackdb.pgjava.protocol.message.ErrorResponse;
-import com.jackdb.pgjava.protocol.message.NoticeResponse;
-import com.jackdb.pgjava.protocol.message.NotificationResponse;
-import com.jackdb.pgjava.protocol.message.ParameterStatus;
-import com.jackdb.pgjava.protocol.message.PortalSuspended;
-import com.jackdb.pgjava.protocol.message.ReadyForQuery;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
+import org.postgresql.client.protocol.message.BackendMessage;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.ErrorResponse;
+import org.postgresql.client.protocol.message.NoticeResponse;
+import org.postgresql.client.protocol.message.NotificationResponse;
+import org.postgresql.client.protocol.message.ParameterStatus;
+import org.postgresql.client.protocol.message.PortalSuspended;
+import org.postgresql.client.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * Shared pull-cursor mechanics for the simple and extended query executors (ADR-0005): the

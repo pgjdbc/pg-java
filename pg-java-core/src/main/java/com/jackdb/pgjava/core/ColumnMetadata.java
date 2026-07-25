@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.ProtocolConstants;
 
 /**
  * Metadata for one result column (interface-only skeleton, ADR-0006).

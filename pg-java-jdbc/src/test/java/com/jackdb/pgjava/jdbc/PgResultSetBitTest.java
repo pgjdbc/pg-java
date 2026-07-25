@@ -6,11 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.ColumnMetadata;
 import com.jackdb.pgjava.core.RowMetadata;
-import com.jackdb.pgjava.protocol.Oids;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * {@link PgResultSet#getObject} on a bit column follows pgjdbc: a single-bit value (plain {@code bit}

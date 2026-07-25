@@ -1,9 +1,9 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.DataRow;
-import com.jackdb.pgjava.protocol.message.RowDescription;
 import java.util.ArrayDeque;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.RowDescription;
 
 /**
  * Internal state shared by the pipeline's queued-unit handles (ADR-0019): the Sync section the

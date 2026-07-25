@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
 
 /**
  * The authentication method a server {@code Authentication} request corresponds to, named with

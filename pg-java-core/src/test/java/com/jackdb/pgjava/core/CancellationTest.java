@@ -6,15 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.transport.LoopbackPgServer;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.PgReadBuffer;
-import com.jackdb.pgjava.protocol.framing.Frame;
-import com.jackdb.pgjava.protocol.message.BackendKeyData;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.PgReadBuffer;
+import org.postgresql.client.protocol.framing.Frame;
+import org.postgresql.client.protocol.message.BackendKeyData;
 
 /**
  * Verifies the out-of-band {@code CancelRequest} targets the host the connection actually landed

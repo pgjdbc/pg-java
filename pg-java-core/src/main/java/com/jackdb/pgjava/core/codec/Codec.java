@@ -1,9 +1,9 @@
 package com.jackdb.pgjava.core.codec;
 
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * Decodes a PostgreSQL wire value into a Java value and encodes a Java value back to the wire

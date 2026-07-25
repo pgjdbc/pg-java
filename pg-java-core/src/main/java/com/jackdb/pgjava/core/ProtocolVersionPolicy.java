@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.ProtocolConstants;
 
 /**
  * The protocol-version request policy (ADR-0004).

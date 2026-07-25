@@ -7,12 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jackdb.pgjava.core.transport.BackendWire;
 import com.jackdb.pgjava.core.transport.LoopbackPgServer;
-import com.jackdb.pgjava.protocol.MessageType;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.postgresql.client.protocol.MessageType;
 
 /**
  * Multi-host selection (Phase 20, N1.18): {@code targetServerType} filtering, the preferred-type

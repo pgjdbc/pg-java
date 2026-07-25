@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.buffer.BinaryNumbers;
+import org.postgresql.client.protocol.buffer.BinaryNumbers;
 
 /**
  * Constants and helpers for the large-object fastpath API (Phase 19). The {@code lo_*} function

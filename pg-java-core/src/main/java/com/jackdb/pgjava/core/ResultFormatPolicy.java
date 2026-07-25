@@ -2,7 +2,7 @@ package com.jackdb.pgjava.core;
 
 import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.ProtocolConstants;
 
 /**
  * Chooses the wire format (text or binary) for result columns in a {@code Bind} (ADR-0011,

@@ -4,10 +4,10 @@ import com.jackdb.pgjava.core.codec.Codec;
 import com.jackdb.pgjava.core.codec.CodecContext;
 import com.jackdb.pgjava.core.codec.CodecRegistry;
 import com.jackdb.pgjava.core.codec.CompositeText;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
-import com.jackdb.pgjava.protocol.message.BindValues;
 import java.util.List;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
+import org.postgresql.client.protocol.message.BindValues;
 
 /**
  * Encodes query parameters for the extended protocol's {@code Bind} (ADR-0011, ADR-0012). Each

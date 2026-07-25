@@ -1,8 +1,8 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.message.CommandComplete;
-import com.jackdb.pgjava.protocol.message.DataRow;
-import com.jackdb.pgjava.protocol.message.RowDescription;
+import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.RowDescription;
 
 /**
  * One window-sized slice of a bulk-bind unit ({@link PgPipelineBatch}, ADR-0019): a run of

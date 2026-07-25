@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jackdb.pgjava.core.PgAuthenticationException;
 import com.jackdb.pgjava.core.PgConnectionConfig;
 import com.jackdb.pgjava.core.Secret;
-import com.jackdb.pgjava.protocol.message.AuthenticationRequest;
-import com.jackdb.pgjava.protocol.message.SASLInitialResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.protocol.message.AuthenticationRequest;
+import org.postgresql.client.protocol.message.SASLInitialResponse;
 
 /**
  * The SCRAM secret is driver-owned and must be zeroed on every exit, including a failed login (which

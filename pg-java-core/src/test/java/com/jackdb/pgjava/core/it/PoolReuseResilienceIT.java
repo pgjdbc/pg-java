@@ -8,9 +8,9 @@ import com.jackdb.pgjava.core.CoreConnection;
 import com.jackdb.pgjava.core.PgConnections;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgResultStream;
-import com.jackdb.pgjava.protocol.message.TransactionStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * Exercises the connection-reuse and error-recovery patterns an external connection pool drives,

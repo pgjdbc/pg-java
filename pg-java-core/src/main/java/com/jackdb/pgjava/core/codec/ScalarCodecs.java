@@ -2,13 +2,13 @@ package com.jackdb.pgjava.core.codec;
 
 import com.jackdb.pgjava.core.PgBooleans;
 import com.jackdb.pgjava.core.PgException;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
-import com.jackdb.pgjava.protocol.buffer.PgWriteBuffer;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.function.Function;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
+import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 
 /**
  * The core scalar value codecs (ADR-0011): bool, the integer family (int2/int4/int8, oid),

@@ -1,6 +1,6 @@
 package com.jackdb.pgjava.core;
 
-import com.jackdb.pgjava.protocol.Oids;
+import org.postgresql.client.protocol.Oids;
 
 /**
  * Resolves the PostgreSQL type OID to declare for a query parameter (ADR-0011). Used by the

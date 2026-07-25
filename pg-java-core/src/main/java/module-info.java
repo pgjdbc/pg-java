@@ -7,7 +7,7 @@
  * because core's public API exposes protocol types (for example the cancellation key).
  */
 module com.jackdb.pgjava.core {
-    requires transitive com.jackdb.pgjava.protocol;
+    requires transitive org.postgresql.client.protocol;
     requires org.slf4j;
     requires com.ongres.scram.client;
     requires com.ongres.scram.common;

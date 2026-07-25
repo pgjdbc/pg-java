@@ -3,11 +3,11 @@ package com.jackdb.pgjava.core.codec;
 import com.jackdb.pgjava.core.PgException;
 import com.jackdb.pgjava.core.PgMultirange;
 import com.jackdb.pgjava.core.PgRange;
-import com.jackdb.pgjava.protocol.Oids;
-import com.jackdb.pgjava.protocol.ProtocolConstants;
-import com.jackdb.pgjava.protocol.buffer.ByteSlice;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.protocol.Oids;
+import org.postgresql.client.protocol.ProtocolConstants;
+import org.postgresql.client.protocol.buffer.ByteSlice;
 
 /**
  * Range and multirange codecs (C10.10). Each codec captures the element ("subtype") codec at
