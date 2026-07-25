@@ -23,6 +23,7 @@ public enum PGProperty {
     PG_DBNAME("PGDBNAME", null, "Database name to connect to."),
     PG_HOST("PGHOST", null, "Hostname of the PostgreSQL server."),
     PG_PORT("PGPORT", null, "Port of the PostgreSQL server."),
+    SERVICE("service", null, "Connection service name to look up in pg_service.conf."),
     OPTIONS("options", null, "Server command-line options sent at connect."),
     APPLICATION_NAME("ApplicationName", null, "Name of the application using the connection."),
 
@@ -43,6 +44,8 @@ public enum PGProperty {
     CONNECT_TIMEOUT("connectTimeout", "10", "Connection establishment timeout, in seconds."),
     SOCKET_TIMEOUT("socketTimeout", "0", "Socket read timeout, in seconds (0 = no timeout)."),
     LOGIN_TIMEOUT("loginTimeout", "0", "Authentication phase timeout, in seconds."),
+    CONNECT_EXECUTOR("connectExecutor", null, "Executor class used to run connection attempts under loginTimeout."),
+    CONNECT_EXECUTOR_ARG("connectExecutorArg", null, "Argument forwarded to the connectExecutor constructor."),
     CANCEL_SIGNAL_TIMEOUT("cancelSignalTimeout", "10", "Query-cancel signal timeout, in seconds."),
     TCP_KEEP_ALIVE("tcpKeepAlive", "false", "Enable TCP keepalive."),
     TCP_NO_DELAY("tcpNoDelay", "true", "Disable Nagle's algorithm."),
@@ -95,6 +98,7 @@ public enum PGProperty {
     ASSUME_MIN_SERVER_VERSION("assumeMinServerVersion", null, "Assume a minimum server version."),
     AUTOSAVE("autosave", "never", "Savepoint mode in transactions: never, always, conservative."),
     CLEANUP_SAVEPOINTS("cleanupSavepoints", "false", "Release autosave savepoints eagerly."),
+    ALLOW_ENCODING_CHANGES("allowEncodingChanges", "false", "Allow client_encoding to change mid-session."),
     REWRITE_BATCHED_INSERTS("reWriteBatchedInserts", "false", "Rewrite batched INSERTs as multi-row."),
     ESCAPE_SYNTAX_CALL_MODE(
             "escapeSyntaxCallMode", "select", "How {call} is translated: select, callIfNoReturn, call."),

@@ -245,6 +245,23 @@ final class PgPropertyMappings {
         unsupported("adaptiveFetchMinimum");
         unsupported("adaptiveFetchMaximum");
         unsupported("cleanupSavepoints");
+
+        // pg_service.conf resolution is not wired into the connect path. Core has the parser
+        // (PgServiceFile) but nothing consults it, so honoring `service` would need the lookup to run
+        // before the config is built -- a core change, not a rename.
+        unsupported("service");
+
+        // pgjdbc runs the connect attempt on a caller-supplied Executor so loginTimeout can interrupt
+        // it. pg-java bounds the whole handshake with LoginDeadline instead, and has no pluggable
+        // executor to hand these to.
+        unsupported("connectExecutor");
+        unsupported("connectExecutorArg");
+
+        // pgjdbc defaults this to false and FAILS when client_encoding changes mid-session. pg-java
+        // always tolerates the change: a ParameterStatus for client_encoding rebuilds the session
+        // state and the decode context with it (ADR-0011). So our behavior is this property's `true`
+        // setting, unconditionally, and setting it false would not be honored.
+        unsupported("allowEncodingChanges");
         unsupported("logServerErrorDetail");
         unsupported("loggerLevel");
         unsupported("loggerFile");
