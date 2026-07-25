@@ -1249,7 +1249,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "WHERE dep.classid = 'pg_constraint'::regclass AND dep.objid = con.oid "
                 + "AND dep.refclassid = 'pg_class'::regclass AND dep.deptype = 'n' LIMIT 1) AS pkname, "
                 + "con.condeferrable AS deferrable, con.condeferred AS deferred "
-                + "FROM (SELECT c.*, information_schema._pg_expandarray(c.conkey) AS k "
+                // Columns listed explicitly rather than `c.*`: before PostgreSQL 12 `oid` was a hidden
+                // system column that a wildcard does not expand to, and the PK_NAME subquery needs it.
+                // Naming it alongside `c.*` is not an option either -- from 12 on the wildcard supplies
+                // `oid` too, and the duplicate makes `con.oid` ambiguous.
+                + "FROM (SELECT c.oid, c.conrelid, c.confrelid, c.confkey, c.conname, c.confupdtype, "
+                + "c.confdeltype, c.condeferrable, c.condeferred, "
+                + "information_schema._pg_expandarray(c.conkey) AS k "
                 + "FROM pg_catalog.pg_constraint c WHERE c.contype = 'f') con "
                 + "JOIN pg_catalog.pg_class fc ON fc.oid = con.conrelid "
                 + "JOIN pg_catalog.pg_namespace fn ON fn.oid = fc.relnamespace "
@@ -1260,7 +1266,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 // ordinal -- a subscript, which avoids a second set-returning call in the same target list.
                 + "JOIN pg_catalog.pg_attribute pa ON pa.attrelid = pc.oid "
                 + "AND pa.attnum = con.confkey[" + CONKEY_ORD + "] "
-                + "WHERE con.contype = 'f' AND " + where + " ORDER BY " + orderBy;
+                // contype is filtered in the subquery above, so it is not selected out here.
+                + "WHERE " + where + " ORDER BY " + orderBy;
         List<Object[]> rows = query(sql, params, rs -> new Object[] {
             catalogName(),
             rs.getString("pkschem"),
