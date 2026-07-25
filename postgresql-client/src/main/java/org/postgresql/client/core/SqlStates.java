@@ -8,6 +8,13 @@ final class SqlStates {
     /** {@code 0A000} "cached plan must not change result type": DDL invalidated a cached plan. */
     static final String CACHED_PLAN_CHANGED = "0A000";
 
+    /**
+     * {@code 0A000} feature_not_supported. Same code as {@link #CACHED_PLAN_CHANGED}; named
+     * separately because the startup path reads it as "the server refused the requested protocol
+     * version", which has nothing to do with plan caching. Only the phase tells them apart.
+     */
+    static final String FEATURE_NOT_SUPPORTED = "0A000";
+
     /** {@code 26000} "prepared statement does not exist": the statement vanished server-side. */
     static final String PREPARED_STATEMENT_GONE = "26000";
 

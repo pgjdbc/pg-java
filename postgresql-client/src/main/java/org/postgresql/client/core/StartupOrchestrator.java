@@ -36,6 +36,10 @@ public final class StartupOrchestrator implements AuthExchange {
     private final HostAndPort host;
     private final Authenticator authenticator;
     private final PgConnectionListener listener;
+    private final int requestedVersionCode;
+
+    /** Whether the server answered with {@code NegotiateProtocolVersion}; see {@link #mapStartupError}. */
+    private boolean negotiationOffered;
 
     public StartupOrchestrator(
             WireChannel channel,
@@ -43,20 +47,43 @@ public final class StartupOrchestrator implements AuthExchange {
             HostAndPort host,
             Authenticator authenticator,
             PgConnectionListener listener) {
+        this(
+                channel,
+                config,
+                host,
+                authenticator,
+                listener,
+                config.protocolVersionPolicy().requestedVersionCode());
+    }
+
+    /**
+     * Runs the handshake requesting {@code requestedVersionCode} rather than the configured policy's
+     * version. Used for the downgrade retry: a server too old to answer
+     * {@code NegotiateProtocolVersion} rejects an unknown minor version outright, and the caller
+     * reconnects at 3.0 (see {@link ProtocolVersionUnsupportedException}).
+     */
+    public StartupOrchestrator(
+            WireChannel channel,
+            PgConnectionConfig config,
+            HostAndPort host,
+            Authenticator authenticator,
+            PgConnectionListener listener,
+            int requestedVersionCode) {
         this.channel = channel;
         this.config = config;
         this.host = host;
         this.authenticator = authenticator;
         this.listener = listener;
+        this.requestedVersionCode = requestedVersionCode;
     }
 
     /** Runs the handshake and returns the established session state. */
     public StartupResult run() {
-        send(new StartupMessage(config.protocolVersionPolicy().requestedVersionCode(), buildParameters()));
+        send(new StartupMessage(requestedVersionCode, buildParameters()));
 
         Map<String, String> parameters = new LinkedHashMap<>();
         BackendKeyData backendKeyData = null;
-        int negotiatedVersion = config.protocolVersionPolicy().requestedVersionCode();
+        int negotiatedVersion = requestedVersionCode;
         boolean credentialRequested = false;
 
         // cleanup() zeroes any driver-owned secret the authenticator holds across calls (the SCRAM
@@ -117,6 +144,7 @@ public final class StartupOrchestrator implements AuthExchange {
     }
 
     private int handleNegotiation(NegotiateProtocolVersion negotiate) {
+        negotiationOffered = true;
         if (!config.protocolVersionPolicy().allowsNegotiationFallback()) {
             throw new PgConnectionException("server does not support the requested protocol version "
                     + "and protocol-version fallback is not enabled");
@@ -153,10 +181,36 @@ public final class StartupOrchestrator implements AuthExchange {
 
     private PgException mapStartupError(ErrorResponse error) {
         PgServerMessage serverMessage = ServerErrors.toServerMessage(error.fields());
+        if (protocolVersionRejected(serverMessage)) {
+            return new ProtocolVersionUnsupportedException(serverMessage);
+        }
         if ("28".equals(serverMessage.sqlStateClass())) {
             return new PgAuthenticationException(serverMessage);
         }
         return new PgConnectionException(serverMessage);
+    }
+
+    /**
+     * Whether this startup failure is the server refusing the requested protocol minor version
+     * outright, so reconnecting at 3.0 is worth a try.
+     *
+     * <p>{@code NegotiateProtocolVersion} only arrived in PostgreSQL 9.3. Older servers answer an
+     * unknown minor version with a FATAL {@code 0A000} ("unsupported frontend protocol 3.2: server
+     * supports 1.0 to 3.0") and close the connection, so {@code protocolVersion=latest} -- documented
+     * as "request 3.2, accept a downgrade" -- failed outright on 9.1 and 9.2, both inside ADR-0004's
+     * supported range. libpq handles this the same way, by SQLSTATE rather than message text (which
+     * the server translates under {@code lc_messages}).
+     *
+     * <p>Three conditions, all necessary: we asked for something newer than 3.0, the policy permits a
+     * downgrade (an explicit {@code protocolVersion=3.2} still fails closed), and the server never
+     * sent {@code NegotiateProtocolVersion} -- if it did, we already downgraded and this error is
+     * about something else entirely.
+     */
+    private boolean protocolVersionRejected(PgServerMessage serverMessage) {
+        return ProtocolConstants.protocolMinor(requestedVersionCode) > 0
+                && config.protocolVersionPolicy().allowsNegotiationFallback()
+                && !negotiationOffered
+                && SqlStates.FEATURE_NOT_SUPPORTED.equals(serverMessage.sqlState());
     }
 
     @Override

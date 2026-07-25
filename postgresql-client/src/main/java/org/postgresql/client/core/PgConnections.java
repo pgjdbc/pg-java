@@ -8,6 +8,7 @@ import org.postgresql.client.core.auth.StandardAuthenticator;
 import org.postgresql.client.core.transport.SocketTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.core.transport.UnixSocketTransport;
+import org.postgresql.client.protocol.ProtocolConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -95,7 +96,7 @@ public final class PgConnections {
         try {
             CoreConnection connection;
             try {
-                connection = openHandshake(host, config, authenticator, listener, deadline);
+                connection = handshakeWithProtocolFallback(host, config, authenticator, listener, deadline);
             } catch (RuntimeException e) {
                 disarmed = true;
                 if (deadline != null && deadline.finish()) {
@@ -122,21 +123,51 @@ public final class PgConnections {
         }
     }
 
-    private static CoreConnection openHandshake(
+    /**
+     * Runs the handshake, retrying once at protocol 3.0 if the server refused the requested version
+     * outright (ADR-0004). PostgreSQL 9.1 and 9.2 predate {@code NegotiateProtocolVersion}: they
+     * answer an unknown minor version with a FATAL error and close the connection, so the retry
+     * needs a fresh socket rather than an in-band downgrade. libpq reconnects the same way.
+     *
+     * <p>Only {@code protocolVersion=latest} gets here -- an explicit {@code 3.2} fails closed
+     * ({@code StartupOrchestrator.protocolVersionRejected}). The retry runs under the same login
+     * deadline, so a downgrade cannot double the connect budget.
+     */
+    private static CoreConnection handshakeWithProtocolFallback(
             HostAndPort host,
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener,
             LoginDeadline deadline) {
+        int requested = config.protocolVersionPolicy().requestedVersionCode();
+        try {
+            return openHandshake(host, config, authenticator, listener, deadline, requested);
+        } catch (ProtocolVersionUnsupportedException e) {
+            LOG.debug(
+                    "server at {} refused protocol {}.{}; reconnecting at 3.0",
+                    host,
+                    ProtocolConstants.protocolMajor(requested),
+                    ProtocolConstants.protocolMinor(requested));
+            return openHandshake(host, config, authenticator, listener, deadline, ProtocolConstants.PROTOCOL_3_0);
+        }
+    }
+
+    private static CoreConnection openHandshake(
+            HostAndPort host,
+            PgConnectionConfig config,
+            Authenticator authenticator,
+            PgConnectionListener listener,
+            LoginDeadline deadline,
+            int requestedVersionCode) {
         if (isUnixSocket(host.host())) {
             Transport transport =
                     UnixSocketTransport.connect(UnixSocketTransport.postgresSocketPath(host.host(), host.port()));
             if (deadline != null) {
                 deadline.track(transport);
             }
-            return assemble(transport, host, config, authenticator, listener);
+            return assemble(transport, host, config, authenticator, listener, requestedVersionCode);
         }
-        return connectTcp(host, config, authenticator, listener, deadline);
+        return connectTcp(host, config, authenticator, listener, deadline, requestedVersionCode);
     }
 
     private static PgTimeoutException loginTimedOut(HostAndPort host, java.time.Duration timeout, Throwable cause) {
@@ -149,7 +180,8 @@ public final class PgConnections {
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener,
-            LoginDeadline deadline) {
+            LoginDeadline deadline,
+            int requestedVersionCode) {
         if (config.sslNegotiation() == SslNegotiation.DIRECT
                 && !config.sslMode().requiresEncryption()) {
             throw new PgConfigurationException(
@@ -169,7 +201,12 @@ public final class PgConnections {
                 break;
             }
             try {
-                return openTcp(host, config, authenticator, listener, useSsl, hasMoreAttempts, deadline);
+                return openTcp(
+                        host, config, authenticator, listener, useSsl, hasMoreAttempts, deadline, requestedVersionCode);
+            } catch (ProtocolVersionUnsupportedException e) {
+                // Not a TLS problem: the plaintext attempt would be refused identically. Let the
+                // protocol-downgrade retry handle it instead of burning the SSL fallback attempt.
+                throw e;
             } catch (SslDeclinedRetry retry) {
                 // server declined TLS under prefer; fall through to the plaintext attempt
                 lastFailure = retry.cause;
@@ -190,7 +227,8 @@ public final class PgConnections {
             PgConnectionListener listener,
             boolean useSsl,
             boolean hasMoreAttempts,
-            LoginDeadline deadline) {
+            LoginDeadline deadline,
+            int requestedVersionCode) {
         SocketTransport plain = SocketTransport.connect(
                 host, config.connectTimeout(), config.socketTimeout(), true, true, SocketFactories.create(config));
         // Track the plain socket: TLS layers an SSLSocket over this same socket and the startup
@@ -205,7 +243,7 @@ public final class PgConnections {
             plain.close();
             throw e;
         }
-        return assemble(transport, host, config, authenticator, listener);
+        return assemble(transport, host, config, authenticator, listener, requestedVersionCode);
     }
 
     /** Negotiates TLS for an attempt; on a non-required decline raises {@link SslDeclinedRetry}. */
@@ -231,10 +269,12 @@ public final class PgConnections {
             HostAndPort host,
             PgConnectionConfig config,
             Authenticator authenticator,
-            PgConnectionListener listener) {
+            PgConnectionListener listener,
+            int requestedVersionCode) {
         try {
             WireChannel channel = new WireChannel(transport, config.sizeLimits());
-            StartupResult startup = new StartupOrchestrator(channel, config, host, authenticator, listener).run();
+            StartupResult startup =
+                    new StartupOrchestrator(channel, config, host, authenticator, listener, requestedVersionCode).run();
             CoreConnection connection = new CoreConnection(channel, config, startup, host, listener);
             connection.bootstrapSession();
             warnIfUnauthenticatedTransport(host, config.sslMode(), channel.isTls());
