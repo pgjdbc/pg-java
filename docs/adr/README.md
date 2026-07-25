@@ -44,6 +44,6 @@ implementation should flip in the same series of commits.
 | [ADR-0017](ADR-0017-json-value-type-and-binding.md) | JSON value type and binding | Accepted | no (N6.6) |
 | [ADR-0018](ADR-0018-composite-record-mapping.md) | Composite type mapping to Java records | Accepted | no (N6.3) |
 | [ADR-0019](ADR-0019-general-pipelining-api.md) | General pipelining API | Accepted | yes |
-| [ADR-0020](ADR-0020-core-public-api-surface-and-stability.md) | Core public API surface and stability tiers | Proposed | partial (N7.3) |
+| [ADR-0020](ADR-0020-core-public-api-surface-and-stability.md) | Core public API surface and stability tiers | Accepted | partial (see its Implementation status) |
 | [ADR-0021](ADR-0021-single-sync-multi-values-batch-execution.md) | Single-Sync execution of the multi-row VALUES batch chunks | Accepted | yes |
 | [ADR-0022](ADR-0022-package-root-and-coordinates.md) | Package root, module names, and Maven coordinates | Accepted | yes |

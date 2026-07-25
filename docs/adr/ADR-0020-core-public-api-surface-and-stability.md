@@ -1,6 +1,6 @@
 # ADR-0020: Core public API surface and stability tiers
 
-Status: Proposed
+Status: Accepted (2026-07-25; partially implemented, see Implementation status)
 
 ## Context
 
@@ -183,3 +183,41 @@ Grounded in the current inventory and actual downstream usage. To be finalized i
 - **Do nothing / freeze the current surface as-is**: locks in ~60 types,
   including pure orchestration classes, as permanent contract. Directly defeats
   the goal of being able to change internals.
+
+## Implementation status (2026-07-25)
+
+Accepted and started. The policy stands as written; what follows is what is
+built, so a reader does not have to assume the code matches.
+
+**Done**
+
+- The tier vocabulary and the manifest (sections 1 and 3): `docs/api-surface.md`
+  enumerates every Stable and Experimental type, and `@Experimental`
+  (`org.postgresql.client.core.Experimental`) marks the tier in javadoc.
+- Enforcement (section 4), adapted. The revapi/japicmp gate this ADR asks for
+  diffs against the last released artifact, and nothing is published yet, so it
+  has nothing to diff. `ApiSurfaceManifestTest` is the pre-1.0 mechanism: it
+  reflects over the exported packages and fails when a public type has no tier,
+  when the manifest names a type that is gone, or when the annotation and the
+  manifest disagree. Writing it immediately found nine unclassified exported
+  types. The binary-compatibility gate becomes meaningful at the first release
+  (N7.1/N7.3) and is still wanted then.
+- The first half of section 2: the ten Internal types nothing outside core
+  referenced now live in the non-exported `org.postgresql.client.core.internal`.
+  The exported surface went from 74 types to 61.
+
+**Not done**
+
+- Qualified exports for the internals the in-repo adapters bind to
+  (`CoreConnection`, `CorePreparedStatement`, `BufferedResultStream`,
+  `ConnectionStringParser`, `PgBooleans`). Note this ADR's section 2 names only
+  `org.postgresql.client.jdbc` as the friend module; the pgjdbc compat module
+  postdates the ADR and also binds `CoreConnection`, so the qualified export
+  needs both -- or `CoreConnection` needs an interface to hide behind.
+- Section 6, the interface extraction: `PgPipeline`, `PgPipelineBatch`,
+  `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`, `PgLargeObject`
+  and `CorePreparedStatement` -> `PgPreparedStatement` all still ship concrete.
+  This is the part that stops consumers binding to methods we never meant to
+  support, and the most invasive.
+
+Both are tracked in `docs/follow-up.md`.

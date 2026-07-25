@@ -1,5 +1,36 @@
 # Follow-ups deferred by the milestone loop
 
+## ADR-0020: the two halves not yet built (2026-07-25)
+
+The manifest, the `@Experimental` marker, its enforcing test, and the
+relocation of the ten unreferenced internals landed. Two pieces remain, both
+in `postgresql-client`.
+
+**Qualified exports for the adapter-visible internals.** `CoreConnection`,
+`CorePreparedStatement`, `BufferedResultStream`, `ConnectionStringParser` and
+`PgBooleans` are classified Internal but still sit in unqualified `exports`
+packages, because `postgresql-client-jdbc` (and, for `CoreConnection`, the
+compat module) binds them. ADR-0020 names only jdbc as the friend module; the
+compat module postdates it and unwraps `CoreConnection` directly
+(`CompatConnectionView.core()`, `HstoreSupport`), so a qualified export needs
+`... to org.postgresql.client.jdbc, org.postgresql.client.compat` -- or
+`CoreConnection` gets an interface and the adapters stop naming the class. The
+second is better and is the same work as the next item.
+Files: `postgresql-client/src/main/java/module-info.java`, the five types, and
+their references in the two adapter modules. `docs/api-surface.md`'s
+"Pending relocation" table is the live list.
+
+**Interface extraction (ADR-0020 section 6).** `PgPipeline`,
+`PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`,
+`PgLargeObject` and `CorePreparedStatement` (-> a `PgPreparedStatement`
+interface) ship as concrete classes on the Stable surface. A concrete class
+leaks every public member it has and every one it will ever gain; an interface
+exposes the contract and nothing else. Each needs the interface extracted, the
+implementation renamed into `core.internal`, and the manifest row updated -- the
+same shape as the existing `PgConnection`/`CoreConnection` and `Row`/`SimpleRow`
+pairs. Mechanical but wide, and it is the point at which the surface stops
+being able to drift by accident.
+
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
 Every path caps rows in the client and lets the server produce and transmit the
