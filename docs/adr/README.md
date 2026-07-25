@@ -31,3 +31,4 @@ rather than edited away. The "Status" line records its current state.
 | [ADR-0019](ADR-0019-general-pipelining-api.md) | General pipelining API |
 | [ADR-0020](ADR-0020-core-public-api-surface-and-stability.md) | Core public API surface and stability tiers |
 | [ADR-0021](ADR-0021-single-sync-multi-values-batch-execution.md) | Single-Sync execution of the multi-row VALUES batch chunks |
+| [ADR-0022](ADR-0022-package-root-and-coordinates.md) | Package root, module names, and Maven coordinates |
