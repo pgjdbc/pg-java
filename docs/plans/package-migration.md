@@ -1,6 +1,7 @@
 # Plan: migrate the Java package root to `org.postgresql.*`
 
-Status: **proposal, for review. Nothing executed.**
+Status: **proposal, for review. Nothing changed in this repo** -- the package swap
+has been rehearsed and tested in a throwaway clone only (section 11).
 Target ADR number if accepted: **ADR-0022** (highest existing is ADR-0021).
 
 Moving the package root is a one-way door: it breaks every import in every
@@ -271,14 +272,26 @@ Non-Java touchpoints checklist (each verified present in the tree today):
 - `simplelogger.properties` x4 (logger names are package-derived)
 - `.github/workflows/ci.yml`; `scripts/` (4 sh, 2 py); `compat-suites/*/run*.sh` and `publish-shadow.py`
 
-**Docs, with a caveat.** `docs/adr/README.md` states ADRs are append-only in
-spirit and superseded rather than edited. So: do **not** rewrite ADR bodies.
-Add a one-line naming banner to the ADRs that cite fully-qualified names
-(ADR-0002, ADR-0015 both name `com.jackdb.pgjava.jdbc.PgDriver` as current
-fact) pointing at ADR-0022. Likewise leave `docs/benchmarks/*`,
+**Docs.** `docs/adr/README.md` says ADRs are append-only in spirit and superseded
+rather than edited, which reads at first like "do not touch ADR bodies." The
+rehearsal (section 11) shows that is the wrong reading for *identifiers*: three
+ADRs carry fully-qualified names, and ADR-0020's is normative advice --
+`exports com.jackdb.pgjava.core.internal.jdbc to com.jackdb.pgjava.jdbc;` --
+which becomes unusable guidance once the names go stale. Append-only protects the
+*decisions*, not the spelling of a class.
+
+So: **rewrite identifiers in ADR bodies**, and have ADR-0022 record that
+pre-migration ADRs had identifiers updated in place, so nobody reads their
+present tense as a claim about history. Leave `docs/benchmarks/*`,
 `docs/reviews/*`, and `docs/cleanup-001.md` alone -- they are dated measurements
-and findings, not living documentation. Everything else under `docs/`, plus
-`README.md` and `AGENTS.md`, gets the rewrite.
+and findings, where the old name is the correct name. Everything else under
+`docs/`, plus `README.md` and `AGENTS.md` (whose "Packages: root is ..." line is
+normative), gets the rewrite.
+
+The docs blast radius is far smaller than the overall file count suggests: only
+**8 files under `docs/` plus `AGENTS.md`** contain `com.jackdb` at all. Most docs
+name the *project* ("pg-java"), not the package, so they move only if question 2
+in section 10 renames the project.
 
 ## 8. Verification, and the two ways this fails silently
 
@@ -296,6 +309,16 @@ both **pass green while being wrong**:
    wrong and the metadata is simply not found: the smoke test may still pass for
    unrelated reasons while the gate has quietly stopped gating.
 
+   **Partly guarded already** (found while rehearsing): a `NativeImageMetadataTest`
+   exists in *both* `pg-java-jdbc` and `pg-java-pgjdbc-compat`, and each asserts
+   the metadata resource is present at a hardcoded `BASE` path. Rename the
+   directory without the constant (or vice versa) and it fails loudly, no GraalVM
+   required. The residual gap is narrow but real: the constant is not checked
+   against the module's actual Maven coordinates, so renaming *neither* still
+   passes while the shipped path no longer matches the coordinates. Cheap fix
+   worth folding into commit 7 -- derive the expected `BASE` from the groupId and
+   artifactId instead of hardcoding it.
+
 Required before declaring done:
 
 - `./mvnw clean install` and `./mvnw verify` (Spotless, ASCII, layering, JaCoCo,
@@ -310,6 +333,17 @@ Required before declaring done:
   baseline to refresh.
 - A residue check: zero matches for `com\.jackdb` and `com/jackdb` outside the
   dated-docs exclusions.
+- **Two mechanical checks the rehearsal proved necessary** (section 11); both
+  catch damage that otherwise ships silently, so run them before every rename
+  commit, not just at the end:
+  - **Declared package matches directory** for every `.java` file. Catches a
+    mis-nested tree move.
+  - **No dotted package used where a path was meant** (`org\.postgresql\.client/`),
+    allowlisting `META-INF/native-image/`, which legitimately uses the dotted
+    groupId as a directory name.
+- Test *counts*, not just exit status: unit and integration totals must match the
+  pre-migration baseline exactly. A rename that silently stops collecting a test
+  class still goes green.
 
 ## 9. Risk register
 
@@ -337,3 +371,67 @@ Required before declaring done:
 5. Confirm the `Pg` type-name prefix question stays out of this migration, and
    that promoting core's public API from `org.postgresql.client.core` to the root
    `org.postgresql.client` is deferred to N7.3 rather than dropped.
+
+## 11. Rehearsal: the prefix swap was executed and tested in a throwaway clone
+
+Done 2026-07-25 against `bf9e1a1`, in a scratch clone, covering plan commits
+2-6 (packages only; coordinates and directory renames were not rehearsed). The
+result is **the plan's central claim holds** -- but only after three scripting
+bugs that each produced a wrong tree.
+
+### Baseline, then result
+
+| | unit tests | integration tests |
+| --- | --: | --: |
+| pre-migration baseline | 1192 (0 fail) | 652 in 113 classes (0 fail) |
+| after the prefix swap | **1192 (0 fail)** | **652 in 113 classes (0 fail)** |
+
+Per-module unit counts were identical too (protocol 240, core 494, jdbc 309,
+compat 137, bench 12), so nothing was silently dropped from collection.
+`./mvnw clean verify` and `./mvnw verify -Pintegration-tests` both green.
+Scale: **11 package trees moved, 624 files rewritten**, and the residue check
+left `com.jackdb` only in the three deliberately excluded dated docs.
+
+### Spotless is mandatory, and it enlarges every rename commit
+
+`com.jackdb.*` sorted *before* `java.*`; `org.postgresql.*` sorts *after* it.
+So the swap alone fails `spotless:check` across the reactor, and
+`spotless:apply` then rewrites **600 files (2273 insertions / 2272 deletions)**
+of pure import reordering on top of the package change. Consequence for review:
+the rename commits are not one-line-per-import diffs, and a reviewer should be
+told the reordering is Spotless output, not hand-editing. Run
+`spotless:apply` as part of each rename commit, not as a follow-up.
+
+### Three bugs the rehearsal caught (all silent-ish, all in the tooling)
+
+1. **The tree move must strip the whole `com/jackdb/pgjava` suffix.** Deriving
+   the source root with repeated `dirname` goes up one level too few and leaves a
+   stray `com/`, nesting the moved tree one directory deep
+   (`src/test/java/com/org/postgresql/client/...`). It hit all 11 trees at once.
+2. **Escape the dots, and substitute the path form first.** An unescaped
+   `com.jackdb.pgjava` is a regex whose dots also match `/`, so it rewrites the
+   *path* form into the *dotted* replacement, yielding
+   `org.postgresql.client/core/transport`. This broke `TransportBufferingTest`
+   loudly (it builds a filesystem path from the package) and
+   `pg-java-bench/pom.xml`'s five jacoco/shade `<exclude>` patterns **silently** --
+   excludes that stop matching do not fail, they just quietly change what is
+   measured. This is the pitfall most likely to survive into a real migration.
+3. **`META-INF/native-image/<groupId>/` legitimately uses the dotted form,** so
+   the check for bug 2 needs it allowlisted or it reports four false positives.
+   (The check itself must escape its dots, for the same reason as bug 2.)
+
+The rehearsal script lives in the session scratchpad rather than the repo; it is
+a one-shot tool, and the durable output is the checklist above. Worth committing
+under `scripts/` only if we want the migration reproducible after the fact.
+
+### Not covered
+
+- **Plan commit 7** (groupId to `org.postgresql`, artifactId and module-directory
+  renames). The swap incidentally left groupId at `org.postgresql.client`, which
+  is internally consistent but not the target; commit 7 also moves the GraalVM
+  metadata directory a second time.
+- **The compat suites.** Expensive, and they are the post-migration check per
+  section 8; committed baselines are unaffected by a docs-and-packages rehearsal.
+- **The GraalVM native-image gate.** No GraalVM on this host, so the
+  `native-smoke` profile did not activate; CI covers it. The two
+  `NativeImageMetadataTest` classes did run and pass.
