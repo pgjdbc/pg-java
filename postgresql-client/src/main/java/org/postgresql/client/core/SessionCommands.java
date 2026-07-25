@@ -1,7 +1,5 @@
 package org.postgresql.client.core;
 
-import java.util.Locale;
-
 /**
  * Conservative detection of top-level commands that invalidate the prepared-statement cache
  * (ADR-0012): SET/RESET touching {@code search_path} (the same SQL resolves different objects
@@ -13,6 +11,12 @@ import java.util.Locale;
  * revalidation on search_path change (PostgreSQL 9.3+) remains the correctness backstop for what
  * a client cannot see (function SET clauses, set_config() inside queries, SET LOCAL reverted by
  * rollback, trailing statements of a multi-statement simple query).
+ *
+ * <p>Both entry points run on <em>every</em> execute, so the keyword matching is done in place:
+ * {@link #wordEnd} finds the word's bounds and {@link #isWord} compares them against a constant
+ * with {@code regionMatches}, allocating nothing. Materializing the words instead (substring plus
+ * {@code toLowerCase}, as this did) cost roughly four short-lived strings per execute for a result
+ * that is {@code false} for every ordinary statement (N5.7).
  */
 final class SessionCommands {
 
@@ -28,28 +32,34 @@ final class SessionCommands {
      * {@link CoreConnection#reset()} -- documented in {@link TypeCache}.
      */
     static boolean invalidatesTypeCache(String sql) {
-        int i = skipTrivia(sql, 0);
-        String keyword = word(sql, i);
-        return switch (keyword) {
-            case "discard" -> true;
-            case "drop", "alter" -> {
-                String object = word(sql, skipTrivia(sql, i + keyword.length()));
-                yield object.equals("type") || object.equals("domain");
-            }
-            default -> false;
-        };
+        int start = skipTrivia(sql, 0);
+        int end = wordEnd(sql, start);
+        if (isWord(sql, start, end, "discard")) {
+            return true;
+        }
+        if (isWord(sql, start, end, "drop") || isWord(sql, start, end, "alter")) {
+            int objectStart = skipTrivia(sql, end);
+            int objectEnd = wordEnd(sql, objectStart);
+            return isWord(sql, objectStart, objectEnd, "type") || isWord(sql, objectStart, objectEnd, "domain");
+        }
+        return false;
     }
 
     /** Whether {@code sql}'s leading top-level command can invalidate cached named statements. */
     static boolean invalidatesStatementCache(String sql) {
-        int i = skipTrivia(sql, 0);
-        String keyword = word(sql, i);
-        return switch (keyword) {
-            case "discard" -> true;
-            case "deallocate" -> deallocatesAll(sql, i + keyword.length());
-            case "set", "reset" -> setOrResetTouchesSearchPath(sql, keyword, i);
-            default -> false;
-        };
+        int start = skipTrivia(sql, 0);
+        int end = wordEnd(sql, start);
+        if (isWord(sql, start, end, "discard")) {
+            return true;
+        }
+        if (isWord(sql, start, end, "deallocate")) {
+            return deallocatesAll(sql, end);
+        }
+        boolean reset = isWord(sql, start, end, "reset");
+        if (reset || isWord(sql, start, end, "set")) {
+            return setOrResetTouchesSearchPath(sql, reset, end);
+        }
+        return false;
     }
 
     /**
@@ -59,20 +69,36 @@ final class SessionCommands {
      * (DEALLOCATE PREPARE ALL) is accepted for compatibility.
      */
     private static boolean deallocatesAll(String sql, int afterKeyword) {
-        int after = skipTrivia(sql, afterKeyword);
-        String next = word(sql, after);
-        if (next.equals("prepare")) {
-            next = word(sql, skipTrivia(sql, after + "prepare".length()));
+        int start = skipTrivia(sql, afterKeyword);
+        int end = wordEnd(sql, start);
+        if (isWord(sql, start, end, "prepare")) {
+            start = skipTrivia(sql, end);
+            end = wordEnd(sql, start);
         }
-        return next.equals("all");
+        return isWord(sql, start, end, "all");
     }
 
-    private static boolean setOrResetTouchesSearchPath(String sql, String keyword, int keywordStart) {
-        if (sql.toLowerCase(Locale.ROOT).contains("search_path")) {
+    /** Whether a SET/RESET names search_path, or is the RESET ALL that resets it along with the rest. */
+    private static boolean setOrResetTouchesSearchPath(String sql, boolean reset, int afterKeyword) {
+        if (containsIgnoreCase(sql, "search_path")) {
             return true;
         }
-        // RESET ALL resets search_path along with everything else.
-        return "reset".equals(keyword) && "all".equals(word(sql, skipTrivia(sql, keywordStart + keyword.length())));
+        if (!reset) {
+            return false;
+        }
+        int start = skipTrivia(sql, afterKeyword);
+        return isWord(sql, start, wordEnd(sql, start), "all");
+    }
+
+    /** Case-insensitive substring search, without lower-casing a copy of the whole statement. */
+    private static boolean containsIgnoreCase(String sql, String needle) {
+        int limit = sql.length() - needle.length();
+        for (int i = 0; i <= limit; i++) {
+            if (sql.regionMatches(true, i, needle, 0, needle.length())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Skips whitespace, line comments, and (nested) block comments starting at {@code i}. */
@@ -109,12 +135,17 @@ final class SessionCommands {
         return i;
     }
 
-    /** The lower-cased identifier-ish word at {@code i}, or "" if none. */
-    private static String word(String sql, int i) {
+    /** The exclusive end of the identifier-ish word at {@code i} ({@code i} itself if there is none). */
+    private static int wordEnd(String sql, int i) {
         int j = i;
         while (j < sql.length() && (Character.isLetter(sql.charAt(j)) || sql.charAt(j) == '_')) {
             j++;
         }
-        return sql.substring(i, j).toLowerCase(Locale.ROOT);
+        return j;
+    }
+
+    /** Whether {@code sql[start, end)} is {@code keyword}, ignoring case, without materializing it. */
+    private static boolean isWord(String sql, int start, int end, String keyword) {
+        return end - start == keyword.length() && sql.regionMatches(true, start, keyword, 0, keyword.length());
     }
 }
