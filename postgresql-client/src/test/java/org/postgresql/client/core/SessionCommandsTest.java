@@ -66,6 +66,50 @@ class SessionCommandsTest {
         assertTrue(SessionCommands.invalidatesTypeCache("/* c */ ALTER TYPE mood RENAME TO m2"));
     }
 
+    /**
+     * The leading keyword must match as a whole word. The detector compares the word's bounds
+     * against a constant in place rather than materializing it (N5.7), so a longer identifier that
+     * merely starts with a keyword must not match -- the failure mode a naive {@code startsWith}
+     * would have.
+     */
+    @Test
+    void keywordsMatchOnlyAsWholeWords() {
+        assertFalse(SessionCommands.invalidatesStatementCache("SETTINGS search_path"));
+        assertFalse(SessionCommands.invalidatesStatementCache("RESETTER all"));
+        assertFalse(SessionCommands.invalidatesStatementCache("DISCARDED all"));
+        assertFalse(SessionCommands.invalidatesStatementCache("DEALLOCATED all"));
+        assertFalse(SessionCommands.invalidatesTypeCache("DROPPED type mood"));
+        assertFalse(SessionCommands.invalidatesTypeCache("ALTERED type mood"));
+        assertFalse(SessionCommands.invalidatesTypeCache("DROP typeset x"));
+        assertFalse(SessionCommands.invalidatesTypeCache("ALTER domains x"));
+        // ...and the genuine forms still match, so the boundary check is not simply rejecting all.
+        assertTrue(SessionCommands.invalidatesStatementCache("RESET ALL"));
+        assertTrue(SessionCommands.invalidatesTypeCache("DROP TYPE mood"));
+    }
+
+    /** Case-insensitivity survives the in-place comparison, in the keyword and in search_path. */
+    @Test
+    void keywordMatchingIsCaseInsensitive() {
+        assertTrue(SessionCommands.invalidatesStatementCache("sEt SeArCh_PaTh TO a"));
+        assertTrue(SessionCommands.invalidatesStatementCache("ReSeT AlL"));
+        assertTrue(SessionCommands.invalidatesStatementCache("DeAlLoCaTe PrEpArE aLl"));
+        assertTrue(SessionCommands.invalidatesTypeCache("aLtEr TyPe mood ADD ATTRIBUTE z int"));
+        assertTrue(SessionCommands.invalidatesTypeCache("DrOp DoMaIn posint"));
+    }
+
+    /** A statement that is nothing but trivia has no leading word; the scanners must not run off it. */
+    @Test
+    void trailingTriviaAndEmptyWordsAreHandled() {
+        assertFalse(SessionCommands.invalidatesStatementCache("-- only a comment"));
+        assertFalse(SessionCommands.invalidatesStatementCache("/* unterminated"));
+        assertFalse(SessionCommands.invalidatesTypeCache("/* unterminated"));
+        assertFalse(SessionCommands.invalidatesStatementCache("SET"));
+        assertFalse(SessionCommands.invalidatesStatementCache("RESET"));
+        assertFalse(SessionCommands.invalidatesStatementCache("DEALLOCATE"));
+        assertFalse(SessionCommands.invalidatesTypeCache("DROP"));
+        assertFalse(SessionCommands.invalidatesTypeCache("ALTER  "));
+    }
+
     @Test
     void unrelatedCommandsDoNotInvalidateTypeCache() {
         assertFalse(SessionCommands.invalidatesTypeCache("SELECT 1"));
