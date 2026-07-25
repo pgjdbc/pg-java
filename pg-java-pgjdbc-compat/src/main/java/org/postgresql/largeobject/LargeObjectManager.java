@@ -3,8 +3,8 @@ package org.postgresql.largeobject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import org.postgresql.client.compat.internal.PSQLExceptions;
 import org.postgresql.client.core.CoreConnection;
-import org.postgresql.internal.PSQLExceptions;
 
 /**
  * pgjdbc-compatible large-object API (N4.3), a shim over the core {@code lo_*} fastpath

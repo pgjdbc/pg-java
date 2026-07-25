@@ -1,4 +1,4 @@
-package org.postgresql.internal;
+package org.postgresql.client.compat.internal;
 
 import java.sql.SQLException;
 import java.util.function.Supplier;

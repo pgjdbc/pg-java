@@ -1,4 +1,4 @@
-package org.postgresql.internal;
+package org.postgresql.client.compat.internal;
 
 import java.sql.Connection;
 import java.sql.ResultSet;

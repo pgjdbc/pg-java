@@ -1,4 +1,4 @@
-package org.postgresql.internal;
+package org.postgresql.client.compat.internal;
 
 import java.util.Map;
 import org.postgresql.geometric.PGbox;

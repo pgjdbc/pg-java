@@ -5,8 +5,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.sql.SQLException;
 import java.util.Arrays;
+import org.postgresql.client.compat.internal.PSQLExceptions;
 import org.postgresql.client.core.PgLargeObject;
-import org.postgresql.internal.PSQLExceptions;
 
 /**
  * pgjdbc-compatible handle to an open large object (N4.3), wrapping the core {@link PgLargeObject}.

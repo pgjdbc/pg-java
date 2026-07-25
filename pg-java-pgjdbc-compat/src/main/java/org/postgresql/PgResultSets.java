@@ -7,8 +7,8 @@ import java.lang.reflect.Proxy;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
-import org.postgresql.internal.HstoreSupport;
-import org.postgresql.internal.PGobjectRegistry;
+import org.postgresql.client.compat.internal.HstoreSupport;
+import org.postgresql.client.compat.internal.PGobjectRegistry;
 import org.postgresql.util.PGobject;
 
 /**

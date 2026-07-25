@@ -8,7 +8,7 @@
  * suite, which references {@code org.postgresql.*} directly -- run largely unchanged; honest
  * parity against pgjdbc's own suite is tracked in {@code compat-suites/pgjdbc}.
  */
-module com.jackdb.pgjava.pgjdbc {
+module org.postgresql.client.compat {
     requires transitive java.sql;
     requires transitive java.naming;
     requires transitive java.transaction.xa;

@@ -10,7 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
-import org.postgresql.internal.HstoreSupport;
+import org.postgresql.client.compat.internal.HstoreSupport;
 import org.postgresql.util.PGobject;
 
 /**

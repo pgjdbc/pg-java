@@ -31,7 +31,7 @@ final class CompatConnections {
     static Connection wrap(Connection delegate, VendorSettings settings) {
         // Map the built-in types onto their org.postgresql.* shapes (interval, geometric, ...) before
         // any query runs, so getObject/binding match pgjdbc (N4.3).
-        org.postgresql.internal.CompatTypes.install(delegate);
+        org.postgresql.client.compat.internal.CompatTypes.install(delegate);
         return (Connection) Proxy.newProxyInstance(
                 CompatConnections.class.getClassLoader(),
                 new Class<?>[] {
@@ -49,13 +49,13 @@ final class CompatConnections {
         private final Connection delegate;
         private final VendorSettings settings;
         private final CompatConnectionView api;
-        private final org.postgresql.internal.HstoreSupport hstore;
+        private final org.postgresql.client.compat.internal.HstoreSupport hstore;
 
         Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
             this.settings = settings;
             this.api = new CompatConnectionView(delegate, settings);
-            this.hstore = new org.postgresql.internal.HstoreSupport(delegate);
+            this.hstore = new org.postgresql.client.compat.internal.HstoreSupport(delegate);
         }
 
         @Override

@@ -1,4 +1,4 @@
-package org.postgresql.internal;
+package org.postgresql.client.compat.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
