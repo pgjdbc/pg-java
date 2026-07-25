@@ -367,6 +367,21 @@ rs.close();   // or auto-closed when fully drained
   Behavioral surface becomes interface-backed (impls move Internal).
   Execution is the pre-1.0 API lockdown, N7.3.
 
+### ADR-0021: Single-Sync execution of the multi-row VALUES batch chunks (Accepted, landed)
+
+- The compat multi-values rewrite buffers a whole row-free batch and flushes it
+  at one `Sync`, resolving each chunk while idle but encoding values
+  write-through into the outbound buffer. Strictly all-or-nothing; recovered the
+  allocation the materialized version cost (run 013).
+
+### ADR-0022: Package root, module names, and Maven coordinates (Accepted, landed)
+
+- Everything ships under `org.postgresql.client`, one segment per module, with
+  groupId `org.postgresql` and `postgresql-client*` artifacts. `org.postgresql.core`
+  and `.jdbc` are unavailable because real pgjdbc exports them and a split package
+  is a JPMS resolution error regardless of namespace ownership. Core sits under
+  `.core`; promoting the public API to the root is deferred to N7.3.
+
 ## Milestones
 
 - **M0 Protocol skeleton:** frame codec, core messages, fuzzing. (Phases 1-3)
@@ -432,7 +447,7 @@ against a server -- were closed by N1.18 (2026-07-13).
 
 ---
 
-## Current state and priority queue (2026-07-15)
+## Current state and priority queue (2026-07-25)
 
 Snapshot as of ~916 commits (status figures refreshed 2026-07-15 per
 finding-2026-07-15 F7). The eleventh-round audit (2026-07-10) was followed the
@@ -466,24 +481,31 @@ phase annotation disagree, this section is newer.
   are safe; jdbc/compat -> protocol layering was restored **with a guard**; and
   refcursor columns/OUT parameters materialize as FETCHed ResultSets.
 - **pgjdbc suite (N4.7), honest baseline** (`compat-suites/pgjdbc`, REL42.7.13
-  vs PG16, committed gated baseline as of 2026-07-15): 7093 testcases ->
-  **6198 passed / 841 failed / 54 skipped** across 145 runnable files; 103
-  test files excluded (do not compile against the compat surface); flaky tests
-  are held out of the gated set. Refcursor support alone converted 1544
+  vs PG16, re-run 2026-07-25 after ADR-0022, gate PASS with no baseline change):
+  7096 testcases -> **6599 passed / 443 failed / 54 skipped** across 146
+  runnable files; 102 test files excluded (do not compile against the compat
+  surface); flaky tests are held out of the gated set. Refcursor support alone converted 1544
   failures at the original 5770/1269 baseline; the burn-down since (batch
   failure semantics, date round-trips, arrays, PGobject/interval fixes) is
   locked in by per-fix baseline refreshes. The live cluster ranking is
   `compat-suites/pgjdbc/KNOWN-FAILURES.md`. Earlier "0 failures" numbers were
   vacuous (the test JVM was silently running real pgjdbc); a driver-identity
   guard now proves the swap on every run.
-- **Hibernate ORM suite** (6.6.54): 16030 testcases -> 13546 passed, 278
-  failed, 1950 skipped, 256 known-incompatible.
+- **Hibernate ORM suite** (6.6.54, re-run 2026-07-25): 16030 testcases ->
+  **13713 passed, 111 failed**, 1950 skipped, 256 known-incompatible. The gate
+  reports FAIL, but that is a known defect in the gate itself, not a
+  regression: it keys on JUnit display names that embed an unstable parameter
+  index, so one class's seven failures reappear under permuted indices. See
+  `docs/follow-up.md`.
 - **Performance:** committed reports are in `docs/benchmarks/` (latest
-  `pgjava-vs-pgjdbc-011.md`; runs 007+ postdate the materialization rework, so
-  N1.22's re-baseline is done). Current picture per run 011: selects at parity
-  (~101-103% of pgjdbc), the write-side allocation gap largely closed by the
-  binary temporal/array encodes and N5.7 work; COPY still allocates ~3x less
-  than pgjdbc. There is still no JMH micro-harness (N5.1).
+  `pgjava-vs-pgjdbc-013.md`; runs 007+ postdate the materialization rework, so
+  N1.22's re-baseline is done). Selects are at parity (~101-103% of pgjdbc);
+  run 013 has the compat multi-values batch rewrite slightly ahead of pgjdbc on
+  throughput and p50 at 1.28x its allocation; COPY still allocates ~3x less
+  than pgjdbc. **The JMH micro-harness landed** (`postgresql-client-bench-jmh`)
+  and its deterministic bytes/op reference is committed
+  (`docs/benchmarks/micro-bytes-per-op-001.md`), which is now the tracked KPI
+  for write-side work.
 - **CI:** live on GitHub Actions and **green** (N1.6 closed). The workflow
   (`.github/workflows/ci.yml`) runs three jobs on every push/PR: `unit + gates`,
   the GraalVM `native-image smoke`, and the `integration` matrix across postgres
@@ -492,13 +514,19 @@ phase annotation disagree, this section is newer.
 - N6 (observability/resilience), N7 (release), N8 (advanced): not started, by
   design. ADR-0017 (PgJson) and ADR-0018 (record mapping) are accepted designs
   awaiting implementation.
+- **Package root and coordinates migrated (ADR-0022, 2026-07-25).** Everything
+  ships under `org.postgresql.client` with groupId `org.postgresql` and
+  `postgresql-client*` artifacts; the checkout root stays `pg-java`. Unit and
+  integration counts were identical across the move (1192 and 652), and both
+  compat suites were re-run against it. Mechanics and the tooling pitfalls are
+  in `docs/plans/package-migration.md`.
 
 **Priority queue (work top to bottom):**
 
 1. **P0 -- N1.22: re-baseline.** DONE (benchmark runs 007-011 committed,
    baseline refreshed repeatedly, plan figures updated 2026-07-15).
-2. **P1 -- correctness residuals.** N1.19 (fail-loudly charset decoding) and
-   the N1.21 low-severity sweep.
+2. **P1 -- correctness residuals.** DONE: N1.19 (fail-loudly charset decoding)
+   and the N1.21 low-severity sweep both landed.
 3. **P1 -- N1.18: verify what we ship.** DONE 2026-07-13 (DatabaseMetaData
    catalog ITs, DataSource functional test, targetServerType selection tests,
    XA/pooled DataSource tests, the TLS negative matrix incl. client-cert).
@@ -1117,10 +1145,11 @@ with per-lever detail is `docs/plans/performance.md`.
   test, and a README covering the bytes/op GC-profiler recipe and the
   async-profiler runbook. First signal it surfaced: `timestampText` encode is
   a clear outlier (~1500 ns/op vs ~5-90 for the others), confirming the N5.7
-  temporal-`encodeTextTo` suspect. Still open under N5.1: a *committed*
-  bytes/op results file (this box is not a controlled environment) and using
-  the harness to quantify N5.5/N5.7. All committed macro numbers predate the
-  materialization rework -- N1.22 refreshed them.
+  temporal-`encodeTextTo` suspect. The **committed bytes/op reference now
+  exists** (`docs/benchmarks/micro-bytes-per-op-001.md`), so the tracked KPI is
+  in place. Still open under N5.1: using the harness to quantify N5.5, and
+  capturing ns/op on a quiet, pinned machine (this box is not a controlled
+  environment, so the reference deliberately omits timings).
 - [x] **N5.2** Pipelined batch execution: windowed Bind/Execute runs bounded by
   count + an 8 MiB byte budget, chunk-atomic error semantics
   (`PgBatchException` -> `BatchUpdateException`), incremental per-set encode
@@ -1140,14 +1169,23 @@ with per-lever detail is `docs/plans/performance.md`.
   measurement). Read-side reuse (cached codec context, reused
   encoder/frames/rows, memoized cache keys, interned command tags, O(1) column
   lookup) already landed. Open, in leverage order:
+  Landed since: write-through array and interval text encoders, a byte-level
+  array text parser, and binary parameter encoders for numeric and uuid (P1/P2/P4).
   - [ ] Statement-held parameter arrays / per-execute churn in
-    `ParameterEncoder`.
-  - [ ] Write-through temporal text encoders (`TemporalCodecs` has no
-    `encodeTextTo`; the insert workload is the prime suspect).
+    `ParameterEncoder` (`new Object[count]` per execute, two sites).
+  - [x] Write-through temporal text encoders -- **partly done and partly
+    withdrawn.** `PgInterval` got `encodeTextTo` (P2). The rest is deliberately
+    not being done: the premise here ("the insert workload is the prime
+    suspect") was disproven by the JMH harness, which showed temporals bind
+    *binary*, so their text-encode path is not on the parameter-bind path at all.
   - [ ] Cached rewrite templates for the batch rewrites.
-  - [ ] Verify with the deterministic bytes/op KPI per commit.
+  - [x] Verify with the deterministic bytes/op KPI per commit -- reference
+    committed; the recent perf/test commit pairs follow this.
 - [ ] **N5.8** Deferred read-path structural follow-ups (from the allocation
-  waves; each needs a measured justification):
+  waves; each needs a measured justification). The measured top target is now
+  byte-level `decodeText` on the scalar codecs: array text decode still costs
+  ~85 KB/op at size 1000, and the residual is the per-element `String` each
+  scalar codec materializes via `AbstractCodec.asText`.
   - [ ] Pool `SimpleRow` per connection (the safe subset of stream pooling;
     pooling the whole stream changes misuse behavior and stays rejected).
   - [ ] A no-row core execute helper that drains straight to

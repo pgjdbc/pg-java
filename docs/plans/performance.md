@@ -111,15 +111,19 @@ Grounded in an allocation audit of the read/decode/bind path. P2 (CodecContext c
 (encoder reuse), and P8 (O(1) column-name index) are already in place. Order the rest by
 leverage (bytes/op impact x frequency); each is verified by the deterministic bytes/op KPI.
 
+Checkbox states below were reconciled against the code on 2026-07-25; B5, B6, and B8 had
+landed without being ticked, and B1 and B4 are partly done.
+
 ### Quick wins (low risk, broad, deterministic) -- do first
 
-- [ ] B5. `PgPreparedStatement.boundParameters()` allocates `new ArrayList<>(Arrays.asList(
-      parameters))` per execute (`PgPreparedStatement.java:130`) -- two objects just to hand
+- [x] B5. DONE. `PgPreparedStatement.boundParameters()` used to allocate `new ArrayList<>(Arrays.asList(
+      parameters))` per execute -- two objects just to hand
       params to core, which re-reads them into arrays. Pass the `Object[]` (or a `List` view).
-- [ ] B6. `AbstractCodec.oids().clone()` per bound parameter (`AbstractCodec.java:32`, called
-      from `ParameterEncoder.encodeWithCodec`) -- a fresh `int[]` clone just to read `oids[0]`.
+- [x] B6. DONE via a `primaryOid()` accessor. Was `AbstractCodec.oids().clone()` per bound
+      parameter, called from `ParameterEncoder.encodeWithCodec` -- a fresh `int[]` clone just to read `oids[0]`.
       Add a `firstOid()` accessor or cache the clone. (This is P10.)
-- [ ] B4. `CommandComplete` tag parsed ~4x per write via `SimpleResultSummary.of`
+- [ ] B4. PARTIAL: the common fixed tags are interned, but `tag.split(" ")` survives for
+      count-bearing tags (`CommandComplete.java:118`). Was: tag parsed ~4x per write via `SimpleResultSummary.of`
       (`SimpleResultSummary.java:10-13` -> `CommandComplete.java:47` `tag.split(" ")` + boxing).
       Parse the tag once. Inflates every single-row INSERT/UPDATE/DELETE. (This is P11.)
 - [ ] B3. Per-execute `int[]` rebuilds that are cacheable on `CorePreparedStatement` (metadata
@@ -133,7 +137,8 @@ leverage (bytes/op impact x frequency); each is verified by the deterministic by
 
 ### Structural (bigger, do after the harness + quick wins)
 
-- [ ] B1. Per-row read-loop objects: each `DataRow` costs ~5 allocations -- `new Frame`
+- [ ] B1. PARTIAL: `FrameReader` now holds a `reusableFrame`, but `new Frame()` remains on two
+      paths (`FrameReader.java:151,157`). Was: each `DataRow` costs ~5 allocations -- `new Frame`
       (`FrameReader.java:184`), `new PgReadBuffer` (`Frame.java:43`), two `int[]` (offsets +
       lengths) and the `DataRow` record (`DataRow.java:25-26,40`). `SimpleRow` and the framing
       buffer are already reused per connection; extend the same reuse to a mutable frame
@@ -142,9 +147,8 @@ leverage (bytes/op impact x frequency); each is verified by the deterministic by
 - [ ] B7. `getObject` text path allocates ByteSlice + String + `trim()` String + box per value
       (`SimpleRow.java:147-153`, `AbstractCodec.java:64`, `ScalarCodecs.java:38`). Parse straight
       from bytes where the codec allows; largely subsumed by Pillar C (binary decode).
-- [ ] B8. Temporal getters capture a lambda `() -> row.getString(col)` per call
-      (`PgResultSet.java:348,353,358`) -- use a non-capturing path (the int/string getters
-      already use non-capturing method refs).
+- [x] B8. DONE. Temporal getters no longer capture a `() -> row.getString(col)` lambda per call;
+      they use a non-capturing path, as the int/string getters already did.
 
 ### Method
 

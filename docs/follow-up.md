@@ -1,5 +1,26 @@
 # Follow-ups deferred by the milestone loop
 
+## Hibernate gate: parameterized display names are not stable (2026-07-25)
+
+`compat-suites/hibernate` gates by comparing full JUnit display names against
+the baseline, and those names embed the parameter index (`[7] LOAD, ...`). In
+`LoadAndFetchGraphAssociationNotExplicitlySpecifiedTest` the index-to-argument
+mapping is not stable between runs, so the same seven failing cases come back
+under permuted indices and the gate reports them as four regressions plus four
+newly-passing tests at once.
+
+Observed on the 2026-07-25 run (after ADR-0022): 13712 -> 13713 passed,
+112 -> 111 failed, the failing *name* set identical, and the gate still FAILed.
+The signature is unmistakable -- an equal number of "new failures" and "newly
+passing" within one class, differing only in the bracketed index.
+
+Fix by normalizing the `[N]` prefix out of the key before diffing, or by holding
+that class out of the gated set the way the pgjdbc suite holds its flaky tests
+out. Do not paper over it by refreshing the baseline: that bakes in one
+arbitrary permutation and it flips again on the next run.
+Files: `compat-suites/hibernate/run.sh` (step 7, the gate), and whichever
+reporter builds `report.json`'s `failed` list.
+
 ## Single-character prepared-statement names (2026-07-25)
 
 `CoreConnection` names prepared statements `pgjava_s<N>` and batch statements
