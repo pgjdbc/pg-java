@@ -63,11 +63,11 @@ class CompatDriverIdentityTest {
     @Test
     void compatInternalsAreShadedIntoTheSameJar() throws Exception {
         // The pg-java core lives only in our uber-jar; real pgjdbc has no such class.
-        Class<?> core = Class.forName("com.jackdb.pgjava.core.CoreConnection");
+        Class<?> core = Class.forName("org.postgresql.client.core.CoreConnection");
         assertEquals(
                 expectedJar(),
                 codeSourceOf(core),
-                "com.jackdb.pgjava.core.CoreConnection was loaded from somewhere other than the compat uber-jar");
+                "org.postgresql.client.core.CoreConnection was loaded from somewhere other than the compat uber-jar");
     }
 
     @Test
@@ -82,7 +82,7 @@ class CompatDriverIdentityTest {
 
     @Test
     void liveConnectionsAreBackedByThePgJavaCore() throws Exception {
-        Class<?> core = Class.forName("com.jackdb.pgjava.core.CoreConnection");
+        Class<?> core = Class.forName("org.postgresql.client.core.CoreConnection");
         try (Connection con = TestUtil.openDB()) {
             // Only the pg-java compat driver can unwrap to the pg-java core connection.
             assertTrue(

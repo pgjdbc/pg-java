@@ -1,7 +1,7 @@
 # Hibernate compat suite
 
 Run Hibernate ORM's own integration test suite -- unmodified, from an arbitrary
-Hibernate git ref -- against our `pg-java-pgjdbc-compat` driver, and produce one
+Hibernate git ref -- against our `postgresql-client-pgjdbc-compat` driver, and produce one
 categorized report of what passed, failed, was skipped, or is known-incompatible.
 
 No Hibernate source is copied into this repo, and nothing in the Hibernate

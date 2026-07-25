@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# Runs the pg-java-bench workload suite against three driver surfaces on ONE shared
+# Runs the postgresql-client-bench workload suite against three driver surfaces on ONE shared
 # PostgreSQL server, so pg-java can be compared to pgjdbc on equal footing:
 #
-#   1. pg-java-native  -- the native driver (com.jackdb.pgjava.jdbc.PgDriver)
+#   1. pg-java-native  -- the native driver (org.postgresql.client.jdbc.PgDriver)
 #   2. pg-java-compat  -- the pgjdbc-compat driver (org.postgresql.Driver)
 #   3. pgjdbc          -- real pgjdbc (only if PGJDBC_JAR points at its jar)
 #
@@ -146,18 +146,18 @@ main() {
         log "skipping build (BUILD=0); reusing existing target/ artifacts"
     fi
 
-    BENCH_JAR="pg-java-bench/target/pg-java-bench.jar"
+    BENCH_JAR="postgresql-client-bench/target/postgresql-client-bench.jar"
 
     # Native driver classpath: the jdbc module jar + its runtime dependency tree.
     local native_jar
-    native_jar="$(ls pg-java-jdbc/target/pg-java-jdbc-*.jar | grep -v sources | grep -v javadoc | head -1)"
-    local NATIVE_CP="${native_jar}:$(cat pg-java-jdbc/target/bench-cp.txt)"
+    native_jar="$(ls postgresql-client-jdbc/target/postgresql-client-jdbc-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    local NATIVE_CP="${native_jar}:$(cat postgresql-client-jdbc/target/bench-cp.txt)"
 
     # Compat driver classpath: the compat module jar + its runtime dependency tree (which
     # already pulls in jdbc/core/protocol).
     local compat_jar
-    compat_jar="$(ls pg-java-pgjdbc-compat/target/pg-java-pgjdbc-compat-*.jar | grep -v sources | grep -v javadoc | head -1)"
-    local COMPAT_CP="${compat_jar}:$(cat pg-java-pgjdbc-compat/target/bench-cp.txt)"
+    compat_jar="$(ls postgresql-client-pgjdbc-compat/target/postgresql-client-pgjdbc-compat-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    local COMPAT_CP="${compat_jar}:$(cat postgresql-client-pgjdbc-compat/target/bench-cp.txt)"
 
     # Per-driver batch-rewrite props and the label suffix, keyed off REWRITE. The
     # batch size is always part of the label so a batch-size sweep's result files are

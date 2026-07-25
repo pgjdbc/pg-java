@@ -1,7 +1,7 @@
 # pgjdbc compat suite
 
 Run pgjdbc's own end-to-end test suite -- unmodified, from an arbitrary pgjdbc
-git ref -- against our `pg-java-pgjdbc-compat` driver, and produce one
+git ref -- against our `postgresql-client-pgjdbc-compat` driver, and produce one
 categorized report of what passed, failed, was skipped, or could not run.
 
 No pgjdbc source is copied into this repo, and nothing in the pgjdbc checkout is

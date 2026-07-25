@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Starts (or stops) a benchmark-tuned PostgreSQL server in Docker for the
-# pg-java-bench comparison harness. The tuning here is the canonical set that
+# postgresql-client-bench comparison harness. The tuning here is the canonical set that
 # ManagedPostgres applies to its Testcontainers server, so an external server
 # started by this script and a --pg managed server are timed on equal footing:
 #
@@ -18,7 +18,7 @@
 #
 # Environment:
 #   PG_IMAGE   postgres image (default: postgres:16)
-#   PG_NAME    container name  (default: pg-java-bench-db)
+#   PG_NAME    container name  (default: postgresql-client-bench-db)
 #   PG_PORT    host port       (default: 5432)
 #   DB_USER    role + database (default: bench)
 #   DB_PASSWORD password       (default: bench)
@@ -29,7 +29,7 @@
 set -euo pipefail
 
 PG_IMAGE="${PG_IMAGE:-postgres:16}"
-PG_NAME="${PG_NAME:-pg-java-bench-db}"
+PG_NAME="${PG_NAME:-postgresql-client-bench-db}"
 PG_PORT="${PG_PORT:-5432}"
 DB_USER="${DB_USER:-bench}"
 DB_PASSWORD="${DB_PASSWORD:-bench}"

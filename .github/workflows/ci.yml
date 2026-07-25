@@ -65,11 +65,11 @@ jobs:
           cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
       # Compile the native binary from the shipped native-image metadata and run it as a gate
-      # (pg-java-native-smoke, native-smoke profile). The profile auto-activates on a GraalVM JDK,
+      # (postgresql-client-native-smoke, native-smoke profile). The profile auto-activates on a GraalVM JDK,
       # but we pass -Pnative-smoke explicitly so a missing GraalVM in CI fails loudly rather than
       # silently skipping. No Docker / PostgreSQL server needed.
       - name: Native-image metadata smoke test
-        run: ./mvnw -B -ntp -pl pg-java-native-smoke -am -DskipTests -DskipITs -Pnative-smoke verify
+        run: ./mvnw -B -ntp -pl postgresql-client-native-smoke -am -DskipTests -DskipITs -Pnative-smoke verify
 
   integration:
     name: integration (postgres:${{ matrix.pg }})

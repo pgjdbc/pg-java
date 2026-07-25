@@ -50,9 +50,9 @@ command -v docker >/dev/null 2>&1 || die "docker is required on the host"
 # Build the compat uber-jar on the host if one was not supplied.
 if [ -z "$UBER_JAR" ]; then
     log "building compat uber-jar (./mvnw -Pcompat-uber)"
-    ( cd "$REPO_ROOT" && ./mvnw -q -pl pg-java-pgjdbc-compat -am -Pcompat-uber -DskipTests package ) \
+    ( cd "$REPO_ROOT" && ./mvnw -q -pl postgresql-client-pgjdbc-compat -am -Pcompat-uber -DskipTests package ) \
         || die "compat uber-jar build failed"
-    UBER_JAR="$(ls -t "$REPO_ROOT"/pg-java-pgjdbc-compat/target/*-uber.jar 2>/dev/null | head -1)"
+    UBER_JAR="$(ls -t "$REPO_ROOT"/postgresql-client-pgjdbc-compat/target/*-uber.jar 2>/dev/null | head -1)"
 fi
 [ -n "$UBER_JAR" ] && [ -f "$UBER_JAR" ] || die "uber-jar not found: $UBER_JAR"
 UBER_JAR="$(cd "$(dirname "$UBER_JAR")" && pwd)/$(basename "$UBER_JAR")"

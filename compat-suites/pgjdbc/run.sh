@@ -94,10 +94,10 @@ resolve_uber_jar() {
         return
     fi
     log "step 1: building compat uber-jar (mvnw -Pcompat-uber)"
-    ( cd "$REPO_ROOT" && ./mvnw -q -pl pg-java-pgjdbc-compat -am -Pcompat-uber -DskipTests package ) \
+    ( cd "$REPO_ROOT" && ./mvnw -q -pl postgresql-client-pgjdbc-compat -am -Pcompat-uber -DskipTests package ) \
         || die "compat uber-jar build failed"
-    UBER_JAR="$(ls -t "$REPO_ROOT"/pg-java-pgjdbc-compat/target/*-uber.jar 2>/dev/null | head -1)"
-    [ -n "$UBER_JAR" ] && [ -f "$UBER_JAR" ] || die "uber-jar not produced under pg-java-pgjdbc-compat/target"
+    UBER_JAR="$(ls -t "$REPO_ROOT"/postgresql-client-pgjdbc-compat/target/*-uber.jar 2>/dev/null | head -1)"
+    [ -n "$UBER_JAR" ] && [ -f "$UBER_JAR" ] || die "uber-jar not produced under postgresql-client-pgjdbc-compat/target"
     log "        built: $UBER_JAR"
 }
 
