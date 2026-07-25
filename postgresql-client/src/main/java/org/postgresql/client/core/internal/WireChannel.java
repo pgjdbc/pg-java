@@ -1,6 +1,8 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.security.cert.X509Certificate;
+import org.postgresql.client.core.PgConnectionException;
+import org.postgresql.client.core.SizeLimits;
 import org.postgresql.client.core.transport.TlsTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.protocol.ProtocolDecoder;

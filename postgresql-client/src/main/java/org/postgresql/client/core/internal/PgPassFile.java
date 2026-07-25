@@ -1,4 +1,4 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
+import org.postgresql.client.core.Secret;
 
 /**
  * Resolves a password from a libpq {@code .pgpass} file.

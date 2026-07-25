@@ -12,6 +12,9 @@ module org.postgresql.client.core {
     requires com.ongres.scram.client;
     requires com.ongres.scram.common;
 
+    // Only the Stable and Experimental surface is exported (ADR-0020); docs/api-surface.md is the
+    // enumerated membership and ApiSurfaceManifestTest enforces it. org.postgresql.client.core.internal
+    // is deliberately absent: JPMS, not documentation, is what keeps it unreachable.
     exports org.postgresql.client.core;
     exports org.postgresql.client.core.auth;
     exports org.postgresql.client.core.codec;

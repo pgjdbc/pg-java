@@ -1,5 +1,7 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
+import org.postgresql.client.core.PgNotice;
+import org.postgresql.client.core.PgServerMessage;
 import org.postgresql.client.protocol.message.ErrorOrNotice;
 
 /**

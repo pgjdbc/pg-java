@@ -5,6 +5,7 @@ import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
 import org.postgresql.client.core.codec.CompositeText;
+import org.postgresql.client.core.internal.ParameterTyping;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.PgWriteBuffer;
 import org.postgresql.client.protocol.message.BindValues;

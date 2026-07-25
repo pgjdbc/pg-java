@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.internal.PgPassFile;
+import org.postgresql.client.core.internal.PgServiceFile;
 
 class PgPassAndServiceFileTest {
 

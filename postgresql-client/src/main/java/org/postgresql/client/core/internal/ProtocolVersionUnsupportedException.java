@@ -1,4 +1,7 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
+
+import org.postgresql.client.core.PgConnectionException;
+import org.postgresql.client.core.PgServerMessage;
 
 /**
  * The server refused the requested protocol minor version outright, without offering a
@@ -13,7 +16,7 @@ package org.postgresql.client.core;
  * <p>Reachable only on PostgreSQL 9.1 and 9.2: {@code NegotiateProtocolVersion} arrived in 9.3,
  * and every server from there on downgrades in-band instead of erroring.
  */
-final class ProtocolVersionUnsupportedException extends PgConnectionException {
+public final class ProtocolVersionUnsupportedException extends PgConnectionException {
 
     private static final long serialVersionUID = 1L;
 

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
 import org.postgresql.client.core.codec.Codecs;
+import org.postgresql.client.core.internal.ParameterTyping;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.ByteSlice;

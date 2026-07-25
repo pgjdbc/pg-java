@@ -1,4 +1,4 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecRegistry;

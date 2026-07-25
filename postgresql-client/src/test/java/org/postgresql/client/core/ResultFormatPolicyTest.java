@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.codec.CodecRegistry;
 import org.postgresql.client.core.codec.Codecs;
+import org.postgresql.client.core.internal.ResultFormatPolicy;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
 

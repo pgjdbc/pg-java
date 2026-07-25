@@ -5,6 +5,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.function.Supplier;
+import org.postgresql.client.core.internal.Redaction;
 
 /**
  * A clearable secret (such as a password) held as a {@code char[]} so the driver can

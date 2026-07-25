@@ -1,7 +1,9 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.util.Map;
 import java.util.Optional;
+import org.postgresql.client.core.Capabilities;
+import org.postgresql.client.core.ServerVersion;
 import org.postgresql.client.protocol.message.BackendKeyData;
 import org.postgresql.client.protocol.message.TransactionStatus;
 

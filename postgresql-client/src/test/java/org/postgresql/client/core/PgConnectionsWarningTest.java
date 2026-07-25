@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.internal.HostAndPort;
 
 /** The connect-time warning classifies unauthenticated transports and steers to verify-full (N2.3). */
 class PgConnectionsWarningTest {

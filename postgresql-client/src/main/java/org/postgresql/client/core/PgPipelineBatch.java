@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.postgresql.client.core.internal.ServerErrors;
 
 /**
  * The handle for a bulk-bind unit queued on a {@link PgPipeline} (ADR-0019): one statement bound

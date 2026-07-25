@@ -15,8 +15,8 @@ import java.time.Duration;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgTimeoutException;
+import org.postgresql.client.core.internal.HostAndPort;
 
 /**
  * Exercises {@link SocketTransport} against a local loopback server (no Docker, no real

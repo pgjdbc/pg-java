@@ -1,5 +1,6 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
+import org.postgresql.client.core.StringType;
 import org.postgresql.client.protocol.Oids;
 
 /**

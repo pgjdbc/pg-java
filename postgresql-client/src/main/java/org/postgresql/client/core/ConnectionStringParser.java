@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.postgresql.client.core.internal.HostAndPort;
 
 /**
  * Parses connection strings into a {@link PgConnectionConfig} (ADR-0004).

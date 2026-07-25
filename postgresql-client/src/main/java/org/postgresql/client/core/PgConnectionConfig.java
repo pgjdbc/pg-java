@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.postgresql.client.core.codec.Codec;
+import org.postgresql.client.core.internal.HostAndPort;
+import org.postgresql.client.core.internal.Redaction;
 
 /**
  * An immutable connection configuration, built via {@link #builder()} (ADR-0006).

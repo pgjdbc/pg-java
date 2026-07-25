@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import org.postgresql.client.core.internal.ServerErrors;
+import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.CommandComplete;
 import org.postgresql.client.protocol.message.CopyData;

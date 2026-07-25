@@ -1,10 +1,11 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.util.Locale;
+import org.postgresql.client.core.PgTlsException;
 
 /**
  * Computes the {@code tls-server-end-point} channel-binding value (RFC 5929) from the
@@ -14,7 +15,7 @@ import java.util.Locale;
  * the one named by the certificate's signature algorithm, except that the weak {@code MD5}
  * and {@code SHA-1} are upgraded to {@code SHA-256} (RFC 5929 section 4.1).
  */
-final class TlsChannelBinding {
+public final class TlsChannelBinding {
 
     private TlsChannelBinding() {}
 

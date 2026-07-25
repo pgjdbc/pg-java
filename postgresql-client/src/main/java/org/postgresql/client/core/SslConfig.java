@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.nio.file.Path;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
+import org.postgresql.client.core.internal.Redaction;
 
 /**
  * The TLS trust material and tuning that backs an {@link SslMode} (ADR-0009): where trust

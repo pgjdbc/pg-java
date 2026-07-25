@@ -1,9 +1,18 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.postgresql.client.core.AuthMethod;
+import org.postgresql.client.core.ChannelBindingMode;
+import org.postgresql.client.core.PgAuthenticationException;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.PgConnectionException;
+import org.postgresql.client.core.PgConnectionListener;
+import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgServerMessage;
+import org.postgresql.client.core.RequireAuth;
 import org.postgresql.client.core.auth.AuthExchange;
 import org.postgresql.client.core.auth.Authenticator;
 import org.postgresql.client.protocol.ProtocolConstants;

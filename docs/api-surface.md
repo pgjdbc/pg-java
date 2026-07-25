@@ -24,6 +24,11 @@ supposed to be the enforcement, and until they move, the only thing standing bet
 downstream consumer is this sentence. The manifest test tracks them as a distinct set so the list can
 only shrink -- adding a new name to it needs a deliberate edit and a reviewer asking why.
 
+The ten types nothing outside core referenced have already moved to the non-exported
+`org.postgresql.client.core.internal` (with `SqlStates`, `TlsChannelBinding` and
+`ProtocolVersionUnsupportedException`, which the move pulled along). What remains is the set that
+in-repo adapters bind to, each needing either a qualified export or an interface first.
+
 | type | why it is still exported |
 | --- | --- |
 | `CoreConnection` | The whole driver hangs off it, and both `postgresql-client-jdbc` and `postgresql-client-pgjdbc-compat` bind to the concrete class. Needs a qualified export to *both* modules (ADR-0020 names only jdbc; the compat module postdates it) or an interface it can hide behind. |
@@ -31,16 +36,6 @@ only shrink -- adding a new name to it needs a deliberate edit and a reviewer as
 | `BufferedResultStream` | Consumers should bind `ScrollableResultStream`; jdbc still names the class. |
 | `ConnectionStringParser` | jdbc calls it directly for URL parsing. |
 | `PgBooleans` | jdbc reuses the boolean text grammar. |
-| `WireChannel` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `StartupOrchestrator` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `StartupResult` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `ResultFormatPolicy` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `ParameterTyping` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `Redaction` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `ServerErrors` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `HostAndPort` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `PgPassFile` | Referenced by nothing outside core: free to move, no qualified export needed. |
-| `PgServiceFile` | Referenced by nothing outside core: free to move, no qualified export needed. |
 
 ## Stable
 

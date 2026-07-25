@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.core.transport.ScriptedTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.protocol.ProtocolEncoder;

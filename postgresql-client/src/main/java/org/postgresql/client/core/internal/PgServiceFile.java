@@ -1,4 +1,4 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

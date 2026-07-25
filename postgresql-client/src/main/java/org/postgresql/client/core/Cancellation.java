@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.transport.SocketTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.core.transport.UnixSocketTransport;
