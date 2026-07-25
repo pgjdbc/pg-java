@@ -270,4 +270,16 @@ class PgConnectionCompatTest {
                 CompatConnections.wrap(fakeConnection(new FakeConnection())).unwrap(PGConnection.class);
         assertThrows(UnsupportedOperationException.class, () -> pg.setAutosave(org.postgresql.jdbc.AutoSave.ALWAYS));
     }
+
+    /**
+     * BaseConnection.isColumnSanitiserDisabled reports what findColumn actually does -- exact match
+     * then case-insensitive, i.e. pgjdbc's sanitiser ENABLED -- rather than echoing back the
+     * disableColumnSanitiser property, which is classified UNSUPPORTED and ignored. Unblocks the
+     * ColumnSanitiser* and CaseOptimiserDataSource classes (19 methods).
+     */
+    @Test
+    void columnSanitiserIsNeverReportedDisabled() throws SQLException {
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
+        assertFalse(wrapped.unwrap(org.postgresql.core.BaseConnection.class).isColumnSanitiserDisabled());
+    }
 }
