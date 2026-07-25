@@ -120,6 +120,9 @@ public final class HstoreSupport {
     /** Per-connection OID -> {@link DynamicType} cache for {@link #typeForOid}; null values mark misses. */
     private final java.util.Map<Integer, DynamicType> types = new java.util.HashMap<>();
 
+    /** The fixed answer for OID 705; see {@link #typeForOid}. */
+    private static final DynamicType UNKNOWN_TYPE = new DynamicType("unknown", 'p');
+
     /**
      * Resolves a type OID the static tables do not know (a user-defined composite, enum, or
      * extension type -- their OIDs are assigned per database) to its {@code pg_type} name and
@@ -128,6 +131,16 @@ public final class HstoreSupport {
      * failed lookup is not cached, so an aborted transaction does not poison the cache).
      */
     public DynamicType typeForOid(int oid) {
+        if (oid == org.postgresql.client.core.Oids.UNKNOWN) {
+            // The `unknown` pseudo-type must always read as its native shape, whatever the server's
+            // catalog says. PostgreSQL 10 reclassified `unknown` from a base type ('b') to a
+            // pseudo-type ('p'), so a catalog lookup answers 'b' on 9.x and 'p' on 10+ -- and 'b'
+            // sends it down the PGobject path, so `SELECT 'bare'` read back as a PGobject on 9.4-9.6
+            // and as a String everywhere else (found by the 9.1-18 matrix). Normalize to the modern
+            // classification here rather than at one call site, and skip a catalog round trip while
+            // we are at it: OID 705 is fixed and global.
+            return UNKNOWN_TYPE;
+        }
         lock.lock();
         try {
             if (types.containsKey(oid)) {
