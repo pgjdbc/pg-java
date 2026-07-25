@@ -1,5 +1,20 @@
 # Follow-ups deferred by the milestone loop
 
+## Single-character prepared-statement names (2026-07-25)
+
+`CoreConnection` names prepared statements `pgjava_s<N>` and batch statements
+`pgjava_b<N>` (`generateStatementName`, `beginBatch`). The package migration
+(ADR-0022) deliberately left these alone, so they are now the last place the old
+project name appears in shipped behaviour.
+
+Shorten them to single characters (pgjdbc uses `S_1`/`C_1`): the name rides every
+`Parse` on the wire, so the bytes are not free, and a shorter prefix costs
+nothing in readability. Two constraints: the names are server-observable in
+`pg_prepared_statements` and server logs, so operators may be matching on them,
+and they must stay distinct enough to tell our statements apart from another
+driver's on a shared server. Needs an integration sweep, not just unit tests.
+Files: `postgresql-client/src/main/java/org/postgresql/client/core/CoreConnection.java`.
+
 ## Compat isUseServerPrepare -- faithful server-prepared state (2026-07-22)
 
 The compat `PGStatement.isUseServerPrepare` shim answers `prepareThreshold != 0`
