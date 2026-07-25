@@ -239,4 +239,35 @@ class PgConnectionCompatTest {
             throw new AssertionError("unexpected exception", e);
         }
     }
+
+    /**
+     * getAutosave answers the connection's real mode. It is the cheapest single symbol in the
+     * pgjdbc-suite exclusion list -- 25 test methods across SchemaTest and LargeObjectManagerTest
+     * are excluded solely because it did not exist, and both use it as an assumeTrue guard against
+     * AutoSave.NEVER (compat-suites/pgjdbc/EXCLUDED-CLASSES.md).
+     */
+    @Test
+    void getAutosaveReportsTheConnectionMode() throws SQLException {
+        Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
+        assertEquals(
+                org.postgresql.jdbc.AutoSave.NEVER,
+                wrapped.unwrap(PGConnection.class).getAutosave());
+    }
+
+    /** Re-setting the mode already in force is a no-op; ported code often restores the current value. */
+    @Test
+    void setAutosaveToTheCurrentModeIsANoOp() throws SQLException {
+        PGConnection pg =
+                CompatConnections.wrap(fakeConnection(new FakeConnection())).unwrap(PGConnection.class);
+        pg.setAutosave(org.postgresql.jdbc.AutoSave.NEVER);
+        assertEquals(org.postgresql.jdbc.AutoSave.NEVER, pg.getAutosave());
+    }
+
+    /** A real change is refused rather than silently ignored: the mode is fixed at connect time. */
+    @Test
+    void setAutosaveToADifferentModeIsRefused() throws SQLException {
+        PGConnection pg =
+                CompatConnections.wrap(fakeConnection(new FakeConnection())).unwrap(PGConnection.class);
+        assertThrows(UnsupportedOperationException.class, () -> pg.setAutosave(org.postgresql.jdbc.AutoSave.ALWAYS));
+    }
 }
