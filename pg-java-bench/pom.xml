@@ -93,7 +93,7 @@
                             <transformers>
                                 <transformer
                                     implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>com.jackdb.pgjava.bench.Main</mainClass>
+                                    <mainClass>org.postgresql.client.bench.Main</mainClass>
                                 </transformer>
                                 <!-- Keep testcontainers/docker-java ServiceLoader lookups working after shading. -->
                                 <transformer
@@ -127,11 +127,11 @@
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <configuration>
                     <excludes>
-                        <exclude>com/jackdb/pgjava/bench/Main.class</exclude>
-                        <exclude>com/jackdb/pgjava/bench/cli/BenchCommand.*</exclude>
-                        <exclude>com/jackdb/pgjava/bench/core/**</exclude>
-                        <exclude>com/jackdb/pgjava/bench/db/**</exclude>
-                        <exclude>com/jackdb/pgjava/bench/workload/impl/**</exclude>
+                        <exclude>org/postgresql/client/bench/Main.class</exclude>
+                        <exclude>org/postgresql/client/bench/cli/BenchCommand.*</exclude>
+                        <exclude>org/postgresql/client/bench/core/**</exclude>
+                        <exclude>org/postgresql/client/bench/db/**</exclude>
+                        <exclude>org/postgresql/client/bench/workload/impl/**</exclude>
                     </excludes>
                 </configuration>
             </plugin>

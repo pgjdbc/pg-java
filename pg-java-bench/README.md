@@ -28,7 +28,7 @@ produces `pg-java-bench/target/pg-java-bench.jar` (the driver is NOT included).
 
 ```
 java -cp "pg-java-bench/target/pg-java-bench.jar:/path/to/postgresql-42.7.4.jar" \
-  com.jackdb.pgjava.bench.Main \
+  org.postgresql.client.bench.Main \
   --url 'jdbc:postgresql://localhost:5432/bench' --user bench --password bench \
   --label pgjdbc-42.7.4 --workload all --threads 8 --duration 30s --warmup 5s
 ```

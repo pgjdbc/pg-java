@@ -92,7 +92,7 @@
                         <extensions>true</extensions>
                         <configuration>
                             <imageName>pg-java-native-smoke</imageName>
-                            <mainClass>com.jackdb.pgjava.nativesmoke.NativeSmoke</mainClass>
+                            <mainClass>org.postgresql.client.nativesmoke.NativeSmoke</mainClass>
                             <buildArgs>
                                 <!-- Fail the build rather than silently emitting a slow fallback
                                      image if any metadata is missing (the point of the gate). -->
