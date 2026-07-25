@@ -1143,18 +1143,46 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return ResultSets.of(rows, "TABLE_TYPE");
     }
 
+    // -- Portable index/constraint key expansion (pre-9.4 servers). ---------------------------
+    //
+    // `unnest(...) WITH ORDINALITY` needs PostgreSQL 9.4 and `LATERAL` needs 9.3, so the obvious
+    // spelling of "expand indkey into (column, position) pairs" fails on the older half of the
+    // supported range (ADR-0004: 9.1-18). `information_schema._pg_expandarray` has returned exactly
+    // that pair -- (x, n), n being 1-based -- since 8.x, and a set-returning function in a subquery's
+    // target list is valid everywhere. pgjdbc uses the same construct for the same reason.
+    //
+    // One formulation for every server rather than a version branch: metadata queries are not hot,
+    // and two spellings of the same query is two things to keep correct. The cost is that the SRF is
+    // evaluated before the outer predicates filter, which pgjdbc has shipped with for years.
+
+    /** {@code FROM} clause exposing pg_index as {@code ix} with the expanded key pair {@code ix.k}. */
+    private static final String EXPANDED_INDKEY =
+            "(SELECT i.*, information_schema._pg_expandarray(i.indkey) AS k FROM pg_catalog.pg_index i) ix ";
+
+    /** The 1-based position of the current key column within {@link #EXPANDED_INDKEY}. */
+    private static final String INDKEY_ORD = "(ix.k).n";
+
+    /** The {@code pg_attribute.attnum} of the current key column (0 for an expression index). */
+    private static final String INDKEY_ATTNUM = "(ix.k).x";
+
+    /** The 1-based position of the current key column within an expanded {@code pg_constraint.conkey}. */
+    private static final String CONKEY_ORD = "(con.k).n";
+
+    /** The {@code pg_attribute.attnum} of the current constrained column. */
+    private static final String CONKEY_ATTNUM = "(con.k).x";
+
     @Override
     public ResultSet getPrimaryKeys(String catalog, String schema, String table) throws SQLException {
         // An INCLUDE column (PG 11+) is part of indkey but not of the key proper; JDBC's primary
         // key is only the first indnkeyatts entries, as pgjdbc reports.
-        String keyOnly = getDatabaseMajorVersion() >= 11 ? "AND k.ord <= ix.indnkeyatts " : "";
-        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, k.ord AS seq, ci.relname AS pk "
-                + "FROM pg_catalog.pg_index ix "
+        String keyOnly = getDatabaseMajorVersion() >= 11 ? "AND " + INDKEY_ORD + " <= ix.indnkeyatts " : "";
+        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, " + INDKEY_ORD + " AS seq, "
+                + "ci.relname AS pk "
+                + "FROM " + EXPANDED_INDKEY
                 + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
-                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
+                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = " + INDKEY_ATTNUM + " "
                 + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
                 + keyOnly
                 + "ORDER BY a.attname";
@@ -1178,7 +1206,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 List.of(nullToEmpty(table), pattern(schema)),
                 // The constraint name before the ordinal keeps multiple foreign keys to the same
                 // parent contiguous (KEY_SEQ restarts per FK_NAME), as pgjdbc orders them.
-                "pn.nspname, pc.relname, con.conname, k.ord");
+                "pn.nspname, pc.relname, con.conname, seq");
     }
 
     @Override
@@ -1186,7 +1214,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return foreignKeys(
                 "pc.relname = ? AND pn.nspname LIKE ?",
                 List.of(nullToEmpty(table), pattern(schema)),
-                "fn.nspname, fc.relname, con.conname, k.ord");
+                "fn.nspname, fc.relname, con.conname, seq");
     }
 
     @Override
@@ -1205,31 +1233,33 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                         pattern(parentSchema),
                         nullToEmpty(foreignTable),
                         pattern(foreignSchema)),
-                "fn.nspname, fc.relname, k.ord");
+                "fn.nspname, fc.relname, seq");
     }
 
     private ResultSet foreignKeys(String where, List<Object> params, String orderBy) throws SQLException {
         String sql = "SELECT pn.nspname AS pkschem, pc.relname AS pktbl, pa.attname AS pkcol, "
-                + "fn.nspname AS fkschem, fc.relname AS fktbl, fa.attname AS fkcol, k.ord AS seq, "
-                + "con.confupdtype AS upd, con.confdeltype AS del, con.conname AS fkname, pkidx.relname AS pkname, "
+                + "fn.nspname AS fkschem, fc.relname AS fktbl, fa.attname AS fkcol, " + CONKEY_ORD + " AS seq, "
+                + "con.confupdtype AS upd, con.confdeltype AS del, con.conname AS fkname, "
+                // PK_NAME is the name of the unique index the foreign key references -- which may back a PRIMARY
+                // KEY or a plain UNIQUE constraint. A foreign key has a normal ('n') pg_depend edge to that index,
+                // so resolve it there rather than assuming the parent's primary key. A correlated scalar
+                // subquery, not a LATERAL join, so this runs on pre-9.3 servers too.
+                + "(SELECT ic.relname FROM pg_catalog.pg_depend dep "
+                + "JOIN pg_catalog.pg_class ic ON ic.oid = dep.refobjid AND ic.relkind = 'i' "
+                + "WHERE dep.classid = 'pg_constraint'::regclass AND dep.objid = con.oid "
+                + "AND dep.refclassid = 'pg_class'::regclass AND dep.deptype = 'n' LIMIT 1) AS pkname, "
                 + "con.condeferrable AS deferrable, con.condeferred AS deferred "
-                + "FROM pg_catalog.pg_constraint con "
+                + "FROM (SELECT c.*, information_schema._pg_expandarray(c.conkey) AS k "
+                + "FROM pg_catalog.pg_constraint c WHERE c.contype = 'f') con "
                 + "JOIN pg_catalog.pg_class fc ON fc.oid = con.conrelid "
                 + "JOIN pg_catalog.pg_namespace fn ON fn.oid = fc.relnamespace "
                 + "JOIN pg_catalog.pg_class pc ON pc.oid = con.confrelid "
                 + "JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace "
-                + "JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(fkattnum, pkattnum, ord) ON true "
-                + "JOIN pg_catalog.pg_attribute fa ON fa.attrelid = fc.oid AND fa.attnum = k.fkattnum "
-                + "JOIN pg_catalog.pg_attribute pa ON pa.attrelid = pc.oid AND pa.attnum = k.pkattnum "
-                // PK_NAME is the name of the unique index the foreign key references -- which may back a PRIMARY
-                // KEY or a plain UNIQUE constraint. A foreign key has a normal ('n') pg_depend edge to that index,
-                // so resolve it there rather than assuming the parent's primary key.
-                + "LEFT JOIN LATERAL ("
-                + "SELECT ic.relname FROM pg_catalog.pg_depend dep "
-                + "JOIN pg_catalog.pg_class ic ON ic.oid = dep.refobjid AND ic.relkind = 'i' "
-                + "WHERE dep.classid = 'pg_constraint'::regclass AND dep.objid = con.oid "
-                + "AND dep.refclassid = 'pg_class'::regclass AND dep.deptype = 'n' LIMIT 1"
-                + ") pkidx ON true "
+                + "JOIN pg_catalog.pg_attribute fa ON fa.attrelid = fc.oid AND fa.attnum = " + CONKEY_ATTNUM + " "
+                // confkey is parallel to conkey, so the matching parent column is at the same 1-based
+                // ordinal -- a subscript, which avoids a second set-returning call in the same target list.
+                + "JOIN pg_catalog.pg_attribute pa ON pa.attrelid = pc.oid "
+                + "AND pa.attnum = con.confkey[" + CONKEY_ORD + "] "
                 + "WHERE con.contype = 'f' AND " + where + " ORDER BY " + orderBy;
         List<Object[]> rows = query(sql, params, rs -> new Object[] {
             catalogName(),
@@ -1294,20 +1324,20 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // expression text from pg_get_indexdef for that position, exactly as pgjdbc does, so COLUMN_NAME is never
         // null. Plain columns still report their attname.
         String sql = "SELECT n.nspname AS schem, ct.relname AS tbl, NOT ix.indisunique AS nonuniq, "
-                + "ci.relname AS idx, k.ord AS ord, "
-                + "CASE WHEN k.attnum = 0 THEN pg_catalog.pg_get_indexdef(ci.oid, k.ord::int, false) "
+                + "ci.relname AS idx, " + INDKEY_ORD + " AS ord, "
+                + "CASE WHEN " + INDKEY_ATTNUM + " = 0 "
+                + "THEN pg_catalog.pg_get_indexdef(ci.oid, (" + INDKEY_ORD + ")::int, false) "
                 + "ELSE a.attname END AS col, "
-                + "CASE WHEN (ix.indoption[(k.ord - 1)::int]::int & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
+                + "CASE WHEN (ix.indoption[(" + INDKEY_ORD + " - 1)::int]::int & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
                 + "pg_catalog.pg_get_expr(ix.indpred, ix.indrelid) AS filter, "
                 + "pg_catalog.obj_description(ci.oid, 'pg_class') AS remarks "
-                + "FROM pg_catalog.pg_index ix "
+                + "FROM " + EXPANDED_INDKEY
                 + "JOIN pg_catalog.pg_class ct ON ct.oid = ix.indrelid "
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace "
-                + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
-                + "LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum "
+                + "LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = " + INDKEY_ATTNUM + " "
                 + "WHERE n.nspname LIKE ? AND ct.relname = ? AND (NOT ? OR ix.indisunique) "
-                + "ORDER BY nonuniq, ci.relname, k.ord";
+                + "ORDER BY nonuniq, ci.relname, " + INDKEY_ORD;
         List<Object[]> rows = query(sql, List.of(pattern(schema), nullToEmpty(table), unique), rs -> new Object[] {
             catalogName(),
             rs.getString("schem"),
@@ -1870,13 +1900,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             rows = new ArrayList<>();
         } else {
             String sql = "SELECT a.attname AS col, a.atttypid AS tid, a.atttypmod AS tmod "
-                    + "FROM pg_catalog.pg_index ix "
+                    + "FROM " + EXPANDED_INDKEY
                     + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
                     + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                    + "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true "
-                    + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
+                    + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = " + INDKEY_ATTNUM + " "
                     + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
-                    + "ORDER BY k.ord";
+                    + "ORDER BY " + INDKEY_ORD;
             rows = query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> {
                 int oid = rs.getInt("tid");
                 int typmod = rs.getInt("tmod");
