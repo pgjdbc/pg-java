@@ -1,22 +1,39 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
-Current gated baseline (2026-07-22, after the burn-down session): **7096
-testcases -> 6487 passed / 555 failed / 54 skipped**. Remaining clusters,
-ranked: DatabaseMetaDataTest (62), PreparedStatementTest (59), ResultSetTest
-(57), BlobTest+Jdbc3BlobTest (36, needs the large-object-backed Blob/Clob --
-tracked N4.7), Jdbc3CallableStatementTest (24, CALL/INOUT -- tracked N3.9),
-PreparedStatement64KBindsTest (18), UpdateableResultTest (16),
-XADataSourceTest (15), ByteStreamWriterTest (13, pgjdbc-internal API), plus
-the documented kept divergences below and a long tail. The big three are
-"mixed triage one by one"; the rest are mostly tracked milestones.
+Current measured state (2026-07-25, re-run after the ADR-0022 package
+migration; gate PASS, baseline unchanged): **7096 testcases -> 6599 passed /
+443 failed / 54 skipped** across 146 runnable files, 102 excluded. The original
+honest baseline was 5770/1269/54.
 
-The committed baseline records the honest state of the compat driver against
-pgjdbc's own suite: **7093 testcases -> 6198 passed, 841 failed, 54 skipped**
-(gated baseline as of 2026-07-15; the original honest baseline was
-5770/1269/54) across 145 runnable files. The gate fails only on NEW failures,
-so every fix below shows up as a tracked improvement and a baseline refresh
-locks it in. The cluster narratives below date from the original baseline;
-their counts shrink as fixes land but the groupings remain the map.
+Remaining clusters, ranked, with movement since 2026-07-22:
+
+| cluster | 2026-07-22 | 2026-07-25 | note |
+| --- | --: | --: | --- |
+| `PreparedStatementTest` (jdbc2+jdbc42) | 59 | 47 | mixed triage |
+| Blob/Clob (`Blob`, `Jdbc3Blob`, `Jdbc4Blob`) | 36 | 37 | needs LO-backed Blob/Clob (N4.7) |
+| batch (`BatchExecute`, `BatchDeadlock`, `BatchedInsertReWrite`) | -- | 26 | tail of a 194 cluster |
+| `Jdbc3CallableStatementTest` | 24 | 23 | gated on N3.9 (CALL/INOUT) |
+| `ResultSetTest` (jdbc2+jdbc3) | 57 | 21 | mixed triage |
+| `PreparedStatement64KBindsTest` | 18 | 18 | >64K binds |
+| `UpdateableResultTest` | 16 | 16 | gated on N8.2 |
+| `XADataSourceTest` | 15 | 15 | XA/pool lifecycle |
+| `ArrayTest` (all) | -- | 14 | |
+| `ByteStreamWriterTest` | 13 | 13 | pgjdbc-internal API; probably exclude, not fix |
+| `XmlTest` | -- | 12 | |
+| `DatabaseMetaDataTest` (all) | 62 | 9 | metadata fixes essentially closed it |
+| long tail outside the above | -- | 192 | |
+
+The split that matters: `PreparedStatementTest`, `ResultSetTest`,
+`DatabaseMetaData`, and the batch residue **move whenever attention lands on
+them**, while Blob/Clob, CallableStatement, 64K binds, UpdateableResult,
+XADataSource, and ByteStreamWriter have not moved at all since 2026-07-22
+because each is gated on a milestone rather than on triage. Spend triage time on
+the first group only.
+
+The gate fails only on NEW failures, so every fix below shows up as a tracked
+improvement and a baseline refresh locks it in. The cluster narratives below
+date from the original baseline; their counts shrink as fixes land but the
+groupings remain the map.
 
 The java.time setObject path landed next and cleared most of the SetObject310
 cluster (14 tests, e.g. testSetLocalDateTime/testSetOffsetDateTime and the

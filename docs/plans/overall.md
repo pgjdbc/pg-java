@@ -1101,32 +1101,45 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   certified drop-in) in the README; the pom/module-info wording rides N1.20.
 - [ ] **N4.7** pgjdbc-suite burn-down (`compat-suites/pgjdbc`, the real parity
   metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
-  5770 passed / 1269 failed / 54 skipped; the gated baseline stands at
-  **6198 passed / 841 failed / 54 skipped** as of 2026-07-15. 145 runnable
-  files, 103 excluded (never compile against the compat surface). Work the
-  failure clusters largest-first (ranked in
-  `compat-suites/pgjdbc/KNOWN-FAILURES.md`):
-  - [ ] Batch failure semantics (~194: per-statement update counts and
-    `BatchUpdateException`/`EXECUTE_FAILED` arrays on partial failure).
-  - [ ] Quoting/escaping matrix (144: likely a lexer or parameter-splice
-    difference).
-  - [ ] Date round-trips (96: binaryMode=FORCE paths newly exercised).
-  - [ ] DatabaseMetaData fidelity (82; overlaps N3.11).
-  - [ ] PGobject get/set type mappings (78) and arrays of compat value types
-    (46).
-  - [ ] Large-object-backed `Blob`/`Clob` (pgjdbc's are LO/oid-backed; ours
+  5770 passed / 1269 failed / 54 skipped; **6599 passed / 443 failed / 54
+  skipped** as re-measured 2026-07-25, across 146 runnable files with 102
+  excluded (never compile against the compat surface). 443 failures over 68
+  classes; the ranking below is recomputed from that run and supersedes the
+  original cluster list, whose big items (batch semantics 194, quoting 144,
+  dates 96, metadata 82, PGobject 78) have since been burned down.
+
+  **Still moving -- mixed triage, one by one.** These shrink whenever attention
+  lands on them, so they are the default place to spend N4.7 time:
+  - [ ] `PreparedStatementTest` (47 = 42 jdbc2 + 5 jdbc42; was 59 on 2026-07-22).
+  - [ ] `ResultSetTest` (21 = 20 jdbc2 + 1 jdbc3; was 57).
+  - [ ] Batch residue (26: `BatchExecuteTest` 10, `BatchDeadlockTest` 8,
+    `BatchedInsertReWriteEnabledTest` 8) -- the tail of a cluster that was 194.
+  - [ ] `DatabaseMetaData` residue (9; was 82, then 62 on 2026-07-22 -- the
+    metadata fixes essentially closed it). Overlaps N3.11.
+  - [ ] The long tail: 192 failures outside the named clusters.
+
+  **Feature-gated -- these have not moved at all since 2026-07-22, because each
+  needs a milestone, not triage.** Do not spend triage time here:
+  - [ ] Large-object-backed `Blob`/`Clob` (37: pgjdbc's are LO/oid-backed; ours
     wrap bytea/text in memory -- silently wrong data for ported LO apps).
-  - [ ] XA/pool lifecycle semantics (54).
-  - [ ] Annotate the 103 excluded classes as in-scope vs deliberately-deferred
+  - [ ] `Jdbc3CallableStatementTest` (23) -- gated on N3.9 (CALL + INOUT).
+  - [ ] `PreparedStatement64KBindsTest` (18) -- >64K parameter binds.
+  - [ ] `UpdateableResultTest` (16) -- gated on N8.2 (updatable result sets).
+  - [ ] `XADataSourceTest` (15) -- XA/pool lifecycle semantics.
+  - [ ] `ArrayTest` (14), `XmlTest` (12).
+  - [ ] `ByteStreamWriterTest` (13) -- reaches pgjdbc-internal API; likely a
+    permanent exclusion rather than a fix. Decide and document which.
+
+  - [ ] Annotate the 102 excluded classes as in-scope vs deliberately-deferred
     (ssl/replication/xa) so the exclusion metric counts only in-scope classes;
     burn down the in-scope ones (they reference non-shipped `org.postgresql`
     internals).
   - Refresh the baseline as clusters close so wins are locked in; the two
     held-out flakes (`MiscTest.singleThreadCancel`,
     `PreparedStatementTest.testSetFloatString`) need root-causing.
-  The Hibernate suite (`compat-suites/hibernate`, baseline 13546/16030) is the
-  second parity signal; jOOQ and Spring harnesses are planned
-  (`docs/plans/test-vs-*.md`).
+  The Hibernate suite (`compat-suites/hibernate`, 13713 passed / 111 failed of
+  16030 as of 2026-07-25) is the second parity signal; jOOQ and Spring harnesses
+  are planned (`docs/plans/test-vs-*.md`).
 
 Exit: curated pgjdbc sample apps (and a Hibernate dialect) run with only the
 driver coordinate changed; the suite failure count and in-scope exclusion count
