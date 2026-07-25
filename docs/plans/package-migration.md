@@ -186,9 +186,9 @@ package set exactly, with nothing invented.
 | --- | --- | --- |
 | Maven groupId | `com.jackdb.pgjava` | **`org.postgresql`** (available per section 3), giving `org.postgresql:postgresql-client` beside pgjdbc's `org.postgresql:postgresql` |
 | artifactIds | `pg-java-core`, ... | rename to `postgresql-client`, `postgresql-client-protocol`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat` |
-| module directories | `pg-java-core/`, ... | rename to match artifactIds in the same wave; a half-renamed tree is worse than either end state |
-| system properties | `pgjava.claimPostgresqlScheme`, `pgjava.jdbc.autoRegister` (`PgDriver.java:63,110`) | `postgresql.client.*`; pre-1.0, so no deprecated alias |
-| prepared-statement wire prefixes | `pgjava_s`, `pgjava_b` (`CoreConnection.java:600,1080`) | keep a short distinct prefix; `pgc_s`/`pgc_b`. Server-observable in `pg_prepared_statements` and logs, and each byte rides every Parse, so favor brevity |
+| module directories | `pg-java-core/`, ... | rename to match artifactIds in the same wave; **but the checkout root stays `pg-java`** (decision 2) |
+| system properties | `pgjava.claimPostgresqlScheme`, `pgjava.jdbc.autoRegister` (`PgDriver.java:63,110`) | `postgresql.client.claimPostgresqlScheme`, `postgresql.client.jdbc.autoRegister`; pre-1.0, so no deprecated alias |
+| prepared-statement wire prefixes | `pgjava_s`, `pgjava_b` (`CoreConnection.java:600,1080`) | **unchanged in this migration** (decision 5); a later pass shortens them to single characters |
 | JDBC URL scheme | `jdbc:pg:` | **no change.** Settled by ADR-0015 and independent of package naming |
 | GraalVM metadata dirs | `META-INF/native-image/com.jackdb.pgjava/pg-java-jdbc/` | `META-INF/native-image/org.postgresql/postgresql-client-jdbc/`; the path is GraalVM's `<groupId>/<artifactId>` convention, so it must track both renames |
 
@@ -358,19 +358,32 @@ Required before declaring done:
 | Rename churn buries a real edit | review quality | one module per commit; `git mv` for trees; no behavior change in any rename commit |
 | History becomes hard to follow | ongoing cost | `git mv` throughout; expect to pass `--follow` |
 
-## 10. Open questions for review
+## 10. Decisions (settled 2026-07-25)
 
-1. `org.postgresql.client` -- accepted, or is there a better free segment?
-   (Namespace availability is settled; this is now purely a naming judgement.)
-2. Does the project name change from "pg-java" too (artifactIds, module
-   directories, repo name, benchmark report filenames), or do the Java packages
-   move while the project keeps its name?
-3. System property spelling: `postgresql.client.*` as proposed?
-4. Wire prefix: `pgc_s`/`pgc_b`, or keep `pgjava_s`/`pgjava_b` regardless of the
-   package root?
-5. Confirm the `Pg` type-name prefix question stays out of this migration, and
-   that promoting core's public API from `org.postgresql.client.core` to the root
-   `org.postgresql.client` is deferred to N7.3 rather than dropped.
+All six review questions are answered. Nothing below is open.
+
+1. **Root segment: `org.postgresql.client`.** Accepted as proposed.
+2. **The project is renamed too.** artifactIds become `postgresql-client`,
+   `postgresql-client-protocol`, `postgresql-client-jdbc`,
+   `postgresql-client-pgjdbc-compat`, and the module directories follow.
+   **Exception: the checkout root stays `pg-java`** -- the local dev directory is
+   deliberately untouched, so paths, IDE projects, and clones keep working. The
+   reactor therefore has `pg-java/postgresql-client/`, which is intentional and
+   should not be "fixed" later.
+3. **Compat module name: `org.postgresql.client.compat`**, not the mechanical
+   `.pgjdbc` the prefix swap would produce. One manual step in commit 5.
+4. **System properties are renamed** to `postgresql.client.claimPostgresqlScheme`
+   and `postgresql.client.jdbc.autoRegister`. Pre-1.0, so no deprecated aliases.
+5. **Wire statement prefixes stay `pgjava_s` / `pgjava_b` for now.** Not part of
+   this migration; a later pass shortens them to single characters for wire
+   efficiency (pgjdbc uses `S_1`/`C_1`). Two consequences: bare `pgjava` remains
+   in `CoreConnection.java` after the migration, so the residue check must target
+   `com.jackdb` only and not bare `pgjava`; and the eventual change is
+   server-observable, so it needs its own IT sweep. Recorded in
+   `docs/follow-up.md`.
+6. **The `Pg` type-name prefix is intact.** No type renames in this migration.
+   Promoting core's public API from `org.postgresql.client.core` to the root
+   remains deferred to N7.3.
 
 ## 11. Rehearsal: the prefix swap was executed and tested in a throwaway clone
 
