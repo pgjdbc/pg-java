@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
+import org.postgresql.client.core.ProtocolVersionPolicy;
 import org.postgresql.client.core.ServerVersion;
 import org.postgresql.client.core.SslMode;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -30,6 +31,9 @@ import org.testcontainers.utility.DockerImageName;
  * {@code pg.it.database} ({@code postgres}) fill in the rest of the coordinates.
  * The special-purpose harnesses (TLS, PgBouncer, auth, unix socket) provision their
  * own containers and are skipped entirely when {@code pg.it.host} is set.
+ *
+ * <p>{@code pg.it.protocolVersion} re-runs the whole suite under a different requested protocol
+ * version; see {@link #PROTOCOL_VERSION_PROPERTY}.
  */
 public abstract class AbstractPostgresIT {
 
@@ -50,6 +54,16 @@ public abstract class AbstractPostgresIT {
 
     /** External server database; read only when {@link #HOST_PROPERTY} is set. Defaults to postgres. */
     public static final String DATABASE_PROPERTY = "pg.it.database";
+
+    /**
+     * System property selecting the requested protocol version ({@code 3.0}, {@code 3.2},
+     * {@code latest}) for every connection this harness builds; unset means the driver default
+     * (3.0). ADR-0004 says CI exercises both the 3.0-default and the 3.2-latest paths -- this is
+     * the knob that makes that true. Running the whole suite under {@code latest} is what has
+     * value: on PG18 it proves 3.2 works end to end, and on every older matrix leg it proves the
+     * {@code NegotiateProtocolVersion} downgrade actually lands us on a working 3.0 session.
+     */
+    public static final String PROTOCOL_VERSION_PROPERTY = "pg.it.protocolVersion";
 
     private static final String DEFAULT_IMAGE = "postgres:17";
 
@@ -107,7 +121,7 @@ public abstract class AbstractPostgresIT {
      * {@code build()}.
      */
     protected static PgConnectionConfig.Builder connectionConfig() {
-        return PgConnectionConfig.builder()
+        PgConnectionConfig.Builder builder = PgConnectionConfig.builder()
                 .host(pgHost(), pgPort())
                 .user(pgUser())
                 .password(pgPassword())
@@ -115,6 +129,14 @@ public abstract class AbstractPostgresIT {
                 .sslMode(SslMode.DISABLE)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
+        ProtocolVersionPolicy policy = requestedProtocolVersion();
+        return policy == null ? builder : builder.protocolVersionPolicy(policy);
+    }
+
+    /** The {@code pg.it.protocolVersion} override, or null to leave the driver default in place. */
+    protected static ProtocolVersionPolicy requestedProtocolVersion() {
+        String value = System.getProperty(PROTOCOL_VERSION_PROPERTY);
+        return value == null || value.isBlank() ? null : ProtocolVersionPolicy.fromString(value.trim());
     }
 
     /** Cached result of {@link #serverVersion()}; null until first probed. */

@@ -35,15 +35,25 @@ concurrency:
 
 jobs:
   unit:
-    name: unit + gates
+    name: unit + gates (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 21 is the language/toolchain floor we compile and ship against; 25 is the
+        # current LTS most deployments will actually run on. The gap between them is
+        # not cosmetic for this driver: JEP 491 (Java 24) stopped `synchronized` from
+        # pinning virtual threads, and JDK 24 removed `-Djdk.tracePinnedThreads`, so
+        # the concurrency behaviour ADR-0001 reasons about differs across the range.
+        # Testing only the floor would leave the JDK most users are on unexercised.
+        java: ['21', '25']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: ${{ matrix.java }}
           cache: maven
       - name: Build, unit tests, and gates
         run: ./mvnw -B -ntp verify
@@ -120,3 +130,45 @@ jobs:
           cache: maven
       - name: Integration tests (Testcontainers)
         run: ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:${{ matrix.pg }}
+
+  # One integration leg on the current LTS. The server matrix above sweeps PostgreSQL
+  # versions on the JDK floor; this sweeps the other axis once, so JDK-dependent
+  # behaviour the unit tests cannot reach (TLS handshakes, socket timeouts, time zones,
+  # virtual-thread scheduling under real I/O) is exercised somewhere. A full
+  # JDK x server cross-product would be 30 legs for very little added signal.
+  integration-lts:
+    name: integration (postgres:17, JDK 25)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Integration tests (Testcontainers)
+        run: ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:17
+
+  # Protocol 3.2 (PG18) is a distinct negotiation path -- StartupMessage requests 3.2,
+  # the server may answer NegotiateProtocolVersion, and the cancellation key becomes
+  # variable-length. ADR-0004 claimed CI exercised it; it did not. Only MockServer unit
+  # tests covered it, so the fallback had never run against a real server. One leg.
+  integration-protocol-3-2:
+    name: integration (postgres:18, protocolVersion=latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Integration tests (Testcontainers, protocol 3.2)
+        run: >-
+          ./mvnw -B -ntp verify -Pintegration-tests
+          -Dpg.it.image=postgres:18
+          -Dpg.it.protocolVersion=latest
