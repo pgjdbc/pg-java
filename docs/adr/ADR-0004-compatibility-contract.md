@@ -1,6 +1,6 @@
 # ADR-0004: Compatibility contract (versions, protocol, defaults)
 
-Status: Accepted
+Status: Accepted (amended 2026-07-25; see Amendments)
 
 ## Context
 
@@ -48,3 +48,31 @@ upgrade, and capability gating derived from the server.
   version checks.
 - Unsupported auth mechanisms fail with a clear message rather than a confusing
   protocol error.
+
+## Amendments
+
+- **Supported servers is 9.1-18, not 14-18 (2026-07-25).** The decision above
+  says "maintained majors 18/17/16/15/14", which was true when written and has
+  been overtaken. Version-dependent behavior is capability-gated down to
+  PostgreSQL 9.1 (`docs/plans/overall.md`), and CI's push matrix runs the full
+  9.1-18 range; pull requests run 14-18 for fast feedback. AGENTS.md points here
+  as the definition of the supported range, so the definition is restated:
+
+  - **Maintained floor, gated on every PR:** 14, 15, 16, 17, 18.
+  - **Supported and swept on pushes to main:** 9.1 through 18. A test that needs
+    a newer server skips itself via `assumeServerAtLeast` rather than failing.
+  - Extending below 9.1 needs a non-official image (Docker Hub's `postgres`
+    images stop at 9.x), which is why the floor sits there rather than at 8.4.
+
+- **CI now exercises protocol 3.2; it previously did not (2026-07-25).** The
+  decision above claims "CI exercises both the 3.0-default and the 3.2-latest
+  paths". That was aspirational: no integration test set `protocolVersion`, so
+  the 3.2 request and the `NegotiateProtocolVersion` downgrade had only ever
+  been answered by `MockServer` - a mock whose reply and expectation are written
+  by the same hand. Now:
+
+  - `pg.it.protocolVersion` re-runs the whole core IT suite under a chosen
+    policy, and a CI leg runs it on PG18 with `latest`.
+  - `ProtocolVersionNegotiationIT` pins both directions on whatever server the
+    leg supplies: 3.2 accepted on PG18+, downgrade to 3.0 on everything older,
+    with a usable session and a decodable cancellation key either way.

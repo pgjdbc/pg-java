@@ -1,6 +1,8 @@
 # ADR-0017: JSON value type and binding
 
-Status: Accepted
+Status: Accepted; not yet implemented (tracked as N6.6 in docs/plans/overall.md).
+No `PgJson` type or codec exists in the code today; json/jsonb still decode to
+raw `String` as described in the Context below.
 
 ## Context
 

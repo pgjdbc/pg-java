@@ -1,6 +1,6 @@
 # ADR-0001: I/O and concurrency model
 
-Status: Accepted
+Status: Accepted (amended 2026-07-25; see Amendments)
 
 ## Context
 
@@ -47,3 +47,28 @@ loop, virtual-thread friendly, and no async/reactive API.
   hard rule, enforced by a CI pinning test.
 - Reconsidering async later means an orchestration rewrite; the codecs are
   reusable.
+
+## Amendments
+
+- **How the non-pinning rule is actually enforced (2026-07-25).** The decision
+  above says "A CI test asserts non-pinning (`-Djdk.tracePinnedThreads`)". That
+  described neither the test nor a mechanism that still exists, and the gap let a
+  real violation through (compat catalog lookups holding a monitor across a
+  network round trip). What is true:
+  - `-Djdk.tracePinnedThreads` was deprecated in Java 22 and **removed in Java
+    24**; it was never what the test used.
+  - `VirtualThreadPinningIT` records the JFR `jdk.VirtualThreadPinned` event
+    under virtual-thread load and fails on any pin whose stack enters driver
+    code. It is an integration test (needs Docker), it only proves the workload
+    it drives, and since **JEP 491 (Java 24) `synchronized` no longer pins at
+    all**, so on a current JDK it cannot fail for the reason it was written.
+  - The rule is therefore carried primarily by a *static* gate,
+    `NoSynchronizedSourcePolicyTest`: no shipped module may use `synchronized`
+    at all. Banning the keyword outright, rather than judging which monitors
+    span I/O today, is deliberate - that judgement does not survive a later edit
+    inside the guarded block. Exceptions are allowlisted in the test with their
+    reason (currently only `PgDriver`'s `DriverManager` registration, which
+    touches no I/O). The gate runs in a plain `mvn test`, on every JDK.
+
+  The rule itself is unchanged. Only the claim about its enforcement is
+  corrected.

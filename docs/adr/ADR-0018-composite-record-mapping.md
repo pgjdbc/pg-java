@@ -1,6 +1,9 @@
 # ADR-0018: Composite type mapping to Java records
 
-Status: Accepted
+Status: Accepted; not yet implemented (tracked as N6.3 in docs/plans/overall.md).
+No record-backed composite codec or `registerComposite`/`registerEnum` facade
+exists today; composites decode to `PgComposite` (a positional `List`) and enums
+to `String`, which is the default this ADR keeps rather than the mapping it adds.
 
 ## Context
 

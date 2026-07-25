@@ -108,7 +108,7 @@ build never needs Docker:
 (postgres), and `pg.it.database` (postgres). The special-purpose harnesses (TLS,
 PgBouncer, auth, unix socket) provision their own containers and skip entirely
 when `pg.it.host` is set. `scripts/run-integration-matrix.sh` sweeps server
-versions; ADR-0004 defines the supported range.
+versions; ADR-0004 defines the supported range (9.1-18; PRs gate on 14-18).
 
 ### Build gates (these fail the build at `verify`, not at `test`)
 

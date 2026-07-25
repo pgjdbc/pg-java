@@ -36,4 +36,7 @@ These rely on session or cross-transaction state that a transaction pooler does 
 - Statement-level pooling (PgBouncer `statement` mode) additionally forbids multi-statement
   transactions; use autocommit.
 - Session pooling preserves session state and imposes none of the above restrictions.
-- A CI job exercising PgBouncer transaction pooling is planned (Phase 24).
+- CI exercises PgBouncer transaction pooling: `AbstractPgBouncerIT` starts its own
+  `edoburu/pgbouncer` container on a private Docker network, so every integration
+  matrix leg runs the pooled tests. (It is skipped when `pg.it.host` points the
+  suite at an external server, since that mode provisions no containers.)
