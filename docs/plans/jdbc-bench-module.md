@@ -1,4 +1,4 @@
-# Plan: `pg-java-bench` -- a driver-agnostic JDBC benchmark module
+# Plan: `postgresql-client-bench` -- a driver-agnostic JDBC benchmark module
 
 Bring the standalone `jdbc-bench` tool (`${PROJECT_ROOT}/../jdbc-bench`)
 into this repo as a sibling Maven module so we can benchmark **pg-java vs pgjdbc** on
@@ -20,7 +20,7 @@ HdrHistogram / Testcontainers-core managed in the parent pom, recorded in the
 `docs/dependencies.md` license gate; enforcer convergence, spotless, and the jacoco 20%
 gate all pass); B1 the full driver-agnostic core; B2 all ~20 workloads (generic +
 PG-specific copy/copy-out/listen-notify); B4 pure-logic unit tests. The shaded
-`pg-java-bench.jar` builds via `mvn package` and the CLI runs (`--help`, `--version`,
+`postgresql-client-bench.jar` builds via `mvn package` and the CLI runs (`--help`, `--version`,
 argument validation verified). B3 additions folded in early: `--virtual-threads` and
 `--label`. `mvn verify` is green across the reactor.
 
@@ -64,7 +64,7 @@ The external tool is mature and well-factored; we copy most of it. Key pieces:
 ### Validated compatibility (why this works against us)
 
 The reflective `PgApi` keys off `org.postgresql.PGConnection`, which
-**`pg-java-pgjdbc-compat` provides**. Confirmed signature parity:
+**`postgresql-client-pgjdbc-compat` provides**. Confirmed signature parity:
 
 - compat `CopyManager.copyIn(String, InputStream) -> long` and
   `copyOut(String, OutputStream) -> long` match `PgApi`'s reflected methods.
@@ -76,7 +76,7 @@ unchanged. The pure-JDBC workloads run against **all three** driver surfaces
 
 ### Driver-surface / workload coverage matrix
 
-| Workload group | pg-java-native (`com.jackdb.pgjava.jdbc.PgDriver`) | pg-java-compat (`org.postgresql.Driver`) | pgjdbc |
+| Workload group | pg-java-native (`org.postgresql.client.jdbc.PgDriver`) | pg-java-compat (`org.postgresql.Driver`) | pgjdbc |
 | --- | --- | --- | --- |
 | Generic JDBC (connect, select-*, prepared, insert, update, returning, batch-insert, types, stream, metadata, tx, fat-tx, mixed) | yes | yes | yes |
 | PG-specific via `org.postgresql.PGConnection` (copy, copy-out, listen-notify) | **no** (native driver does not expose `org.postgresql.*`) | yes | yes |
@@ -86,9 +86,9 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
 
 ## 1. Design decisions (project-fit)
 
-1. **New module `pg-java-bench`**, packaging `jar`, group `com.jackdb.pgjava`, base
-   package `com.jackdb.pgjava.bench` (NOT `io.bench`). Build-only / **not published**
-   (like `pg-java-coverage`): mark it so release tooling skips it.
+1. **New module `postgresql-client-bench`**, packaging `jar`, group `org.postgresql.client`, base
+   package `org.postgresql.client.bench` (NOT `io.bench`). Build-only / **not published**
+   (like `postgresql-client-coverage`): mark it so release tooling skips it.
 2. **No `module-info.java`.** This is an application, not a consumed library, and its
    whole job is to load a driver reflectively through a `URLClassLoader` and shade into a
    runnable jar -- all of which fight JPMS. It stays classpath-based. Document this as a
@@ -108,10 +108,10 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
 
 ### Phase B0 -- Module scaffolding and dependency governance (the hard part)
 
-- [ ] Create `pg-java-bench/` with a `pom.xml` inheriting the parent; `packaging=jar`,
-      `finalName=pg-java-bench`.
-- [ ] Add `pg-java-bench` to the parent `<modules>` (after `pg-java-pgjdbc-compat`,
-      before or after `pg-java-coverage`).
+- [ ] Create `postgresql-client-bench/` with a `pom.xml` inheriting the parent; `packaging=jar`,
+      `finalName=postgresql-client-bench`.
+- [ ] Add `postgresql-client-bench` to the parent `<modules>` (after `postgresql-client-pgjdbc-compat`,
+      before or after `postgresql-client-coverage`).
 - [ ] **Dependencies** (all must pass the enforcer `dependencyConvergence`,
       `banDuplicatePomDependencyVersions`, `reactorModuleConvergence`):
   - [ ] `info.picocli:picocli` -- add a `<picocli.version>` property + a
@@ -121,7 +121,7 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
         shades in for `--pg`. Already aligned by the existing `testcontainers-bom` import in
         parent `dependencyManagement`. RISK: the project currently uses Testcontainers only
         at *test* scope; a compile-scope pull drags docker-java into the bench's runtime
-        graph -- verify `mvn -o -pl pg-java-bench dependency:tree` converges (do NOT use
+        graph -- verify `mvn -o -pl postgresql-client-bench dependency:tree` converges (do NOT use
         `-pl` in the loop's normal build; this is a one-off diagnostic). If convergence
         fails, pin the offending transitive (jackson, docker-java, slf4j) in
         `dependencyManagement`.
@@ -129,12 +129,12 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
         slf4j). Use `slf4j-simple` (already managed, test-scoped today) at runtime scope in
         the bench, or `slf4j-nop`, to avoid a "no binding" warning. Keep it out of the
         published driver artifacts (it is bench-only).
-- [ ] **License gate**: add a `pg-java-bench` section to `docs/dependencies.md` recording
+- [ ] **License gate**: add a `postgresql-client-bench` section to `docs/dependencies.md` recording
       that picocli (Apache-2.0), HdrHistogram (BSD-2-Clause/CC0), Testcontainers +
       docker-java (MIT/Apache-2.0) are permissive. Note the bench jar is **not a published
       artifact**, so this is for completeness, not redistribution of the driver.
 - [ ] **maven-shade-plugin** in the bench module only: main class
-      `com.jackdb.pgjava.bench.Main`, `ServicesResourceTransformer` (merge
+      `org.postgresql.client.bench.Main`, `ServicesResourceTransformer` (merge
       testcontainers/docker-java `META-INF/services`), exclude `module-info.class` and
       `META-INF/*.SF/DSA/RSA`. Bind to `package`. Confirm **no driver** is ever shaded.
 - [ ] **Coverage gate**: the inherited JaCoCo `BUNDLE` check (LINE+BRANCH >= 0.20) applies
@@ -146,7 +146,7 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
 - [ ] **Verify the gates**: `mvn spotless:apply` (palantir 4-space reformat of all copied
       sources); ASCII sweep (Phase B1); `mvn -o test` stays green with the new module.
 
-### Phase B1 -- Port the driver-agnostic core (repackage `io.bench` -> `com.jackdb.pgjava.bench`)
+### Phase B1 -- Port the driver-agnostic core (repackage `io.bench` -> `org.postgresql.client.bench`)
 
 - [ ] `db/ConnectionFactory.java` -- verbatim logic (URLClassLoader + ServiceLoader driver
       loading; classpath fallback).
@@ -204,7 +204,7 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
       real pgjdbc) are present, `DriverManager` arbitration is undefined; always benchmark
       with `--driver-jar` scoped to a single driver and/or `--driver-class` to disambiguate.
 - [ ] (Optional, deferred) **Native-API workload set**: a separate profile/module that adds
-      `pg-java-core` as a dep and registers native COPY / LISTEN / pull-stream workloads via
+      `postgresql-client` as a dep and registers native COPY / LISTEN / pull-stream workloads via
       the `Workload` SPI, to showcase the native surface. Kept OUT of the agnostic core so
       the default bench has no driver dependency.
 
@@ -225,13 +225,13 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
 
 ### Phase B5 -- Docs and plan integration
 
-- [ ] `pg-java-bench/README.md`: build, the three run modes (classpath / `--driver-jar` /
+- [ ] `postgresql-client-bench/README.md`: build, the three run modes (classpath / `--driver-jar` /
       `--pg`), the driver-surface matrix, `--label` guidance, and the pg-java-vs-pgjdbc
       comparison recipe.
 - [ ] Tie into the overall plan: reference this module from **N5.1** (macro half +
       virtual-thread scenario) and **N5.6** (differential harness), and make it the vehicle
       for the **N5 exit** "committed reproducible benchmark report". Add a milestone item
-      (e.g. **N5.8 `pg-java-bench` module**) or fold explicitly under N5.1.
+      (e.g. **N5.8 `postgresql-client-bench` module**) or fold explicitly under N5.1.
 - [ ] Update `docs/dependencies.md` (done in B0) and note the module in the top-level
       `README.md` module list (as build-only, not published).
 

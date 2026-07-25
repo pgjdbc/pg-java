@@ -1,7 +1,7 @@
 # Module and package relationships
 
 Charts of how the Maven modules relate to each other, and how the packages
-inside `pg-java-core` fit together. See `README.md` (project layout) and
+inside `postgresql-client` fit together. See `README.md` (project layout) and
 ADR-0002 (module boundaries and dependency policy) for the prose version.
 
 ## Module dependency graph
@@ -12,16 +12,16 @@ The protocol module depends on nothing; nothing below it knows about sockets.
 ```mermaid
 flowchart TD
     subgraph published["Published artifacts (eventually)"]
-        compat["pg-java-pgjdbc-compat<br/><i>org.postgresql.* source-compat shim</i>"]
-        jdbc["pg-java-jdbc<br/><i>java.sql.* driver on top of core</i>"]
-        core["pg-java-core<br/><i>native PostgreSQL-first driver:<br/>connections, auth, TLS, query protocols</i>"]
-        protocol["pg-java-protocol<br/><i>sans-I/O wire codec:<br/>messages in, bytes out -- no sockets</i>"]
+        compat["postgresql-client-pgjdbc-compat<br/><i>org.postgresql.* source-compat shim</i>"]
+        jdbc["postgresql-client-jdbc<br/><i>java.sql.* driver on top of core</i>"]
+        core["postgresql-client<br/><i>native PostgreSQL-first driver:<br/>connections, auth, TLS, query protocols</i>"]
+        protocol["postgresql-client-protocol<br/><i>sans-I/O wire codec:<br/>messages in, bytes out -- no sockets</i>"]
     end
 
     subgraph buildonly["Build-only (never published)"]
-        bench["pg-java-bench<br/><i>driver-agnostic JDBC benchmark;<br/>driver under test supplied at runtime</i>"]
-        coverage["pg-java-coverage<br/><i>aggregated JaCoCo report</i>"]
-        smoke["pg-java-native-smoke<br/><i>GraalVM native-image metadata gate</i>"]
+        bench["postgresql-client-bench<br/><i>driver-agnostic JDBC benchmark;<br/>driver under test supplied at runtime</i>"]
+        coverage["postgresql-client-coverage<br/><i>aggregated JaCoCo report</i>"]
+        smoke["postgresql-client-native-smoke<br/><i>GraalVM native-image metadata gate</i>"]
     end
 
     compat --> jdbc
@@ -72,7 +72,7 @@ Key point: the compat shim is *almost a no-op* -- `createStatement`,
 through the proxy to the native JDBC connection. Only pgjdbc vendor methods
 (`getBackendPID`, `getNotifications`, ...) are intercepted.
 
-## Inside pg-java-core
+## Inside postgresql-client
 
 The core module's main collaborators, grouped by concern:
 
@@ -107,7 +107,7 @@ flowchart TD
         TR["transport/*<br/>SocketTransport | TlsTransport | UnixSocketTransport"]
     end
 
-    proto["pg-java-protocol<br/><i>message records + framing</i>"]
+    proto["postgresql-client-protocol<br/><i>message records + framing</i>"]
 
     CC --> PRS
     CC --> PP --> PE

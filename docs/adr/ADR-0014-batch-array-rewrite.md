@@ -51,7 +51,7 @@ rather than logic baked into the executor.
 Add an opt-in, pluggable, versioned transform that rewrites a batched parameterized
 statement into one array-parameterized statement, selected by a connection property.
 
-### The SPI (in `pg-java-jdbc`)
+### The SPI (in `postgresql-client-jdbc`)
 
 `BatchArrayRewriter.rewrite(String sql, int parameterCount)` returns an
 `Optional<RewriteResult>`; empty declines and the driver runs the batch normally.
@@ -99,7 +99,7 @@ trigger firing under the application). Parsing of the property is provided by
 
 ### Placement and phasing
 
-The SPI, selection, and orchestration live in `pg-java-jdbc`, because batch is a
+The SPI, selection, and orchestration live in `postgresql-client-jdbc`, because batch is a
 JDBC-only concept -- the core native API (ADR-0006) has no batch, and nothing in
 core consumes this SPI. `executeBatch` consults the configured rewriter and, on a
 hit, executes once via core's existing `execute(sql, List)` with the transposed

@@ -13,12 +13,12 @@ leaking into the protocol and core layers.
 
 Strict, one-directional layering with a minimal-dependency policy.
 
-- `pg-java-protocol`: pure wire codecs and framing. No orchestration, no I/O, no
+- `postgresql-client-protocol`: pure wire codecs and framing. No orchestration, no I/O, no
   JDBC, zero runtime dependencies.
-- `pg-java-core`: transport, orchestration, authentication, type system,
+- `postgresql-client`: transport, orchestration, authentication, type system,
   executor, public native API, connection lifecycle (no built-in pool). Runtime
   dependencies limited to SCRAM (ongres) and the SLF4J API.
-- `pg-java-jdbc`: `java.sql.*` implemented on `pg-java-core`, including the SQL
+- `postgresql-client-jdbc`: `java.sql.*` implemented on `postgresql-client`, including the SQL
   rewrite/parse layer.
 - Optional side modules (not core): JSON adapters, OpenTelemetry/Micrometer
   metrics-and-tracing bindings.
@@ -28,7 +28,7 @@ Strict, one-directional layering with a minimal-dependency policy.
   after Phase 3, core before the JDBC module, jdbc in its own phase), not
   retrofitted at the end.
 
-Dependencies flow strictly `pg-java-jdbc` -> `pg-java-core` -> `pg-java-protocol`.
+Dependencies flow strictly `postgresql-client-jdbc` -> `postgresql-client` -> `postgresql-client-protocol`.
 No reverse or cyclic dependencies. JDBC types (`java.sql.*`) never leak below the
 JDBC module.
 

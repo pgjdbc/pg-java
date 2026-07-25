@@ -1,9 +1,9 @@
 # Integration-test suite: continuation handoff
 
 We are building out the integration-test suite for pg-java, a from-scratch PostgreSQL
-driver for the JVM. Maven multi-module: pg-java-protocol, pg-java-core, pg-java-jdbc,
-pg-java-pgjdbc-compat. All integration tests so far live in
-`pg-java-core/src/test/java/com/jackdb/pgjava/core/it/`.
+driver for the JVM. Maven multi-module: postgresql-client-protocol, postgresql-client, postgresql-client-jdbc,
+postgresql-client-pgjdbc-compat. All integration tests so far live in
+`postgresql-client/src/test/java/org/postgresql/client/core/it/`.
 
 ## State
 
@@ -29,7 +29,7 @@ pg-java-pgjdbc-compat. All integration tests so far live in
 - Before briefing agents, read the relevant main-source APIs yourself so the briefs are
   exact (the agents cannot compile-check).
 - After agents finish: run
-  `mvn -q -pl pg-java-core spotless:apply -DspotlessFiles='...'` on the new files, then
+  `mvn -q -pl postgresql-client spotless:apply -DspotlessFiles='...'` on the new files, then
   `git add` + commit EACH class separately with a descriptive message. ALWAYS run
   spotless:apply before committing (spotless-check gates the verify phase).
 - Verification is deferred and run en-masse by the user via

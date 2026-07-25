@@ -41,19 +41,19 @@ roadmap (phased, commit-by-commit) lives in
 `pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
 modules together. The modules are:
 
-- **`pg-java-protocol`** - Low-level PostgreSQL wire protocol: serializing and
+- **`postgresql-client-protocol`** - Low-level PostgreSQL wire protocol: serializing and
   deserializing frontend/backend messages and data types. No connection or I/O
   policy lives here, just the on-the-wire encoding. Has no dependency on the
   other modules.
-- **`pg-java-core`** - The core driver. Connection management, authentication,
+- **`postgresql-client`** - The core driver. Connection management, authentication,
   TLS, the simple and extended query protocols, and the idiomatic
-  PostgreSQL-first public API. Depends on `pg-java-protocol`.
-- **`pg-java-jdbc`** - The JDBC layer (`java.sql.*`) implemented on top of the
-  core driver. Depends on `pg-java-core`. Registers a `java.sql.Driver` and
+  PostgreSQL-first public API. Depends on `postgresql-client-protocol`.
+- **`postgresql-client-jdbc`** - The JDBC layer (`java.sql.*`) implemented on top of the
+  core driver. Depends on `postgresql-client`. Registers a `java.sql.Driver` and
   provides `Connection`, `PreparedStatement`, `ResultSet`, `DatabaseMetaData`,
   `DataSource`, and XA support.
-- **`pg-java-pgjdbc-compat`** - A pgjdbc source-compatibility layer on top of
-  `pg-java-jdbc`, exposing `org.postgresql.Driver` and common `org.postgresql.*`
+- **`postgresql-client-pgjdbc-compat`** - A pgjdbc source-compatibility layer on top of
+  `postgresql-client-jdbc`, exposing `org.postgresql.Driver` and common `org.postgresql.*`
   types. It is a **migration aid, not a certified drop-in (yet)**: the exception
   types (`PSQLException`/`ServerErrorMessage`), the pgjdbc-identical driver name,
   and the vendor-extension ring (`PGConnection`, `PGobject`, geometric types,
@@ -61,14 +61,14 @@ modules together. The modules are:
   place, but some `PGConnection` methods are still stubbed and several functional
   paths await live-server verification. Treat the "drop-in" goal conservatively
   until that ring fully lands (see `docs/follow-up.md`, N4.3).
-- **`pg-java-bench`** - A driver-agnostic, pgbench-style JDBC benchmark that
+- **`postgresql-client-bench`** - A driver-agnostic, pgbench-style JDBC benchmark that
   measures the driver, not the database. The driver under test (pg-java or pgjdbc)
   is supplied at runtime, never bundled. Build-only; not published. See
-  `pg-java-bench/README.md`.
-- **`pg-java-coverage`** - Aggregates per-module JaCoCo coverage into one
+  `postgresql-client-bench/README.md`.
+- **`postgresql-client-coverage`** - Aggregates per-module JaCoCo coverage into one
   combined report. Build-only; not published.
-- **`pg-java-native-smoke`** - A GraalVM native-image smoke gate: it compiles the
-  native-image metadata shipped by `pg-java-jdbc` and `pg-java-pgjdbc-compat` into
+- **`postgresql-client-native-smoke`** - A GraalVM native-image smoke gate: it compiles the
+  native-image metadata shipped by `postgresql-client-jdbc` and `postgresql-client-pgjdbc-compat` into
   a native binary and runs it, catching metadata regressions. Off by default (a
   plain build only compiles the probe); the native build runs under the
   `native-smoke` profile on a GraalVM JDK. Build-only; not published.

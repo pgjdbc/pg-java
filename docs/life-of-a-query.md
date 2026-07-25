@@ -6,7 +6,7 @@ modules, and dependencies flow strictly one way:
 `pgjdbc-compat -> jdbc -> core -> protocol`.
 
 ```
-org.postgresql.*        pg-java-jdbc            pg-java-core                 pg-java-protocol
+org.postgresql.*        postgresql-client-jdbc            postgresql-client                 postgresql-client-protocol
 (compat shim)           (java.sql.*)            (native driver)             (sans-I/O codec)
    Driver ----proxy---> PgConnection ---------> CoreConnection ---------->  Query/Parse/Bind...
    (pass-through)       PgStatement             WireChannel  <-> Transport  FrameWriter/Reader
@@ -17,7 +17,7 @@ org.postgresql.*        pg-java-jdbc            pg-java-core                 pg-
 
 The `org.postgresql` layer exists only so a pgjdbc app can keep its imports.
 `org.postgresql.Driver.connect()` delegates to a real
-`com.jackdb.pgjava.jdbc.PgDriver`, then wraps the resulting connection in a JDK
+`org.postgresql.client.jdbc.PgDriver`, then wraps the resulting connection in a JDK
 dynamic `Proxy` (`PgConnections.wrap`, `PgConnections.java:25`). That proxy
 routes only pgjdbc *vendor* methods (`getBackendPID`, `getNotifications`, ...)
 to `PgConnectionImpl`; **`createStatement`, `prepareStatement`, and everything
@@ -25,11 +25,11 @@ else on `java.sql.Connection` fall straight through to the native JDBC
 connection** (`Handler.invoke`, `PgConnections.java:68`).
 
 So there is no compat-specific `Statement` or `ResultSet`.
-`stmt.executeQuery(...)` is a plain proxy pass-through into `pg-java-jdbc`.
+`stmt.executeQuery(...)` is a plain proxy pass-through into `postgresql-client-jdbc`.
 
 ## Stage 1 - The JDBC layer translates SQL and hands off (`PgStatement`)
 
-`java.sql.Statement` is `com.jackdb.pgjava.jdbc.PgStatement`. The statement was
+`java.sql.Statement` is `org.postgresql.client.jdbc.PgStatement`. The statement was
 created by `PgConnection.createStatement(...)`, which cached the core handle:
 `this.core = connection.core()` (a `CoreConnection`, `PgStatement.java:52`).
 
@@ -111,7 +111,7 @@ virtual thread blocked on socket I/O is never pinned to its carrier
 (ADR-0001). Reads are unlocked - only one thread reads a connection at a time by
 the busy contract.
 
-## Stage 3a - Encoding on the wire (`pg-java-protocol`)
+## Stage 3a - Encoding on the wire (`postgresql-client-protocol`)
 
 The protocol module is a pure **sans-I/O codec**: records in, bytes out, no
 sockets. Every frontend message is a `record` implementing the sealed

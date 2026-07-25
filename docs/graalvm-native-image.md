@@ -10,18 +10,18 @@ application needs no hand-written configuration.
 
 ## What ships, and why
 
-Metadata lives under `META-INF/native-image/com.jackdb.pgjava/<artifact>/` in each
+Metadata lives under `META-INF/native-image/org.postgresql.client/<artifact>/` in each
 module's `src/main/resources`, where `native-image` auto-discovers it.
 
-`pg-java-jdbc`:
+`postgresql-client-jdbc`:
 
-- `reflect-config.json` -- `com.jackdb.pgjava.jdbc.PgDriver`'s no-arg constructor. The
+- `reflect-config.json` -- `org.postgresql.client.jdbc.PgDriver`'s no-arg constructor. The
   `DriverManager` `ServiceLoader` scan (`META-INF/services/java.sql.Driver`)
   instantiates the driver reflectively.
 - `proxy-config.json` -- a `java.sql.Connection` JDK proxy. `PgPooledConnection`
   (`ConnectionPoolDataSource` / XA pooling) hands out the logical connection as a proxy.
 
-`pg-java-pgjdbc-compat` (only needed if you use the `org.postgresql.*` compatibility shim):
+`postgresql-client-pgjdbc-compat` (only needed if you use the `org.postgresql.*` compatibility shim):
 
 - `reflect-config.json` -- `org.postgresql.Driver`'s no-arg constructor (same
   `ServiceLoader` reason).
@@ -70,7 +70,7 @@ with `native-image` installed). Two guards keep the shipped metadata honest:
   shipped JSON still names exactly the classes/interfaces the code uses (deriving the
   expected names from `.class` references, so a rename fails the test) and exercises each
   reflective/proxy operation on the JVM.
-- The `pg-java-native-smoke` module is a build-only gate (like `pg-java-bench`; not
+- The `postgresql-client-native-smoke` module is a build-only gate (like `postgresql-client-bench`; not
   published). Its `native-smoke` profile builds a native binary from a probe that
   discovers `PgDriver` via the `ServiceLoader`, builds the `Connection` proxy, and
   performs the compat `getResources` lookup, then runs it -- the binary exits non-zero if
@@ -79,7 +79,7 @@ with `native-image` installed). Two guards keep the shipped metadata honest:
   non-GraalVM JDK only compiles the probe. CI runs it in a dedicated GraalVM job:
 
   ```sh
-  ./mvnw -pl pg-java-native-smoke -am -DskipTests -DskipITs -Pnative-smoke verify
+  ./mvnw -pl postgresql-client-native-smoke -am -DskipTests -DskipITs -Pnative-smoke verify
   ```
 
   Validated on Oracle GraalVM 21.0.11: green from the jar metadata alone, and confirmed
@@ -89,7 +89,7 @@ To regenerate the reflection/proxy entries on a GraalVM JDK, run the app or test
 under the tracing agent and merge the output:
 
 ```sh
-java -agentlib:native-image-agent=config-merge-dir=src/main/resources/META-INF/native-image/com.jackdb.pgjava/<artifact> ...
+java -agentlib:native-image-agent=config-merge-dir=src/main/resources/META-INF/native-image/org.postgresql.client/<artifact> ...
 ```
 
 Note: the tracing agent records the resource *access* but native-image does not retain a

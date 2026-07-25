@@ -36,13 +36,13 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
    handling) is ordinary blocking code in core that explicitly tracks protocol
    state, driven by a `Transport`. No async API is planned (virtual threads make
    it unnecessary); see ADR-0001.
-3. **Strict layering.** `pg-java-jdbc` -> `pg-java-core` -> `pg-java-protocol`.
+3. **Strict layering.** `postgresql-client-jdbc` -> `postgresql-client` -> `postgresql-client-protocol`.
    No reverse or cyclic dependencies. JDBC types (`java.sql.*`) never leak below
    the JDBC module. Optional integrations (JSON, OpenTelemetry, Micrometer) live
    in their own side modules, never in core. A build-time guard now pins the
    layering so it cannot silently regress.
-4. **Minimal dependencies.** `pg-java-protocol` stays dependency-free (verified:
-   it compiles against an empty classpath). `pg-java-core` takes only carefully
+4. **Minimal dependencies.** `postgresql-client-protocol` stays dependency-free (verified:
+   it compiles against an empty classpath). `postgresql-client` takes only carefully
    chosen runtime deps (SCRAM, and SLF4J as the logging API). Dependency licenses
    must be compatible with the PostgreSQL License (verified in Phase 0).
 5. **Streaming, pull-first.** The fundamental query primitive is a pull-based
@@ -83,8 +83,8 @@ inline.
 virtual-thread friendly. No async/reactive API.**
 
 - The **codecs** (framing, message encode/decode) are sans-I/O and pure in
-  `pg-java-protocol`. The **orchestration** is ordinary blocking code in
-  `pg-java-core` on a `Transport`; it is not a pure state machine, though it
+  `postgresql-client-protocol`. The **orchestration** is ordinary blocking code in
+  `postgresql-client` on a `Transport`; it is not a pure state machine, though it
   explicitly tracks protocol state.
 - **Virtual-thread friendly, not virtual-thread powered.** In normal use the
   caller's thread blocks in driver calls. On Java 21+ that thread may be virtual;
@@ -101,12 +101,12 @@ virtual-thread friendly. No async/reactive API.**
 
 ### ADR-0002: Module boundaries and dependency policy
 
-- `pg-java-protocol`: pure wire codecs + framing. No orchestration, no I/O, no
+- `postgresql-client-protocol`: pure wire codecs + framing. No orchestration, no I/O, no
   JDBC, zero runtime dependencies.
-- `pg-java-core`: transport, orchestration, authentication, type system,
+- `postgresql-client`: transport, orchestration, authentication, type system,
   executor, public native API, connection lifecycle (no built-in pool). Runtime
   deps limited to SCRAM (ongres) and the SLF4J API.
-- `pg-java-jdbc`: `java.sql.*` implemented on `pg-java-core`, including the SQL
+- `postgresql-client-jdbc`: `java.sql.*` implemented on `postgresql-client`, including the SQL
   rewrite/parse layer.
 - Optional side modules (not core): JSON adapters, OpenTelemetry/Micrometer
   metrics-and-tracing bindings.
@@ -519,7 +519,7 @@ phase annotation disagree, this section is newer.
 
 ## Phase 0 -- Foundations and decisions
 
-- [x] **C0.1** Scaffold parent + `pg-java-protocol` + `pg-java-core` modules. (no tests)
+- [x] **C0.1** Scaffold parent + `postgresql-client-protocol` + `postgresql-client` modules. (no tests)
 - [x] **C0.2** Add this plan. (no tests)
 - [x] **C0.3** ADR-0001..0004. (no tests)
 - [x] **C0.4** ADR-0005..0008. (no tests)
@@ -534,7 +534,7 @@ phase annotation disagree, this section is newer.
   (no tests)
 - [x] **C0.10** Test-support: Testcontainers base class + smoke test. (it)
 
-## Phase 1 -- Protocol primitives (pg-java-protocol)
+## Phase 1 -- Protocol primitives (postgresql-client-protocol)
 
 - [x] **C1.1** Buffer utilities: growable big-endian write buffer, read cursor,
   helpers, byte slices. (unit)
@@ -544,7 +544,7 @@ phase annotation disagree, this section is newer.
   message cap **before** reading the body (default 1 GiB). (unit)
 - [x] **C1.4** Frame writer. (unit)
 
-## Phase 2 -- Message model and codecs (pg-java-protocol)
+## Phase 2 -- Message model and codecs (postgresql-client-protocol)
 
 - [x] **C2.1** `ErrorResponse`/`NoticeResponse`, full field parsing. (unit)
 - [x] **C2.2** Backend auth family decode (incl. GSS/SSPI decoded-only). (unit)
@@ -568,7 +568,7 @@ phase annotation disagree, this section is newer.
   Missing categories -- extended-query, COPY, SASL, proxy captures -- tracked
   under N7.3. (unit)
 
-## Phase 3 -- Sans-I/O codec facade (pg-java-protocol)
+## Phase 3 -- Sans-I/O codec facade (postgresql-client-protocol)
 
 - [x] **C3.1** `ProtocolDecoder` (phase-aware). (unit)
 - [x] **C3.2** `ProtocolEncoder`. (unit)
@@ -576,7 +576,7 @@ phase annotation disagree, this section is newer.
   over-allocates. (unit)
 - [x] **C3.4** `module-info.java`; verified dependency-free. (unit)
 
-## Phase 4 -- Core foundations, no I/O (pg-java-core)
+## Phase 4 -- Core foundations, no I/O (postgresql-client)
 
 - [x] **C4.1** Public native API skeleton (ADR-0006). (unit)
 - [x] **C4.2** Exception and warning model (ADR-0007). (unit)
@@ -585,7 +585,7 @@ phase annotation disagree, this section is newer.
 - [x] **C4.5** Buffer/memory management (ADR-0008). (unit)
 - [x] **C4.6** Secret-handling utilities (ADR-0010). (unit)
 
-## Phase 5 -- Transport and configuration (pg-java-core)
+## Phase 5 -- Transport and configuration (postgresql-client)
 
 - [x] **C5.1** Configuration model (immutable + builder; secrets redacted). (unit)
 - [x] **C5.2** Connection string parsing: URIs and key-value, multi-host, IPv6,
@@ -600,7 +600,7 @@ phase annotation disagree, this section is newer.
   `Selector` would pin). An IT against a real server over a unix socket is
   tracked in N1.18. (unit)
 
-## Phase 6 -- Startup, trust auth, and the walking skeleton (pg-java-core)
+## Phase 6 -- Startup, trust auth, and the walking skeleton (postgresql-client)
 
 - [x] **C6.1** Startup orchestration (default 3.0; `latest`/`3.2` handle
   `NegotiateProtocolVersion`). (unit)
@@ -609,7 +609,7 @@ phase annotation disagree, this section is newer.
 - [x] **C6.3** Minimal pull-cursor simple-query executor. **Milestone M1.**
   (unit + it)
 
-## Phase 7 -- TLS / transport security (pg-java-core)
+## Phase 7 -- TLS / transport security (postgresql-client)
 
 - [x] **C7.1** `SSLRequest` negotiation + socket upgrade; prefer/allow
   reconnect dance. (it)
@@ -622,7 +622,7 @@ phase annotation disagree, this section is newer.
 - [x] **C7.4** Direct TLS (`sslnegotiation=direct`, PG17+), gated to require+. (it)
 - [x] **C7.5** Capture `tls-server-end-point` channel-binding data. (unit + it)
 
-## Phase 8 -- Authentication completion (pg-java-core)
+## Phase 8 -- Authentication completion (postgresql-client)
 
 - [x] **C8.1** Cleartext password auth (`char[]`, zeroed). (unit + it)
 - [x] **C8.2** MD5 password auth; `require_auth` refusal honored. (unit + it)
@@ -631,7 +631,7 @@ phase annotation disagree, this section is newer.
 - [x] **C8.5** `require_auth` policy + clear unsupported-mechanism errors. (unit + it)
 - [x] **C8.6** Post-auth bootstrap: capabilities, forced UTF8/ISO defaults. (unit + it)
 
-## Phase 9 -- Pull-stream result API and simple-query completion (pg-java-core)
+## Phase 9 -- Pull-stream result API and simple-query completion (postgresql-client)
 
 - [x] **C9.1** `PgResultStream`/`Row` semantics finalized. (unit + it)
 - [x] **C9.2** Async-message handling central to the executor; runtime
@@ -641,7 +641,7 @@ phase annotation disagree, this section is newer.
 - [x] **C9.4** Adapters on the cursor. (unit + it)
 - [x] **C9.5** API-review checkpoint. (no tests)
 
-## Phase 10 -- Type system and value codecs (pg-java-core)
+## Phase 10 -- Type system and value codecs (postgresql-client)
 
 - [x] **C10.1** Codec SPI + registry; format negotiation. (unit)
 - [x] **C10.2** Text/raw fallback codec + typed getters. (unit + it)
@@ -658,7 +658,7 @@ phase annotation disagree, this section is newer.
 - [x] **C10.10** Range and multirange (gated PG14+). (unit + it)
 - [x] **C10.11** User-codec extension point. (unit + it)
 
-## Phase 11 -- Extended query protocol (pg-java-core)
+## Phase 11 -- Extended query protocol (postgresql-client)
 
 - [x] **C11.1** Parameterized query via unnamed statement/portal fast path;
   query-mode knob. (unit + it)
@@ -673,7 +673,7 @@ phase annotation disagree, this section is newer.
   engine and explicit Sync placement as the public error boundary.
 - [x] **C11.5** API-review checkpoint. (no tests)
 
-## Phase 12 -- Prepared statements and cache (pg-java-core)
+## Phase 12 -- Prepared statements and cache (postgresql-client)
 
 - [x] **C12.1** Prepared statement objects (named); Describe metadata; reuse.
   (unit + it)
@@ -689,7 +689,7 @@ phase annotation disagree, this section is newer.
   invalidates the cache. Still open: SQLSTATE 26000 is not retried
   (`docs/follow-up.md`, C12.2 section) -- part of N1.21.
 
-## Phase 13 -- Transactions and session state (pg-java-core)
+## Phase 13 -- Transactions and session state (postgresql-client)
 
 - [x] **C13.1** Transaction control (autocommit, implicit transactions,
   status from `ReadyForQuery`). (unit + it)
@@ -698,7 +698,7 @@ phase annotation disagree, this section is newer.
 - [x] **C13.3** Savepoints; isolation/read-only timing (applied at `BEGIN`, by
   design); search_path/application_name. (unit + it)
 
-## Phase 14 -- Cancellation and timeouts (pg-java-core)
+## Phase 14 -- Cancellation and timeouts (postgresql-client)
 
 - [x] **C14.1** Out-of-band cancellation, keyed to the negotiated protocol;
   opaque middleware keys preserved. The cancel side connection negotiates TLS
@@ -713,48 +713,48 @@ phase annotation disagree, this section is newer.
   window cannot be closed entirely). `cancel()` with no query in flight is a
   no-op. (unit + it)
 
-## Phase 15 -- Resource lifecycle (pg-java-core)
+## Phase 15 -- Resource lifecycle (postgresql-client)
 
 - [x] **C15.1** Close semantics; broken vs reusable. (unit + it)
 - [x] **C15.2** Cleanup after failed auth/startup and protocol violations. (unit + it)
 - [x] **C15.3** Reset/validate for external pools (`DISCARD ALL`, liveness,
   graceful `Terminate`). No built-in pool. (unit + it)
 
-## Phase 16 -- Pooler and proxy compatibility (pg-java-core)
+## Phase 16 -- Pooler and proxy compatibility (postgresql-client)
 
 - [x] **C16.1** Pooler-compatible mode + PgBouncer transaction-pooling ITs.
   (epic) (it)
 
-## Phase 17 -- COPY (pg-java-core)
+## Phase 17 -- COPY (postgresql-client)
 
 - [x] **C17.1** COPY OUT stream. (unit + it)
 - [x] **C17.2** COPY IN stream (coalesced writes, 64 KiB flush threshold).
   (unit + it)
 - [ ] **C17.3** COPY format helpers (text/CSV/binary). Deferrable. (unit + it)
 
-## Phase 18 -- LISTEN / NOTIFY (pg-java-core)
+## Phase 18 -- LISTEN / NOTIFY (postgresql-client)
 
 - [x] **C18.1** Polling delivery baseline + dedicated background listener
   (virtual-thread reader; queries rejected while listening; desync marks
   broken; resumable stop). (epic) (unit + it)
 
-## Phase 19 -- Large objects (pg-java-core)
+## Phase 19 -- Large objects (postgresql-client)
 
 - [x] **C19.1** `lo_*` fastpath API incl. 64-bit seek/tell/size. (unit + it)
 
-## Phase 20 -- Multi-host and failover (pg-java-core)
+## Phase 20 -- Multi-host and failover (postgresql-client)
 
 - [x] **C20.1** Multi-host connect, `targetServerType`, load balancing,
   failover on connect; cancellation targets the actually-connected host.
   Selection/load-balancing tests are tracked in N1.18. (it)
 
-## Phase 21 -- Replication (pg-java-core, advanced/optional)
+## Phase 21 -- Replication (postgresql-client, advanced/optional)
 
 - [ ] **C21.1** Physical replication (`START_REPLICATION`, CopyBoth,
   keepalives). (it)
 - [ ] **C21.2** Logical replication / decoding stream. (it)
 
-## Phase 22 -- Observability, resilience, core modularization (pg-java-core)
+## Phase 22 -- Observability, resilience, core modularization (postgresql-client)
 
 - [x] **C22.1** SLF4J-API logging; secrets never logged; URLs redacted. Log-site
   coverage is still thin (a few connect/broken debug lines); broaden with N6.1.
@@ -762,9 +762,9 @@ phase annotation disagree, this section is newer.
 - [ ] **C22.2** Tracing/metrics adapters over the event SPI (side modules,
   = N6.1). (unit)
 - [ ] **C22.3** Failure-injection/resilience tests (= N6.2). (unit + it)
-- [x] **C22.4** `module-info.java` for `pg-java-core`. (unit)
+- [x] **C22.4** `module-info.java` for `postgresql-client`. (unit)
 
-## Phase 23 -- JDBC layer (pg-java-jdbc)
+## Phase 23 -- JDBC layer (postgresql-client-jdbc)
 
 - [x] **C23.1** Module scaffold. (no tests)
 - [x] **C23.2** SQL rewrite/parse layer (real lexer; `?` -> `$n`; JDBC escape
@@ -1109,9 +1109,9 @@ are driven down to the annotated deliberate-deferral floor.
 Measure first, then optimize, then publish. No vanity numbers. The working plan
 with per-lever detail is `docs/plans/performance.md`.
 
-- [ ] **N5.1** Measurement: the macro half landed (`pg-java-bench`,
+- [ ] **N5.1** Measurement: the macro half landed (`postgresql-client-bench`,
   pgbench-style workloads across native/compat/pgjdbc, reports committed under
-  `docs/benchmarks/`). The **JMH micro-harness now exists** (`pg-java-bench-jmh`,
+  `docs/benchmarks/`). The **JMH micro-harness now exists** (`postgresql-client-bench-jmh`,
   a build-only module depending on core/protocol directly): per-call decode,
   encode, and frame reader/writer benchmarks, a runnable jar, a wiring smoke
   test, and a README covering the bytes/op GC-profiler recipe and the

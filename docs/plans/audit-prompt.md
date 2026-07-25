@@ -56,12 +56,12 @@ this driver.
 
 The modules and their rough size (main / test Java files):
 
-- `pg-java-protocol` (65 / 29) -- pure wire codec, no I/O.
-- `pg-java-core` (110 / 112) -- connections, auth (SCRAM), TLS, simple +
+- `postgresql-client-protocol` (65 / 29) -- pure wire codec, no I/O.
+- `postgresql-client` (110 / 112) -- connections, auth (SCRAM), TLS, simple +
   extended query, executor, types, transactions, cancel/timeout, lifecycle.
-- `pg-java-jdbc` (30 / 22) -- `java.sql.*` adapter on top of core.
-- `pg-java-pgjdbc-compat` (10 / 5) -- pgjdbc compatibility surface.
-- `pg-java-coverage` -- aggregation only.
+- `postgresql-client-jdbc` (30 / 22) -- `java.sql.*` adapter on top of core.
+- `postgresql-client-pgjdbc-compat` (10 / 5) -- pgjdbc compatibility surface.
+- `postgresql-client-coverage` -- aggregation only.
 
 ## Build and exercise it
 

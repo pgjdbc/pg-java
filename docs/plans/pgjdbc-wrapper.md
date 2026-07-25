@@ -1,6 +1,6 @@
 # pgjdbc Wrapper / Drop-in Compatibility Plan
 
-This is the step-by-step plan to grow `pg-java-pgjdbc-compat` from the current
+This is the step-by-step plan to grow `postgresql-client-pgjdbc-compat` from the current
 minimal `org.postgresql.Driver` shim into a **drop-in replacement for pgjdbc**:
 an application (or test suite) compiled against `org.postgresql.*` should run
 unchanged against pg-java by swapping the jar on the classpath.
@@ -32,7 +32,7 @@ Three concentric compatibility rings, in priority order:
    accepts are accepted (or fail with a clear, documented error rather than
    silently misbehaving). This ring is mostly done.
 2. **Standard JDBC ring.** Everything reachable through `java.sql.*`/`javax.sql.*`
-   behaves as pgjdbc users expect (already largely covered by `pg-java-jdbc`).
+   behaves as pgjdbc users expect (already largely covered by `postgresql-client-jdbc`).
    The compat module just re-exposes it under `org.postgresql.ds.*` /
    `org.postgresql.xa.*` package names where code imports those directly.
 3. **Vendor-extension ring.** The `org.postgresql.*` public API that apps and the
@@ -49,7 +49,7 @@ test class, mirroring C23.15.
 
 ## 2. Current state (commit e090f35)
 
-The module `pg-java-pgjdbc-compat` currently provides:
+The module `postgresql-client-pgjdbc-compat` currently provides:
 
 - `org.postgresql.Driver` implementing `java.sql.Driver`, auto-registered via
   `META-INF/services`, with a static block that **deregisters the native
@@ -71,7 +71,7 @@ no test-suite harness; silent property drops violate "fail clearly".
 
 ### 3.1 Translation layer, not a fork
 
-The compat module is a **thin adapter** over `pg-java-jdbc` + `pg-java-core`. It
+The compat module is a **thin adapter** over `postgresql-client-jdbc` + `postgresql-client`. It
 adds no protocol or executor logic. Where a pgjdbc feature needs behavior we
 lack, the fix lands in core/jdbc (tagged `CORE`) and the shim only maps onto it.
 This keeps the native driver the product and the compat layer a re-spelling.
@@ -284,7 +284,7 @@ pgjdbc accepts these URL shapes; ensure each parses and routes correctly.
 ## Workstream C -- Public vendor API (`org.postgresql.*`)
 
 This is the largest ring. Each item creates an `org.postgresql.*`-packaged type
-that wraps/extends our `com.jackdb.pgjava.*` implementation. Where pgjdbc's type
+that wraps/extends our `org.postgresql.client.*` implementation. Where pgjdbc's type
 is an interface our connection must *return* (e.g. `conn.unwrap(PGConnection.class)`),
 our JDBC objects must implement or be adaptable to it.
 
@@ -303,7 +303,7 @@ our JDBC objects must implement or be adaptable to it.
 ### C2 -- PGConnection `(SHIM, high priority)`
 
 - [ ] **W-C3** Define `org.postgresql.PGConnection` (interface, signature-compatible
-  with pgjdbc) and make `com.jackdb.pgjava.jdbc.PgConnection`'s
+  with pgjdbc) and make `org.postgresql.client.jdbc.PgConnection`'s
   `unwrap(PGConnection.class)` return an adapter implementing it. Methods to
   cover, in priority order:
   - `getBackendPID()` -> core backend PID (CORE expose if not public).
@@ -388,7 +388,7 @@ our JDBC objects must implement or be adaptable to it.
 ## Workstream E -- DataSources, XA, pooling (`org.postgresql.ds` / `org.postgresql.xa`)
 
 Code and the test suite import these concrete classes by name. We have
-equivalents under `com.jackdb.pgjava.jdbc.Pg*`; create pgjdbc-named subclasses or
+equivalents under `org.postgresql.client.jdbc.Pg*`; create pgjdbc-named subclasses or
 thin wrappers.
 
 - [ ] **W-E1** `org.postgresql.ds.PGSimpleDataSource` extending/wrapping
@@ -495,7 +495,7 @@ Things that are not types but behaviors the suite/apps depend on.
 - [ ] **W-I1** Exception strategy (W-D3): does the JDBC layer natively throw
   `PSQLException`, or does the compat layer re-wrap? Re-wrapping is cleaner
   layering but risks losing identity on exceptions thrown deep in core. Lean:
-  pluggable exception factory in `pg-java-jdbc` that the compat module installs.
+  pluggable exception factory in `postgresql-client-jdbc` that the compat module installs.
 - [ ] **W-I2** Reported driver version (section 3.4): emulate a pgjdbc 42.x
   version string for framework autodetection, or report pg-java's own and fix
   frameworks via dialect config? Lean: emulate, with an override property.
@@ -548,7 +548,7 @@ adaptive fetch and binary-transfer lists (Tier-2/3 tail), the full TCK green
   `org.postgresql.xa`, `org.postgresql.util` (`PSQLException`, `PSQLState`,
   `PGobject`, `ServerErrorMessage`, `PGInterval`), `org.postgresql.geometric`,
   `org.postgresql.largeobject`, `org.postgresql.copy`, `org.postgresql.replication`.
-- Our stack: `com.jackdb.pgjava.jdbc.*` (PgDriver, PgConnection, ...),
-  `com.jackdb.pgjava.core.PgConnectionConfig` + `ConnectionStringParser`.
+- Our stack: `org.postgresql.client.jdbc.*` (PgDriver, PgConnection, ...),
+  `org.postgresql.client.core.PgConnectionConfig` + `ConnectionStringParser`.
 - [overall.md](overall.md) phases C17 (COPY), C18 (LISTEN/NOTIFY), C19 (LO),
   C20 (multi-host), C21 (replication), C23 (JDBC layer).

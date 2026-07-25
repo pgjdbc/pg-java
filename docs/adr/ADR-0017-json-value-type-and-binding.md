@@ -29,7 +29,7 @@ external JSON library into core (ADR-0002).
 
 ## Decision
 
-Introduce a small, dependency-free json marker type in `pg-java-core` and a codec
+Introduce a small, dependency-free json marker type in `postgresql-client` and a codec
 for it, so json/jsonb values are distinguishable and bind with the correct OID
 without a SQL cast. Keep the raw-text behavior as the default so nothing existing
 breaks.

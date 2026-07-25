@@ -4,7 +4,7 @@ Status: Proposed
 
 ## Context
 
-`pg-java-core` exports four packages (`core`, `core.auth`, `core.codec`,
+`postgresql-client` exports four packages (`core`, `core.auth`, `core.codec`,
 `core.transport`) and, through them, roughly sixty `public` types. That set grew
 organically as the executor was built, and "reachable from another module" became
 the de facto definition of "public API". It is not a deliberate contract.
@@ -50,13 +50,13 @@ visibility.
 
 ### 2. Enforcement by the module system, not documentation
 
-- Internal types move into non-exported `com.jackdb.pgjava.core.internal` (and
+- Internal types move into non-exported `org.postgresql.client.core.internal` (and
   sub-packages). JPMS then makes them unreachable to other modules. This covers
   `CoreConnection`, `WireChannel`, `StartupOrchestrator`, `StartupResult`,
   `ResultFormatPolicy`, `ParameterTyping`, and peers.
 - Internals that only the in-repo adapters legitimately need use **qualified
   exports**, not public export:
-  `exports com.jackdb.pgjava.core.internal.jdbc to com.jackdb.pgjava.jdbc;`.
+  `exports org.postgresql.client.core.internal.jdbc to org.postgresql.client.jdbc;`.
   `BufferedResultStream` and `CorePreparedStatement` move here so JDBC keeps
   working while third parties cannot bind to them.
 - Only Stable and Experimental types live in unqualified `exports` packages.
@@ -143,7 +143,7 @@ Grounded in the current inventory and actual downstream usage. To be finalized i
   (`AuthenticationProvider`, `Authenticator`, `AuthExchange`,
   `AuthenticationContext`, `StandardAuthenticator`, `TrustAuthenticator`);
   `CorePreparedStatement` and any describe-only metadata entry point.
-- **Internal** (move out of exported packages or qualify to `com.jackdb.pgjava.jdbc`):
+- **Internal** (move out of exported packages or qualify to `org.postgresql.client.jdbc`):
   `CoreConnection`, `WireChannel`, `StartupOrchestrator`, `StartupResult`,
   `BufferedResultStream`, `ResultFormatPolicy`, `ParameterTyping`,
   `ConnectionStringParser`, `Redaction`, `ServerErrors`.

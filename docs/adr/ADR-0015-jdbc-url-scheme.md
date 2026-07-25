@@ -6,8 +6,8 @@ Status: Accepted
 
 Three artifacts in this project's orbit can answer a JDBC connect request:
 
-- `pg-java-jdbc` (the native JDBC driver, `com.jackdb.pgjava.jdbc.PgDriver`),
-- `pg-java-pgjdbc-compat` (the drop-in shim providing `org.postgresql.Driver`
+- `postgresql-client-jdbc` (the native JDBC driver, `org.postgresql.client.jdbc.PgDriver`),
+- `postgresql-client-pgjdbc-compat` (the drop-in shim providing `org.postgresql.Driver`
   over pg-java, the N4 deliverable),
 - the real pgjdbc (`org.postgresql.Driver`), which is on most classpaths in the
   wild whether the application asked for it or not -- Flyway, Liquibase,

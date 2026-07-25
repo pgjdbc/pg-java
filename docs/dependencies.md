@@ -14,9 +14,9 @@ dependencies are PostgreSQL-License-compatible.
 
 ## Runtime dependencies (shipped)
 
-`pg-java-protocol`: none (zero runtime dependencies, enforced by review).
+`postgresql-client-protocol`: none (zero runtime dependencies, enforced by review).
 
-`pg-java-core`:
+`postgresql-client`:
 
 | Dependency | Version | License | Compatible | Used from |
 | --- | --- | --- | --- | --- |
@@ -51,9 +51,9 @@ License. Verified runtime dependencies are PostgreSQL-License-compatible.
 Property/fuzz testing uses plain JUnit with a seeded RNG; no dedicated property-testing
 library is taken.
 
-## Benchmark-tool dependencies (`pg-java-bench`, not shipped)
+## Benchmark-tool dependencies (`postgresql-client-bench`, not shipped)
 
-`pg-java-bench` is a build-only, non-published CLI application (like `pg-java-coverage`);
+`postgresql-client-bench` is a build-only, non-published CLI application (like `postgresql-client-coverage`);
 none of these are shipped in the driver artifacts. The JDBC driver under test is never a
 dependency -- it is supplied externally at runtime and PostgreSQL-specific APIs are reached
 reflectively. All three added dependencies are permissive:

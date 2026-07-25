@@ -3,7 +3,7 @@
 ## Goal
 
 Run Spring's own PostgreSQL integration tests -- unmodified, pulled from
-arbitrary upstream git refs -- against our `pg-java-pgjdbc-compat` driver, and
+arbitrary upstream git refs -- against our `postgresql-client-pgjdbc-compat` driver, and
 produce a single consolidated report of what passed, failed, and was skipped.
 No Spring source is copied into this repo, and no source in the Spring checkouts
 is patched.
@@ -11,7 +11,7 @@ is patched.
 Inputs:
 
 - upstream git refs for the targeted Spring projects (see scope below)
-- our final compat jars (`pg-java-core`, `pg-java-jdbc`, `pg-java-pgjdbc-compat`)
+- our final compat jars (`postgresql-client`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat`)
 - a target PostgreSQL server version
 
 Output: one categorized, baselined report (aggregated across the targeted

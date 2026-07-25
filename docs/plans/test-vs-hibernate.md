@@ -3,7 +3,7 @@
 ## Goal
 
 Run Hibernate ORM's own integration test suite -- unmodified, pulled from an
-arbitrary Hibernate git ref -- against our `pg-java-pgjdbc-compat` driver, and
+arbitrary Hibernate git ref -- against our `postgresql-client-pgjdbc-compat` driver, and
 produce a single consolidated report of what passed, failed, and was skipped.
 No Hibernate source is copied into this repo, and no source in the Hibernate
 checkout is patched.
@@ -11,7 +11,7 @@ checkout is patched.
 Inputs:
 
 - a Hibernate ORM git ref (branch, tag, or commit hash)
-- our final compat jars (`pg-java-core`, `pg-java-jdbc`, `pg-java-pgjdbc-compat`)
+- our final compat jars (`postgresql-client`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat`)
 - a target PostgreSQL server version
 
 Output: one categorized, baselined report, with a nonzero exit on new failures

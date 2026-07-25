@@ -1,6 +1,6 @@
 # pg-java JDBC conformance / triage matrix (C23.15 / N3.5)
 
-A feature-by-feature classification of the `pg-java-jdbc` layer against the JDBC 4.x
+A feature-by-feature classification of the `postgresql-client-jdbc` layer against the JDBC 4.x
 contract, grounded in the code. It is the C23.15 deliverable: it tells a migrating user
 exactly what is supported, limited, deliberately unsupported, deferred, or not applicable
 to PostgreSQL.

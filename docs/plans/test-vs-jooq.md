@@ -3,7 +3,7 @@
 ## Goal
 
 Run jOOQ's own PostgreSQL integration tests -- unmodified, pulled from an
-arbitrary jOOQ git ref -- against our `pg-java-pgjdbc-compat` driver, and
+arbitrary jOOQ git ref -- against our `postgresql-client-pgjdbc-compat` driver, and
 produce a single consolidated report of what passed, failed, and was skipped.
 No jOOQ source is copied into this repo, and no source in the jOOQ checkout is
 patched.
@@ -11,7 +11,7 @@ patched.
 Inputs:
 
 - a jOOQ git ref (branch, tag, or commit hash)
-- our final compat jars (`pg-java-core`, `pg-java-jdbc`, `pg-java-pgjdbc-compat`)
+- our final compat jars (`postgresql-client`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat`)
 - a target PostgreSQL server version
 
 Output: one categorized, baselined report, with a nonzero exit on new failures

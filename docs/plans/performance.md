@@ -42,7 +42,7 @@ gives an immediate deterministic score for the allocation work.
 - [ ] async-profiler runbook (alloc + cpu) checked into `docs/benchmarks/` so anyone can
       reproduce a flame graph for a workload.
 - [ ] A tracked results file that records bytes/op and ops/sec per workload per change, so the
-      trend is visible (the macro `pg-java-bench` already emits both; wire it into a committed
+      trend is visible (the macro `postgresql-client-bench` already emits both; wire it into a committed
       report per milestone -- run 003, 004, ...).
 - [ ] (Nice) an EpsilonGC / fixed-heap bench mode to isolate allocation-driven differences and
       report GC time.
@@ -169,7 +169,7 @@ already decode binary and are requested binary on the named path.
 - **select-by-id latency (~7%)**: expected to be mostly B2 + B3; re-measure after Pillar B
   before treating it as a separate item.
 - **Virtual-thread high-concurrency**: benchmark pg-java's non-pinning advantage vs pgjdbc under
-  thousands of virtual threads (`pg-java-bench --virtual-threads`). This is a place pg-java
+  thousands of virtual threads (`postgresql-client-bench --virtual-threads`). This is a place pg-java
   should *win* -- a differentiator to publish, not a deficit. Add a bench cell.
 - **TLS throughput**: not yet benchmarked; a separate axis (encrypt/decrypt cost). Add a TLS
   bench cell before claiming TLS parity.

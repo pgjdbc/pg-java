@@ -16,10 +16,10 @@ Codecs-only sans-I/O plus a pluggable blocking transport. No Netty, no NIO event
 loop, virtual-thread friendly, and no async/reactive API.
 
 - The codecs (framing, message encode/decode) are sans-I/O and pure in
-  `pg-java-protocol`. They never touch a socket and are unit-testable without a
+  `postgresql-client-protocol`. They never touch a socket and are unit-testable without a
   server.
 - The orchestration (auth handshake, query lifecycle, extended-protocol
-  sequencing, async-message handling) is ordinary blocking code in `pg-java-core`
+  sequencing, async-message handling) is ordinary blocking code in `postgresql-client`
   driven by a `Transport`. It is not a pure state machine, though it explicitly
   tracks protocol state.
 - Virtual-thread friendly, not virtual-thread powered. In normal use the caller's

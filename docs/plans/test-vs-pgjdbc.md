@@ -3,7 +3,7 @@
 ## Goal
 
 Run pgjdbc's own end-to-end test suite -- unmodified, pulled from an arbitrary
-pgjdbc git ref -- against our `pg-java-pgjdbc-compat` driver, and produce a
+pgjdbc git ref -- against our `postgresql-client-pgjdbc-compat` driver, and produce a
 single consolidated report of what passed, failed, was skipped, or could not be
 run. No pgjdbc source is copied into this repo, and no source in the pgjdbc
 checkout is patched.
@@ -11,7 +11,7 @@ checkout is patched.
 Inputs:
 
 - a pgjdbc git ref (branch, tag, or commit hash)
-- our final compat jars (`pg-java-core`, `pg-java-jdbc`, `pg-java-pgjdbc-compat`)
+- our final compat jars (`postgresql-client`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat`)
 - a target PostgreSQL server version
 
 Output:
@@ -21,7 +21,7 @@ Output:
 
 ## Why this is feasible
 
-`pg-java-pgjdbc-compat` is a drop-in replacement that provides the public
+`postgresql-client-pgjdbc-compat` is a drop-in replacement that provides the public
 `org.postgresql.*` surface that real clients use -- `Driver`, `PGConnection`,
 `PGProperty`, the COPY API, the public `util` types, and so on. Our internal
 classes differ, because compat is layered on top of our own jdbc/core drivers,

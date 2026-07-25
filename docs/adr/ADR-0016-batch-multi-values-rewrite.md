@@ -47,7 +47,7 @@ Add a second, independent, opt-in batch-INSERT rewrite that expands a batched
 native connection property **`rewriteBatchUsingMultipleValues`**, and repoint the
 compat layer's `reWriteBatchedInserts` translation onto it.
 
-### The native property (in `pg-java-jdbc`)
+### The native property (in `postgresql-client-jdbc`)
 
 `rewriteBatchUsingMultipleValues` parses exactly like `rewriteBatchUsingArrays`
 (ADR-0014):
@@ -71,7 +71,7 @@ SQL is independent of batch size. The multi-values form does not fit that shape 
 output is *k* copies of the original M-scalar tuple and its text depends on the chunk
 size *k*. Force-fitting it would distort the array SPI's invariants.
 
-Instead, add a sibling transform in the same `com.jackdb.pgjava.jdbc.batch` package that
+Instead, add a sibling transform in the same `org.postgresql.client.jdbc.batch` package that
 yields a **values template**: the parenthesized single-row tuple and its M per-row
 parameter slots, plus the fixed prefix (`INSERT INTO t (cols) VALUES`) and any suffix.
 The executor stamps the tuple out *k* times per chunk, joined by commas, and binds the

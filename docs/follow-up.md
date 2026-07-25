@@ -31,8 +31,8 @@ and `RETURNING` for a data-modifying `WITH` (N3.7). The rest is deferred:
   opt-in `nextResult()` that defers release until `ReadyForQuery`, plus JDBC wiring in
   `PgStatement.getMoreResults`/`consume`. Core `nextResult()` is MockServer-verifiable,
   but the contract change is higher-risk and was left out of the unsupervised loop.
-  Files: `pg-java-core/.../PullResultStream.java`, `SimpleQueryResultStream.java`,
-  `PgResultStream.java`; `pg-java-jdbc/.../PgStatement.java` (`getMoreResults` :306,
+  Files: `postgresql-client/.../PullResultStream.java`, `SimpleQueryResultStream.java`,
+  `PgResultStream.java`; `postgresql-client-jdbc/.../PgStatement.java` (`getMoreResults` :306,
   `consume` :127).
 - **CALL procedures + INOUT** (`escapeSyntaxCallMode=call`). `PgCallableStatement.execute`
   always rewrites `{call f(...)}` to `SELECT * FROM f(...)` and skips OUT indices when
@@ -40,14 +40,14 @@ and `RETURNING` for a data-modifying `WITH` (N3.7). The rest is deferred:
   `call` mode, a `CALL f($1,$2)` rewrite that binds all parameters (OUT as placeholder,
   INOUT as input) and maps OUT/INOUT results in parameter order. The SQL-rewrite string is
   unit-testable, but real INOUT round-trips need a live PG11+ procedure -> N3.6.
-  Files: `pg-java-jdbc/.../PgCallableStatement.java`, `SqlParser.java`, `PgConnection.java`,
-  `pg-java-core/.../PgConnectionConfig.java`, `ConnectionStringParser.java`.
+  Files: `postgresql-client-jdbc/.../PgCallableStatement.java`, `SqlParser.java`, `PgConnection.java`,
+  `postgresql-client/.../PgConnectionConfig.java`, `ConnectionStringParser.java`.
 - **Generated-keys by column index.** `PgStatement.execute/executeUpdate/executeLargeUpdate
   (sql, int[])` currently fall back to `RETURNING *` and return all columns. A faithful
   narrowing must project the buffered key result down to the requested 1-based ordinals
   (JDBC ordinals cannot be mapped to `RETURNING` columns without a catalog lookup, so this
   is a documented approximation, as in pgjdbc). Needs a projected `RowMetadata` + row
-  slice; marginal value, deferred. Files: `pg-java-jdbc/.../PgStatement.java`
+  slice; marginal value, deferred. Files: `postgresql-client-jdbc/.../PgStatement.java`
   (`bufferKeys` :156, `getGeneratedKeys` :227, the `int[]` overloads :181-218).
 
 ## N3.6 -- JDBC integration suite (expansion)
@@ -106,7 +106,7 @@ report-first then flipped to failing once clean:
   `-Xplugin` javac wiring and `@NullMarked` across modules).
 - forbidden-apis, dependency-vulnerability + license/notice checks.
 - revapi/japicmp only after the public API is frozen (N7.3).
-Also consider raising the JaCoCo floor as coverage grows (pg-java-jdbc unit coverage ~27% line
+Also consider raising the JaCoCo floor as coverage grows (postgresql-client-jdbc unit coverage ~27% line
 is the current binding constraint).
 
 ## N2.7 -- cancellation-race malicious/adversarial case
