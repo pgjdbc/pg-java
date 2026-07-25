@@ -101,7 +101,11 @@ The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConne
 - The server-executing conformance assertions from N3.5, and the N3.4 items (CALL/INOUT,
   multiple result sets) once their code lands.
 
-## N2.5 -- mutual-TLS (client cert/key) end-to-end IT
+## N2.5 -- mutual-TLS (client cert/key) end-to-end IT -- RESOLVED (N1.18)
+
+Nothing deferred remains: every part below is marked DONE, closed by N1.18's
+`SslMaterialsClientKeyTest` and `TlsNegativeMatrixIT`. Retained for the
+container-setup rationale.
 
 The negative-TLS and `require_auth` refusal parts of N2.5 are covered end-to-end
 (`TlsIT` trust/hostname/downgrade failures, `DirectTlsIT` config refusals, `Md5AuthIT`
@@ -227,12 +231,12 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
   considered core change rather than an in-loop edit. `addDataType` rides the getObject->PGobject
   path above; `cancelQuery` needs the core cancel wired plus a live-server functional test.
 
-## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy (server-side leak)
+## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy -- RESOLVED (N1.14)
 
-Promoted to a numbered plan milestone -- **N1.14** in `docs/plans/overall.md` (per
-analysis-007/A7-F11). It remains deferred (it needs a deferred-deallocation queue and a
-live-server test), but is now tracked as a plan item rather than a loose follow-up; this
-paragraph is retained for the detailed rationale.
+Landed as **N1.14** (ticked in `docs/plans/overall.md`): `CoreConnection` holds a
+`pendingDeallocations` queue that busy-time `Close` requests join, drained at the
+next idle boundary. Retained for the detailed rationale below, which explains why
+it could not be a small local fix.
 
 Deferred from the analysis-004 "Also confirmed, Medium/Low" cluster (the other genuinely small
 items -- scrollable `getInt`/`getLong` range checks and the compat `Driver` volatile field -- landed).

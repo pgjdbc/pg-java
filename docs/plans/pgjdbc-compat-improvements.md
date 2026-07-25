@@ -1,5 +1,16 @@
 # pgjdbc compat: prioritized improvement backlog
 
+> **Status (2026-07-25): largely worked through; kept for the root-cause analysis, not as a
+> live worklist.** This backlog was derived from the 6,198/841 run. The suite now stands at
+> **6,599 pass / 443 fail / 54 skip** across 146 files. Cross-referencing the tables below
+> against the commit log, Tier 1 items 1-4 and Tier 2 items 8, 10, and 11 have landed
+> (numeric/boolean coercion, compat `PGInterval`, `PGobject` round-trips, batch counts,
+> `getObject` java.time targets, the DatabaseMetaData cluster -- 82 -> 9 -- and hstore).
+> Items still showing failures in the current run are #9 SQLXML (`XmlTest`, 12) and the array
+> binding tail (`ArrayTest`, 14). **The live cluster ranking is
+> `compat-suites/pgjdbc/KNOWN-FAILURES.md`**, which is regenerated from each run; prefer it
+> over the estimates here, which are upper bounds against a superseded baseline.
+
 Derived from the `REL42.7.13` / PG16 compat run (baseline **6,198 pass / 841 fail / 54 skip**, 145 of
 248 test files run). Failures were grouped by test class and their exception clusters traced to root causes
 in `target/pgjdbc-suite-container/test-run.log`. Two levers: **(A)** behavior fixes that flip failing ->
