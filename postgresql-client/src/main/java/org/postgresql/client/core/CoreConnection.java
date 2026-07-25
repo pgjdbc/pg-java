@@ -555,13 +555,20 @@ public final class CoreConnection implements PgConnection {
      * while the connection is idle; over-invalidating (e.g. a SET that later fails) only costs a
      * re-resolve, never correctness. Server-side changes the client cannot see (function SET clauses,
      * set_config in queries) are backstopped by the server's own plan revalidation (PostgreSQL 9.3+).
+     *
+     * <p>Every evicted statement is queued first and the queue flushed <em>once</em>, so clearing the
+     * cache costs one round trip rather than one per statement. Calling {@link #deallocate} in the
+     * loop instead flushed per name -- the connection is idle here, so nothing coalesced them --
+     * which at the default cache size of 256 turned a single {@code SET search_path} into up to 256
+     * sequential Close+Sync exchanges.
      */
     void invalidateCachesForSessionCommand(String sql) {
         if (statementCache != null && SessionCommands.invalidatesStatementCache(sql)) {
             for (CorePreparedStatement statement : statementCache.all()) {
-                deallocate(statement);
+                queueDeallocation(statement);
             }
             statementCache.clear();
+            flushPendingDeallocations();
         }
         if (SessionCommands.invalidatesTypeCache(sql)) {
             typeCache.clear();
@@ -1110,11 +1117,19 @@ public final class CoreConnection implements PgConnection {
      * closed connection needs nothing: the server drops every statement when the session ends.
      */
     void deallocate(CorePreparedStatement statement) {
-        if (!isOpen()) {
-            return;
-        }
-        pendingDeallocations.add(statement.name());
+        queueDeallocation(statement);
         flushPendingDeallocations();
+    }
+
+    /**
+     * Queues one statement for deallocation without flushing, so a caller freeing several (the
+     * cache-invalidation sweep) pays one round trip for the batch instead of one each. A closed
+     * connection needs nothing: the server drops every statement when the session ends.
+     */
+    private void queueDeallocation(CorePreparedStatement statement) {
+        if (isOpen()) {
+            pendingDeallocations.add(statement.name());
+        }
     }
 
     /**
