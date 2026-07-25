@@ -1,113 +1,222 @@
 # AGENTS.md
 
 Guidance for AI agents and human contributors working in this repository.
+Read this first; it is the contract. `CLAUDE.md` just points here.
 
 ## Project overview
 
 `pg-java` is a modern, PostgreSQL-specific database driver for the JVM. The
 near-term focus is a clean, idiomatic, PostgreSQL-native API. JDBC compliance is
-a long-term goal that will be layered on top of the native API. JDBC must not
-dictate the shape of the core driver. Avoid leaking JDBC abstractions
-(`java.sql.*`) into the core; keep them confined to a future JDBC adapter module.
+a long-term goal layered on top of the native API. JDBC must not dictate the
+shape of the core driver: keep `java.sql.*` out of `pg-java-core` and
+`pg-java-protocol`.
+
+## Where things are
+
+Read the relevant doc before changing behavior it governs. Do not re-derive a
+decision that already has an ADR.
+
+| Path | What it is |
+| --- | --- |
+| `docs/adr/` | Numbered, canonical architecture decisions (ADR-0001..). `docs/adr/README.md` is the index. |
+| `docs/plans/overall.md` | Master implementation plan. Every numbered item (`C0.1`, `N5.7`, `P4`) is one atomic commit; checkboxes track progress. |
+| `docs/follow-up.md` | Index of deferred work, with the reason and the files involved. |
+| `docs/plans/*.md` | Per-effort plans (performance, bench module, compat suites). |
+| `docs/jdbc-conformance-matrix.md`, `docs/pooler-compatibility.md` | Behavior matrices. |
+| `docs/life-of-a-query.md` | Best single orientation doc for the core execution path. |
+| `docs/reviews/`, `docs/benchmarks/` | Findings from past audits; benchmark reference numbers. |
+| `compat-suites/` | pgjdbc and Hibernate upstream suites run against our driver, with committed baselines. |
+| `scripts/` | Integration matrix, benchmark, and Docker helper scripts. |
+
+ADRs that most often bind a change: ADR-0001 (I/O and concurrency),
+ADR-0002 (module boundaries), ADR-0003 (testing strategy), ADR-0004
+(compatibility contract / supported servers), ADR-0005 (pull-first results),
+ADR-0007 (exceptions), ADR-0012 (prepared statements and query modes).
 
 ## Tech stack and requirements
 
-- **Language:** Plain Java. No Kotlin, Scala, or other JVM languages.
-- **Java version:** 21+ required to build and run. Prefer modern language
-  features (records, sealed types, pattern matching, `var`, text blocks,
-  enhanced switch) where they improve clarity. Virtual threads are a first-class
-  tool: the I/O layer uses blocking-style code that runs on virtual threads
-  rather than an async/event-loop framework. Do not hold a `synchronized`
-  monitor across a blocking I/O call (use `ReentrantLock`) so virtual threads are
-  never pinned to carrier threads.
-- **Build tool:** Apache Maven. The build must work with a plain `mvn` invocation.
-- **Dependencies:** Keep runtime dependencies minimal, ideally zero for the
-  core driver. The driver talks the PostgreSQL wire protocol directly. Test-only
-  and build-time dependencies are fine.
+- **Language:** plain Java. No Kotlin, Scala, or other JVM languages.
+- **Java 21+.** Prefer records, sealed types, pattern matching, `var`, text
+  blocks, enhanced switch where they improve clarity.
+- **Virtual threads are first-class.** The I/O layer is blocking-style code run
+  on virtual threads, not an async/event-loop framework. Never hold a
+  `synchronized` monitor across blocking I/O (use `ReentrantLock`) or virtual
+  threads pin to carrier threads.
+- **Build:** Apache Maven; `./mvnw` wrapper is checked in. A plain `mvn` must work.
+- **Dependencies:** minimal, ideally zero at runtime for the core driver.
+  `pg-java-protocol` stays dependency-free. Test-only and build-time deps are fine.
+  Adding any runtime dependency is a decision to raise explicitly, not to make
+  silently (see `docs/dependencies.md`, ADR-0002).
+
+## Module layout
+
+Dependencies flow strictly one way:
+`pg-java-pgjdbc-compat` -> `pg-java-jdbc` -> `pg-java-core` -> `pg-java-protocol`.
+No reverse or cyclic edges; no `java.sql.*` below `pg-java-jdbc`.
+
+- **`pg-java-protocol`** - wire protocol encode/decode only. Pure serialization;
+  no sockets, connection state, or I/O policy.
+- **`pg-java-core`** - the driver: connections, auth (incl. SCRAM), TLS, simple
+  and extended query protocols, COPY, LISTEN/NOTIFY, the native public API.
+- **`pg-java-jdbc`** - the `java.sql.*` adapter on top of core.
+- **`pg-java-pgjdbc-compat`** - `org.postgresql.*` source-compatibility layer on
+  top of the JDBC module. A migration aid, not yet a certified drop-in.
+- **`pg-java-bench`** (pgbench-style JDBC benchmark), **`pg-java-bench-jmh`**
+  (server-free micro-benchmarks), **`pg-java-coverage`** (aggregate JaCoCo),
+  **`pg-java-native-smoke`** (GraalVM native-image metadata gate). All
+  build-only; never published.
+
+Each shipped module has a `module-info.java`. **A new public package must be
+exported there**, or downstream modules fail to compile on the module path.
 
 ## Build and test
 
 ```sh
-mvn clean install     # full build + tests
-mvn test              # run tests
-mvn compile           # compile only
+./mvnw clean install                 # full build + unit tests + gates
+./mvnw verify                        # what CI's unit job runs
+./mvnw test                          # unit tests only (no gates, no Docker)
 ```
 
-- All code must compile and all tests must pass before a change is considered done.
-- Add tests for new functionality. Prefer fast, deterministic unit tests; use
-  integration tests (against a real PostgreSQL) where protocol behavior matters.
+Fast inner loops (use these; a full reactor build is rarely what you want):
 
-### Parallel test execution
+```sh
+./mvnw -q -pl pg-java-core -am test -Dtest=PullResultStreamTest
+./mvnw -q -pl pg-java-core -am test -Dtest='Numeric*Test#roundTrips*'
+./mvnw -q -pl pg-java-jdbc -am -o test    # -o offline once deps are cached
+```
 
-Tests run in parallel to keep the suite fast:
+- `-pl <module> -am` builds only that module and its upstreams.
+- Add `-Dsurefire.failIfNoSpecifiedTests=false` when `-Dtest` targets a class
+  that does not exist in every reactor module you built.
+- `-T 1C` reactor parallelism is on by default via `.mvn/maven.config`; force a
+  serial build with `-T 1` when debugging interleaved output.
+- Use `-q -ntp` to keep Maven output readable; read the surefire report at
+  `<module>/target/surefire-reports/` rather than scrolling the console dump.
 
-- **Class-level JUnit parallelism** is enabled in every module via
-  `src/test/resources/junit-platform.properties`: test *classes* run
-  concurrently, but methods within a class stay on a single thread. The
-  integration tests share one PostgreSQL container (`AbstractPostgresIT`) and
-  are isolation-safe across classes, so a new `*IT` needs no special handling.
-- **Integration tests** (`*IT`) run under the `integration-tests` profile:
-  `mvn verify -Pintegration-tests`. By default they start a Testcontainers
-  PostgreSQL (`-Dpg.it.image` picks the image). Set `-Dpg.it.host` to skip
-  Docker and run against an already-running server instead; `-Dpg.it.port`
-  (5432), `-Dpg.it.user` (postgres), `-Dpg.it.password` (postgres), and
-  `-Dpg.it.database` (postgres) fill in the rest. The special-purpose harnesses
-  (TLS, PgBouncer, auth, unix socket) provision their own containers and are
-  skipped entirely when `pg.it.host` is set.
-- **Reactor parallelism** (`-T 1C`) is set in `.mvn/maven.config`, so `mvn`
-  builds modules in parallel by default. Force a serial build with `-T 1`.
-- Any test that mutates **process-global JVM state** (the JDBC `DriverManager`
-  registry, the default `Locale`/`TimeZone`, system properties) must be marked
-  `@Isolated` so it does not run alongside other classes. Prefer designing
-  tests to avoid global mutation in the first place.
+### Integration tests
+
+`*IT` classes run only under the `integration-tests` profile, so the default
+build never needs Docker:
+
+```sh
+./mvnw verify -Pintegration-tests                          # Testcontainers, postgres:17
+./mvnw verify -Pintegration-tests -Dpg.it.image=postgres:14
+./mvnw verify -Pintegration-tests -Dpg.it.host=localhost   # use a running server, no Docker
+```
+
+`-Dpg.it.host` also takes `pg.it.port` (5432), `pg.it.user`/`pg.it.password`
+(postgres), and `pg.it.database` (postgres). The special-purpose harnesses (TLS,
+PgBouncer, auth, unix socket) provision their own containers and skip entirely
+when `pg.it.host` is set. `scripts/run-integration-matrix.sh` sweeps server
+versions; ADR-0004 defines the supported range.
+
+### Build gates (these fail the build at `verify`, not at `test`)
+
+Run `./mvnw verify` before declaring a change done. The gates are:
+
+- **Spotless** (`palantirJavaFormat`, 4-space). Fix with `./mvnw spotless:apply`
+  before committing. Formatting is not checked by `mvn test`, so it is the most
+  common late surprise.
+- **`AsciiSourcePolicyTest`** (in `pg-java-core`, runs in the `test` phase):
+  every file under any module's `src/`, everything under `docs/`, and the root
+  `README.md` must be 7-bit ASCII. No em-dashes, curly quotes, or arrows.
+- **`ModuleLayeringTest`** (in `pg-java-jdbc`): `pg-java-jdbc` and
+  `pg-java-pgjdbc-compat` must not import `com.jackdb.pgjava.protocol.*`
+  directly; they reach it only transitively through core.
+- **JaCoCo floor**: 20% line and branch per module bundle. A tripwire, not a target.
+- **Enforcer**: Java/Maven minimums, dependency convergence, reactor convergence.
+
+### Test conventions
+
+- `*Test` = unit, no server, runs in `mvn test`. `*IT` = integration, needs the
+  profile. Prefer unit tests; `pg-java-core`'s `MockServer` lets you drive real
+  protocol sequences with no Docker, and most protocol behavior is testable that way.
+- Test **classes** run in parallel (`src/test/resources/junit-platform.properties`);
+  methods within a class do not. Integration tests share one container
+  (`AbstractPostgresIT`) and are isolation-safe across classes, so a new `*IT`
+  needs no special handling.
+- Any test that mutates process-global JVM state (`DriverManager`, default
+  `Locale`/`TimeZone`, system properties) must be `@Isolated`. Better: design the
+  test not to mutate global state.
+- New functionality needs tests in the same series of commits. Performance work
+  needs a test that pins the new behavior (see the recent `perf(core)` /
+  `test(core)` commit pairs).
+
+### Compat suites (expensive; do not run casually)
+
+`compat-suites/pgjdbc` and `compat-suites/hibernate` run the upstream projects'
+own suites against `pg-java-pgjdbc-compat` in Docker, and compare against
+committed baselines in `<suite>/baselines/`. They take a long time and need
+Docker plus network. Run one only when a change plausibly moves compat numbers,
+and commit the refreshed baseline as its own `test(compat): refresh ... baseline`
+commit. See each suite's `README.md`.
 
 ## Conventions
 
-- **Plaintext ASCII only.** Use only plain ASCII characters in all source files,
-  documentation, comments, and commit messages. No em-dashes, en-dashes, curly
-  quotes, arrows, or other non-ASCII characters.
-- **Formatting:** Follow standard Java conventions (4-space indentation, braces
-  on the same line). Keep the style consistent with surrounding code.
-- **Naming:** Clear, descriptive names. Public API names should read naturally
-  for PostgreSQL users and need not mirror JDBC terminology.
-- **Packages:** Root package is `com.jackdb.pgjava` (subject to change before
-  first release; confirm before assuming).
-- **Nullability and immutability:** Prefer immutable types and explicit handling
-  of optional values. Make illegal states unrepresentable where practical.
-- **Errors:** Surface PostgreSQL errors with full fidelity (SQLSTATE, message,
-  detail, hint, position). Do not swallow protocol-level detail.
-- **Comments:** Comment the why, not the what. Match the comment density of
-  surrounding code.
-
-## Module layout
-
-`pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
-modules together; each module is built and versioned as part of the reactor.
-The planned modules (names are tentative until the first release) are:
-
-- **`pg-java-protocol`** - Low-level wire protocol. Encode/decode PostgreSQL
-  frontend/backend messages and on-the-wire data type representations. Pure
-  serialization; no sockets, connection state, or I/O policy. No dependency on
-  the other modules.
-- **`pg-java-core`** - The core driver, built on `pg-java-protocol`. Connection
-  management, authentication (incl. SCRAM), TLS, the simple and extended query
-  protocols, COPY, LISTEN/NOTIFY, and the idiomatic PostgreSQL-first public API.
-- **`pg-java-jdbc`** - The JDBC adapter (`java.sql.*`) implemented on top of
-  `pg-java-core`. A longer-term goal.
-
-Dependencies flow strictly in one direction: `pg-java-jdbc` -> `pg-java-core`
--> `pg-java-protocol`. Do not introduce reverse or cyclic dependencies. Keep
-JDBC abstractions out of `pg-java-protocol` and `pg-java-core`; they belong only
-in `pg-java-jdbc`.
+- **Plaintext ASCII only** in source, docs, comments, and commit messages.
+- **Formatting:** whatever `spotless:apply` produces (4-space, braces on the same
+  line). Match surrounding style; `.editorconfig` covers LF, final newline, and
+  trailing whitespace.
+- **Packages:** root is `com.jackdb.pgjava`.
+- **Naming:** clear and descriptive; public API should read naturally for
+  PostgreSQL users and need not mirror JDBC terminology.
+- **Nullability and immutability:** prefer immutable types and explicit optional
+  handling. Make illegal states unrepresentable where practical.
+- **Errors:** surface PostgreSQL errors with full fidelity (SQLSTATE, severity,
+  message, detail, hint, position, schema/table/column, constraint). Never
+  swallow protocol detail. See ADR-0007.
+- **Secrets:** never logged; clearable (`char[]`/`byte[]`/suppliers) at our
+  boundaries. See ADR-0010.
+- **Server bytes are untrusted:** decoders must not crash or over-allocate on
+  malformed input.
+- **Comments:** explain why, not what. Match surrounding density.
 
 ## Working in this repo
 
-- Make focused changes; do not introduce code unrelated to the task at hand.
-- Do not add license headers, CI configuration, or scaffolding unless asked.
-- When introducing a new dependency or a structural decision (module layout,
-  package naming, async vs. blocking I/O), call it out explicitly rather than
-  deciding silently.
+- **One logical change per commit.** Commit messages are conventional-commit
+  style with a module scope and, where applicable, the plan item in parentheses:
+  `perf(core): binary parameter encoders for numeric and uuid (P4, N5.7)`,
+  `fix(jdbc): bind SQLXML parameters with the xml type OID`.
+  Scopes in use: `core`, `jdbc`, `protocol`, `compat`, `bench`, `docs`, `test`.
+- Keep tests and plan/doc checkbox updates as **separate commits** from the code
+  change they accompany.
+- Never add `Co-Authored-By` or "Generated with" trailers.
+- Make focused changes; do not add unrelated code, license headers, or CI
+  scaffolding unless asked.
+- When a change implements a plan item, tick its checkbox in
+  `docs/plans/overall.md`; when it defers something, record it in
+  `docs/follow-up.md` with enough detail (files, line hints, why) that a fresh
+  agent can pick it up.
+- Structural decisions (new dependency, module layout, package naming, async vs.
+  blocking I/O, a public API shape) get raised explicitly, and land as an ADR if
+  accepted.
 - Update this file and the README when project-wide conventions or goals change.
+
+## Definition of done
+
+1. `./mvnw verify` passes (compile, unit tests, Spotless, ASCII, layering, coverage).
+2. New behavior has a test; protocol behavior prefers `MockServer` over Docker.
+3. If the change touches server-observable behavior, either
+   `./mvnw verify -Pintegration-tests` passes locally or the gap is stated
+   explicitly in the summary and, if it is real work, recorded in
+   `docs/follow-up.md`.
+4. Public packages added are exported in the module's `module-info.java`.
+5. Plan/doc updates committed separately.
+6. Report honestly: if tests were skipped or a step was not run, say so.
+
+## Common pitfalls
+
+- Formatting and ASCII failures only appear at `verify`; run
+  `./mvnw spotless:apply` before committing and avoid pasting Unicode punctuation.
+- A new public package without a `module-info.java` export compiles in-module
+  and breaks downstream.
+- `synchronized` around blocking I/O pins virtual threads: use `ReentrantLock`.
+- Do not let pgjdbc's legacy behavior leak into core; it belongs in the JDBC and
+  compat layers. Core changes for compat parity need a real core-level reason.
+- `-Dtest=...` across the reactor fails modules that lack the class unless you
+  pass `-Dsurefire.failIfNoSpecifiedTests=false`.
+- Testcontainers work needs a running Docker daemon; if there is none, use
+  `MockServer` or `-Dpg.it.host` instead of disabling tests.
 
 ## License
 
