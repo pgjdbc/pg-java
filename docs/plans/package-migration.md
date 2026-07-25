@@ -1,0 +1,330 @@
+# Plan: migrate the Java package root to `org.postgresql.*`
+
+Status: **proposal, for review. Nothing executed.**
+Target ADR number if accepted: **ADR-0022** (highest existing is ADR-0021).
+
+Moving the package root is a one-way door: it breaks every import in every
+downstream consumer exactly once, and the names chosen are permanent. This
+document exists so the naming is settled *before* any file moves.
+
+## 1. Why now
+
+The project is at `0.1.0-SNAPSHOT` with no published artifact and no external
+consumers. Every cost of this migration (downstream import churn, stale docs,
+muscle memory) grows monotonically with adoption and becomes effectively
+unpayable after 1.0 and the ADR-0020 API lockdown (N7.3). Now is the cheapest
+this will ever be.
+
+Scope of the churn today: **625 files** contain `com.jackdb`, **2263**
+occurrences of `com.jackdb.pgjava`, across **667** Java files plus poms,
+`module-info.java`, service files, GraalVM metadata, CI, scripts, and docs.
+
+## 2. The hard constraint: we already occupy `org.postgresql`
+
+This is the finding that drives every naming decision below.
+
+`pg-java-pgjdbc-compat` deliberately ships pgjdbc's own package names, and real
+pgjdbc (42.7.13, verified from the jar in the local repo) occupies 33 packages.
+The overlap with a naive "rename `com.jackdb.pgjava.X` to `org.postgresql.X`" is
+head-on:
+
+| naive target | already owned by pgjdbc | already exported by our compat module |
+| --- | --- | --- |
+| `org.postgresql.core` | yes (`QueryExecutor`, `BaseConnection`, `Oid`) | yes |
+| `org.postgresql.jdbc` | yes (`PgConnection`, `PgStatement`) | yes |
+| `org.postgresql.util` | yes (`PSQLException`, `PGobject`) | yes |
+| `org.postgresql.protocol` | no | no |
+
+So `core` and `jdbc` -- the two names we would most want -- are unavailable.
+This is not merely untidy:
+
+- **JPMS makes it fatal.** Two resolved modules exporting the same package is a
+  hard resolution error. `pg-java-core` exporting `org.postgresql.core` while
+  `pg-java-pgjdbc-compat` exports the same package cannot even build in this
+  reactor, let alone ship.
+- **The classpath case is worse than an error.** Split packages across two jars
+  silently shadow classes by jar order. ADR-0015 already documents that real
+  pgjdbc is on most classpaths whether the application asked for it or not
+  (Flyway, Liquibase, Testcontainers-JDBC, Debezium, Spring starters).
+- **pgjdbc's JPMS module name is `org.postgresql.jdbc`** (`Automatic-Module-Name`
+  in its manifest). No module of ours may take that name either.
+
+**Constraint to preserve:** the driver modules (protocol, core, jdbc) must stay
+package-disjoint from pgjdbc so that the driver and real pgjdbc can coexist.
+That is true today by accident of `com.jackdb.*`; after the move it is true only
+if we pick a second-level segment pgjdbc has not taken and will not plausibly
+take. The compat module is the deliberate exception: it *replaces* pgjdbc and
+can never co-reside with it.
+
+## 3. Prerequisite to settle before execution (not a blocker I can resolve)
+
+Two questions are outside the code and should be answered in writing first,
+because the entire value of the migration is permanence:
+
+1. **Namespace legitimacy.** Reverse-DNS convention gives `org.postgresql.*` to
+   whoever controls `postgresql.org`. Publishing a driver under a delegated
+   sub-namespace is reasonable *with* the PostgreSQL / pgjdbc community's
+   agreement and squatting without it. This repo's maintainer is a pgjdbc
+   committer, so there is a plausible path; it should be an explicit,
+   referenceable agreement (mailing list thread or pgjdbc issue) cited in the
+   ADR, not an assumption.
+2. **Maven Central groupId.** The `org.postgresql` groupId is already owned by
+   the pgjdbc maintainers; Central will not grant it to a second party.
+   Package name and groupId are independent, so the options are (a) get a
+   sub-coordinate delegated, or (b) publish under a groupId we control while the
+   *packages* are `org.postgresql.client.*`. (b) is legal and not unusual, but it
+   is a wart worth deciding deliberately rather than discovering at release.
+
+**The rest of this plan assumes the namespace is granted.** If it is not, the
+same mechanical plan applies to a root we do control; only section 4's chosen
+string changes.
+
+## 4. Naming options
+
+Requirements: free in pgjdbc's namespace forever; legal Java; accurate in ten
+years; reads well at four segments deep; no case-only distinction from an
+existing type.
+
+### Rejected
+
+- **`org.postgresql.native.*` -- illegal.** `native` is a Java keyword and
+  cannot be a package segment. This is the semantically obvious choice and it
+  does not compile; recording it here so nobody re-derives it.
+- **`org.postgresql.driver.*`** -- free and accurate, but differs from the
+  existing `org.postgresql.Driver` class only by case. Both would ship from this
+  same reactor. Legal, but a permanent readability and grep hazard in exactly
+  the codebase that has to live with it.
+- **`org.postgresql.modern.*`, `org.postgresql.v2.*`** -- both date themselves.
+  "modern" is embarrassing in ten years; a version in a package name invites the
+  question of what v3 does.
+- **`org.postgresql.nio.*`, `org.postgresql.async.*`** -- actively wrong.
+  ADR-0001 commits to blocking-style I/O on virtual threads, not an event loop.
+- **`org.postgresql.pgx.*`** -- `pgx` is the dominant Go PostgreSQL driver.
+  Permanent cross-ecosystem confusion.
+- **`org.postgresql.pgjava.*`, `org.postgresql.jackdb.*`** -- "pg" and "java"
+  both stutter inside `org.postgresql` in a Java package; a vendor name
+  undercuts the point of leaving `com.jackdb`.
+
+### Recommended: `org.postgresql.client`
+
+`client` is the word PostgreSQL's own documentation uses for this thing (libpq
+is "the C client library"; "client applications", "client authentication"). It
+is free in pgjdbc's namespace, has no plausible future claim on it, carries no
+date, no vendor, and no implementation detail, and reads correctly at depth:
+`org.postgresql.client.protocol.message.DataRow`. It also correctly frames JDBC
+as one facade over a client library rather than the whole product, which is the
+project's actual thesis.
+
+| module | JPMS module name | exported packages |
+| --- | --- | --- |
+| `pg-java-protocol` | `org.postgresql.client.protocol` | `org.postgresql.client.protocol`, `.buffer`, `.framing`, `.message` |
+| `pg-java-core` | `org.postgresql.client.core` | `org.postgresql.client.core`, `.auth`, `.codec`, `.transport` |
+| `pg-java-jdbc` | `org.postgresql.client.jdbc` | `org.postgresql.client.jdbc`, `.batch`, (`.sql` internal) |
+| `pg-java-pgjdbc-compat` | `org.postgresql.client.compat` | unchanged `org.postgresql.*` mirror |
+
+Every shipped module owns exactly one segment under the root; the root package
+itself stays empty, as `com.jackdb.pgjava` is today. No module name collides
+with pgjdbc's `org.postgresql.jdbc`.
+
+### Why core sits under `.core` and not at the root
+
+The alternative -- core exporting the root `org.postgresql.client`, so the
+native API reads `org.postgresql.client.PgConnection` -- reads better at the
+front door and would let "root package == stable tier" map onto ADR-0020's
+stability tiers. It is rejected here for now, on two grounds:
+
+- **It keeps the migration a pure prefix swap.** With core under `.core`, the
+  entire rewrite is one substitution (`com.jackdb.pgjava` ->
+  `org.postgresql.client`) with no class changing package. Promoting core to the
+  root additionally flattens 108 files out of `.core`, turning the core commit
+  into "move the namespace *and* reshape the public API" -- two logical changes
+  in one diff, which is the same reason the `Pg` type prefix is out of scope.
+- **Uniformity.** One segment per module is the shape the project already has
+  and has proven; the migration should settle the namespace question and nothing
+  else.
+
+Note this is *not* a clash-avoidance argument, and should not be recorded as
+one. JPMS package names are opaque strings with no nesting semantics, so core
+owning the root would not constrain `.protocol` or `.jdbc`; and pgjdbc cannot
+claim a package we invent. Root ownership would only have constrained a future
+module of ours wanting root-level classes.
+
+**Deferred, not lost: promote the public API to the root at N7.3.** It is free
+before 1.0, and N7.3 already owns the adjacent questions (promote an interface
+over `CoreConnection` or rename it, the `Pg` prefix, protocol types on the public
+surface). Deciding the front-door shape there, as one deliberate API-shaping
+pass, is better than smuggling it into a namespace move. The cost of waiting is
+that `org.postgresql.client.core` sits one segment from pgjdbc's
+`org.postgresql.core` while meaning the opposite thing -- theirs is internals
+users are told to avoid, ours is the primary public API -- and that
+`org.postgresql.client.core.CoreConnection` stutters.
+
+**Honest cost of any `org.postgresql.*` placement:** our
+`org.postgresql.client.jdbc.PgConnection` and pgjdbc's
+`org.postgresql.jdbc.PgConnection` become same-simple-name types one segment
+apart, so IDE auto-import gets ambiguous for precisely the users migrating from
+pgjdbc. Unavoidable short of renaming our types; accepted.
+
+**A free cleanup this enables.** The compat module currently exports
+`org.postgresql.internal` (6 files), a package we invented inside pgjdbc's
+namespace. Nothing outside the module references it (verified), so the export is
+unnecessary. Fold it to `org.postgresql.client.compat.internal`, unexported.
+The compat module's footprint in pgjdbc's namespace then matches pgjdbc's own
+package set exactly, with nothing invented.
+
+## 5. The other forever-names (decide alongside, do not discover later)
+
+| thing | today | recommendation |
+| --- | --- | --- |
+| Maven groupId | `com.jackdb.pgjava` | follow section 3 outcome; do not leave it mismatched with the package root by accident |
+| artifactIds | `pg-java-core`, ... | rename to `postgresql-client`, `postgresql-client-protocol`, `postgresql-client-jdbc`, `postgresql-client-pgjdbc-compat` |
+| module directories | `pg-java-core/`, ... | rename to match artifactIds in the same wave; a half-renamed tree is worse than either end state |
+| system properties | `pgjava.claimPostgresqlScheme`, `pgjava.jdbc.autoRegister` (`PgDriver.java:63,110`) | `postgresql.client.*`; pre-1.0, so no deprecated alias |
+| prepared-statement wire prefixes | `pgjava_s`, `pgjava_b` (`CoreConnection.java:600,1080`) | keep a short distinct prefix; `pgc_s`/`pgc_b`. Server-observable in `pg_prepared_statements` and logs, and each byte rides every Parse, so favor brevity |
+| JDBC URL scheme | `jdbc:pg:` | **no change.** Settled by ADR-0015 and independent of package naming |
+| GraalVM metadata dirs | `META-INF/native-image/com.jackdb.pgjava/pg-java-jdbc/` | must track the new groupId/artifactId (GraalVM's directory convention) |
+
+**Deliberately out of scope: the `Pg` type-name prefix.** Whether
+`org.postgresql.client.PgConnection` should become `.Connection` is a separate
+question from where the packages live. Bundling it would double the review
+surface and the blast radius. Recommend package move only, type names byte-identical,
+and revisit prefixes as its own decision before the N7.3 lockdown if at all.
+
+## 6. Execution: commit sequence
+
+A package move cannot be split per-module without a broken intermediate build --
+moving protocol's packages breaks core, jdbc, and bench in the same instant. So
+each commit is "move one module's packages **and** fix every consumer's imports",
+bottom-up. Every commit compiles and passes `./mvnw verify` on its own, which
+keeps bisect useful.
+
+1. `docs(adr): ADR-0022 package root and coordinate naming` -- the decision,
+   plus the index row. Lands first so subsequent commits can cite it.
+2. `refactor(protocol)!: move to org.postgresql.client.protocol` -- protocol's
+   own tree, its `module-info`, and the `import` lines in core/jdbc/bench/jmh.
+3. `refactor(core)!: move to org.postgresql.client.core` -- core's tree and
+   `module-info`; consumer imports in jdbc, compat, bench, jmh, native-smoke.
+4. `refactor(jdbc)!: move to org.postgresql.client.jdbc` -- jdbc's tree,
+   `module-info`, `META-INF/services/java.sql.Driver` content, GraalVM
+   `reflect-config.json` (`typeReachable` and `name`), and
+   `ModuleLayeringTest.BANNED_IMPORT_PREFIX` (`:29`).
+5. `refactor(compat)!: rename the module and fold the internal package` --
+   compat `module-info` module name plus `org.postgresql.internal` ->
+   `org.postgresql.client.compat.internal`, unexported. Compat's mirrored
+   `org.postgresql.*` classes do not move.
+6. `refactor(bench)!: move the build-only modules` -- bench, bench-jmh,
+   native-smoke.
+7. `build!: rename Maven coordinates and module directories` -- groupId,
+   artifactIds, `<module>` entries, dependency coords, GraalVM metadata
+   directory paths, `git mv` of the module directories.
+8. `ci: update workflow and script paths` -- `.github/workflows/ci.yml`,
+   `scripts/*.sh`, `scripts/*.py`, `compat-suites/*/run*.sh`.
+9. `docs: update the docs tree for the new package root` -- separate commit per
+   the AGENTS.md rule that doc updates do not ride with code.
+10. `test(compat): refresh baselines` -- only if section 7 shows movement, and
+    only as its own commit.
+
+`!` in the type marks the breaking change; there are no external consumers yet,
+but the log should say so.
+
+## 7. Mechanics
+
+**Use `git mv` for directory trees** so rename detection survives and
+`git log --follow` still works on 667 files.
+
+Because core stays under `.core` (section 4), **no class changes package** --
+the rewrite is a pure prefix swap, safe in one direction only:
+
+- `com.jackdb.pgjava` -> `org.postgresql.client` (dotted: code, Javadoc
+  `{@link}`, poms, service files, JSON, scripts)
+- `com/jackdb/pgjava` -> `org/postgresql/client` (path form: scripts, CI,
+  GraalVM metadata paths)
+- bare `pgjava` -> case-by-case **only**; never blanket. It appears in system
+  property names, wire statement prefixes, artifact/dir names, benchmark report
+  filenames, and logger config, each with a different correct answer per
+  section 5.
+
+Only two pieces are not covered by the prefix swap, and both are deliberate:
+the compat module's name (`com.jackdb.pgjava.pgjdbc` -> `org.postgresql.client.compat`,
+preferring `compat` over a mechanical `pgjdbc`), and folding
+`org.postgresql.internal` into `org.postgresql.client.compat.internal`.
+
+The one-directional rewrite is what makes this safe: compat's own classes
+declare `package org.postgresql...` and never contain `com.jackdb` except in
+their imports, which *should* be rewritten. There is no regex that can
+accidentally mangle the mirrored namespace.
+
+Non-Java touchpoints checklist (each verified present in the tree today):
+
+- `module-info.java` x4: module names, `exports`, `requires`, `provides ... with`
+- `pom.xml` x9: groupId, artifactIds, `<module>`, dependency coords, jmh/shade/native config
+- `META-INF/services/java.sql.Driver` (jdbc module's content; compat's stays `org.postgresql.Driver`)
+- GraalVM: 5 JSON files plus their 2 `META-INF/native-image/<groupId>/<artifactId>/` directory paths
+- `ModuleLayeringTest` banned-import constant; `AsciiSourcePolicyTest` path roots
+- `simplelogger.properties` x4 (logger names are package-derived)
+- `.github/workflows/ci.yml`; `scripts/` (4 sh, 2 py); `compat-suites/*/run*.sh` and `publish-shadow.py`
+
+**Docs, with a caveat.** `docs/adr/README.md` states ADRs are append-only in
+spirit and superseded rather than edited. So: do **not** rewrite ADR bodies.
+Add a one-line naming banner to the ADRs that cite fully-qualified names
+(ADR-0002, ADR-0015 both name `com.jackdb.pgjava.jdbc.PgDriver` as current
+fact) pointing at ADR-0022. Likewise leave `docs/benchmarks/*`,
+`docs/reviews/*`, and `docs/cleanup-001.md` alone -- they are dated measurements
+and findings, not living documentation. Everything else under `docs/`, plus
+`README.md` and `AGENTS.md`, gets the rewrite.
+
+## 8. Verification, and the two ways this fails silently
+
+`./mvnw verify` catches the compile and gate surface, but the two real risks
+both **pass green while being wrong**:
+
+1. **The compat suites silently start testing real pgjdbc again.** This repo has
+   already been burned by exactly this: the plan records that earlier
+   "0 failures" numbers were vacuous because the test JVM was running real
+   pgjdbc. The suites' run scripts reference our jar by coordinate and path, and
+   step 7 changes both. The driver-identity guard must be confirmed to still
+   fire after the rename -- not merely "the suite ran."
+2. **The GraalVM gate stops applying.** Native-image metadata is discovered by
+   `META-INF/native-image/<groupId>/<artifactId>/` convention. Get that path
+   wrong and the metadata is simply not found: the smoke test may still pass for
+   unrelated reasons while the gate has quietly stopped gating.
+
+Required before declaring done:
+
+- `./mvnw clean install` and `./mvnw verify` (Spotless, ASCII, layering, JaCoCo,
+  enforcer). Run `./mvnw spotless:apply` first; import order shifts when the
+  root package changes.
+- `./mvnw verify -Pintegration-tests` -- the statement-name prefix change in
+  section 5 is server-observable.
+- The `native-smoke` profile, with the metadata directory paths eyeballed, not
+  just the exit code.
+- Both compat suites, with the identity guard's output read directly. Baselines
+  should be byte-identical; any movement is a bug in the migration, not a
+  baseline to refresh.
+- A residue check: zero matches for `com\.jackdb` and `com/jackdb` outside the
+  dated-docs exclusions.
+
+## 9. Risk register
+
+| risk | severity | mitigation |
+| --- | --- | --- |
+| Namespace not actually granted | fatal to the premise | resolve section 3 in writing first; the plan is root-agnostic otherwise |
+| Split package with pgjdbc or compat | build-breaking / silent shadowing | section 4's free second-level segment; a residue check that no driver module exports a pgjdbc package |
+| Compat suite silently tests pgjdbc | invalidates the parity numbers | read the identity guard output on every post-migration run |
+| GraalVM metadata path drift | gate silently stops gating | verify the directory names track the new coordinates |
+| Rename churn buries a real edit | review quality | one module per commit; `git mv` for trees; no behavior change in any rename commit |
+| History becomes hard to follow | ongoing cost | `git mv` throughout; expect to pass `--follow` |
+
+## 10. Open questions for review
+
+1. Is the `org.postgresql.*` namespace actually granted, and by whom, citably?
+2. `org.postgresql.client` -- accepted, or is there a better free segment?
+3. Does the project name change from "pg-java" too (artifactIds, module
+   directories, repo name, benchmark report filenames), or do the Java packages
+   move while the project keeps its name?
+4. System property spelling: `postgresql.client.*` as proposed?
+5. Wire prefix: `pgc_s`/`pgc_b`, or keep `pgjava_s`/`pgjava_b` regardless of the
+   package root?
+6. Confirm the `Pg` type-name prefix question stays out of this migration, and
+   that promoting core's public API from `org.postgresql.client.core` to the root
+   `org.postgresql.client` is deferred to N7.3 rather than dropped.
