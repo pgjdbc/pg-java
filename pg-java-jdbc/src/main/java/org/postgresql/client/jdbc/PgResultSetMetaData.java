@@ -1,0 +1,238 @@
+package org.postgresql.client.jdbc;
+
+import java.sql.Connection;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.HashMap;
+import java.util.Map;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.core.codec.Codec;
+import org.postgresql.client.core.codec.CodecRegistry;
+
+/**
+ * {@link ResultSetMetaData} over a core {@link RowMetadata} (C23.7, C23.16).
+ *
+ * <p>Per-column type facts (JDBC type code, type name, class name, precision/scale, signedness)
+ * come from {@link PgTypes}. A column that is a direct table reference carries its source table OID
+ * and {@code attnum}; columns that are expressions, literals, or aggregates carry 0 and are reported
+ * read-only. Table and schema names are resolved lazily against {@code pg_catalog} (one round trip,
+ * cached) the first time they are requested; if the connection is unavailable they report empty.
+ */
+final class PgResultSetMetaData implements ResultSetMetaData {
+
+    private final RowMetadata metadata;
+    private final Statement statement;
+    /** tableOid -> {schemaName, tableName}, populated lazily. A null value marks an unresolvable OID. */
+    private Map<Integer, String[]> tableNames;
+
+    PgResultSetMetaData(RowMetadata metadata, Statement statement) {
+        this.metadata = metadata;
+        this.statement = statement;
+    }
+
+    private ColumnMetadata column(int column) throws SQLException {
+        if (column < 1 || column > metadata.columnCount()) {
+            throw new SQLException("column index out of range: " + column);
+        }
+        return metadata.column(column);
+    }
+
+    @Override
+    public int getColumnCount() {
+        return metadata.columnCount();
+    }
+
+    @Override
+    public String getColumnName(int column) throws SQLException {
+        return column(column).name();
+    }
+
+    @Override
+    public String getColumnLabel(int column) throws SQLException {
+        return column(column).name();
+    }
+
+    @Override
+    public int getColumnType(int column) throws SQLException {
+        return PgTypes.sqlType(column(column).typeOid());
+    }
+
+    @Override
+    public String getColumnTypeName(int column) throws SQLException {
+        int oid = column(column).typeOid();
+        String name = PgTypes.typeName(oid);
+        if ("unknown".equals(name)) {
+            // An OID the static table does not know may still have a per-connection codec (a
+            // dynamically-resolved extension type such as hstore); report the name it declares.
+            Codec<?> codec = registeredCodec(oid);
+            if (codec != null && codec.typeName() != null) {
+                return codec.typeName();
+            }
+        }
+        return name;
+    }
+
+    @Override
+    public String getColumnClassName(int column) throws SQLException {
+        int oid = column(column).typeOid();
+        if ("unknown".equals(PgTypes.typeName(oid))) {
+            // Same as getColumnTypeName: a per-connection codec decodes this OID to its Java type,
+            // so the class name getObject callers should expect is the codec's, not String.
+            Codec<?> codec = registeredCodec(oid);
+            if (codec != null) {
+                return codec.javaType().getName();
+            }
+        }
+        return PgTypes.className(oid);
+    }
+
+    /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
+    private Codec<?> registeredCodec(int oid) {
+        if (!(statement instanceof PgStatement pg)) {
+            return null;
+        }
+        CodecRegistry registry = pg.core.codecs();
+        return registry.hasOid(oid) ? registry.forOid(oid) : null;
+    }
+
+    @Override
+    public int getPrecision(int column) throws SQLException {
+        ColumnMetadata c = column(column);
+        return PgTypes.precision(c.typeOid(), c.typeModifier());
+    }
+
+    @Override
+    public int getScale(int column) throws SQLException {
+        ColumnMetadata c = column(column);
+        return PgTypes.scale(c.typeOid(), c.typeModifier());
+    }
+
+    @Override
+    public boolean isSigned(int column) throws SQLException {
+        return PgTypes.isSigned(column(column).typeOid());
+    }
+
+    @Override
+    public int getColumnDisplaySize(int column) throws SQLException {
+        int precision = getPrecision(column);
+        return precision > 0 ? precision : 0;
+    }
+
+    @Override
+    public boolean isAutoIncrement(int column) throws SQLException {
+        column(column);
+        return false;
+    }
+
+    @Override
+    public boolean isCaseSensitive(int column) throws SQLException {
+        int oid = column(column).typeOid();
+        return oid == Oids.TEXT || oid == Oids.VARCHAR || oid == Oids.BPCHAR || oid == Oids.NAME || oid == Oids.CHAR;
+    }
+
+    @Override
+    public boolean isSearchable(int column) throws SQLException {
+        column(column);
+        return true;
+    }
+
+    @Override
+    public boolean isCurrency(int column) throws SQLException {
+        return column(column).typeOid() == Oids.MONEY;
+    }
+
+    @Override
+    public int isNullable(int column) throws SQLException {
+        column(column);
+        return columnNullableUnknown;
+    }
+
+    @Override
+    public boolean isReadOnly(int column) throws SQLException {
+        // A column that is not a direct table reference (expression, literal, aggregate) is read-only.
+        return column(column).tableOid() == 0;
+    }
+
+    @Override
+    public boolean isWritable(int column) throws SQLException {
+        return !isReadOnly(column);
+    }
+
+    @Override
+    public boolean isDefinitelyWritable(int column) throws SQLException {
+        column(column);
+        return false;
+    }
+
+    @Override
+    public String getCatalogName(int column) throws SQLException {
+        column(column);
+        return "";
+    }
+
+    @Override
+    public String getSchemaName(int column) throws SQLException {
+        String[] names = resolveTable(column(column).tableOid());
+        return names == null ? "" : names[0];
+    }
+
+    @Override
+    public String getTableName(int column) throws SQLException {
+        String[] names = resolveTable(column(column).tableOid());
+        return names == null ? "" : names[1];
+    }
+
+    /**
+     * Resolve a table OID to its {@code {schema, table}} names via {@code pg_catalog}, caching the
+     * result (including misses). Returns null when the OID is 0 (no table), when no connection is
+     * available, or when the lookup fails.
+     */
+    private String[] resolveTable(int tableOid) {
+        if (tableOid == 0 || statement == null) {
+            return null;
+        }
+        if (tableNames == null) {
+            tableNames = new HashMap<>();
+        } else if (tableNames.containsKey(tableOid)) {
+            return tableNames.get(tableOid);
+        }
+        String[] names = lookupTable(tableOid);
+        tableNames.put(tableOid, names);
+        return names;
+    }
+
+    private String[] lookupTable(int tableOid) {
+        try {
+            Connection connection = statement.getConnection();
+            if (connection == null || connection.isClosed()) {
+                return null;
+            }
+            return CatalogLookups.tableName(connection, tableOid);
+        } catch (SQLException e) {
+            // Best effort: a closed/broken connection or a transaction in an aborted state simply
+            // leaves the table identity unresolved.
+            return null;
+        }
+    }
+
+    @Override
+    public <T> T unwrap(Class<T> iface) throws SQLException {
+        if (iface.isInstance(this)) {
+            return iface.cast(this);
+        }
+        // Expose the core column metadata (type OIDs, modifiers) to layers above; the compat
+        // driver uses this to resolve dynamically-assigned type OIDs through the catalog.
+        if (iface == RowMetadata.class) {
+            return iface.cast(metadata);
+        }
+        throw new SQLException("not a wrapper for " + iface.getName());
+    }
+
+    @Override
+    public boolean isWrapperFor(Class<?> iface) {
+        return iface.isInstance(this) || iface == RowMetadata.class;
+    }
+}

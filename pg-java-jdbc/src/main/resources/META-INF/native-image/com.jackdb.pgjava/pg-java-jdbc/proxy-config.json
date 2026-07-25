@@ -1,7 +1,7 @@
 [
   {
     "condition": {
-      "typeReachable": "com.jackdb.pgjava.jdbc.PgPooledConnection"
+      "typeReachable": "org.postgresql.client.jdbc.PgPooledConnection"
     },
     "interfaces": [
       "java.sql.Connection"

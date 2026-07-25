@@ -1,9 +1,9 @@
 package org.postgresql.xa;
 
-import com.jackdb.pgjava.jdbc.PgXADataSource;
 import java.sql.SQLException;
 import javax.sql.XAConnection;
 import javax.sql.XADataSource;
+import org.postgresql.client.jdbc.PgXADataSource;
 import org.postgresql.ds.common.BaseDataSource;
 
 /**

@@ -8,13 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.jackdb.pgjava.jdbc.PgDriver;
 import java.net.URI;
 import java.net.URL;
 import java.sql.DriverManager;
 import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.jdbc.PgDriver;
 
 class DriverTest {
 

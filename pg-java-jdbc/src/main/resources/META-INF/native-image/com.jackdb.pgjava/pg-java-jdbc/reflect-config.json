@@ -1,9 +1,9 @@
 [
   {
     "condition": {
-      "typeReachable": "com.jackdb.pgjava.jdbc.PgDriver"
+      "typeReachable": "org.postgresql.client.jdbc.PgDriver"
     },
-    "name": "com.jackdb.pgjava.jdbc.PgDriver",
+    "name": "org.postgresql.client.jdbc.PgDriver",
     "methods": [
       {
         "name": "<init>",

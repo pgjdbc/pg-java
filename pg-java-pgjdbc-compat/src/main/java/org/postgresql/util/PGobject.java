@@ -12,7 +12,7 @@ import java.sql.SQLException;
  * form, which the driver binds under the unspecified OID (the server infers the type from context)
  * and which subclasses parse in {@link #setValue(String)}.
  */
-public class PGobject implements Serializable, Cloneable, com.jackdb.pgjava.jdbc.SqlLiteral {
+public class PGobject implements Serializable, Cloneable, org.postgresql.client.jdbc.SqlLiteral {
 
     protected String type;
     protected String value;

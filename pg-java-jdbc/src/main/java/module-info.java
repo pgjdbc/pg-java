@@ -9,14 +9,14 @@
  * published as a service so it is discovered by {@link java.sql.DriverManager} via
  * {@code ServiceLoader}.
  */
-module com.jackdb.pgjava.jdbc {
+module org.postgresql.client.jdbc {
     requires transitive java.sql;
     requires transitive org.postgresql.client.core;
     requires org.slf4j;
 
-    exports com.jackdb.pgjava.jdbc;
-    exports com.jackdb.pgjava.jdbc.batch;
+    exports org.postgresql.client.jdbc;
+    exports org.postgresql.client.jdbc.batch;
 
     provides java.sql.Driver with
-            com.jackdb.pgjava.jdbc.PgDriver;
+            org.postgresql.client.jdbc.PgDriver;
 }

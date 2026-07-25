@@ -41,7 +41,7 @@ public final class NativeSmoke {
         Enumeration<Driver> drivers = DriverManager.getDrivers();
         while (drivers.hasMoreElements()) {
             Driver driver = drivers.nextElement();
-            if (driver.getClass().getName().equals("com.jackdb.pgjava.jdbc.PgDriver")) {
+            if (driver.getClass().getName().equals("org.postgresql.client.jdbc.PgDriver")) {
                 found = true;
                 if (!driver.acceptsURL("jdbc:pg://localhost/db")) {
                     throw new IllegalStateException("PgDriver did not accept its native URL");

@@ -62,7 +62,7 @@ exclusive.
 | Driver | How to point at it | Workloads |
 | --- | --- | --- |
 | real pgjdbc | its jar; `jdbc:postgresql://...` | all |
-| pg-java native (`com.jackdb.pgjava.jdbc.PgDriver`) | the pg-java runtime jar set; `jdbc:postgresql://...` | generic JDBC only (no `org.postgresql.PGConnection`, so `copy`/`copy-out`/`listen-notify` are skipped) |
+| pg-java native (`org.postgresql.client.jdbc.PgDriver`) | the pg-java runtime jar set; `jdbc:postgresql://...` | generic JDBC only (no `org.postgresql.PGConnection`, so `copy`/`copy-out`/`listen-notify` are skipped) |
 | pg-java pgjdbc-compat (`org.postgresql.Driver`) | the compat jar set; `--driver-class org.postgresql.Driver` | all (COPY/notify reached reflectively through `org.postgresql.PGConnection`) |
 
 Because pg-java-compat reports the pgjdbc-identical driver name "PostgreSQL JDBC Driver",

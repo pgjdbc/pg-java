@@ -1,6 +1,5 @@
 package org.postgresql.ds;
 
-import com.jackdb.pgjava.jdbc.PgConnectionPoolDataSource;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -8,6 +7,7 @@ import java.io.Serializable;
 import java.sql.SQLException;
 import javax.sql.ConnectionPoolDataSource;
 import javax.sql.PooledConnection;
+import org.postgresql.client.jdbc.PgConnectionPoolDataSource;
 import org.postgresql.ds.common.BaseDataSource;
 
 /**

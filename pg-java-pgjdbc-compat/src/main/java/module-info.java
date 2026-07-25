@@ -12,7 +12,7 @@ module com.jackdb.pgjava.pgjdbc {
     requires transitive java.sql;
     requires transitive java.naming;
     requires transitive java.transaction.xa;
-    requires com.jackdb.pgjava.jdbc;
+    requires org.postgresql.client.jdbc;
     requires org.slf4j;
 
     exports org.postgresql;
