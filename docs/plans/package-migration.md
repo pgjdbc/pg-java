@@ -1,7 +1,9 @@
 # Plan: migrate the Java package root to `org.postgresql.*`
 
-Status: **proposal, for review. Nothing changed in this repo** -- the package swap
-has been rehearsed and tested in a throwaway clone only (section 11).
+Status: **executed and landed 2026-07-25** as ADR-0022, in the commit series this
+document describes. Kept as the migration's record: the naming rationale, the
+rehearsal, and the tooling pitfalls remain the reference for anyone reading the
+rename commits later.
 Target ADR number if accepted: **ADR-0022** (highest existing is ADR-0021).
 
 Moving the package root is a one-way door: it breaks every import in every
@@ -173,10 +175,11 @@ users are told to avoid, ours is the primary public API -- and that
 apart, so IDE auto-import gets ambiguous for precisely the users migrating from
 pgjdbc. Unavoidable short of renaming our types; accepted.
 
-**A free cleanup this enables.** The compat module currently exports
+**A free cleanup this enables.** The compat module carries
 `org.postgresql.internal` (6 files), a package we invented inside pgjdbc's
-namespace. Nothing outside the module references it (verified), so the export is
-unnecessary. Fold it to `org.postgresql.client.compat.internal`, unexported.
+namespace. Nothing outside the module references it, and -- contrary to an
+earlier draft of this plan -- its `module-info` never exported it. Fold it to
+`org.postgresql.client.compat.internal`.
 The compat module's footprint in pgjdbc's namespace then matches pgjdbc's own
 package set exactly, with nothing invented.
 
@@ -477,3 +480,26 @@ its module's own artifactId (parsed from outside the `<parent>` block -- the fir
   `NativeImageMetadataTest` classes did run, and did their job.
 - **The repo name on the hosting side**, which decision 2's project rename
   implies but no file in the tree controls.
+
+## 12. What the real run surfaced beyond the rehearsal
+
+The rehearsal moved every segment in one pass. The real migration moved them one
+per commit, which exposed three things the single-pass rehearsal could not.
+
+- **References to the package root with no segment after it.** The three test
+  `simplelogger.properties` files configure
+  `org.slf4j.simpleLogger.log.com.jackdb.pgjava`, which no per-segment rewrite
+  matches. Nothing fails when a logger name goes stale -- it simply stops
+  applying -- so this is the quietest breakage in the whole migration. Any
+  segment-at-a-time migration needs a final sweep for the bare root.
+- **The compat suite's identity guard changed character.** It proves the suite is
+  running our driver by loading `CoreConnection`, and that class moved from
+  `com.jackdb.pgjava.core` to `org.postgresql.client.core`. The discriminator
+  used to be an entirely separate package root; it is now one segment inside
+  `org.postgresql`. It remains sound because pgjdbc has no `org.postgresql.client`
+  -- which makes ADR-0022's reservation of that segment load-bearing for the
+  compat suite, not merely tidy.
+- **A correction to this plan.** Section 4 claimed the compat module exported
+  `org.postgresql.internal` and that the export was therefore removable. It never
+  exported it. The fold is still worth doing, for the footprint reason, but the
+  export rationale was wrong.

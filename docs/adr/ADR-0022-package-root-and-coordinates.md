@@ -69,10 +69,10 @@ Consequential decisions, recorded so they are not relitigated:
   IDE projects, and existing clones keep working.
 - **The compat module is `org.postgresql.client.compat`**, not the `.pgjdbc` a
   mechanical rewrite produces. Its `org.postgresql.internal` package -- our own
-  invention inside pgjdbc's namespace, referenced only from within the module --
-  folds into `org.postgresql.client.compat.internal` and is no longer exported,
-  so the module's footprint in pgjdbc's namespace matches pgjdbc's own package
-  set exactly, with nothing invented.
+  invention inside pgjdbc's namespace, referenced only from within the module and
+  never exported -- folds into `org.postgresql.client.compat.internal`, so the
+  module's footprint in pgjdbc's namespace matches pgjdbc's own package set
+  exactly, with nothing invented.
 - **System properties** move to `postgresql.client.claimPostgresqlScheme` and
   `postgresql.client.jdbc.autoRegister`. Pre-1.0, so no deprecated aliases.
 - **Type names are untouched.** The `Pg` prefix stands; no class is renamed.
