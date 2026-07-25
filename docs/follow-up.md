@@ -1,5 +1,55 @@
 # Follow-ups deferred by the milestone loop
 
+## Statement.setMaxRows is enforced client-side only (2026-07-25)
+
+Every path caps rows in the client and lets the server produce and transmit the
+rest: `BufferedResultStream.drain(live, connection, maxRows)` and
+`MaterializedResultStream.drain(live, maxRows)` stop collecting at the cap and
+then `live.close()`, which drains and discards the remainder off the socket; the
+streaming path does the same in `PgResultSet.next` (the `maxRows` guard calls
+`drainStream()`). No core API accepts a row cap -- `CoreConnection.execute`
+takes only `fetchSize`, which becomes `Execute("", fetchSize)`.
+
+`SELECT * FROM big_table` with `setMaxRows(10)` therefore transfers the whole
+table. JDBC permits this ("any excess rows are silently dropped"), so it is not
+a correctness bug, but pgjdbc pushes the limit into the protocol and we are
+strictly worse on a case applications do hit. The bench never sets maxRows, so
+nothing measures it.
+
+A fix rides the bounded-Execute machinery that already exists: pass a row cap
+into the core execute, use `min(fetchSize, remaining)` for the Execute row
+count, and stop resuming once the cap is reached (closing the portal). The
+wrinkle is the fetchSize-0 path, which currently sends `Execute.UNNAMED_UNLIMITED`
+and would need a bounded Execute plus the `PortalSuspended` handling it does not
+have today. MockServer-verifiable.
+Files: `postgresql-client/.../CoreConnection.java` (`execute`, `executeUnnamed`,
+`executePreparedInternal`), `ExtendedQueryResultStream.java` (`onPortalSuspended`),
+`BufferedResultStream.java` (`drain`), `postgresql-client-jdbc/.../PgStatement.java`
+(`consume`), `PgResultSet.java` (`next`).
+
+## Runtime dependency footprint vs pgjdbc (2026-07-25)
+
+The core driver has five compile-scope runtime dependencies: `scram-client`,
+`scram-common`, `saslprep`, `stringprep`, and `slf4j-api`, all non-optional
+(`module-info` says `requires org.slf4j`, not `requires static`). pgjdbc
+42.7.13 has **zero**: it shades ongres SCRAM into `org/postgresql/shaded/...`
+(verify with `jar tf` on the artifact) and logs through `java.util.logging`.
+
+`docs/dependencies.md` vets our licences properly but does not record that the
+driver we benchmark against solved this, so nothing in the docs flags it as a
+competitive gap. It is real: "drop this jar in" versus "reconcile four
+transitive artifacts, and add slf4j-api or fail at class-load" is an adoption
+difference, and it matters more for a driver than for most libraries because
+drivers get dropped into containers, agents, and shaded uber-jars.
+
+Options, in rough order of cost: make SLF4J optional (`requires static
+org.slf4j` plus a no-op fallback, or an internal logging facade); shade the
+ongres tree the way pgjdbc does (relocated, with the licence files carried);
+or implement SCRAM-SHA-256 in-house against RFC 5802/7677 -- which pgjdbc chose
+not to do, preferring to shade. Any of these is a structural decision and wants
+an ADR, not a silent change. Interacts with N7.1 (release engineering) and the
+GraalVM metadata in `postgresql-client-native-smoke`.
+
 ## Hibernate gate: parameterized display names are not stable (2026-07-25)
 
 `compat-suites/hibernate` gates by comparing full JUnit display names against
