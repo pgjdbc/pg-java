@@ -5,6 +5,12 @@ migration; gate PASS, baseline unchanged): **7096 testcases -> 6599 passed /
 443 failed / 54 skipped** across 146 runnable files, 102 excluded. The original
 honest baseline was 5770/1269/54.
 
+The 102 excluded classes are accounted for in
+[EXCLUDED-CLASSES.md](EXCLUDED-CLASSES.md): 574 test methods, of which **192 are
+behavior we implement but are not measuring** (the rest test pgjdbc internals or
+features we deliberately do not ship). An excluded class cannot fail, so those
+192 are outside the 443 above and must not be read as passing.
+
 Remaining clusters, ranked, with movement since 2026-07-22:
 
 | cluster | 2026-07-22 | 2026-07-25 | note |

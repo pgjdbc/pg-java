@@ -1130,10 +1130,19 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   - [ ] `ByteStreamWriterTest` (13) -- reaches pgjdbc-internal API; likely a
     permanent exclusion rather than a fix. Decide and document which.
 
-  - [ ] Annotate the 102 excluded classes as in-scope vs deliberately-deferred
-    (ssl/replication/xa) so the exclusion metric counts only in-scope classes;
-    burn down the in-scope ones (they reference non-shipped `org.postgresql`
-    internals).
+  - [x] Annotate the 102 excluded classes as in-scope vs deliberately-deferred
+    (ssl/replication/xa) so the exclusion metric counts only in-scope classes.
+    Done in `compat-suites/pgjdbc/EXCLUDED-CLASSES.md` (2026-07-25): 574 test
+    methods total -- 249 test pgjdbc internals, 133 are features we do not ship,
+    and **192 across 26 files are behavior we implement but are not measuring**.
+  - [ ] Burn down that in-scope 192. The blockers cluster: six compat symbols
+    unblock 21 of the 26 files and 160 of the 192 methods --
+    `PGConnection.getAutosave()` (25), a nameable `org.postgresql.jdbc.PgArray`
+    (23), `PGResultSetMetaData` (21), `isColumnSanitiserDisabled()` + its
+    property (19), `core.TypeInfo` (18), and three `PGProperty` constants (17).
+    Expect some to land as newly-*visible* failures; that is the point.
+    `BaseConnection.getQueryExecutor()` (16) needs a decision first, since
+    satisfying it means exposing a pgjdbc internal or a stand-in.
   - Refresh the baseline as clusters close so wins are locked in; the two
     held-out flakes (`MiscTest.singleThreadCancel`,
     `PreparedStatementTest.testSetFloatString`) need root-causing.
