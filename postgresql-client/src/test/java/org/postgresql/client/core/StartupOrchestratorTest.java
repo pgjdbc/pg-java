@@ -176,4 +176,67 @@ class StartupOrchestratorTest {
 
         assertThrows(PgConnectionException.class, () -> run(server, strict));
     }
+
+    /**
+     * A server too old for NegotiateProtocolVersion (pre-9.3) refuses an unknown minor version with
+     * a FATAL 0A000 and closes the connection. Under {@code latest} that must surface as the
+     * internal downgrade signal, which PgConnections answers by reconnecting at 3.0 -- not as a
+     * connect failure, which is what PostgreSQL 9.1 and 9.2 produced before this landed.
+     */
+    @Test
+    void preNegotiationServerRefusalSignalsADowngrade() {
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(BackendWire.errorResponse(
+                        "FATAL", "0A000", "unsupported frontend protocol 3.2: server supports 1.0 to 3.0")));
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .protocolVersionPolicy(ProtocolVersionPolicy.LATEST)
+                .build();
+        PgException failure = assertThrows(PgException.class, () -> run(server, config));
+        assertEquals(
+                "ProtocolVersionUnsupportedException",
+                failure.getClass().getSimpleName(),
+                "latest must signal a downgrade, not a plain connect failure");
+    }
+
+    /** An explicit protocolVersion=3.2 is not a request to downgrade: the refusal stands. */
+    @Test
+    void explicitThreeTwoDoesNotSignalADowngrade() {
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(BackendWire.errorResponse(
+                        "FATAL", "0A000", "unsupported frontend protocol 3.2: server supports 1.0 to 3.0")));
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .protocolVersionPolicy(ProtocolVersionPolicy.V3_2)
+                .build();
+        PgException failure = assertThrows(PgException.class, () -> run(server, config));
+        assertEquals(
+                "PgConnectionException",
+                failure.getClass().getSimpleName(),
+                "an explicit 3.2 must fail closed, so no downgrade is attempted");
+    }
+
+    /**
+     * A 0A000 raised after the server DID offer a downgrade is an ordinary startup failure: we are
+     * already speaking the version it named, so retrying at 3.0 would only lose the real error.
+     */
+    @Test
+    void refusalAfterNegotiationIsAnOrdinaryFailure() {
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(
+                        BackendWire.negotiateProtocolVersion(0),
+                        BackendWire.errorResponse("FATAL", "0A000", "something else entirely")));
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .protocolVersionPolicy(ProtocolVersionPolicy.LATEST)
+                .build();
+        PgException failure = assertThrows(PgException.class, () -> run(server, config));
+        assertEquals("PgConnectionException", failure.getClass().getSimpleName());
+    }
 }
