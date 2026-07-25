@@ -29,6 +29,23 @@ the other 382 are correctly out of scope. Bucket C is the number to quote when
 someone asks what the exclusions hide. It is not counted in the 443 failures and
 must not be presented as if it were passing.
 
+### Burn-down progress (2026-07-25)
+
+Three symbols have landed, unblocking **61 of the 192** at the compile level:
+
+| symbol | methods | landed as |
+| --- | --: | --- |
+| `PGConnection.getAutosave()` | 25 | a getter over the connection's real mode |
+| `BaseConnection.isColumnSanitiserDisabled()` | 19 | constant false -- we always sanitise |
+| `PGProperty.SERVICE` / `CONNECT_EXECUTOR` / `ALLOW_ENCODING_CHANGES` | 17 | catalogued, all classified UNSUPPORTED |
+
+Compile-level is the honest qualifier: these classes can now be *measured*, not
+that they pass. The next suite run moves them out of the exclusion count and into
+pass or fail, and some will fail -- `ColumnSanitiserDisabledTest` asserts the
+behavior we deliberately do not implement, for instance. That is the trade this
+burn-down is making: a visible failure is worth more than an invisible exclusion.
+Re-run the suite to replace these projections with measurements.
+
 ## A. Tests of pgjdbc internals (55 files, 249 methods) -- not a gap
 
 The subject under test is a pgjdbc implementation class, not driver behavior. No
