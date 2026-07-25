@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.postgresql</groupId>
+        <artifactId>postgresql-client-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>postgresql-client</artifactId>
+
+    <name>postgresql-client core</name>
+    <description>The core PostgreSQL driver: connections, authentication, query protocols, and the native public API.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql-client-protocol</artifactId>
+        </dependency>
+
+        <!-- SCRAM (SASL) authentication, including channel binding (Phase 8). -->
+        <dependency>
+            <groupId>com.ongres.scram</groupId>
+            <artifactId>scram-client</artifactId>
+        </dependency>
+
+        <!-- Logging API only (no bundled binding); the protocol module stays log-free (Phase 22). -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Integration tests against a real PostgreSQL. Test scope only; the
+             tests run under the `integration-tests` profile (Failsafe) and need
+             Docker, but a plain `mvn test` never executes them (ADR-0003, C0.10). -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- An SLF4J binding so test/integration diagnostics (incl. Testcontainers'
+             Docker-environment discovery) are visible instead of silently dropped. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

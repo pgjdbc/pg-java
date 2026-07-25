@@ -4,12 +4,12 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.jackdb.pgjava</groupId>
-    <artifactId>pg-java-parent</artifactId>
+    <groupId>org.postgresql</groupId>
+    <artifactId>postgresql-client-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <name>pg-java (parent)</name>
+    <name>postgresql-client (parent)</name>
     <description>A modern, PostgreSQL-specific database driver for the JVM.</description>
 
     <licenses>
@@ -21,14 +21,14 @@
     </licenses>
 
     <modules>
-        <module>pg-java-protocol</module>
-        <module>pg-java-core</module>
-        <module>pg-java-jdbc</module>
-        <module>pg-java-pgjdbc-compat</module>
-        <module>pg-java-bench</module>
-        <module>pg-java-bench-jmh</module>
-        <module>pg-java-coverage</module>
-        <module>pg-java-native-smoke</module>
+        <module>postgresql-client-protocol</module>
+        <module>postgresql-client</module>
+        <module>postgresql-client-jdbc</module>
+        <module>postgresql-client-pgjdbc-compat</module>
+        <module>postgresql-client-bench</module>
+        <module>postgresql-client-bench-jmh</module>
+        <module>postgresql-client-coverage</module>
+        <module>postgresql-client-native-smoke</module>
     </modules>
 
     <properties>
@@ -53,7 +53,7 @@
         <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
         <spotless-maven-plugin.version>3.7.0</spotless-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.13</jacoco-maven-plugin.version>
-        <!-- GraalVM native-image smoke gate (pg-java-native-smoke, native-smoke profile). -->
+        <!-- GraalVM native-image smoke gate (postgresql-client-native-smoke, native-smoke profile). -->
         <native-maven-plugin.version>0.10.0</native-maven-plugin.version>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
 
@@ -66,8 +66,8 @@
         <junit.version>5.11.4</junit.version>
         <testcontainers.version>1.20.6</testcontainers.version>
 
-        <!-- Benchmark-tool (pg-java-bench) dependency versions. The bench module is a
-             build-only, non-published CLI app (like pg-java-coverage); these are not shipped
+        <!-- Benchmark-tool (postgresql-client-bench) dependency versions. The bench module is a
+             build-only, non-published CLI app (like postgresql-client-coverage); these are not shipped
              in the driver artifacts. See docs/dependencies.md and docs/plans/jdbc-bench-module.md. -->
         <picocli.version>4.7.6</picocli.version>
         <hdrhistogram.version>2.2.2</hdrhistogram.version>
@@ -82,23 +82,23 @@
         <dependencies>
             <!-- Internal modules: keep versions aligned across the reactor. -->
             <dependency>
-                <groupId>com.jackdb.pgjava</groupId>
-                <artifactId>pg-java-protocol</artifactId>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql-client-protocol</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.jackdb.pgjava</groupId>
-                <artifactId>pg-java-core</artifactId>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.jackdb.pgjava</groupId>
-                <artifactId>pg-java-jdbc</artifactId>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql-client-jdbc</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.jackdb.pgjava</groupId>
-                <artifactId>pg-java-pgjdbc-compat</artifactId>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql-client-pgjdbc-compat</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -140,7 +140,7 @@
                 <scope>test</scope>
             </dependency>
 
-            <!-- Benchmark-tool deps (pg-java-bench only; not shipped in the driver). -->
+            <!-- Benchmark-tool deps (postgresql-client-bench only; not shipped in the driver). -->
             <dependency>
                 <groupId>info.picocli</groupId>
                 <artifactId>picocli</artifactId>

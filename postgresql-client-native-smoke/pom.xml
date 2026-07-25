@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.postgresql</groupId>
+        <artifactId>postgresql-client-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>postgresql-client-native-smoke</artifactId>
+    <packaging>jar</packaging>
+
+    <name>postgresql-client native-image smoke</name>
+    <description>Build-only GraalVM native-image smoke test: compiles the shipped native-image
+        metadata into a native binary and runs it as a build gate. Not published.</description>
+
+    <properties>
+        <!-- Build-only tool; nothing here is deployed (matches postgresql-client-bench). -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
+    <dependencies>
+        <!-- The two modules that ship native-image metadata; their jars carry the config the
+             native build under test must consume. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql-client-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql-client-pgjdbc-compat</artifactId>
+        </dependency>
+        <!-- A logging binding so the native binary has one at runtime (the driver logs via SLF4J). -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- No sources worth covering; disable the inherited JaCoCo executions and gate
+                 (this module ships no tests, like postgresql-client-coverage). -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>jacoco-prepare-agent</id>
+                        <phase>none</phase>
+                    </execution>
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>none</phase>
+                    </execution>
+                    <execution>
+                        <id>jacoco-check</id>
+                        <phase>none</phase>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- The native-image smoke gate. Off by default (a plain `mvn verify` on any JDK only
+             compiles the probe); enable with `-Pnative-smoke` on a GraalVM JDK that has
+             `native-image` installed. CI runs it in a dedicated GraalVM job. The profile
+             auto-activates when a GraalVM JDK is detected (its lib/svm marker directory), so a
+             local `mvn verify` on GraalVM exercises it too; on a plain JDK it stays dormant. -->
+        <profile>
+            <id>native-smoke</id>
+            <activation>
+                <file>
+                    <!-- Present only in a GraalVM (native-image) JDK, absent in a plain JDK. -->
+                    <exists>${java.home}/lib/svm</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <!-- Build the native binary from the probe + the shipped metadata on the
+                         classpath. compile-no-fork binds to the package phase; the assembled
+                         binary lands at target/postgresql-client-native-smoke. -->
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>${native-maven-plugin.version}</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <imageName>postgresql-client-native-smoke</imageName>
+                            <mainClass>org.postgresql.client.nativesmoke.NativeSmoke</mainClass>
+                            <buildArgs>
+                                <!-- Fail the build rather than silently emitting a slow fallback
+                                     image if any metadata is missing (the point of the gate). -->
+                                <buildArg>--no-fallback</buildArg>
+                            </buildArgs>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>build-native</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>compile-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <!-- Run the native binary as a verify-phase gate. It exits non-zero on any
+                         failed assertion, which fails the build. -->
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${exec-maven-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>run-native-smoke</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>${project.build.directory}/postgresql-client-native-smoke</executable>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
