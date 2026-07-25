@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.TypedText;
 import org.postgresql.util.HStoreConverter;
@@ -26,6 +27,13 @@ import org.postgresql.util.HStoreConverter;
  * <p>Outcomes are cached for the connection's life. A lookup that fails with {@link SQLException}
  * (connection busy with an open streaming result, aborted transaction) is treated as transiently
  * unavailable and retried on the next need.
+ *
+ * <p>Both resolvers run a catalog query -- a blocking network round trip -- while holding a lock, so
+ * the lock is a {@link ReentrantLock} and never {@code synchronized}: a {@code synchronized} monitor
+ * held across blocking I/O pins a virtual thread to its carrier, which ADR-0001 forbids throughout
+ * the driver. Contention is nil in practice (one instance per connection, and a connection is
+ * single-threaded per use, ADR-0005); the lock exists only to keep the caches consistent if an
+ * application does share a connection.
  */
 public final class HstoreSupport {
 
@@ -34,6 +42,9 @@ public final class HstoreSupport {
 
     /** The database has no hstore type. */
     public static final int ABSENT = -1;
+
+    /** Guards {@link #oid} and {@link #types}; never {@code synchronized} (see the class doc). */
+    private final ReentrantLock lock = new ReentrantLock();
 
     private final Connection connection;
     private int oid = UNRESOLVED;
@@ -46,28 +57,33 @@ public final class HstoreSupport {
      * The database's hstore OID, resolving (and registering the codec) on first need; {@link #ABSENT}
      * when the database has no hstore or it cannot be resolved right now.
      */
-    public synchronized int resolve() {
-        if (oid != UNRESOLVED) {
-            return oid;
-        }
-        CoreConnection core = unwrapCore();
-        if (core == null) {
-            oid = ABSENT; // no core connection will ever appear; do not re-query
-            return oid;
-        }
-        try (Statement statement = connection.createStatement();
-                ResultSet rs = statement.executeQuery("SELECT oid FROM pg_type WHERE typname = 'hstore' LIMIT 1")) {
-            if (rs.next()) {
-                int resolved = rs.getInt(1);
-                core.registerCodecOverriding(new HstoreCodec(resolved));
-                oid = resolved;
-            } else {
-                oid = ABSENT;
+    public int resolve() {
+        lock.lock();
+        try {
+            if (oid != UNRESOLVED) {
+                return oid;
             }
-        } catch (SQLException e) {
-            return ABSENT; // transient (busy stream, aborted transaction): leave unresolved, retry later
+            CoreConnection core = unwrapCore();
+            if (core == null) {
+                oid = ABSENT; // no core connection will ever appear; do not re-query
+                return oid;
+            }
+            try (Statement statement = connection.createStatement();
+                    ResultSet rs = statement.executeQuery("SELECT oid FROM pg_type WHERE typname = 'hstore' LIMIT 1")) {
+                if (rs.next()) {
+                    int resolved = rs.getInt(1);
+                    core.registerCodecOverriding(new HstoreCodec(resolved));
+                    oid = resolved;
+                } else {
+                    oid = ABSENT;
+                }
+            } catch (SQLException e) {
+                return ABSENT; // transient (busy stream, aborted transaction): leave unresolved, retry later
+            }
+            return oid;
+        } finally {
+            lock.unlock();
         }
-        return oid;
     }
 
     /**
@@ -111,22 +127,27 @@ public final class HstoreSupport {
      * Returns null when the OID cannot be resolved (unknown, or the lookup transiently failed -- a
      * failed lookup is not cached, so an aborted transaction does not poison the cache).
      */
-    public synchronized DynamicType typeForOid(int oid) {
-        if (types.containsKey(oid)) {
-            return types.get(oid);
-        }
-        try (java.sql.PreparedStatement ps =
-                connection.prepareStatement("SELECT typname, typtype FROM pg_type WHERE oid = ?")) {
-            ps.setInt(1, oid);
-            try (ResultSet rs = ps.executeQuery()) {
-                DynamicType type = rs.next()
-                        ? new DynamicType(rs.getString(1), rs.getString(2).charAt(0))
-                        : null;
-                types.put(oid, type); // cache the miss too: the OID will not appear later
-                return type;
+    public DynamicType typeForOid(int oid) {
+        lock.lock();
+        try {
+            if (types.containsKey(oid)) {
+                return types.get(oid);
             }
-        } catch (SQLException e) {
-            return null; // transient (busy stream, aborted transaction): retry on next need
+            try (java.sql.PreparedStatement ps =
+                    connection.prepareStatement("SELECT typname, typtype FROM pg_type WHERE oid = ?")) {
+                ps.setInt(1, oid);
+                try (ResultSet rs = ps.executeQuery()) {
+                    DynamicType type = rs.next()
+                            ? new DynamicType(rs.getString(1), rs.getString(2).charAt(0))
+                            : null;
+                    types.put(oid, type); // cache the miss too: the OID will not appear later
+                    return type;
+                }
+            } catch (SQLException e) {
+                return null; // transient (busy stream, aborted transaction): retry on next need
+            }
+        } finally {
+            lock.unlock();
         }
     }
 }
