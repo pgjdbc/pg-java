@@ -179,6 +179,17 @@ public final class JdbcTypes {
         if (name.startsWith("_")) {
             name = name.substring(1);
         }
+        // A declared length or precision does not change which type it is: "character varying(8)"
+        // and "numeric(10,2)" name varchar and numeric.
+        int paren = name.indexOf('(');
+        if (paren >= 0) {
+            name = (name.substring(0, paren) + name.substring(name.indexOf(')', paren) + 1)).trim();
+        }
+        // Collapse the internal spacing of the multi-word ANSI spellings ("timestamp  with  time
+        // zone"), so they match regardless of how the caller wrote them.
+        if (name.indexOf(' ') >= 0) {
+            name = String.join(" ", name.split("\\s+"));
+        }
         return switch (name) {
             case "bool", "boolean" -> Oids.BOOL;
             case "bytea" -> Oids.BYTEA;
@@ -190,7 +201,8 @@ public final class JdbcTypes {
             case "oid" -> Oids.OID;
             case "text" -> Oids.TEXT;
             case "bpchar" -> Oids.BPCHAR;
-            case "varchar" -> Oids.VARCHAR;
+            case "varchar", "character varying" -> Oids.VARCHAR;
+            case "character" -> Oids.BPCHAR;
             case "float4", "real" -> Oids.FLOAT4;
             case "float8", "double", "double precision" -> Oids.FLOAT8;
             case "numeric", "decimal" -> Oids.NUMERIC;
@@ -198,10 +210,10 @@ public final class JdbcTypes {
             case "json" -> Oids.JSON;
             case "jsonb" -> Oids.JSONB;
             case "date" -> Oids.DATE;
-            case "time" -> Oids.TIME;
-            case "timetz" -> Oids.TIMETZ;
-            case "timestamp" -> Oids.TIMESTAMP;
-            case "timestamptz" -> Oids.TIMESTAMPTZ;
+            case "time", "time without time zone" -> Oids.TIME;
+            case "timetz", "time with time zone" -> Oids.TIMETZ;
+            case "timestamp", "timestamp without time zone" -> Oids.TIMESTAMP;
+            case "timestamptz", "timestamp with time zone" -> Oids.TIMESTAMPTZ;
             case "interval" -> Oids.INTERVAL;
             default -> Oids.UNSPECIFIED;
         };
