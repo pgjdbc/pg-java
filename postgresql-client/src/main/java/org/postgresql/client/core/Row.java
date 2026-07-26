@@ -25,6 +25,7 @@ public interface Row {
     @Nullable
     String getString(int columnIndex);
 
+    @Nullable
     String getString(String columnName);
 
     @Nullable
@@ -56,7 +57,7 @@ public interface Row {
     /** The column value as a primitive {@code boolean}, returning {@code false} for SQL NULL (see {@link #getIntPrimitive}). */
     boolean getBooleanPrimitive(int columnIndex);
 
-    byte[] getBytes(int columnIndex);
+    byte @Nullable [] getBytes(int columnIndex);
 
     /** The column value as the driver's natural Java type for its PostgreSQL type. */
     @Nullable
