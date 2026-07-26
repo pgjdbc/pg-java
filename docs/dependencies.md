@@ -68,6 +68,26 @@ Testcontainers pulls docker-java and Jackson transitively (both Apache-2.0), ali
 existing `testcontainers-bom`. A runtime-scope `org.slf4j:slf4j-simple` (MIT) provides the
 logging binding docker-java expects; it is bench-only.
 
+## Static-analysis dependencies (build-time only, not shipped)
+
+| Dependency | Version | License | Scope | Why |
+| --- | --- | --- | --- | --- |
+| `org.jspecify:jspecify` | 1.0.0 | Apache-2.0 | `provided` | `@Nullable`/`@NullMarked`. CLASS retention, so absent at runtime. |
+| `com.google.errorprone:error_prone_core` | 2.36.0 | Apache-2.0 | annotation processor path | Carries NullAway; all of its own checks are disabled. |
+| `com.uber.nullaway:nullaway` | 0.12.3 | MIT | annotation processor path | Nullness checking (N1.9, `docs/static-analysis.md`). |
+
+None of these reach a consumer. Error Prone and NullAway run only inside javac at build
+time. JSpecify is `provided`, so it is absent from the published POM's runtime graph, and
+its annotations are CLASS-retention, so they are never loaded.
+
+`postgresql-client-protocol` declares `requires static transitive org.jspecify`. The
+`static` is what preserves its zero-runtime-dependency guarantee (ADR-0002): a `requires
+static` module is not needed to run. `ModuleDescriptorTest` enforces exactly that
+distinction -- it rejects any non-static requires other than `java.base`.
+
+Error Prone needs the Maven JVM to open some `jdk.compiler` internals, which is what
+`.mvn/jvm.config` does. That file affects the build JVM only.
+
 ## Build / plugin dependencies (not shipped)
 
 | Plugin | License | Purpose |
