@@ -1,7 +1,8 @@
 # Static analysis: what to add, what to skip
 
-Decision-support for N1.9. The build has had no static analysis at all; `-Xlint:all`
-is now on (report-only) and this is the case for and against everything else.
+Decision-support for N1.9. The build had no static analysis at all. `-Xlint:all` is now
+gated with `-Werror`, and NullAway runs on the protocol module; this is the case for and
+against everything else.
 
 The constraint stated up front, because it decides most of these: **the build must
 stay fast and must not become a place where correct code has to argue with a tool.**
@@ -10,7 +11,7 @@ Current timings on the dev box, `-T 1`, warm local repo:
 | build | wall clock |
 | --- | --: |
 | `clean compile` | 23 s |
-| `clean verify` (unit tests + all gates) | 64 s |
+| `clean verify` (unit tests + all gates) | 64 s before, 49 s after adding Error Prone/NullAway (within run-to-run noise) |
 
 A tool that adds a few seconds is free. One that adds a minute to every `verify` will
 get skipped with `-D...skip=true` within a week, which is worse than not having it.
