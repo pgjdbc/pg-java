@@ -188,14 +188,13 @@
                                  occur. Everything else is on, and Werror keeps it at zero. -->
                             <arg>-Xlint:all,-this-escape</arg>
                             <arg>-Werror</arg>
-                                                        
                             <!-- Error Prone is here only to carry NullAway: every one of its own
                                  checks is off via XepDisableAllChecks. Adopting them is a separate
                                  decision (docs/static-analysis.md) and a separate backlog. -->
                             <arg>-XDcompilePolicy=simple</arg>
                             <arg>--should-stop=ifError=FLOW</arg>
                             <arg>-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR
-                                -XepOpt:NullAway:AnnotatedPackages=org.postgresql.client.protocol,org.postgresql.client.core.codec,org.postgresql.client.core.auth,org.postgresql.client.core.transport,org.postgresql.client.core.internal
+                                -XepOpt:NullAway:AnnotatedPackages=org.postgresql.client.protocol,org.postgresql.client.core
                                 -XepOpt:NullAway:ExcludedFieldAnnotations=org.junit.jupiter.api.io.TempDir</arg>
                         </compilerArgs>
                         <annotationProcessorPaths>
