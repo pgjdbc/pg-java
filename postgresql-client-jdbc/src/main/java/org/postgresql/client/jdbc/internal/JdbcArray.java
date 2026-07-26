@@ -101,6 +101,31 @@ public final class JdbcArray implements Array {
     }
 
     /**
+     * The JDBC form of a decoded element. The codecs decode the temporal types to {@code java.time}
+     * values, but a JDBC array's elements follow the same mapping {@code getObject} does (JDBC
+     * Appendix B), so a {@code date[]} yields {@link java.sql.Date} and not {@link java.time.LocalDate}
+     * -- ported code casts the returned array to {@code Timestamp[]} and friends.
+     */
+    private static Object toJdbcElement(Object value) {
+        if (value instanceof java.time.LocalDate date) {
+            return java.sql.Date.valueOf(date);
+        }
+        if (value instanceof java.time.LocalTime time) {
+            return java.sql.Time.valueOf(time);
+        }
+        if (value instanceof java.time.OffsetTime time) {
+            return java.sql.Time.valueOf(time.toLocalTime());
+        }
+        if (value instanceof java.time.LocalDateTime timestamp) {
+            return java.sql.Timestamp.valueOf(timestamp);
+        }
+        if (value instanceof java.time.OffsetDateTime timestamp) {
+            return java.sql.Timestamp.from(timestamp.toInstant());
+        }
+        return value;
+    }
+
+    /**
      * Materializes a (possibly nested) list to a typed Java array, matching pgjdbc: a {@code text[]}
      * yields {@code String[]}, an {@code int4[]} yields {@code Integer[]}, and a multi-dimensional array
      * yields the corresponding nested array type. The component type is the runtime class of the first
@@ -129,10 +154,14 @@ public final class JdbcArray implements Array {
             System.arraycopy(rows, 0, out, 0, rows.length);
             return out;
         }
-        Class<?> component = componentType(list, elementOid);
-        Object out = java.lang.reflect.Array.newInstance(component, list.size());
-        for (int i = 0; i < list.size(); i++) {
-            java.lang.reflect.Array.set(out, i, list.get(i));
+        List<Object> jdbc = new java.util.ArrayList<>(list.size());
+        for (Object value : list) {
+            jdbc.add(toJdbcElement(value));
+        }
+        Class<?> component = componentType(jdbc, elementOid);
+        Object out = java.lang.reflect.Array.newInstance(component, jdbc.size());
+        for (int i = 0; i < jdbc.size(); i++) {
+            java.lang.reflect.Array.set(out, i, jdbc.get(i));
         }
         return out;
     }
