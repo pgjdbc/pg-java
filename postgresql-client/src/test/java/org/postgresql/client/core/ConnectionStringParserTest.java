@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.jdbc.ConnectionStringParser;
 
 class ConnectionStringParserTest {

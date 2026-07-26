@@ -1,6 +1,4 @@
-package org.postgresql.client.core.internal;
-
-import org.postgresql.client.core.PgConfigurationException;
+package org.postgresql.client.core;
 
 /**
  * A target host and TCP port. For a Unix-domain socket the {@code host} is a directory

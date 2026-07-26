@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.auth.TrustAuthenticator;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.StartupOrchestrator;
 import org.postgresql.client.core.internal.StartupResult;
 import org.postgresql.client.core.internal.WireChannel;

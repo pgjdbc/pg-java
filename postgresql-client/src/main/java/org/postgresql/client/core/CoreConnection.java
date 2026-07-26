@@ -19,7 +19,6 @@ import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
 import org.postgresql.client.core.codec.Codecs;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.ResultFormatPolicy;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.core.internal.SqlStates;

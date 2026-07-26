@@ -14,7 +14,6 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.SocketFactory;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.transport.SocketTransport;
 
 /** Covers the socketFactory connection parameter: instantiation semantics and the connect path. */

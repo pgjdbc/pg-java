@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.auth.TrustAuthenticator;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.StartupOrchestrator;
 import org.postgresql.client.core.internal.StartupResult;
 import org.postgresql.client.core.internal.WireChannel;

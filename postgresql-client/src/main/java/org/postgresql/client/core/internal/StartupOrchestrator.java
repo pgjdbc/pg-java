@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.postgresql.client.core.AuthMethod;
 import org.postgresql.client.core.ChannelBindingMode;
+import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgAuthenticationException;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnectionException;

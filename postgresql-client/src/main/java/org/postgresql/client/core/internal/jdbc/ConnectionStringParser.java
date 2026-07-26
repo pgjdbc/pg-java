@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import org.postgresql.client.core.Autosave;
 import org.postgresql.client.core.ChannelBindingMode;
+import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgConfigurationException;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
@@ -22,7 +23,6 @@ import org.postgresql.client.core.SslMode;
 import org.postgresql.client.core.SslNegotiation;
 import org.postgresql.client.core.StringType;
 import org.postgresql.client.core.TargetServerType;
-import org.postgresql.client.core.internal.HostAndPort;
 
 /**
  * Parses connection strings into a {@link PgConnectionConfig} (ADR-0004).

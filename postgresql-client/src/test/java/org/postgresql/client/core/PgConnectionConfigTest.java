@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.Redaction;
 
 class PgConnectionConfigTest {

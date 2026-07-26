@@ -11,9 +11,9 @@ import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
 import org.postgresql.client.core.Experimental;
+import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
-import org.postgresql.client.core.internal.HostAndPort;
 
 /**
  * A blocking {@link Transport} over a TCP {@link Socket}.

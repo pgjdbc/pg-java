@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.List;
 import org.postgresql.client.core.auth.Authenticator;
 import org.postgresql.client.core.auth.StandardAuthenticator;
-import org.postgresql.client.core.internal.HostAndPort;
 import org.postgresql.client.core.internal.ProtocolVersionUnsupportedException;
 import org.postgresql.client.core.internal.StartupOrchestrator;
 import org.postgresql.client.core.internal.StartupResult;

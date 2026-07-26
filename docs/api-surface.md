@@ -57,6 +57,7 @@ already inert.
 | `ServerVersion` | server version comparison |
 | `SizeLimits` | inbound size caps (ADR-0008) |
 | `Oids` | built-in type OIDs |
+| `HostAndPort` | a server address; appears in `PgConnectionConfig.hosts()` and the transport SPI |
 
 ### Result model
 
