@@ -41,12 +41,12 @@ public final class UserTypeCodecs {
     }
 
     /** Whether {@code codec} is a composite (row-type) codec, for the composite bind path (C10.9). */
-    public static boolean isComposite(Codec<?> codec) {
+    public static boolean isComposite(@Nullable Codec<?> codec) {
         return codec instanceof CompositeCodec;
     }
 
     /** Whether {@code codec} is an array codec, for the composite-array bind path (C10.9). */
-    public static boolean isArray(Codec<?> codec) {
+    public static boolean isArray(@Nullable Codec<?> codec) {
         return codec instanceof ArrayCodecs.ArrayCodec;
     }
 

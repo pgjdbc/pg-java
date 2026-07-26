@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecRegistry;
 import org.postgresql.client.core.codec.UserTypeCodecs;
@@ -42,6 +43,7 @@ final class TypeCache {
     }
 
     /** Resolves the codec for {@code oid}, querying the catalog and registering it on first use. */
+    @Nullable
     Codec<?> resolve(int oid) {
         if (registry.hasOid(oid)) {
             return registry.forOid(oid);
@@ -60,6 +62,7 @@ final class TypeCache {
      * cannot abort a caller's transaction); on servers without it (before 9.4) the fallback still binds
      * a composite that has column or cast context.
      */
+    @Nullable
     Codec<?> resolveComposite(String typeName) {
         Integer oid = compositeOidByName.get(typeName);
         if (oid == null) {
@@ -74,6 +77,7 @@ final class TypeCache {
     }
 
     /** The already-resolved composite codec for {@code typeName}, or {@code null} if not yet cached. */
+    @Nullable
     Codec<?> peekComposite(String typeName) {
         Integer oid = compositeOidByName.get(typeName);
         if (oid == null || !registry.hasOid(oid)) {
@@ -91,6 +95,7 @@ final class TypeCache {
      * the name does not resolve to a composite or its array type cannot be resolved, so the encoder
      * falls back to the literal/inference path.
      */
+    @Nullable
     Codec<?> resolveCompositeArray(String typeName) {
         Codec<?> element = resolveComposite(typeName);
         if (element == null) {
@@ -109,6 +114,7 @@ final class TypeCache {
     }
 
     /** The already-resolved composite-array codec for {@code typeName}, or {@code null} if not cached. */
+    @Nullable
     Codec<?> peekCompositeArray(String typeName) {
         Integer arrayOid = compositeArrayOidByName.get(typeName);
         if (arrayOid == null || !registry.hasOid(arrayOid)) {
@@ -168,7 +174,12 @@ final class TypeCache {
             case "d" -> {
                 int baseOid = parseOid(type[1]);
                 Codec<?> base = resolve(baseOid);
-                register(oid, UserTypeCodecs.domainCodec(oid, base));
+                // A domain decodes through its base type's codec, so it is only registrable when
+                // the base resolved; otherwise leave the text/raw fallback in place, exactly as
+                // registerArray does for an element it cannot resolve.
+                if (base != null) {
+                    register(oid, UserTypeCodecs.domainCodec(oid, base));
+                }
             }
             case "c" -> registerComposite(oid, type[5], parseOid(type[2]));
             default -> {
@@ -197,7 +208,7 @@ final class TypeCache {
             while (rs.next()) {
                 Row row = rs.currentRow();
                 names.add(row.getString(1));
-                fieldOids.add(parseOid(row.getString(2)));
+                fieldOids.add(parseOid(requireColumn(row.getString(2), "pg_attribute.atttypid")));
             }
         }
         // Field codecs resolve only after the attribute stream closes: a user-defined field type
@@ -215,7 +226,7 @@ final class TypeCache {
     }
 
     /** Runs a single-row query and returns the first {@code columns} string values, or null if empty. */
-    private String[] queryRow(String sql, int columns) {
+    private String @Nullable [] queryRow(String sql, int columns) {
         try (PgResultStream rs = connection.execute(sql)) {
             if (!rs.next()) {
                 return null;
@@ -227,6 +238,14 @@ final class TypeCache {
             }
             return values;
         }
+    }
+
+    /** A catalog column declared NOT NULL; a null means the server answered something impossible. */
+    private static String requireColumn(@Nullable String value, String column) {
+        if (value == null) {
+            throw new PgException(column + " was null in the catalog");
+        }
+        return value;
     }
 
     private static int parseOid(String text) {
