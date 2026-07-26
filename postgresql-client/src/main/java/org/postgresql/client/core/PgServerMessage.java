@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import java.io.Serializable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The full set of fields carried by a PostgreSQL {@code ErrorResponse} or
@@ -9,28 +10,28 @@ import java.io.Serializable;
  * field is optional and may be {@code null}.
  */
 public record PgServerMessage(
-        String severity,
-        String severityNonLocalized,
-        String sqlState,
-        String message,
-        String detail,
-        String hint,
-        Integer position,
-        Integer internalPosition,
-        String internalQuery,
-        String where,
-        String schema,
-        String table,
-        String column,
-        String dataTypeName,
-        String constraint,
-        String file,
-        String line,
-        String routine)
+        @Nullable String severity,
+        @Nullable String severityNonLocalized,
+        @Nullable String sqlState,
+        @Nullable String message,
+        @Nullable String detail,
+        @Nullable String hint,
+        @Nullable Integer position,
+        @Nullable Integer internalPosition,
+        @Nullable String internalQuery,
+        @Nullable String where,
+        @Nullable String schema,
+        @Nullable String table,
+        @Nullable String column,
+        @Nullable String dataTypeName,
+        @Nullable String constraint,
+        @Nullable String file,
+        @Nullable String line,
+        @Nullable String routine)
         implements Serializable {
 
     /** The SQLSTATE class (first two characters), or {@code null} if no SQLSTATE is present. */
-    public String sqlStateClass() {
+    public @Nullable String sqlStateClass() {
         return sqlState == null || sqlState.length() < 2 ? null : sqlState.substring(0, 2);
     }
 }
