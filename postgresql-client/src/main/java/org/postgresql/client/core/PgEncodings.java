@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Maps PostgreSQL client encoding names to Java {@link Charset}s. The driver forces UTF8 by
@@ -20,7 +21,7 @@ final class PgEncodings {
      *
      * @throws PgConfigurationException when the name maps to no charset in this JVM
      */
-    static Charset toCharset(String encoding) {
+    static Charset toCharset(@Nullable String encoding) {
         if (encoding == null) {
             return StandardCharsets.UTF_8;
         }

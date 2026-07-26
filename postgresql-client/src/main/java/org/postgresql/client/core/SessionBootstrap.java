@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.nio.charset.Charset;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,7 +94,8 @@ final class SessionBootstrap {
     }
 
     /** The current value of a setting, from ParameterStatus when present, otherwise via SHOW. */
-    private static String currentValue(CoreConnection connection, Map<String, String> parameters, String name) {
+    private static @Nullable String currentValue(
+            CoreConnection connection, Map<String, String> parameters, String name) {
         String reported = parameters.get(name);
         return reported != null ? reported : runShow(connection, name);
     }
@@ -107,7 +109,7 @@ final class SessionBootstrap {
         }
     }
 
-    private static String runShow(CoreConnection connection, String name) {
+    private static @Nullable String runShow(CoreConnection connection, String name) {
         try (PgResultStream rs = connection.execute("SHOW " + name)) {
             if (rs.next()) {
                 return rs.currentRow().getString(1);

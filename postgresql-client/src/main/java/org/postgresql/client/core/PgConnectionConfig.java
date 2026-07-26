@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.internal.Redaction;
 
@@ -25,16 +27,16 @@ public final class PgConnectionConfig {
     private final List<HostAndPort> hosts;
     private final String database;
     private final String user;
-    private final Secret password;
-    private final String applicationName;
+    private final @Nullable Secret password;
+    private final @Nullable String applicationName;
     private final Map<String, String> runtimeParameters;
-    private final String options;
+    private final @Nullable String options;
     private final ProtocolVersionPolicy protocolVersionPolicy;
     private final SslMode sslMode;
     private final SslConfig sslConfig;
     private final SslNegotiation sslNegotiation;
     private final ChannelBindingMode channelBinding;
-    private final RequireAuth requireAuth;
+    private final @Nullable RequireAuth requireAuth;
     private final StringType stringType;
     private final QueryMode queryMode;
     private final int defaultFetchSize;
@@ -43,21 +45,21 @@ public final class PgConnectionConfig {
     private final Autosave autosave;
     private final TargetServerType targetServerType;
     private final boolean loadBalanceHosts;
-    private final Duration connectTimeout;
-    private final Duration loginTimeout;
-    private final Duration socketTimeout;
-    private final Duration queryTimeout;
-    private final Duration cancelTimeout;
-    private final String socketFactory;
-    private final String socketFactoryArg;
+    private final @Nullable Duration connectTimeout;
+    private final @Nullable Duration loginTimeout;
+    private final @Nullable Duration socketTimeout;
+    private final @Nullable Duration queryTimeout;
+    private final @Nullable Duration cancelTimeout;
+    private final @Nullable String socketFactory;
+    private final @Nullable String socketFactoryArg;
     private final SizeLimits sizeLimits;
     private final boolean forceSessionDefaults;
     private final List<Codec<?>> codecs;
 
     private PgConnectionConfig(Builder builder) {
         this.hosts = List.copyOf(builder.hosts);
-        this.user = builder.user;
-        this.database = builder.database != null ? builder.database : builder.user;
+        this.user = Objects.requireNonNull(builder.user, "build() requires a user");
+        this.database = builder.database != null ? builder.database : this.user;
         this.password = builder.password;
         this.applicationName = builder.applicationName;
         this.runtimeParameters = Map.copyOf(builder.runtimeParameters);
@@ -112,11 +114,11 @@ public final class PgConnectionConfig {
         return user;
     }
 
-    public Secret password() {
+    public @Nullable Secret password() {
         return password;
     }
 
-    public String applicationName() {
+    public @Nullable String applicationName() {
         return applicationName;
     }
 
@@ -124,7 +126,7 @@ public final class PgConnectionConfig {
         return runtimeParameters;
     }
 
-    public String options() {
+    public @Nullable String options() {
         return options;
     }
 
@@ -149,7 +151,7 @@ public final class PgConnectionConfig {
     }
 
     /** The require_auth policy, or {@code null} when any method the server requests is accepted. */
-    public RequireAuth requireAuth() {
+    public @Nullable RequireAuth requireAuth() {
         return requireAuth;
     }
 
@@ -193,23 +195,23 @@ public final class PgConnectionConfig {
         return loadBalanceHosts;
     }
 
-    public Duration connectTimeout() {
+    public @Nullable Duration connectTimeout() {
         return connectTimeout;
     }
 
-    public Duration loginTimeout() {
+    public @Nullable Duration loginTimeout() {
         return loginTimeout;
     }
 
-    public Duration socketTimeout() {
+    public @Nullable Duration socketTimeout() {
         return socketTimeout;
     }
 
-    public Duration queryTimeout() {
+    public @Nullable Duration queryTimeout() {
         return queryTimeout;
     }
 
-    public Duration cancelTimeout() {
+    public @Nullable Duration cancelTimeout() {
         return cancelTimeout;
     }
 
@@ -218,12 +220,12 @@ public final class PgConnectionConfig {
      * sockets, proxies, test fault injection), or {@code null} for a plain {@code new Socket()}.
      * Instantiated per connection attempt with {@link #socketFactoryArg()} when that is set.
      */
-    public String socketFactory() {
+    public @Nullable String socketFactory() {
         return socketFactory;
     }
 
     /** The String constructor argument for {@link #socketFactory()}, or {@code null} for no-arg. */
-    public String socketFactoryArg() {
+    public @Nullable String socketFactoryArg() {
         return socketFactoryArg;
     }
 
@@ -257,18 +259,18 @@ public final class PgConnectionConfig {
     public static final class Builder {
 
         private final List<HostAndPort> hosts = new ArrayList<>();
-        private String database;
-        private String user;
-        private Secret password;
-        private String applicationName;
+        private @Nullable String database;
+        private @Nullable String user;
+        private @Nullable Secret password;
+        private @Nullable String applicationName;
         private final Map<String, String> runtimeParameters = new LinkedHashMap<>();
-        private String options;
+        private @Nullable String options;
         private ProtocolVersionPolicy protocolVersionPolicy = ProtocolVersionPolicy.V3_0;
         private SslMode sslMode = SslMode.PREFER;
         private SslConfig sslConfig = SslConfig.defaults();
         private SslNegotiation sslNegotiation = SslNegotiation.POSTGRES;
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
-        private RequireAuth requireAuth;
+        private @Nullable RequireAuth requireAuth;
         private StringType stringType = StringType.VARCHAR;
         private QueryMode queryMode = QueryMode.EXTENDED;
         private int defaultFetchSize;
@@ -277,13 +279,13 @@ public final class PgConnectionConfig {
         private Autosave autosave = Autosave.NEVER;
         private TargetServerType targetServerType = TargetServerType.ANY;
         private boolean loadBalanceHosts;
-        private Duration connectTimeout;
-        private Duration loginTimeout;
-        private Duration socketTimeout;
-        private Duration queryTimeout;
-        private Duration cancelTimeout;
-        private String socketFactory;
-        private String socketFactoryArg;
+        private @Nullable Duration connectTimeout;
+        private @Nullable Duration loginTimeout;
+        private @Nullable Duration socketTimeout;
+        private @Nullable Duration queryTimeout;
+        private @Nullable Duration cancelTimeout;
+        private @Nullable String socketFactory;
+        private @Nullable String socketFactoryArg;
         private SizeLimits sizeLimits = SizeLimits.defaults();
         private boolean forceSessionDefaults = true;
         private final List<Codec<?>> codecs = new ArrayList<>();

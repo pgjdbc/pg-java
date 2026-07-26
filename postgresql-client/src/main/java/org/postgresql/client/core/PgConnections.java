@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.auth.Authenticator;
 import org.postgresql.client.core.auth.StandardAuthenticator;
 import org.postgresql.client.core.internal.ProtocolVersionUnsupportedException;
@@ -142,7 +143,7 @@ public final class PgConnections {
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener,
-            LoginDeadline deadline) {
+            @Nullable LoginDeadline deadline) {
         int requested = config.protocolVersionPolicy().requestedVersionCode();
         try {
             return openHandshake(host, config, authenticator, listener, deadline, requested);
@@ -161,7 +162,7 @@ public final class PgConnections {
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener,
-            LoginDeadline deadline,
+            @Nullable LoginDeadline deadline,
             int requestedVersionCode) {
         if (isUnixSocket(host.host())) {
             Transport transport =
@@ -174,7 +175,8 @@ public final class PgConnections {
         return connectTcp(host, config, authenticator, listener, deadline, requestedVersionCode);
     }
 
-    private static PgTimeoutException loginTimedOut(HostAndPort host, java.time.Duration timeout, Throwable cause) {
+    private static PgTimeoutException loginTimedOut(
+            HostAndPort host, java.time.@Nullable Duration timeout, @Nullable Throwable cause) {
         String message = "login to " + host + " timed out after " + timeout;
         return cause == null ? new PgTimeoutException(message) : new PgTimeoutException(message, cause);
     }
@@ -184,7 +186,7 @@ public final class PgConnections {
             PgConnectionConfig config,
             Authenticator authenticator,
             PgConnectionListener listener,
-            LoginDeadline deadline,
+            @Nullable LoginDeadline deadline,
             int requestedVersionCode) {
         if (config.sslNegotiation() == SslNegotiation.DIRECT
                 && !config.sslMode().requiresEncryption()) {
@@ -231,7 +233,7 @@ public final class PgConnections {
             PgConnectionListener listener,
             boolean useSsl,
             boolean hasMoreAttempts,
-            LoginDeadline deadline,
+            @Nullable LoginDeadline deadline,
             int requestedVersionCode) {
         SocketTransport plain = SocketTransport.connect(
                 host, config.connectTimeout(), config.socketTimeout(), true, true, SocketFactories.create(config));
@@ -328,7 +330,8 @@ public final class PgConnections {
      * the session either plaintext or encrypted-but-unvalidated (so {@code require} encrypts but does
      * NOT authenticate). Package-private for direct unit testing (ADR-0009, N2.3).
      */
-    static String unauthenticatedTransportWarning(HostAndPort host, SslMode mode, boolean tls, boolean unixSocket) {
+    static @Nullable String unauthenticatedTransportWarning(
+            HostAndPort host, SslMode mode, boolean tls, boolean unixSocket) {
         if (unixSocket || mode == SslMode.DISABLE || mode.verifiesCertificate()) {
             return null;
         }

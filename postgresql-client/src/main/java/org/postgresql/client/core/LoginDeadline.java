@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.transport.Transport;
 
 /**
@@ -39,7 +40,7 @@ final class LoginDeadline {
     private final CountDownLatch done = new CountDownLatch(1);
 
     private final ScheduledFuture<?> future;
-    private volatile Transport transport;
+    private volatile @Nullable Transport transport;
 
     private LoginDeadline(Thread worker, Duration timeout) {
         this.worker = worker;
@@ -47,7 +48,7 @@ final class LoginDeadline {
     }
 
     /** Starts a deadline for {@code timeout}, or returns {@code null} when no timeout applies. */
-    static LoginDeadline start(Duration timeout) {
+    static @Nullable LoginDeadline start(@Nullable Duration timeout) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             return null;
         }

@@ -2,6 +2,7 @@ package org.postgresql.client.core;
 
 import java.util.Locale;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The shared parse scaffold for the config enums' {@code fromString} factories: null-check with
@@ -14,7 +15,7 @@ final class ConfigValues {
     private ConfigValues() {}
 
     /** Parses a config token; {@code lookup} maps the normalized token to a value, null = invalid. */
-    static <E> E parse(String property, String value, String expectedHint, Function<String, E> lookup) {
+    static <E> E parse(String property, String value, @Nullable String expectedHint, Function<String, E> lookup) {
         if (value == null) {
             throw new PgConfigurationException(property + " is null");
         }

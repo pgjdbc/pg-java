@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import java.nio.charset.Charset;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The session-level state resolved after authentication and kept current as runtime
@@ -19,6 +20,6 @@ public record SessionState(
         Capabilities capabilities,
         Charset clientEncoding,
         boolean integerDatetimes,
-        String timeZone,
-        String dateStyle,
+        @Nullable String timeZone,
+        @Nullable String dateStyle,
         boolean standardConformingStrings) {}
