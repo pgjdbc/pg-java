@@ -50,7 +50,8 @@
       "typeReachable": "org.postgresql.PgResultSets"
     },
     "interfaces": [
-      "java.sql.ResultSetMetaData"
+      "java.sql.ResultSetMetaData",
+      "org.postgresql.PGResultSetMetaData"
     ]
   }
 ]
