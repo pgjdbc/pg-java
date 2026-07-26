@@ -5,6 +5,7 @@ import java.util.List;
 import org.postgresql.client.core.ColumnMetadata;
 import org.postgresql.client.core.Oids;
 import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * Small factories for in-memory JDBC result sets (C23.12), used by {@link PgDatabaseMetaData} to
@@ -69,11 +70,22 @@ final class ResultSets {
      *     {@code getResultSet(index, count)} still reports the indexes the caller asked about
      */
     static PgResultSet forArray(List<?> elements, int elementOid, long firstIndex) {
-        List<ColumnMetadata> columns = List.of(new Column("INDEX", Oids.INT8, -1), new Column("VALUE", elementOid, -1));
+        // A nested element is itself an array, so the value column is the array of the element type
+        // rather than the element type: this is a multi-dimensional array walked a level at a time,
+        // and each value read from it is another java.sql.Array.
+        boolean nested = elements.stream().anyMatch(List.class::isInstance);
+        int valueOid = nested ? JdbcTypes.arrayOidForElement(elementOid) : elementOid;
+        List<ColumnMetadata> columns = List.of(new Column("INDEX", Oids.INT4, -1), new Column("VALUE", valueOid, -1));
         List<Object[]> rows = new ArrayList<>(elements.size());
         for (int i = 0; i < elements.size(); i++) {
-            rows.add(new Object[] {firstIndex + i, elements.get(i)});
+            rows.add(new Object[] {(int) (firstIndex + i), elements.get(i)});
         }
-        return new PgResultSet(null, new MaterializedResultStream(new Metadata(columns), rows));
+        // Scrollable: the elements are already in memory, so refusing to walk them backwards buys
+        // nothing, and callers do walk them backwards.
+        return new PgResultSet(
+                null,
+                new MaterializedResultStream(new Metadata(columns), rows),
+                java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE,
+                java.sql.ResultSet.CONCUR_READ_ONLY);
     }
 }
