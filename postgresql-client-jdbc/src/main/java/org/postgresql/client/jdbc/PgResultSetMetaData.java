@@ -29,6 +29,9 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     /** tableOid -> {schemaName, tableName}, populated lazily. A null value marks an unresolvable OID. */
     private Map<Integer, String[]> tableNames;
 
+    /** (tableOid, attnum) -> whether the source column is sequence-backed, populated lazily. */
+    private Map<Long, Boolean> sequenceBacked;
+
     PgResultSetMetaData(RowMetadata metadata, Statement statement) {
         this.metadata = metadata;
         this.statement = statement;
@@ -63,7 +66,12 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public String getColumnTypeName(int column) throws SQLException {
-        int oid = column(column).typeOid();
+        ColumnMetadata c = column(column);
+        int oid = c.typeOid();
+        String serial = serialTypeName(oid, c);
+        if (serial != null) {
+            return serial;
+        }
         String name = JdbcTypes.typeName(oid);
         if ("unknown".equals(name)) {
             // An OID the static table does not know may still have a per-connection codec (a
@@ -88,6 +96,26 @@ final class PgResultSetMetaData implements ResultSetMetaData {
             }
         }
         return JdbcTypes.className(oid);
+    }
+
+    /**
+     * The {@code serial} spelling of an integer column that is filled from a sequence, or null when
+     * the column is an ordinary integer.
+     *
+     * <p>PostgreSQL has no serial type -- {@code serial} is DDL shorthand that creates an
+     * {@code int4} plus a sequence, and the catalog only ever reports {@code int4}. Reporting the
+     * shorthand back is what pgjdbc does and what tooling that round-trips a schema expects, since
+     * {@code serial} is what a user would write to recreate the column. Identity columns report the
+     * same, having the same shape from JDBC's point of view.
+     */
+    private String serialTypeName(int oid, ColumnMetadata c) {
+        if (oid != Oids.INT2 && oid != Oids.INT4 && oid != Oids.INT8) {
+            return null;
+        }
+        if (!isSequenceBacked(c)) {
+            return null;
+        }
+        return oid == Oids.INT2 ? "smallserial" : oid == Oids.INT4 ? "serial" : "bigserial";
     }
 
     /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
@@ -124,8 +152,48 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public boolean isAutoIncrement(int column) throws SQLException {
-        column(column);
-        return false;
+        return isSequenceBacked(column(column));
+    }
+
+    /**
+     * Whether a column's source is filled from a sequence -- an identity column or a {@code serial}.
+     * Resolved from the catalog on first ask and cached per metadata instance, like the table names.
+     * A column that is not a direct table reference has no source and is never auto-increment.
+     */
+    private boolean isSequenceBacked(ColumnMetadata c) {
+        if (c.tableOid() == 0 || c.columnAttributeNumber() <= 0 || statement == null) {
+            return false;
+        }
+        long key = ((long) c.tableOid() << 32) | (c.columnAttributeNumber() & 0xFFFFFFFFL);
+        if (sequenceBacked == null) {
+            sequenceBacked = new HashMap<>();
+        } else {
+            Boolean cached = sequenceBacked.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        boolean resolved = lookupSequenceBacked(c);
+        sequenceBacked.put(key, resolved);
+        return resolved;
+    }
+
+    private boolean lookupSequenceBacked(ColumnMetadata c) {
+        try {
+            Connection connection = statement.getConnection();
+            if (connection == null || connection.isClosed()) {
+                return false;
+            }
+            boolean supportsIdentity = !(connection instanceof PgConnection pg)
+                    || pg.core().capabilities().serverVersion().atLeastMajor(10);
+            return CatalogLookups.isSequenceBacked(
+                    connection, c.tableOid(), c.columnAttributeNumber(), supportsIdentity);
+        } catch (SQLException e) {
+            // Best effort, exactly as the table-name lookup: a closed or aborted connection leaves
+            // the column's origin unresolved, which is not the same as knowing it is not a sequence,
+            // but false is the only answer the JDBC signature allows.
+            return false;
+        }
     }
 
     @Override
