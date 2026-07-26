@@ -52,4 +52,65 @@ class JdbcTypesTest {
         assertEquals(Oids.INT4, JdbcTypes.oidForName("_int4")); // leading underscore ignored
         assertEquals(Oids.UNSPECIFIED, JdbcTypes.oidForName("no_such_type"));
     }
+
+    /**
+     * The temporal display sizes are the widest literal each type can print, so they move with the
+     * declared fractional-seconds precision. The numbers here are what the server actually produces:
+     * {@code time} is {@code 00:00:00} plus the fraction, {@code timetz} adds {@code +11:30}, and the
+     * timestamps add a 13-character date and a space in front.
+     */
+    @Test
+    void temporalDisplaySizeFollowsTheDeclaredPrecision() {
+        assertEquals(8, JdbcTypes.displaySize(Oids.TIME, 0));
+        assertEquals(12, JdbcTypes.displaySize(Oids.TIME, 3));
+        assertEquals(15, JdbcTypes.displaySize(Oids.TIME, -1));
+        assertEquals(21, JdbcTypes.displaySize(Oids.TIMETZ, -1));
+        assertEquals(29, JdbcTypes.displaySize(Oids.TIMESTAMP, -1));
+        assertEquals(35, JdbcTypes.displaySize(Oids.TIMESTAMPTZ, 6));
+    }
+
+    /** A time(1) prints two fractional digits, not one, so its width is not simply typmod + 1. */
+    @Test
+    void timeWithPrecisionOnePrintsTwoDigits() {
+        assertEquals(8 + 3, JdbcTypes.displaySize(Oids.TIME, 1));
+    }
+
+    @Test
+    void temporalScaleDefaultsToSixWhenUndeclared() {
+        assertEquals(3, JdbcTypes.scale(Oids.TIME, 3));
+        assertEquals(6, JdbcTypes.scale(Oids.TIMETZ, -1));
+        assertEquals(6, JdbcTypes.scale(Oids.TIMESTAMP, -1));
+        assertEquals(6, JdbcTypes.scale(Oids.TIMESTAMPTZ, 6));
+    }
+
+    /** typmod carries the length plus a 4-byte header; an undeclared length is unbounded. */
+    @Test
+    void characterTypesReportTheirDeclaredLength() {
+        assertEquals(5, JdbcTypes.displaySize(Oids.BPCHAR, 9));
+        assertEquals(5, JdbcTypes.displaySize(Oids.VARCHAR, 9));
+        assertEquals(JdbcTypes.UNKNOWN_LENGTH, JdbcTypes.displaySize(Oids.VARCHAR, -1));
+        assertEquals(JdbcTypes.UNKNOWN_LENGTH, JdbcTypes.displaySize(Oids.TEXT, -1));
+        assertEquals(JdbcTypes.UNKNOWN_LENGTH, JdbcTypes.displaySize(Oids.BYTEA, -1));
+        assertEquals(JdbcTypes.UNKNOWN_LENGTH, JdbcTypes.displaySize(Oids.INET, -1));
+    }
+
+    /** Sign plus digits, plus a decimal point only when the type has a fractional part. */
+    @Test
+    void numericDisplaySizeCountsTheSignAndPoint() {
+        assertEquals(8, JdbcTypes.displaySize(Oids.NUMERIC, ((6 << 16) | 4) + 4));
+        assertEquals(7, JdbcTypes.displaySize(Oids.NUMERIC, ((6 << 16) | 0) + 4));
+        assertEquals(131089, JdbcTypes.displaySize(Oids.NUMERIC, -1));
+    }
+
+    /**
+     * getColumnClassName has to name the class getObject actually returns. int2 decodes to Short, so
+     * reporting Integer here (as pgjdbc does, because its getObject returns Integer) would describe
+     * a driver that is not this one.
+     */
+    @Test
+    void classNameMatchesWhatGetObjectReturns() {
+        assertEquals(Short.class.getName(), JdbcTypes.className(Oids.INT2));
+        assertEquals(Integer.class.getName(), JdbcTypes.className(Oids.INT4));
+        assertEquals(Long.class.getName(), JdbcTypes.className(Oids.INT8));
+    }
 }
