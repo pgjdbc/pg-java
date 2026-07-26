@@ -66,37 +66,52 @@ but are constructed by callers, so they keep public constructors.
 
 ## Candidates, ranked by value per unit of friction
 
-### 1. NullAway -- **adopted, scoped to `postgresql-client-protocol`**
+### 1. NullAway -- **adopted; one package left**
 
 Error Prone plugin; needs Error Prone as the carrier. Landed 2026-07-26.
 
-**Where it stands.** ERROR severity, `AnnotatedPackages=org.postgresql.client.protocol`.
-A whole-tree survey first: **276+ findings**, with core and jdbc each hitting NullAway's
-100-per-compilation cap, so the true total is higher. That is too large to land in one
-change, and a half-annotated tree leaves the check red or disabled. Protocol went first
-because it parses untrusted bytes and is small enough to finish; its 11 findings were all
-nullability the javadoc already described and nothing enforced.
+**Where it stands.** ERROR severity. Annotated and clean:
 
-**To widen it**, add a package to `AnnotatedPackages` in the parent POM's Error Prone
-argument and fix what appears. Suggested order: `core.codec` (self-contained), then
-`core`, then `jdbc`, then `compat`. Expect the count to rise as you go -- NullAway reports
-cascade, so fixing one signature surfaces its callers.
+- `org.postgresql.client.protocol` (all of it)
+- `org.postgresql.client.core.codec`
+- `org.postgresql.client.core.auth`
+- `org.postgresql.client.core.transport`
+- `org.postgresql.client.core.internal`
 
-**Pro.** The ADRs assume nullability invariants that nothing currently checks
-("prefer immutable types and explicit optional handling", "make illegal states
-unrepresentable"). This codebase is full of deliberate nulls with documented
-meaning -- `null` metadata before priming, `null` codec meaning "fall back to
-literal", `null` `BackendKeyData` when the server sent none, `null` deadline
-meaning unbounded. Every one of those is a convention enforced by a comment. NullAway
-turns them into declarations. It is also fast: annotation-driven, roughly 5-10%
-compile overhead, no separate build phase.
+**What remains: `org.postgresql.client.core` proper -- 146 findings**, measured with
+`-Xmaxwarns` raised (javac caps at 100 by default, which is what made earlier surveys read
+as exactly "100"). Then `postgresql-client-jdbc` and the compat layer, unmeasured.
 
-**Con.** Needs `@NullMarked` (JSpecify) across four modules before it is useful, and
-that is a real one-time pass. Adds two build-time dependencies. Optional-typed
-returns will want rethinking in places.
+They concentrate, which makes the next pass schedulable rather than open-ended:
 
-**Verdict: adopt, after the `-Xlint` backlog is clean.** Highest true-bug yield of
-anything on this list for a driver whose hot paths pass nulls around by design.
+| file | findings |
+| --- | --: |
+| `ServerErrors.java` | 32 |
+| `CoreConnection.java` | 19 |
+| `SimpleRow.java` | 15 |
+| `PgPipeline.java` | 15 |
+| `TypeCache.java` | 14 |
+| everything else in the package | 51 |
+
+Five files are 65% of it. `ServerErrors` alone is 22% and is a single mapping class, so it
+is the obvious first target. Expect the total to rise while working: NullAway's reports
+cascade, so annotating one signature surfaces its callers.
+
+**What the passes so far actually found.** Overwhelmingly, nullability the code already
+depended on and only a comment recorded -- `CodecRegistry`'s lookups, `AuthExchange.host()`
+being absent on a Unix socket, `StartupResult.backendKeyData` being null when the server
+sends none (which is precisely why `backendProcessId()` can return 0). Turning those into
+declarations is the value: they were invariants a reader had to take on trust.
+
+It also found two things worth fixing rather than annotating. `ArrayCodecs.register` and
+`RangeCodecs.registerRange` passed a possibly-null lookup straight into a codec
+constructor, correct only because of registration order in `Codecs.defaultRegistry()` --
+now an explicit `requireNonNull` that names the OID. And `PgServiceFile` would have thrown
+an NPE on a `pg_service.conf` whose first non-comment line was a bare key before any
+`[section]` header.
+
+**Cost.** Negligible: `clean verify` measured 64 s before Error Prone/NullAway and 49 s
+after, i.e. within run-to-run noise. No separate build phase.
 
 ### 2. Error Prone -- **adopt, as NullAway's carrier and on its own merits**
 

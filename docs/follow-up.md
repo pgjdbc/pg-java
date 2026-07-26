@@ -234,30 +234,32 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
-## N1.9 -- widen NullAway beyond the protocol module (2026-07-26)
+## N1.9 -- finish widening NullAway (2026-07-26)
 
-`-Xlint:all` is clean and gated with `-Werror`; NullAway is on at ERROR for
-`org.postgresql.client.protocol`. `docs/static-analysis.md` carries the tool-by-tool
-evaluation and the adoption order.
+NullAway is at ERROR and clean over `org.postgresql.client.protocol` and the
+`core.codec`, `core.auth`, `core.transport` and `core.internal` packages. `-Xlint:all` is
+gated with `-Werror`.
 
-What remains is widening NullAway. The whole-tree survey found **276+ findings**, with
-`postgresql-client` and `postgresql-client-jdbc` each hitting NullAway's 100-per-
-compilation cap -- so the real total is higher, probably 400-600. Widen one package at a
-time by adding to `-XepOpt:NullAway:AnnotatedPackages` in the parent POM; suggested order
-is `core.codec`, then `core`, then `jdbc`, then the compat layer. Expect counts to rise
-while working: NullAway's reports cascade, so annotating one signature surfaces its
-callers.
+**Next: `org.postgresql.client.core` proper, 146 findings.** That figure is measured, not
+estimated -- earlier surveys read as exactly "100" because javac caps warnings there, so
+raise `-Xmaxwarns` when re-measuring. Five files are 65% of it: `ServerErrors` (32),
+`CoreConnection` (19), `SimpleRow` (15), `PgPipeline` (15), `TypeCache` (14), with 51
+spread over the rest. Start with `ServerErrors` -- one self-contained mapping class, 22% of
+the package.
 
-This is worth doing rather than parking. The codebase is full of deliberate nulls whose
-meaning lives only in a comment -- a null codec means "fall back to the record literal",
-a null deadline means unbounded, null metadata means "not yet primed", a null
-`BackendKeyData` means the server sent none. Each is an invariant a reader has to take on
-trust today.
+Add the package to `-XepOpt:NullAway:AnnotatedPackages` in the parent POM. Expect the count
+to rise while working: reports cascade, so annotating one signature surfaces its callers.
+If it proves too large for one commit, `-XepOpt:NullAway:ExcludedClasses` can carve out the
+big five temporarily, but prefer finishing the package -- an exclusion list is harder to
+retire than a package list.
 
-Also still open from N1.9: forbidden-apis (cheap, next), Error Prone's own checks at
-ERROR severity (currently all disabled -- it is present only as NullAway's carrier),
-SpotBugs scoped to protocol/codec and CI-only, and raising the JaCoCo floor as coverage
-grows (`postgresql-client-jdbc` at ~27% line is the binding constraint).
+After that: `postgresql-client-jdbc`, then the compat layer. Neither is measured yet.
+
+Also still open from N1.9: forbidden-apis (cheap, and catches the default-locale bug class
+`ReporterLocaleTest` exists because of), Error Prone's own checks at ERROR severity
+(currently all disabled; it is present only as NullAway's carrier), SpotBugs scoped to
+protocol/codec and CI-only, and raising the JaCoCo floor as coverage grows
+(`postgresql-client-jdbc` at ~27% line is the binding constraint).
 
 ## N2.7 -- cancellation-race malicious/adversarial case
 
