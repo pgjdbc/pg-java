@@ -11,20 +11,32 @@ final class CatalogLookups {
     private CatalogLookups() {}
 
     /**
-     * Whether a source column is filled from a sequence, which is what
-     * {@code ResultSetMetaData.isAutoIncrement} asks. Two shapes count, and PostgreSQL records them
-     * differently: an identity column ({@code GENERATED ... AS IDENTITY}, PG 10+) is marked on the
-     * attribute itself, while a {@code serial} column is an ordinary integer whose default happens
-     * to be {@code nextval(...)}. The default is read through {@code pg_get_expr} rather than
-     * {@code pg_attrdef.adsrc}, which PG 12 removed.
+     * What a result column's source column in the catalog says about itself: whether it is
+     * {@code NOT NULL}, and whether it is filled from a sequence.
+     *
+     * @param notNull the column is declared NOT NULL, so a value read from it is never SQL NULL
+     * @param sequenceBacked the column is an identity column or a {@code serial}, which is what
+     *     {@code ResultSetMetaData.isAutoIncrement} asks about
+     */
+    record SourceColumn(boolean notNull, boolean sequenceBacked) {}
+
+    /**
+     * Reads the source column's declaration. Both facts come from one row, so they are fetched
+     * together rather than by two queries over the same {@code (attrelid, attnum)} pair.
+     *
+     * <p>The two sequence shapes are recorded differently by PostgreSQL: an identity column
+     * ({@code GENERATED ... AS IDENTITY}, PG 10+) is marked on the attribute itself, while a
+     * {@code serial} is an ordinary integer whose default happens to be {@code nextval(...)}. The
+     * default is read through {@code pg_get_expr} rather than the {@code pg_attrdef.adsrc} that
+     * PG 12 removed.
      *
      * @param supportsIdentity whether the server has {@code pg_attribute.attidentity} (PG 10+);
      *     naming it on an older server is a syntax error, not an empty result
      */
-    static boolean isSequenceBacked(Connection connection, int tableOid, int attributeNumber, boolean supportsIdentity)
+    static SourceColumn sourceColumn(Connection connection, int tableOid, int attributeNumber, boolean supportsIdentity)
             throws SQLException {
         String identity = supportsIdentity ? "a.attidentity <> ''" : "false";
-        String sql = "SELECT " + identity
+        String sql = "SELECT a.attnotnull, " + identity
                 + " OR COALESCE(pg_catalog.pg_get_expr(d.adbin, d.adrelid), '') LIKE 'nextval(%'"
                 + " FROM pg_catalog.pg_attribute a"
                 + " LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum"
@@ -33,7 +45,7 @@ final class CatalogLookups {
             ps.setInt(1, tableOid);
             ps.setInt(2, attributeNumber);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getBoolean(1);
+                return rs.next() ? new SourceColumn(rs.getBoolean(1), rs.getBoolean(2)) : null;
             }
         }
     }

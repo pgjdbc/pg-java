@@ -32,8 +32,8 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     /** tableOid -> {schemaName, tableName}, populated lazily. A null value marks an unresolvable OID. */
     private Map<Integer, String[]> tableNames;
 
-    /** (tableOid, attnum) -> whether the source column is sequence-backed, populated lazily. */
-    private Map<Long, Boolean> sequenceBacked;
+    /** (tableOid, attnum) -> the source column's declaration, populated lazily; null marks a miss. */
+    private Map<Long, CatalogLookups.SourceColumn> sourceColumns;
 
     /** Catalog-resolved codecs for OIDs outside the static table; a null value marks a miss. */
     private Map<Integer, Codec<?>> resolvedCodecs;
@@ -206,44 +206,46 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     }
 
     /**
-     * Whether a column's source is filled from a sequence -- an identity column or a {@code serial}.
-     * Resolved from the catalog on first ask and cached per metadata instance, like the table names.
-     * A column that is not a direct table reference has no source and is never auto-increment.
+     * The declaration of a column's source in the catalog, or null when there is none to read: an
+     * expression, literal or aggregate has no source column, and neither does a column read through
+     * a connection that can no longer reach the catalog. Resolved on first ask and cached per
+     * metadata instance, like the table names.
      */
-    private boolean isSequenceBacked(ColumnMetadata c) {
+    private CatalogLookups.SourceColumn sourceColumn(ColumnMetadata c) {
         if (c.tableOid() == 0 || c.columnAttributeNumber() <= 0 || statement == null) {
-            return false;
+            return null;
         }
         long key = ((long) c.tableOid() << 32) | (c.columnAttributeNumber() & 0xFFFFFFFFL);
-        if (sequenceBacked == null) {
-            sequenceBacked = new HashMap<>();
-        } else {
-            Boolean cached = sequenceBacked.get(key);
-            if (cached != null) {
-                return cached;
-            }
+        if (sourceColumns == null) {
+            sourceColumns = new HashMap<>();
+        } else if (sourceColumns.containsKey(key)) {
+            return sourceColumns.get(key);
         }
-        boolean resolved = lookupSequenceBacked(c);
-        sequenceBacked.put(key, resolved);
+        CatalogLookups.SourceColumn resolved = lookupSourceColumn(c);
+        sourceColumns.put(key, resolved);
         return resolved;
     }
 
-    private boolean lookupSequenceBacked(ColumnMetadata c) {
+    private CatalogLookups.SourceColumn lookupSourceColumn(ColumnMetadata c) {
         try {
             Connection connection = statement.getConnection();
             if (connection == null || connection.isClosed()) {
-                return false;
+                return null;
             }
             boolean supportsIdentity = !(connection instanceof PgConnection pg)
                     || pg.core().capabilities().serverVersion().atLeastMajor(10);
-            return CatalogLookups.isSequenceBacked(
-                    connection, c.tableOid(), c.columnAttributeNumber(), supportsIdentity);
+            return CatalogLookups.sourceColumn(connection, c.tableOid(), c.columnAttributeNumber(), supportsIdentity);
         } catch (SQLException e) {
             // Best effort, exactly as the table-name lookup: a closed or aborted connection leaves
-            // the column's origin unresolved, which is not the same as knowing it is not a sequence,
-            // but false is the only answer the JDBC signature allows.
-            return false;
+            // the column's declaration unread, which the callers report as "unknown" rather than
+            // asserting anything about it.
+            return null;
         }
+    }
+
+    private boolean isSequenceBacked(ColumnMetadata c) {
+        CatalogLookups.SourceColumn source = sourceColumn(c);
+        return source != null && source.sequenceBacked();
     }
 
     @Override
@@ -265,8 +267,13 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public int isNullable(int column) throws SQLException {
-        column(column);
-        return columnNullableUnknown;
+        CatalogLookups.SourceColumn source = sourceColumn(column(column));
+        if (source == null) {
+            // No source column to ask: an expression, literal or aggregate. Its nullability depends
+            // on the expression, which the server does not describe, so it is genuinely unknown.
+            return columnNullableUnknown;
+        }
+        return source.notNull() ? columnNoNulls : columnNullable;
     }
 
     @Override
