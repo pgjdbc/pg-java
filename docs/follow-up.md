@@ -234,17 +234,16 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
-## N1.9 -- the core package needs a reviewed NullAway pass, not a scripted one (2026-07-26)
+## N1.9 -- NullAway beyond core: the jdbc and compat modules (2026-07-26)
 
-NullAway is at ERROR and clean over `org.postgresql.client.protocol` and the
-`core.codec`, `core.auth`, `core.transport` and `core.internal` packages. `-Xlint:all` is
-gated with `-Werror`. What remains is `org.postgresql.client.core` proper, plus
-`postgresql-client-jdbc` and the compat layer.
+NullAway is at ERROR and clean over `org.postgresql.client.protocol` and all of
+`org.postgresql.client.core`. `-Xlint:all` is gated with `-Werror`. What remains is
+`postgresql-client-jdbc` and `postgresql-client-pgjdbc-compat`, neither of which has been
+measured; add each package to `AnnotatedPackages` in the root POM to find out.
 
-**An attempt was made and deliberately backed out. Read this before the next one.**
-
-The package starts at 146 findings. Annotating them by script -- derive the fix from the
-message, re-run, repeat -- does not converge and should not be trusted:
+**Read this before starting: a scripted pass on the core package was tried and backed
+out, and the same trap is waiting in the jdbc module.** Annotating by script -- derive the
+fix from the message, re-run, repeat -- does not converge and should not be trusted:
 
 - **It cascades outward faster than it closes.** Annotating a return makes every call site
   passing that result a new "passing @Nullable where @NonNull is required". Over four
@@ -256,39 +255,24 @@ message, re-run, repeat -- does not converge and should not be trusted:
   `CodecContext.defaults()` or the value assigned immediately above. The correct fix was
   restructuring to return a local. A script cannot tell those apart, and on a Stable type
   a wrong `@Nullable` is a published contract that is false.
-- The attempt reached 168 annotations across 34 files, more than could be reviewed
-  individually, so it was reset rather than committed.
 
-**What to do instead.** One file per commit, reading the code:
+The core package was then done one file (or one closely-related group) per commit, reading
+the code, which converged: 146 -> 0 with the count never rebounding after a commit. Expect
+roughly a third of each file to be a genuine decision rather than a transcription.
+`CoreConnection` bore that out: of 36 findings the split was roughly half
+genuinely-optional values, a third invariants that needed stating as explicit assertions
+rather than annotations, and two that were not nullable at all.
 
-| file | findings | state |
-| --- | --: | --- |
-| `ServerErrors` | 32 | done -- `PgServerMessage`'s components carry it |
-| `CoreConnection` | 21 (+15 second-order) | done |
-| `TypeCache` | 15 | |
-| `SimpleRow` | 15 | |
-| `PgPipeline` | 14 | |
-| `PgLargeObject` | 5 | |
-| rest of the package | ~50 | |
+Two real defects came out of the core pass, both of which had been reachable:
+`TypeCache` registered a domain codec built on a possibly-null base type, and the
+`lo_*` fastpath decoders folded an absent result into a length-check message that named
+the wrong problem.
 
-Package total: **99 remaining**, down from 146.
-
-Expect roughly a third of each file to be a genuine decision rather than a transcription.
-`CoreConnection` bore that out: of 36 findings (21, then 15 more as the first round's
-annotations propagated), the split was roughly half genuinely-optional values, a third
-invariants that needed stating as explicit assertions rather than annotations, and two
-that were not nullable at all -- including `codecContext()`, the one the scripted pass got
-wrong.
-The ones already settled, from the reviewed subset that did land: `Row`'s getters,
-`PgResultStream.summary()`, `PgConnection.transactionIsolation()` and
-`PgException.serverMessage()`/`sqlState()` are annotated but not yet enforced -- the pass
-should keep them and check the implementations agree.
-
-Two decisions the next pass will have to make rather than infer: whether
-`CoreConnection.sessionState()` is nullable on the interface (it is null only between
-construction and `bootstrapSession()`, which `PgConnections.assemble` always runs, so the
-honest answer is a `requireNonNull` in the impl), and the same shape for the several
-lazily-initialised pipeline fields.
+The jdbc module will differ in one way worth planning for: `java.sql` is unannotated, so
+every override of a JDBC method inherits an unannotated signature and NullAway will not
+push nullability across that boundary. The findings will concentrate in the driver's own
+fields and helpers rather than in the API surface, and `ResultSet` getters (which return
+null for SQL NULL by contract) are the obvious first cluster.
 
 Also still open from N1.9: forbidden-apis (cheap, and catches the default-locale bug class
 `ReporterLocaleTest` exists because of), Error Prone's own checks at ERROR severity

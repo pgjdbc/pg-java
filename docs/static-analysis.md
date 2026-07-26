@@ -1,8 +1,8 @@
 # Static analysis: what to add, what to skip
 
 Decision-support for N1.9. The build had no static analysis at all. `-Xlint:all` is now
-gated with `-Werror`, and NullAway runs on the protocol module; this is the case for and
-against everything else.
+gated with `-Werror`, and NullAway runs at ERROR over the protocol and core packages; this
+is the case for and against everything else.
 
 The constraint stated up front, because it decides most of these: **the build must
 stay fast and must not become a place where correct code has to argue with a tool.**
@@ -66,56 +66,44 @@ but are constructed by callers, so they keep public constructors.
 
 ## Candidates, ranked by value per unit of friction
 
-### 1. NullAway -- **adopted; one package left**
+### 1. NullAway -- **adopted; core and protocol are clean**
 
 Error Prone plugin; needs Error Prone as the carrier. Landed 2026-07-26.
 
-**Where it stands.** ERROR severity. Annotated and clean:
+**Where it stands.** ERROR severity over `org.postgresql.client.protocol` and all of
+`org.postgresql.client.core` (the package prefix covers `codec`, `auth`, `transport` and
+`internal`). `postgresql-client-jdbc` and the compat layer are not yet annotated and are
+unmeasured; `docs/follow-up.md` carries that item, including why the next pass should not
+be scripted.
 
-- `org.postgresql.client.protocol` (all of it)
-- `org.postgresql.client.core.codec`
-- `org.postgresql.client.core.auth`
-- `org.postgresql.client.core.transport`
-- `org.postgresql.client.core.internal`
-
-**What remains: `org.postgresql.client.core` proper -- 146 findings**, measured with
-`-Xmaxwarns` raised (javac caps at 100 by default, which is what made earlier surveys read
-as exactly "100"). Then `postgresql-client-jdbc` and the compat layer, unmeasured.
-
-A scripted attempt at this package was backed out; `docs/follow-up.md` records why in
-detail. Short version: deriving fixes from the messages cascades outward faster than it
+The core package started at 146 findings, measured with `-Xmaxwarns` raised (javac caps at
+100 by default, which is what made earlier surveys read as exactly "100"). A scripted
+attempt was backed out: deriving fixes from the messages cascades outward faster than it
 closes (the dominant category grew from 34 to 78 across four rounds), and it produces
 annotations that are simply wrong -- `codecContext()` was marked `@Nullable` when it can
-never return null. On a Stable type that is a published contract that is false. This
-package wants one file per commit, read rather than transcribed.
+never return null. On a Stable type that is a published contract that is false.
 
-They concentrate, which makes the next pass schedulable rather than open-ended:
+Reading one file (or one closely-related group) per commit converged instead, 146 to 0
+across eight commits, with the count never rebounding after a commit landed.
 
-| file | findings |
-| --- | --: |
-| `ServerErrors.java` | 32 |
-| `CoreConnection.java` | 19 |
-| `SimpleRow.java` | 15 |
-| `PgPipeline.java` | 15 |
-| `TypeCache.java` | 14 |
-| everything else in the package | 51 |
+**What the passes actually found.** Overwhelmingly, nullability the code already depended
+on and only a comment recorded -- `CodecRegistry`'s lookups, `AuthExchange.host()` being
+absent on a Unix socket, `StartupResult.backendKeyData` being null when the server sends
+none (which is precisely why `backendProcessId()` can return 0), every optional TLS setting
+on `SslConfig`, and both bounds of an unbounded `PgRange`. Turning those into declarations
+is the value: they were invariants a reader had to take on trust. A second, smaller group
+were invariants that wanted an explicit assertion rather than an annotation -- the
+prepared-statement cache when caching is disabled, the transient row on a result that
+cannot yield one, `sessionState` before the handshake resolves it.
 
-Five files are 65% of it. `ServerErrors` alone is 22% and is a single mapping class, so it
-is the obvious first target. Expect the total to rise while working: NullAway's reports
-cascade, so annotating one signature surfaces its callers.
-
-**What the passes so far actually found.** Overwhelmingly, nullability the code already
-depended on and only a comment recorded -- `CodecRegistry`'s lookups, `AuthExchange.host()`
-being absent on a Unix socket, `StartupResult.backendKeyData` being null when the server
-sends none (which is precisely why `backendProcessId()` can return 0). Turning those into
-declarations is the value: they were invariants a reader had to take on trust.
-
-It also found two things worth fixing rather than annotating. `ArrayCodecs.register` and
+It also found four things worth fixing rather than annotating. `ArrayCodecs.register` and
 `RangeCodecs.registerRange` passed a possibly-null lookup straight into a codec
 constructor, correct only because of registration order in `Codecs.defaultRegistry()` --
-now an explicit `requireNonNull` that names the OID. And `PgServiceFile` would have thrown
-an NPE on a `pg_service.conf` whose first non-comment line was a bare key before any
-`[section]` header.
+now an explicit `requireNonNull` that names the OID. `PgServiceFile` would have thrown an
+NPE on a `pg_service.conf` whose first non-comment line was a bare key before any
+`[section]` header. `TypeCache` registered a domain codec over a possibly-null base type.
+And the `lo_*` fastpath decoders folded an absent result into a length-check message that
+named the wrong problem.
 
 **Cost.** Negligible: `clean verify` measured 64 s before Error Prone/NullAway and 49 s
 after, i.e. within run-to-run noise. No separate build phase.
