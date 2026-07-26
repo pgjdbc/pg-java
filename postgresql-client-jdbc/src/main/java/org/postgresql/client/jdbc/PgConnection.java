@@ -23,7 +23,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.IsolationLevel;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgResultStream;
@@ -31,7 +30,7 @@ import org.postgresql.client.jdbc.batch.BatchArrayRewriter;
 import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
 
 /**
- * A JDBC {@link Connection} backed by a core {@link CoreConnection} (C23.4).
+ * A JDBC {@link Connection} backed by a core {@link org.postgresql.client.core.PgConnection} (C23.4).
  *
  * <p>This is a thin adapter: autocommit, isolation, read-only, savepoints, and lifecycle delegate
  * to the core connection, which owns the wire protocol and session state. Single-threaded per use
@@ -40,7 +39,7 @@ import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
  */
 public final class PgConnection implements Connection {
 
-    private final CoreConnection core;
+    private final org.postgresql.client.core.PgConnection core;
     private final PgConnectionConfig config;
     private final BatchArrayRewriter batchRewriter;
     private final BatchValuesRewriter batchValuesRewriter;
@@ -72,7 +71,7 @@ public final class PgConnection implements Connection {
      *     superseded by the array rewriter because both were enabled)
      */
     public PgConnection(
-            CoreConnection core,
+            org.postgresql.client.core.PgConnection core,
             PgConnectionConfig config,
             BatchArrayRewriter batchRewriter,
             BatchValuesRewriter batchValuesRewriter) {
@@ -83,7 +82,7 @@ public final class PgConnection implements Connection {
     }
 
     /** The underlying core connection (package-internal, for the statement adapters). */
-    CoreConnection core() {
+    org.postgresql.client.core.PgConnection core() {
         return core;
     }
 

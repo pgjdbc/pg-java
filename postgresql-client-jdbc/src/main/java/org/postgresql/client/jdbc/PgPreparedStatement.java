@@ -38,7 +38,6 @@ import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import org.postgresql.client.core.CorePreparedStatement;
 import org.postgresql.client.core.Oids;
 import org.postgresql.client.core.PgBatchException;
 import org.postgresql.client.core.PgBooleans;
@@ -203,7 +202,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         if (described) {
             return;
         }
-        try (CorePreparedStatement prepared = core.prepare(nativeSql)) {
+        try (org.postgresql.client.core.PgPreparedStatement prepared = core.prepare(nativeSql)) {
             this.resultMetadata = prepared.resultMetadata();
             this.parameterOids = prepared.parameterTypeOids();
         } catch (RuntimeException e) {

@@ -31,8 +31,8 @@ in-repo adapters bind to, each needing either a qualified export or an interface
 
 | type | why it is still exported |
 | --- | --- |
-| `CoreConnection` | The whole driver hangs off it, and both `postgresql-client-jdbc` and `postgresql-client-pgjdbc-compat` bind to the concrete class. Needs a qualified export to *both* modules (ADR-0020 names only jdbc; the compat module postdates it) or an interface it can hide behind. |
-| `CorePreparedStatement` | ADR-0020 wants a `PgPreparedStatement` interface extracted first; jdbc binds the class. |
+| `CoreConnection` | `PgConnection` is now the full native interface and both adapters bind it, so no qualified export is needed; what remains is moving the class, which means making its many package-private collaborators' entry points visible across the package split. |
+| `CorePreparedStatement` | The `PgPreparedStatement` interface now exists and jdbc binds it; the class is free to move. |
 | `BufferedResultStream` | Consumers should bind `ScrollableResultStream`; jdbc still names the class. |
 | `ConnectionStringParser` | jdbc calls it directly for URL parsing. |
 | `PgBooleans` | jdbc reuses the boolean text grammar. |
@@ -61,6 +61,7 @@ in-repo adapters bind to, each needing either a qualified export or an interface
 | type | supports |
 | --- | --- |
 | `PgResultStream` | the pull cursor (ADR-0005) |
+| `PgPreparedStatement` | a named server-prepared statement (ADR-0012) |
 | `ScrollableResultStream` | buffered, scrollable results |
 | `Row` | transient row access |
 | `RowMetadata` | result shape |
@@ -129,7 +130,6 @@ Marked `@Experimental`. Exported because the SPI is genuinely useful, not becaus
 | type | why not Stable |
 | --- | --- |
 | `Experimental` | the tier marker itself; its retention and target could still change |
-| `CorePreparedStatement` | pending the `PgPreparedStatement` interface extraction (ADR-0020 section 6) |
 
 ## Changing this file
 

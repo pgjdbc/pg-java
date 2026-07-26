@@ -16,7 +16,6 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 import org.postgresql.client.core.ConnectionStringParser;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnectionListener;
 import org.postgresql.client.core.PgConnections;
@@ -289,7 +288,7 @@ public final class PgDriver implements Driver {
         AuthenticationProvider effective =
                 provider != null ? provider : loadAuthenticationProvider(props.getProperty(AUTH_PLUGIN_PROPERTY));
         try {
-            CoreConnection core = effective == null
+            org.postgresql.client.core.PgConnection core = effective == null
                     ? PgConnections.connect(config)
                     : PgConnections.connect(config, new StandardAuthenticator(effective), PgConnectionListener.NO_OP);
             return new PgConnection(core, config, batchRewriter, batchValuesRewriter);

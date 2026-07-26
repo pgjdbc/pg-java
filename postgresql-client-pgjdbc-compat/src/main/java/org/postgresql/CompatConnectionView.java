@@ -7,7 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.postgresql.client.compat.internal.PSQLExceptions;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgNotification;
 import org.postgresql.copy.CopyManager;
 import org.postgresql.largeobject.LargeObjectManager;
@@ -23,7 +23,7 @@ import org.postgresql.util.PSQLState;
  * <p>The core-backed accessors ({@link #getBackendPID()}, {@link #getCopyAPI()},
  * {@link #getLargeObjectAPI()}, {@link #getNotifications()}, {@link #createArrayOf(String, Object)},
  * {@link #getParameterStatuses()}, {@link #getParameterStatus(String)}) delegate to the underlying
- * {@link CoreConnection}. The remaining pgjdbc methods are stubbed and throw until the corresponding
+ * {@link PgConnection}. The remaining pgjdbc methods are stubbed and throw until the corresponding
  * core knob is wired.
  */
 final class CompatConnectionView implements PGConnection {
@@ -34,7 +34,7 @@ final class CompatConnectionView implements PGConnection {
     private final VendorSettings settings;
 
     /** The unwrapped core connection, resolved lazily on first core-backed call. */
-    private CoreConnection core;
+    private PgConnection core;
 
     CompatConnectionView(Connection delegate, VendorSettings settings) {
         this.delegate = delegate;
@@ -42,10 +42,10 @@ final class CompatConnectionView implements PGConnection {
     }
 
     /** The underlying core connection, unwrapped and cached on first use. */
-    private CoreConnection core() throws SQLException {
-        CoreConnection resolved = core;
+    private PgConnection core() throws SQLException {
+        PgConnection resolved = core;
         if (resolved == null) {
-            resolved = delegate.unwrap(CoreConnection.class);
+            resolved = delegate.unwrap(PgConnection.class);
             core = resolved;
         }
         return resolved;
@@ -87,7 +87,7 @@ final class CompatConnectionView implements PGConnection {
 
     @Override
     public PGNotification[] getNotifications() throws SQLException {
-        CoreConnection core = core();
+        PgConnection core = core();
         return PSQLExceptions.call(() -> {
             List<PgNotification> pending = core.pollNotifications();
             PGNotification[] out = new PGNotification[pending.size()];

@@ -33,14 +33,14 @@ public final class BufferedResultStream implements ScrollableResultStream {
     private final SimpleRow row;
     private int cursor = -1;
 
-    private BufferedResultStream(RowMetadata metadata, CoreConnection connection, List<DataRow> rows) {
+    private BufferedResultStream(RowMetadata metadata, PgConnection connection, List<DataRow> rows) {
         this.metadata = metadata;
         this.rows = rows;
         this.row = new SimpleRow(metadata, connection);
     }
 
     /** Drains a live stream into an in-memory stream. */
-    public static BufferedResultStream drain(PgResultStream live, CoreConnection connection) {
+    public static BufferedResultStream drain(PgResultStream live, PgConnection connection) {
         return drain(live, connection, 0);
     }
 
@@ -49,7 +49,7 @@ public final class BufferedResultStream implements ScrollableResultStream {
      * ({@code 0} = all). Closing the live stream (always, even on the {@code maxRows} cap) returns
      * the connection to idle.
      */
-    public static BufferedResultStream drain(PgResultStream live, CoreConnection connection, int maxRows) {
+    public static BufferedResultStream drain(PgResultStream live, PgConnection connection, int maxRows) {
         RowMetadata metadata = live.metadata();
         List<DataRow> rows = new ArrayList<>();
         while ((maxRows <= 0 || rows.size() < maxRows) && live.next()) {

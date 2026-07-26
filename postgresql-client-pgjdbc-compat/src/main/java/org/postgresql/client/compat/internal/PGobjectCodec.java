@@ -13,7 +13,7 @@ import org.postgresql.util.PGobject;
  * constructor and binds it back through {@link PGobject#getValue()}. Extends {@link AbstractCodec} so it
  * works in text terms only -- the base class owns the wire {@code ByteSlice} decode, keeping the compat
  * module off the protocol layer (ADR-0002). Registered over the built-in codecs via
- * {@code CoreConnection.registerCodecOverriding} at connect time (before any query runs).
+ * {@code PgConnection.registerCodecOverriding} at connect time (before any query runs).
  *
  * @param <T> the {@code org.postgresql.*} value type
  */

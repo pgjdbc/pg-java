@@ -31,7 +31,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.Oids;
 import org.postgresql.client.core.PgBooleans;
 import org.postgresql.client.core.PgResultStream;
@@ -196,7 +195,7 @@ final class PgResultSet implements ResultSet {
         if (!(statement instanceof PgStatement pg)) {
             return;
         }
-        CoreConnection core = pg.core;
+        org.postgresql.client.core.PgConnection core = pg.core;
         if (!core.isOpen() || core.isBroken() || !core.isAutoCommit() || core.inTransaction()) {
             return;
         }
@@ -569,7 +568,8 @@ final class PgResultSet implements ResultSet {
      * pgjdbc's fully-buffered refcursor path. Buffering the whole cursor trades memory for that
      * commit-independence; the server default fetch size is intentionally not applied here.
      */
-    private ResultSet openRefCursor(CoreConnection core, String cursorName) throws SQLException {
+    private ResultSet openRefCursor(org.postgresql.client.core.PgConnection core, String cursorName)
+            throws SQLException {
         String quoted = UpdatableResultSetSupport.quoteIdentifier(cursorName);
         try {
             PgResultStream fetched = core.execute("FETCH ALL IN " + quoted);

@@ -10,12 +10,12 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
 import org.postgresql.client.compat.internal.PSQLExceptions;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.util.ByteStreamWriter;
 
 /**
  * pgjdbc-compatible bulk-copy API (N4.3), a shim over the core COPY streams
- * ({@link CoreConnection#copyIn(String)} / {@link CoreConnection#copyOut(String)}). Obtain one from a
+ * ({@link PgConnection#copyIn(String)} / {@link PgConnection#copyOut(String)}). Obtain one from a
  * connection via {@code conn.unwrap(org.postgresql.PGConnection.class).getCopyAPI()} or by
  * construction.
  */
@@ -24,7 +24,7 @@ public class CopyManager {
     // Shared with the PGCopy*Stream views in this package.
     static final int DEFAULT_BUFFER_SIZE = 65536;
 
-    private final CoreConnection core;
+    private final PgConnection core;
 
     // Reused across copyIn(sql, InputStream, ...) calls on this manager so a caller running many bulk
     // copies does not allocate a fresh transfer buffer each time (task 16). COPY operations on a
@@ -33,10 +33,10 @@ public class CopyManager {
 
     /** Builds a manager over the pg-java core connection unwrapped from {@code connection}. */
     public CopyManager(Connection connection) throws SQLException {
-        this(connection.unwrap(CoreConnection.class));
+        this(connection.unwrap(PgConnection.class));
     }
 
-    CopyManager(CoreConnection core) {
+    CopyManager(PgConnection core) {
         this.core = Objects.requireNonNull(core, "core");
     }
 

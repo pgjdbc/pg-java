@@ -596,6 +596,7 @@ public final class CoreConnection implements PgConnection {
      * them from the query. Used for explicit prepares (e.g. JDBC {@code PreparedStatement}) whose
      * parameter values are not yet known at Parse time.
      */
+    @Override
     public CorePreparedStatement prepare(String sql) {
         return prepare(sql, new int[0]);
     }
@@ -607,6 +608,7 @@ public final class CoreConnection implements PgConnection {
      * path, so query semantics do not change at {@code prepareThreshold} (A7-F1). Reusable via
      * {@link CorePreparedStatement}.
      */
+    @Override
     public CorePreparedStatement prepare(String sql, int[] declaredParameterOids) {
         requireOpen();
         requireIdle();

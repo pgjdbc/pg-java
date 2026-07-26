@@ -3,15 +3,19 @@ package org.postgresql.client.core;
 import java.util.List;
 
 /**
- * A named server-prepared statement (ADR-0012). Created by {@link CoreConnection#prepare(String)},
- * which parses the statement once and describes it to capture the parameter type OIDs and the
- * result column metadata; {@link #execute} then binds parameters and runs the statement without
- * re-parsing. {@link #close()} deallocates the server statement.
+ * The {@link PgPreparedStatement} implementation (ADR-0012, ADR-0020 section 6). Created by
+ * {@link CoreConnection#prepare(String)}, which parses the statement once and describes it to
+ * capture the parameter type OIDs and the result column metadata; {@link #execute} then binds
+ * parameters and runs the statement without re-parsing.
+ *
+ * <p>Internal: callers hold {@link PgPreparedStatement}. The package-private members below
+ * ({@link #name()}, {@link #executeMetadata()}, {@link #resultFormatCodes()}) are exactly why --
+ * they are the connection's business, not a consumer's, and an exported concrete class could not
+ * keep that distinction.
  *
  * <p>Single-threaded per use, like the connection (ADR-0005).
  */
-@Experimental
-public final class CorePreparedStatement implements AutoCloseable {
+public final class CorePreparedStatement implements PgPreparedStatement {
 
     private final CoreConnection connection;
     private final String name;
@@ -42,16 +46,19 @@ public final class CorePreparedStatement implements AutoCloseable {
     }
 
     /** The SQL text this statement was prepared from. */
+    @Override
     public String sql() {
         return sql;
     }
 
     /** The parameter type OIDs the server inferred (ParameterMetaData). */
+    @Override
     public int[] parameterTypeOids() {
         return parameterTypeOids.clone();
     }
 
     /** The result column metadata (ResultSetMetaData), available before execution. */
+    @Override
     public RowMetadata resultMetadata() {
         return resultMetadata;
     }
@@ -75,11 +82,13 @@ public final class CorePreparedStatement implements AutoCloseable {
     }
 
     /** Binds parameters and runs the statement, fetching the whole result at once. */
+    @Override
     public PgResultStream execute(List<Object> parameters) {
         return execute(parameters, 0);
     }
 
     /** Binds parameters and runs the statement, fetching rows in batches of {@code fetchSize}. */
+    @Override
     public PgResultStream execute(List<Object> parameters, int fetchSize) {
         if (closed) {
             throw new PgException("prepared statement is closed");
@@ -91,6 +100,7 @@ public final class CorePreparedStatement implements AutoCloseable {
         return name;
     }
 
+    @Override
     public boolean isClosed() {
         return closed;
     }

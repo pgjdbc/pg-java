@@ -4,12 +4,12 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
 import org.postgresql.client.compat.internal.PSQLExceptions;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 
 /**
  * pgjdbc-compatible large-object API (N4.3), a shim over the core {@code lo_*} fastpath
- * ({@link CoreConnection#createLargeObject()}, {@link CoreConnection#openLargeObject(long, int)},
- * {@link CoreConnection#unlinkLargeObject(long)}). Obtain one from a connection via
+ * ({@link PgConnection#createLargeObject()}, {@link PgConnection#openLargeObject(long, int)},
+ * {@link PgConnection#unlinkLargeObject(long)}). Obtain one from a connection via
  * {@code conn.unwrap(org.postgresql.PGConnection.class).getLargeObjectAPI()} or by construction.
  *
  * <p>Large objects are only usable inside a transaction, exactly as in pgjdbc.
@@ -25,14 +25,14 @@ public class LargeObjectManager {
     /** Open the large object for reading and writing. */
     public static final int READWRITE = READ | WRITE;
 
-    private final CoreConnection core;
+    private final PgConnection core;
 
     /** Builds a manager over the pg-java core connection unwrapped from {@code connection}. */
     public LargeObjectManager(Connection connection) throws SQLException {
-        this(connection.unwrap(CoreConnection.class));
+        this(connection.unwrap(PgConnection.class));
     }
 
-    LargeObjectManager(CoreConnection core) {
+    LargeObjectManager(PgConnection core) {
         this.core = Objects.requireNonNull(core, "core");
     }
 

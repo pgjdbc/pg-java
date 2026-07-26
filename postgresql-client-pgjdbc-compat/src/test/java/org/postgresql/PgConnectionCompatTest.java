@@ -16,7 +16,7 @@ import java.sql.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 
 /**
  * Unit coverage for the pgjdbc {@link PGConnection} vendor ring (N4.3): proxy wiring, {@code unwrap},
@@ -46,8 +46,8 @@ class PgConnectionCompatTest {
     void unwrapOfForeignInterfaceDelegatesToNativeConnection() {
         Connection wrapped = CompatConnections.wrap(fakeConnection(new FakeConnection()));
         // The fake reports itself as a wrapper for nothing, so the delegated unwrap throws.
-        assertThrows(SQLException.class, () -> wrapped.unwrap(CoreConnection.class));
-        assertFalse(assertDoesNotThrowBoolean(() -> wrapped.isWrapperFor(CoreConnection.class)));
+        assertThrows(SQLException.class, () -> wrapped.unwrap(PgConnection.class));
+        assertFalse(assertDoesNotThrowBoolean(() -> wrapped.isWrapperFor(PgConnection.class)));
     }
 
     @Test
@@ -147,7 +147,7 @@ class PgConnectionCompatTest {
 
     @Test
     void cancelQueryDelegatesToCore() {
-        // cancelQuery() delegates to CoreConnection.cancel(); the fake cannot yield a core, so the
+        // cancelQuery() delegates to PgConnection.cancel(); the fake cannot yield a core, so the
         // unwrap failure surfaces as a SQLException rather than the old feature-not-supported stub.
         PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
@@ -165,7 +165,7 @@ class PgConnectionCompatTest {
 
     @Test
     void coreBackedAccessorsDegradeGracefullyWithoutCore() {
-        // The fake cannot yield a CoreConnection, so these fall back rather than throw.
+        // The fake cannot yield a PgConnection, so these fall back rather than throw.
         PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
         assertEquals(0, pg.getBackendPID());

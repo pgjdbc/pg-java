@@ -20,7 +20,7 @@ final class SimpleRow implements Row {
     private static final byte[] EMPTY = new byte[0];
 
     private final RowMetadata metadata;
-    private final CoreConnection connection;
+    private final PgConnection connection;
     private DataRow dataRow;
 
     /**
@@ -30,7 +30,7 @@ final class SimpleRow implements Row {
      */
     private final ByteSlice reusableSlice = new ByteSlice(EMPTY, 0, 0);
 
-    SimpleRow(RowMetadata metadata, CoreConnection connection) {
+    SimpleRow(RowMetadata metadata, PgConnection connection) {
         this.metadata = metadata;
         this.connection = connection;
     }

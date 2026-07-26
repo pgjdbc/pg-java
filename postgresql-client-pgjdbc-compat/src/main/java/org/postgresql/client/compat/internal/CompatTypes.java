@@ -2,8 +2,8 @@ package org.postgresql.client.compat.internal;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.geometric.PGbox;
 import org.postgresql.geometric.PGcircle;
 import org.postgresql.geometric.PGline;
@@ -29,12 +29,12 @@ public final class CompatTypes {
      * overriding the relevant codecs. A no-op if the connection does not expose a core connection.
      */
     public static void install(Connection connection) {
-        CoreConnection core;
+        PgConnection core;
         try {
-            if (!connection.isWrapperFor(CoreConnection.class)) {
+            if (!connection.isWrapperFor(PgConnection.class)) {
                 return;
             }
-            core = connection.unwrap(CoreConnection.class);
+            core = connection.unwrap(PgConnection.class);
         } catch (SQLException e) {
             return; // best effort: without the core connection the built-in shapes still work
         }

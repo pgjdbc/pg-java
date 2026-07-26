@@ -6,7 +6,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.TypedText;
 import org.postgresql.util.HStoreConverter;
 
@@ -63,7 +63,7 @@ public final class HstoreSupport {
             if (oid != UNRESOLVED) {
                 return oid;
             }
-            CoreConnection core = unwrapCore();
+            PgConnection core = unwrapCore();
             if (core == null) {
                 oid = ABSENT; // no core connection will ever appear; do not re-query
                 return oid;
@@ -95,9 +95,9 @@ public final class HstoreSupport {
         return resolved == ABSENT ? null : new TypedText(resolved, HStoreConverter.toString(map));
     }
 
-    private CoreConnection unwrapCore() {
+    private PgConnection unwrapCore() {
         try {
-            return connection.isWrapperFor(CoreConnection.class) ? connection.unwrap(CoreConnection.class) : null;
+            return connection.isWrapperFor(PgConnection.class) ? connection.unwrap(PgConnection.class) : null;
         } catch (SQLException e) {
             return null;
         }
