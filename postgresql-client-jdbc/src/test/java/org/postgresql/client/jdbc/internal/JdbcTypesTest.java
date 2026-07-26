@@ -107,6 +107,25 @@ class JdbcTypesTest {
      * reporting Integer here (as pgjdbc does, because its getObject returns Integer) would describe
      * a driver that is not this one.
      */
+    /**
+     * createArrayOf takes a type name from the caller, who may write PostgreSQL's spelling or SQL's.
+     * A declared length is part of neither: it says how wide the type is, not which type it is.
+     */
+    @Test
+    void oidForNameAcceptsTheAnsiSpellings() {
+        assertEquals(Oids.FLOAT8, JdbcTypes.oidForName("double precision"));
+        assertEquals(Oids.VARCHAR, JdbcTypes.oidForName("character varying"));
+        assertEquals(Oids.VARCHAR, JdbcTypes.oidForName("character varying(8)"));
+        assertEquals(Oids.BPCHAR, JdbcTypes.oidForName("character(3)"));
+        assertEquals(Oids.NUMERIC, JdbcTypes.oidForName("numeric(10,2)"));
+        assertEquals(Oids.TIME, JdbcTypes.oidForName("time without time zone"));
+        assertEquals(Oids.TIMETZ, JdbcTypes.oidForName("time with time zone"));
+        assertEquals(Oids.TIMESTAMP, JdbcTypes.oidForName("TIMESTAMP WITHOUT TIME ZONE"));
+        assertEquals(Oids.TIMESTAMPTZ, JdbcTypes.oidForName("timestamp  with  time  zone"));
+        assertEquals(Oids.TIMESTAMPTZ, JdbcTypes.oidForName("timestamptz"));
+        assertEquals(Oids.UNSPECIFIED, JdbcTypes.oidForName("no_such_type"));
+    }
+
     @Test
     void classNameMatchesWhatGetObjectReturns() {
         assertEquals(Short.class.getName(), JdbcTypes.className(Oids.INT2));

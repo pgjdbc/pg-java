@@ -38,6 +38,32 @@ class CreateArrayOfIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    /** A caller may name the type in SQL's spelling; the column it binds to is the same either way. */
+    @Test
+    void ansiTypeNamesBindToTheSameArrayType() throws Exception {
+        try (Connection conn = connect()) {
+            try (java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TEMP TABLE ansi_arrays ("
+                        + "f double precision[], v character varying(8)[], t timestamp without time zone[])");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO ansi_arrays VALUES (?, ?, ?)")) {
+                ps.setArray(1, conn.createArrayOf("double precision", new Object[] {1d, 4d}));
+                ps.setArray(2, conn.createArrayOf("character varying", new String[] {"abc", "de"}));
+                ps.setArray(3, conn.createArrayOf("timestamp without time zone", new Object[] {
+                    java.sql.Timestamp.valueOf("2004-04-09 09:01:00")
+                }));
+                assertEquals(1, ps.executeUpdate());
+            }
+            try (java.sql.Statement stmt = conn.createStatement();
+                    ResultSet rs = stmt.executeQuery("SELECT f, v, t FROM ansi_arrays")) {
+                assertTrue(rs.next());
+                assertEquals(2, ((Object[]) rs.getArray(1).getArray()).length);
+                assertEquals(2, ((Object[]) rs.getArray(2).getArray()).length);
+                assertEquals(1, ((Object[]) rs.getArray(3).getArray()).length);
+            }
+        }
+    }
+
     @Test
     void nullElementsMakeASqlNullArray() throws Exception {
         try (Connection conn = connect()) {
