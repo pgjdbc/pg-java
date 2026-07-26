@@ -53,6 +53,22 @@ final class CompatConnectionView implements PGConnection {
 
     // -- Supported vendor surface. -------------------------------------------------------------
 
+    /**
+     * Whether the server is at least {@code version}, compared on the numeric XXYYZZ form so the
+     * pre-10 two-part scheme and the modern one-part scheme order correctly against each other.
+     */
+    boolean haveMinimumServerVersion(int version) throws SQLException {
+        org.postgresql.client.core.ServerVersion server = core().capabilities().serverVersion();
+        int serverNum = server.major() >= 10
+                ? server.major() * 10000 + server.minor()
+                : server.major() * 10000 + server.minor() * 100;
+        return serverNum >= version;
+    }
+
+    boolean haveMinimumServerVersion(org.postgresql.core.Version version) throws SQLException {
+        return haveMinimumServerVersion(version.getVersionNum());
+    }
+
     @Override
     public org.postgresql.jdbc.AutoSave getAutosave() {
         try {

@@ -1,6 +1,7 @@
 package org.postgresql.core;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import org.postgresql.PGConnection;
 
 /**
@@ -8,7 +9,8 @@ import org.postgresql.PGConnection;
  * the internal connection contract that unions the JDBC {@link Connection} surface with the vendor ring;
  * ported code reaches it with {@code connection.unwrap(BaseConnection.class)}. The pg-java compat driver
  * exposes it as an interface over {@link Connection} and {@link PGConnection} plus the members ported
- * code needs -- currently {@link #getTransactionState()}, {@link #isColumnSanitiserDisabled()} and {@link #getTypeInfo()}.
+ * code needs -- currently {@link #getTransactionState()}, {@link #isColumnSanitiserDisabled()}, {@link #getTypeInfo()} and
+ * the {@code haveMinimumServerVersion} pair.
  * The query executor is deliberately not surfaced.
  */
 public interface BaseConnection extends Connection, PGConnection {
@@ -27,4 +29,10 @@ public interface BaseConnection extends Connection, PGConnection {
 
     /** The connection's view of the type catalog (OIDs, type names, JDBC type codes). */
     TypeInfo getTypeInfo();
+
+    /** Whether the connected server is at least {@code version}, in numeric XXYYZZ form. */
+    boolean haveMinimumServerVersion(int version) throws SQLException;
+
+    /** Whether the connected server is at least {@code version}. */
+    boolean haveMinimumServerVersion(Version version) throws SQLException;
 }

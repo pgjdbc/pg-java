@@ -95,6 +95,11 @@ final class CompatConnections {
                 case "isColumnSanitiserDisabled" -> {
                     return api.isColumnSanitiserDisabled();
                 }
+                case "haveMinimumServerVersion" -> {
+                    return args[0] instanceof org.postgresql.core.Version version
+                            ? api.haveMinimumServerVersion(version)
+                            : api.haveMinimumServerVersion((Integer) args[0]);
+                }
                 case "getTypeInfo" -> {
                     // The vendor type view, not DatabaseMetaData.getTypeInfo(): that one is declared
                     // on DatabaseMetaData, not Connection, so the names cannot collide here.

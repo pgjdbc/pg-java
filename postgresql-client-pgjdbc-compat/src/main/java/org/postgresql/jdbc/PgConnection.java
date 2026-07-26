@@ -21,4 +21,10 @@ public interface PgConnection extends Connection, PGConnection {
      * the two it happens to hold; both unwrap to the same proxy and are served identically.
      */
     org.postgresql.core.TypeInfo getTypeInfo();
+
+    /** Whether the connected server is at least {@code version}, in numeric XXYYZZ form. */
+    boolean haveMinimumServerVersion(int version) throws java.sql.SQLException;
+
+    /** Whether the connected server is at least {@code version}. */
+    boolean haveMinimumServerVersion(org.postgresql.core.Version version) throws java.sql.SQLException;
 }
