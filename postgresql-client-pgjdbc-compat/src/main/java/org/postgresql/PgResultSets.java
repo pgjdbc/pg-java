@@ -306,6 +306,15 @@ final class PgResultSets {
                 case "getBaseSchemaName" -> {
                     return delegate.getSchemaName((Integer) args[0]);
                 }
+                case "getSchemaName" -> {
+                    // pgjdbc's getSchemaName is unconditionally "": it never resolved the schema, and
+                    // ported code reads getBaseSchemaName when it wants one. The native driver does
+                    // resolve it, so answering with the real schema here would hand ported code a
+                    // value pgjdbc never gave it -- a difference that shows up as a changed qualified
+                    // name rather than as an error. The resolved schema stays on getBaseSchemaName.
+                    column(args[0]);
+                    return "";
+                }
                 case "getFormat" -> {
                     return format((Integer) args[0]);
                 }
@@ -335,6 +344,11 @@ final class PgResultSets {
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
+        }
+
+        /** Validates a column index by asking the delegate, so an out-of-range one still throws. */
+        private void column(Object index) throws SQLException {
+            delegate.getColumnType((Integer) index);
         }
 
         /**
