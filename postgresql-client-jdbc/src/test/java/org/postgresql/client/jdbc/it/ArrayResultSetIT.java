@@ -95,6 +95,58 @@ class ArrayResultSetIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    /** The elements are in memory, so the result set walks backwards as well as forwards. */
+    @Test
+    void isScrollable() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{10,20,30}'");
+            try (ResultSet rs = arr.getResultSet()) {
+                while (rs.next()) {
+                    // advance to the end
+                }
+                assertTrue(rs.previous());
+                assertEquals(30, rs.getInt(2));
+                assertTrue(rs.first());
+                assertEquals(10, rs.getInt(2));
+            }
+        }
+    }
+
+    /** A JDBC array index is an int, including the one this result set reports. */
+    @Test
+    void theIndexColumnIsAnInteger() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{10}'");
+            try (ResultSet rs = arr.getResultSet()) {
+                assertEquals(Types.INTEGER, rs.getMetaData().getColumnType(1));
+            }
+        }
+    }
+
+    /** A multi-dimensional array is walked a level at a time: its values are themselves arrays. */
+    @Test
+    void nestedElementsReadAsArrays() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{{1,2},{3,4}}'");
+            try (ResultSet rs = arr.getResultSet()) {
+                assertEquals(Types.ARRAY, rs.getMetaData().getColumnType(2));
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+                try (ResultSet inner = rs.getArray(2).getResultSet()) {
+                    assertEquals(Types.INTEGER, inner.getMetaData().getColumnType(2));
+                    assertTrue(inner.next());
+                    assertEquals(1, inner.getInt(2));
+                    assertTrue(inner.next());
+                    assertEquals(2, inner.getInt(2));
+                    assertFalse(inner.next());
+                }
+            }
+        }
+    }
+
     @Test
     void textElementsKeepTheirType() throws SQLException {
         try (Connection con = connect();
