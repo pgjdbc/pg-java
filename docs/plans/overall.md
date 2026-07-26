@@ -1103,22 +1103,44 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   certified drop-in) in the README; the pom/module-info wording rides N1.20.
 - [ ] **N4.7** pgjdbc-suite burn-down (`compat-suites/pgjdbc`, the real parity
   metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
-  5770 passed / 1269 failed / 54 skipped; **6599 passed / 443 failed / 54
-  skipped** as re-measured 2026-07-25, across 146 runnable files with 102
-  excluded (never compile against the compat surface). 443 failures over 68
-  classes; the ranking below is recomputed from that run and supersedes the
-  original cluster list, whose big items (batch semantics 194, quoting 144,
-  dates 96, metadata 82, PGobject 78) have since been burned down.
+  5770 passed / 1269 failed / 54 skipped. As re-measured **2026-07-26**, after
+  the excluded-class burn-down: **7331 testcases -> 6701 passed / 574 failed /
+  56 skipped**, across 164 runnable files with 84 excluded (never compile
+  against the compat surface). The failure count rose against the previous
+  6599/443/54 because 18 files and 235 testcases moved from invisible to
+  measured; every one of the 84 new failures is in those files, and no
+  previously-measured test regressed. 574 failures over 83 classes; the ranking
+  below is recomputed from that run and supersedes the original cluster list,
+  whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
+  PGobject 78) have since been burned down.
+
+  **Newly visible (2026-07-26).** These arrived with the excluded-class burn-down
+  and have never been triaged, so they are the freshest signal and the first
+  place to spend N4.7 time. Two defects the first look already found are fixed
+  (`DatabaseMetaData.getURL` dropped host/port; `setObject` on a SQL NULL array
+  threw NPE); what follows is what remains:
+  - [ ] `ResultSetMetaDataTest` (49). Clusters: composite columns report
+    `Types.OTHER` where JDBC wants `Types.STRUCT` (12), a boolean metadata
+    predicate disagrees (13), precision/display-size report 0 for types that
+    have one (8), `getColumnClassName` on int2 (4). Also 8 cases where we report
+    a resolved `getSchemaName` ("public") and pgjdbc reports "" -- we are more
+    capable there, so that is a divergence to document, not a bug to fix.
+  - [ ] `jdbc2/ArrayTest` (22). `Array.getResultSet` is unimplemented (10); the
+    array-literal decoder keeps whitespace PostgreSQL's own parser strips (4);
+    an array of an unmapped element type reports `Types.OTHER` not
+    `Types.ARRAY` (2); binding a `timestamp[]` infers `text[]` (2).
+  - [ ] `jdbc4/jdbc41/SchemaTest` (22), `jdbc4/ArrayTest` (14),
+    `ColumnSanitiserDisabledTest` (9 -- expected, we always sanitise; confirm
+    and annotate rather than fix).
 
   **Still moving -- mixed triage, one by one.** These shrink whenever attention
-  lands on them, so they are the default place to spend N4.7 time:
-  - [ ] `PreparedStatementTest` (47 = 42 jdbc2 + 5 jdbc42; was 59 on 2026-07-22).
-  - [ ] `ResultSetTest` (21 = 20 jdbc2 + 1 jdbc3; was 57).
-  - [ ] Batch residue (26: `BatchExecuteTest` 10, `BatchDeadlockTest` 8,
-    `BatchedInsertReWriteEnabledTest` 8) -- the tail of a cluster that was 194.
-  - [ ] `DatabaseMetaData` residue (9; was 82, then 62 on 2026-07-22 -- the
-    metadata fixes essentially closed it). Overlaps N3.11.
-  - [ ] The long tail: 192 failures outside the named clusters.
+  lands on them:
+  - [ ] `PreparedStatementTest` (42; was 47, then 59 on 2026-07-22).
+  - [ ] `ResultSetTest` (20; was 21, then 57).
+  - [ ] Batch residue (18: `BatchExecuteTest` 10, `BatchDeadlockTest` 8) -- the
+    tail of a cluster that was 194.
+  - [ ] `DatabaseMetaData` residue. Overlaps N3.11.
+  - [ ] The long tail outside the named clusters.
 
   **Feature-gated -- these have not moved at all since 2026-07-22, because each
   needs a milestone, not triage.** Do not spend triage time here:

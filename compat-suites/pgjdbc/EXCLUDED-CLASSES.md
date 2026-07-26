@@ -97,15 +97,37 @@ So bucket C is now **21 files, 170 methods, all measurable**, and bucket A grows
 to 60 files and 271 methods. The exclusion metric that matters -- behavior we
 implement but do not measure -- is **zero pending symbols**.
 
-Compile-level is the honest qualifier throughout: these classes can now be
-*measured*, not that they pass. Several will land in the failure column, and that
-is the trade this burn-down makes. `ColumnSanitiserDisabledTest` asserts the
-behavior we deliberately do not implement; `DatabaseMetaDataCacheTest` asserts
-against pgjdbc's own internal query logging; `ObjectFactoryTest`'s four
-connect-path cases expect a `ClassCastException` cause where core raises a
-configuration error; `CustomTypeWithBinaryTransferTest` and half of
-`AutoRollbackTest`'s parameters call mutators the compat layer refuses by design.
-A visible failure is worth more than an invisible exclusion.
+### Measured (2026-07-26)
+
+The suite has been re-run, so these are numbers rather than projections:
+
+| | files run | excluded | testcases | passed | failed | skipped |
+| --- | --: | --: | --: | --: | --: | --: |
+| before | 146 | 102 | 7096 | 6598 | 444 | 54 |
+| after | 164 | 84 | 7331 | 6701 | 574 | 56 |
+
+18 files and 235 testcases moved from invisible to measured: **+103 passing and
++130 failing**. Every one of the 84 new failures is in one of those 18 files, and
+**no previously-measured test regressed** -- which is precisely the trade this
+burn-down was making, now stated as a measurement.
+
+Three failures in the first run were *not* newly-visible, and turned out to be a
+real driver bug rather than noise: `DatabaseMetaData.getURL()` dropped the host
+and port, so pgjdbc's test utility reconnected to `localhost:5432` instead of the
+server under test. Fixed, not baselined. A second look at the new failures found
+another: `setObject` on a `createArrayOf(type, null)` array threw NPE where
+`setArray` bound it correctly. Both are exactly the kind of defect the burn-down
+existed to surface -- neither was reachable from any measured test before it.
+
+Several of the newly-visible failures are expected rather than fixable:
+`ColumnSanitiserDisabledTest` asserts the behavior we deliberately do not
+implement; `DatabaseMetaDataCacheTest` asserts against pgjdbc's own internal
+query logging; `ObjectFactoryTest`'s four connect-path cases expect a
+`ClassCastException` cause where core raises a configuration error;
+`CustomTypeWithBinaryTransferTest` and half of `AutoRollbackTest`'s parameters
+call mutators the compat layer refuses by design; and eight
+`ResultSetMetaDataTest` cases expect `getSchemaName()` to return "" where we
+resolve the real schema. `docs/plans/overall.md` (N4.7) ranks what is left.
 
 ## A. Tests of pgjdbc internals (55 files, 249 methods) -- not a gap
 
