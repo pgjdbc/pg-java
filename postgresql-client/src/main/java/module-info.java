@@ -26,9 +26,10 @@ module org.postgresql.client.core {
     exports org.postgresql.client.core.codec;
     exports org.postgresql.client.core.transport;
 
-    // Friend, not public (ADR-0020 section 2): internals the in-repo JDBC adapter legitimately needs
-    // and nobody else may bind. A qualified export says that precisely, where an unqualified one
-    // would hand them to every consumer.
+    // Friend, not public (ADR-0020 section 2): internals the in-repo JDBC adapter and pgjdbc-compat
+    // layer legitimately need and nobody else may bind. A qualified export says that precisely,
+    // where an unqualified one would hand them to every consumer.
     exports org.postgresql.client.core.internal.jdbc to
-            org.postgresql.client.jdbc;
+            org.postgresql.client.jdbc,
+            org.postgresql.client.compat;
 }
