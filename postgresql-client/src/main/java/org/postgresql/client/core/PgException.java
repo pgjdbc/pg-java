@@ -26,7 +26,7 @@ public class PgException extends RuntimeException {
         this.serverMessage = null;
     }
 
-    public PgException(String message, Throwable cause) {
+    public PgException(String message, @Nullable Throwable cause) {
         super(message, cause);
         this.serverMessage = null;
     }

@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.CommandComplete;
 import org.postgresql.client.protocol.message.DataRow;
 import org.postgresql.client.protocol.message.RowDescription;
@@ -76,7 +77,7 @@ final class BulkPipelineChunk extends PipelineHandle {
     }
 
     @Override
-    void markSkipped(PgServerMessage cause) {
+    void markSkipped(@Nullable PgServerMessage cause) {
         super.markSkipped(cause);
         parent.recordChunkSkipped(cause);
         notifyResolved();

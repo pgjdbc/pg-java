@@ -1,6 +1,8 @@
 package org.postgresql.client.core;
 
 import java.util.ArrayDeque;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.CommandComplete;
 import org.postgresql.client.protocol.message.DataRow;
 import org.postgresql.client.protocol.message.RowDescription;
@@ -31,8 +33,13 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
 
     final int section;
     State state = State.QUEUED;
+
+    @Nullable
     PgServerMessage error;
+
+    @Nullable
     PgServerMessage skipCause;
+
     boolean consumed;
     /** True once the pre-row acknowledgements (through RowDescription/NoData) were consumed. */
     boolean ackConsumed;
@@ -40,7 +47,10 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
     boolean discardRows;
 
     RowMetadata metadata = SimpleRowMetadata.EMPTY;
+
+    @Nullable
     ResultSummary summary;
+
     final ArrayDeque<DataRow> bufferedRows = new ArrayDeque<>();
 
     /**
@@ -49,7 +59,7 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
      * invalidation (0A000/26000, or a Parse that never confirmed) evicts it (ADR-0019 statement
      * cache).
      */
-    PgPipeline.Prepared prepared;
+    PgPipeline.@Nullable Prepared prepared;
 
     PipelineHandle(int section) {
         this.section = section;
@@ -95,7 +105,7 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
         bufferedRows.clear();
     }
 
-    void markSkipped(PgServerMessage cause) {
+    void markSkipped(@Nullable PgServerMessage cause) {
         skipCause = cause;
         state = State.SKIPPED;
         bufferedRows.clear();
@@ -109,12 +119,13 @@ abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatc
     /** Throws the unit's failure for a read: its own server error, or the section's skip cause. */
     void throwReadFailure() {
         if (state == State.FAILED) {
-            throw PgExceptions.fromServerMessage(error);
+            throw PgExceptions.fromServerMessage(
+                    Objects.requireNonNull(error, "a FAILED piece carries the error that failed it"));
         }
         if (state == State.SKIPPED) {
             throw new PgException(
                     "statement skipped: an earlier statement in the same pipeline section failed",
-                    PgExceptions.fromServerMessage(skipCause));
+                    skipCause == null ? null : PgExceptions.fromServerMessage(skipCause));
         }
         if (state == State.ABANDONED) {
             throw new PgException("statement was never flushed: the pipeline was closed before it was sent");

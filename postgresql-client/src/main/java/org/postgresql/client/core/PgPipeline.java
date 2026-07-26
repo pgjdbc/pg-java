@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.core.internal.SqlStates;
 import org.postgresql.client.core.internal.WireChannel;
@@ -100,15 +101,15 @@ public final class PgPipeline implements AutoCloseable {
     /** The section whose first error is still unrecovered (no ReadyForQuery yet), or -1. */
     private int failedSection = -1;
 
-    private PgServerMessage failedSectionError;
+    private @Nullable PgServerMessage failedSectionError;
     /**
      * A commit-time error that arrived at a Sync boundary (no statement in flight), pending until a
      * caller confirms the section via {@link #completeSection()}. Kept separate from
      * {@code failedSectionError} because the recovering ReadyForQuery clears that one immediately.
      */
-    private PgServerMessage pendingCommitError;
+    private @Nullable PgServerMessage pendingCommitError;
 
-    private TransactionStatus lastStatus;
+    private @Nullable TransactionStatus lastStatus;
     /** False once a flushed statement resolved after the last ReadyForQuery: close() must Sync. */
     private boolean atSyncBoundary = true;
 
@@ -121,9 +122,9 @@ public final class PgPipeline implements AutoCloseable {
      * across a Sync is unsafe -- a Parse that failed in an earlier section never loaded the statement
      * (a failure only discards the rest of its own section), so a later section must re-Parse.
      */
-    private String unnamedSql;
+    private @Nullable String unnamedSql;
 
-    private int[] unnamedOids;
+    private int @Nullable [] unnamedOids;
 
     /**
      * When true, {@link #queue} prepares each distinct SQL as a <em>named</em> server statement and
@@ -145,7 +146,7 @@ public final class PgPipeline implements AutoCloseable {
     private int statementCounter;
 
     private boolean closed;
-    private PipelineResultStream openStream;
+    private @Nullable PipelineResultStream openStream;
 
     /** One Sync's expected ReadyForQuery; {@code section} is the section the Sync closes. */
     private record SyncPoint(int section) {}
@@ -266,10 +267,10 @@ public final class PgPipeline implements AutoCloseable {
     private void appendNamedStatement(
             String sql, ParameterEncoder.Deferred encoded, PgPipelineStatement handle, int mark) {
         String key = statementKey(sql, encoded.typeOids());
-        Prepared prepared = statementCache.get(key);
-        boolean firstSight = prepared == null;
+        Prepared cached = statementCache.get(key);
+        boolean firstSight = cached == null;
+        Prepared prepared = cached != null ? cached : new Prepared("pgpl_" + (++statementCounter));
         if (firstSight) {
-            prepared = new Prepared("pgpl_" + (++statementCounter));
             statementCache.put(key, prepared);
             pendingNames.add(prepared.name); // promoted to sentNames once flushed
         }
@@ -615,6 +616,7 @@ public final class PgPipeline implements AutoCloseable {
      * completed. The returned row is the decoder's transient instance, valid until the next pull
      * (the {@link Row} lifetime contract, ADR-0005).
      */
+    @Nullable
     DataRow nextLiveRow(PipelineHandle target) {
         // resultsFor() drained every earlier piece before handing out a live stream, so while the
         // target is unresolved it is the front piece and step() attributes rows to it directly.
@@ -641,7 +643,7 @@ public final class PgPipeline implements AutoCloseable {
      * is the front piece, its DataRows are returned to the caller (transient) instead of being
      * buffered. Returns the pulled message.
      */
-    private BackendMessage step(PipelineHandle liveFor) {
+    private BackendMessage step(@Nullable PipelineHandle liveFor) {
         BackendMessage message = connection.pullNonAsync();
         Object front = inFlight.peek();
         switch (message) {

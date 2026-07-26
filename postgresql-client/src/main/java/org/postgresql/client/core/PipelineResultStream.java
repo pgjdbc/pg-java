@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.DataRow;
 
 /**
@@ -19,7 +21,7 @@ final class PipelineResultStream implements PgResultStream {
     private final PgPipeline pipeline;
     private final PipelineHandle handle;
     private final SizeLimits sizeLimits;
-    private SimpleRow row;
+    private @Nullable SimpleRow row;
     private boolean rowAvailable;
     private boolean finished;
     private boolean closed;
@@ -67,12 +69,13 @@ final class PipelineResultStream implements PgResultStream {
             return false;
         }
         checkValueLengths(next);
-        row.update(next);
+        Objects.requireNonNull(row, "a row-yielding result allocates its transient row")
+                .update(next);
         rowAvailable = true;
         return true;
     }
 
-    private DataRow pullLive() {
+    private @Nullable DataRow pullLive() {
         try {
             return pipeline.nextLiveRow(handle);
         } catch (RuntimeException e) {
@@ -94,7 +97,7 @@ final class PipelineResultStream implements PgResultStream {
     }
 
     @Override
-    public ResultSummary summary() {
+    public @Nullable ResultSummary summary() {
         return handle.summary;
     }
 

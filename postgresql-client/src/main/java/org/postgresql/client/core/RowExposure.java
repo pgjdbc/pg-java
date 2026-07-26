@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.DataRow;
 
 /**
@@ -11,7 +12,7 @@ final class RowExposure {
     private RowExposure() {}
 
     /** Returns {@code row} when one is exposed, else the uniform no-current-row error. */
-    static Row currentRow(boolean rowAvailable, Row row) {
+    static Row currentRow(boolean rowAvailable, @Nullable Row row) {
         if (!rowAvailable) {
             throw new IllegalStateException(
                     "no current row: call next() and check it returned true before currentRow()");

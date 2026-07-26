@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 
 /**
@@ -25,8 +26,8 @@ public final class PgPipelineBatch extends PipelineHandle {
     private int unresolvedChunks;
 
     private int counted;
-    private PgServerMessage failure;
-    private PgServerMessage chunkSkipCause;
+    private @Nullable PgServerMessage failure;
+    private @Nullable PgServerMessage chunkSkipCause;
     private boolean rowErrorRecorded;
 
     PgPipelineBatch(PgPipeline pipeline, int section, int totalSets) {
@@ -67,7 +68,7 @@ public final class PgPipelineBatch extends PipelineHandle {
         }
     }
 
-    void recordChunkSkipped(PgServerMessage cause) {
+    void recordChunkSkipped(@Nullable PgServerMessage cause) {
         if (chunkSkipCause == null) {
             chunkSkipCause = cause;
         }
