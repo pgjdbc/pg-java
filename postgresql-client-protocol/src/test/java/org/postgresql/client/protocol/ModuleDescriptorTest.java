@@ -27,11 +27,15 @@ class ModuleDescriptorTest {
 
             assertEquals("org.postgresql.client.protocol", descriptor.name());
 
-            Set<String> nonBaseRequires = descriptor.requires().stream()
+            // The invariant is zero RUNTIME dependencies (ADR-0002). A `requires static` is
+            // absent at runtime by definition -- the nullness annotations are CLASS-retention and
+            // never loaded -- so it is allowed; anything without the STATIC modifier is not.
+            Set<String> runtimeRequires = descriptor.requires().stream()
+                    .filter(r -> !r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC))
                     .map(ModuleDescriptor.Requires::name)
                     .filter(name -> !name.equals("java.base"))
                     .collect(toSet());
-            assertTrue(nonBaseRequires.isEmpty(), () -> "unexpected requires: " + nonBaseRequires);
+            assertTrue(runtimeRequires.isEmpty(), () -> "unexpected runtime requires: " + runtimeRequires);
 
             Set<String> exports = descriptor.exports().stream()
                     .map(ModuleDescriptor.Exports::source)
