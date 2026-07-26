@@ -15,6 +15,7 @@ import org.postgresql.client.compat.internal.HstoreSupport;
 import org.postgresql.client.compat.internal.PGobjectRegistry;
 import org.postgresql.client.core.ColumnMetadata;
 import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 import org.postgresql.core.Field;
 import org.postgresql.util.PGobject;
 
@@ -184,23 +185,23 @@ final class PgResultSets {
             }
             String cached = cache[columnIndex - 1];
             if (cached == null) {
-                String typeName = delegate.getMetaData().getColumnTypeName(columnIndex);
-                if ("unknown".equals(typeName) && hstore.resolve() != HstoreSupport.ABSENT) {
-                    // The codec registration may have given the column a name (hstore); re-read it.
-                    typeName = delegate.getMetaData().getColumnTypeName(columnIndex);
+                ResultSetMetaData md = delegate.getMetaData();
+                if (!isDynamicType(md, columnIndex)) {
+                    // A type the driver knows statically. Only bit and varbit read differently from
+                    // pgjdbc; everything else already matches.
+                    String typeName = md.getColumnTypeName(columnIndex);
+                    cached = "bit".equals(typeName) || "varbit".equals(typeName) ? typeName : NOT_SPECIAL;
+                } else if (hstore.resolve() != HstoreSupport.ABSENT
+                        && "hstore".equals(md.getColumnTypeName(columnIndex))) {
+                    // Registering the codec is what makes the column decode as a Map.
+                    cached = "hstore";
+                } else {
+                    // A per-database type: resolve its class from the catalog by OID. Only the
+                    // classes pgjdbc reads as PGobject (composite/base/range) get the wrap; an enum
+                    // stays a String read.
+                    HstoreSupport.DynamicType resolved = resolveDynamicType(md, columnIndex, hstore);
+                    cached = resolved != null && resolved.readsAsPGobject() ? resolved.name() : NOT_SPECIAL;
                 }
-                cached = switch (typeName) {
-                    case "bit", "varbit", "hstore" -> typeName;
-                    case "unknown" -> {
-                        // Still unknown to the static tables: resolve name and class from the
-                        // catalog by the column's OID. Only the classes pgjdbc reads as PGobject
-                        // (composite/base/range) get the wrap; an enum stays a String read.
-                        HstoreSupport.DynamicType resolved =
-                                resolveDynamicType(delegate.getMetaData(), columnIndex, hstore);
-                        yield resolved != null && resolved.readsAsPGobject() ? resolved.name() : NOT_SPECIAL;
-                    }
-                    default -> NOT_SPECIAL; // a statically-known type: the native shape matches pgjdbc
-                };
                 cache[columnIndex - 1] = cached;
             }
             return NOT_SPECIAL.equals(cached) ? null : cached;
@@ -238,15 +239,33 @@ final class PgResultSets {
      */
     private static HstoreSupport.DynamicType resolveDynamicType(
             ResultSetMetaData md, int columnIndex, HstoreSupport hstore) {
+        int oid = columnTypeOid(md, columnIndex);
+        return oid == 0 ? null : hstore.typeForOid(oid);
+    }
+
+    /** The column's type OID, or 0 when the metadata is not ours to unwrap. */
+    private static int columnTypeOid(ResultSetMetaData md, int columnIndex) {
         try {
             if (!md.isWrapperFor(org.postgresql.client.core.RowMetadata.class)) {
-                return null;
+                return 0;
             }
-            int oid = md.unwrap(org.postgresql.client.core.RowMetadata.class).columnTypeOid(columnIndex);
-            return hstore.typeForOid(oid);
+            return md.unwrap(org.postgresql.client.core.RowMetadata.class).columnTypeOid(columnIndex);
         } catch (SQLException e) {
-            return null;
+            return 0;
         }
+    }
+
+    /**
+     * Whether the driver's built-in type table describes this column, which is what decides whether
+     * the compat layer has to do anything special with it.
+     *
+     * <p>This asks the OID, not the reported type name. The native metadata resolves a name for
+     * every type, including the per-database ones, so "unknown" is no longer the signal that a type
+     * is dynamic -- and keying on it would silently stop applying pgjdbc's read shapes.
+     */
+    private static boolean isDynamicType(ResultSetMetaData md, int columnIndex) {
+        int oid = columnTypeOid(md, columnIndex);
+        return oid != 0 && "unknown".equals(JdbcTypes.typeName(oid));
     }
 
     /** Routes metadata reads, resolving hstore before an unknown-typed column's names are reported. */
@@ -270,30 +289,19 @@ final class PgResultSets {
             switch (method.getName()) {
                 case "getColumnTypeName" -> {
                     int column = (Integer) args[0];
-                    String name = delegate.getColumnTypeName(column);
-                    if ("unknown".equals(name) && hstore.resolve() != HstoreSupport.ABSENT) {
-                        name = delegate.getColumnTypeName(column);
+                    // Resolving hstore registers its codec, which is also what makes the column read
+                    // as a Map; do it before reporting, so metadata and values agree.
+                    if (isDynamicType(delegate, column)) {
+                        hstore.resolve();
                     }
-                    if ("unknown".equals(name)) {
-                        // A type the static tables do not know: report the real catalog name, as
-                        // pgjdbc does (composite/enum/extension types). Pseudo-types (the actual
-                        // 'unknown' type) keep the native name.
-                        HstoreSupport.DynamicType resolved = resolveDynamicType(delegate, column, hstore);
-                        if (resolved != null && resolved.typtype() != 'p') {
-                            return resolved.name();
-                        }
-                    }
-                    return name;
+                    return delegate.getColumnTypeName(column);
                 }
                 case "getColumnClassName" -> {
                     int column = (Integer) args[0];
-                    String name = delegate.getColumnClassName(column);
-                    if (String.class.getName().equals(name)
-                            && "unknown".equals(delegate.getColumnTypeName(column))
-                            && hstore.resolve() != HstoreSupport.ABSENT) {
-                        return delegate.getColumnClassName(column);
+                    if (isDynamicType(delegate, column)) {
+                        hstore.resolve();
                     }
-                    return name;
+                    return delegate.getColumnClassName(column);
                 }
                 case "getBaseColumnName" -> {
                     return baseColumnName((Integer) args[0]);
