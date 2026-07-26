@@ -92,7 +92,7 @@ throwing would break them.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | scalars, temporal, uuid, json/jsonb, network types | FULL | Phase 10 |
-| `Array` (read) | FULL | `PgArray`; `Array.getResultSet` UNSUPPORTED (`PgArray.java:90-105`) |
+| `Array` (read) | FULL | `JdbcArray`; `getResultSet` returns a scrollable (index, value) view, with nested elements as arrays. Elements follow JDBC Appendix B, so a `timestamp[]` yields `Timestamp[]`. `getBaseType` for `timestamptz` is `TIMESTAMP_WITH_TIMEZONE` (JDBC 4.2), where pgjdbc reports `TIMESTAMP` |
 | `Blob` / `Clob` / `SQLXML` / `Struct` (read) | FULL | C23.16 |
 | arrays / ranges / interval as *parameters* | FULL | element-OID-keyed codec resolution (N3.1) |
 
@@ -108,12 +108,13 @@ throwing would break them.
 ## Notes on verification
 
 - **Locally pinned** (`JdbcConformanceMatrixTest`, no server): the connection-free
-  UNSUPPORTED methods -- `PgArray.getResultSet`, `PgDriver.getParentLogger`,
-  `PgSimpleDataSource.getParentLogger` -- plus the connection-free FULL/LIMITED
-  classifications that were reclassified out of DEFERRED: `getDriverName()` (FULL,
-  pgjdbc-identical) and `createArrayOf` element-name resolution (LIMITED: built-in names
-  map to an OID, unknown names fall back to server inference), so a row cannot silently
-  drift back.
+  UNSUPPORTED methods -- `PgDriver.getParentLogger`,
+  `PgSimpleDataSource.getParentLogger`, and `JdbcArray.getResultSet` on an array built
+  without a result-set builder (the compat layer's shape) -- plus the connection-free
+  FULL/LIMITED classifications that were reclassified out of DEFERRED: `getDriverName()`
+  (FULL, pgjdbc-identical) and `createArrayOf` element-name resolution (LIMITED: built-in
+  and ANSI names, with or without a declared length, map to an OID; unknown names fall
+  back to server inference), so a row cannot silently drift back.
 - **Under N3.6** (live server): SQL-executing conformance assertions -- CallableStatement
   round-trips, scrollable/updatable result sets over real rows, `Blob`/`Clob`/`SQLXML`
   read-back, generated keys end-to-end, and the binary result-format wire-compat edge

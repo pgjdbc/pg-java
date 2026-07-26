@@ -20,8 +20,13 @@ import org.postgresql.client.protocol.Oids;
  */
 class JdbcConformanceMatrixTest {
 
+    /**
+     * An array built without a result-set builder cannot produce one. Arrays the driver hands out
+     * always have one (see {@code ArrayResultSetIT}); this is the compat layer's shape, which builds
+     * arrays straight from a literal, and it says so rather than pretending.
+     */
     @Test
-    void arrayGetResultSetIsUnsupported() {
+    void arrayGetResultSetIsUnsupportedWithoutABuilder() {
         JdbcArray array = new JdbcArray(List.of("a", "b"), Oids.TEXT);
         assertThrows(SQLFeatureNotSupportedException.class, array::getResultSet);
         assertThrows(SQLFeatureNotSupportedException.class, () -> array.getResultSet(1, 1));
