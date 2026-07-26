@@ -64,6 +64,39 @@ class CreateArrayOfIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    /**
+     * The type name the caller gave is the authority. Passing literal Strings for a timestamp array
+     * must bind as timestamp[], not text[] -- the server will not coerce the latter to the column.
+     */
+    @Test
+    void literalElementsBindAsTheDeclaredTypeNotAsText() throws Exception {
+        try (Connection conn = connect()) {
+            try (java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TEMP TABLE literal_arrays ("
+                        + "ts timestamp without time zone[], n numeric[], i int4[])");
+            }
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO literal_arrays VALUES (?, ?, ?)")) {
+                ps.setObject(1, conn.createArrayOf("timestamp without time zone", new Object[] {
+                    "2023-09-05 16:21:50", "2012-01-01 13:02:03"
+                }));
+                ps.setObject(2, conn.createArrayOf("numeric", new Object[] {"1.50", "2.25"}));
+                ps.setObject(3, conn.createArrayOf("int4", new Object[] {"7", null}));
+                assertEquals(1, ps.executeUpdate());
+            }
+            try (java.sql.Statement stmt = conn.createStatement();
+                    ResultSet rs = stmt.executeQuery("SELECT ts, n, i FROM literal_arrays")) {
+                assertTrue(rs.next());
+                Object[] timestamps = (Object[]) rs.getArray(1).getArray();
+                assertEquals(2, timestamps.length);
+                assertEquals(java.sql.Timestamp.valueOf("2023-09-05 16:21:50").toLocalDateTime(), timestamps[0]);
+                assertEquals(
+                        new java.math.BigDecimal("1.50"),
+                        ((Object[]) rs.getArray(2).getArray())[0]);
+                assertEquals(7, ((Object[]) rs.getArray(3).getArray())[0]);
+            }
+        }
+    }
+
     @Test
     void nullElementsMakeASqlNullArray() throws Exception {
         try (Connection conn = connect()) {
