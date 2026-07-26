@@ -51,6 +51,43 @@ final class CatalogLookups {
     }
 
     /**
+     * A type the static OID table does not describe.
+     *
+     * @param name its {@code pg_type} name
+     * @param typtype its class: {@code c} composite, {@code e} enum, {@code d} domain, {@code b}
+     *     base, {@code r}/{@code m} range, {@code p} pseudo
+     * @param isArray whether it is an array type ({@code typcategory} A), which {@code typtype} does
+     *     not say -- an array of a user-defined element is itself a base type
+     */
+    record CatalogType(String name, char typtype, boolean isArray) {}
+
+    /**
+     * Describes a type OID from {@code pg_type}, or null when the server does not know it.
+     *
+     * <p>Deliberately a read, not a resolve: {@code PgConnection.resolveType} would also register a
+     * codec, which changes how subsequent values of that type decode. Metadata must describe a
+     * column without altering how it reads, or asking for metadata first and asking for it later
+     * would hand a caller two different values.
+     */
+    static CatalogType catalogType(Connection connection, int typeOid) throws SQLException {
+        String sql = "SELECT typname, typtype, typcategory FROM pg_catalog.pg_type WHERE oid = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, typeOid);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                String typtype = rs.getString(2);
+                String category = rs.getString(3);
+                return new CatalogType(
+                        rs.getString(1),
+                        typtype == null || typtype.isEmpty() ? 'b' : typtype.charAt(0),
+                        "A".equals(category));
+            }
+        }
+    }
+
+    /**
      * Resolves a table OID to its {@code {schema, table}} names via {@code pg_catalog}, or null
      * when the OID is unknown to the server.
      */

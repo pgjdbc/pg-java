@@ -6,7 +6,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import org.postgresql.client.core.ColumnMetadata;
 import org.postgresql.client.core.Oids;
@@ -35,8 +34,8 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     /** (tableOid, attnum) -> the source column's declaration, populated lazily; null marks a miss. */
     private Map<Long, CatalogLookups.SourceColumn> sourceColumns;
 
-    /** Catalog-resolved codecs for OIDs outside the static table; a null value marks a miss. */
-    private Map<Integer, Codec<?>> resolvedCodecs;
+    /** Catalog descriptions for OIDs outside the static table; a null value marks a miss. */
+    private Map<Integer, CatalogLookups.CatalogType> catalogTypes;
 
     PgResultSetMetaData(RowMetadata metadata, Statement statement) {
         this.metadata = metadata;
@@ -73,16 +72,16 @@ final class PgResultSetMetaData implements ResultSetMetaData {
             return sqlType;
         }
         // A type the static table does not know may still be one JDBC has a code for: a composite is
-        // a STRUCT and a user-defined array is an ARRAY. Both are answered by what the type resolves
-        // to, since neither is distinguishable from the OID alone.
-        Codec<?> codec = resolvedCodec(oid);
-        if (codec == null) {
+        // a STRUCT and a user-defined array is an ARRAY. Neither is distinguishable from the OID
+        // alone, so the catalog decides.
+        CatalogLookups.CatalogType type = catalogType(oid);
+        if (type == null) {
             return Types.OTHER;
         }
-        if (codec.javaType() == PgComposite.class) {
-            return Types.STRUCT;
+        if (type.isArray()) {
+            return Types.ARRAY;
         }
-        return codec.javaType() == List.class ? Types.ARRAY : Types.OTHER;
+        return type.typtype() == 'c' ? Types.STRUCT : Types.OTHER;
     }
 
     @Override
@@ -97,9 +96,15 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         if ("unknown".equals(name)) {
             // An OID the static table does not know may still have a per-connection codec (a
             // dynamically-resolved extension type such as hstore); report the name it declares.
-            Codec<?> codec = resolvedCodec(oid);
+            Codec<?> codec = registeredCodec(oid);
             if (codec != null && codec.typeName() != null) {
                 return codec.typeName();
+            }
+            // Not registered either: read the name from the catalog, so a composite column whose
+            // rows have never been decoded still reports what it is.
+            CatalogLookups.CatalogType type = catalogType(oid);
+            if (type != null) {
+                return type.name();
             }
         }
         return name;
@@ -111,13 +116,17 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         if ("unknown".equals(JdbcTypes.typeName(oid))) {
             // Same as getColumnTypeName: a per-connection codec decodes this OID to its Java type,
             // so the class name getObject callers should expect is the codec's, not String.
-            Codec<?> codec = resolvedCodec(oid);
+            Codec<?> codec = registeredCodec(oid);
             if (codec != null) {
                 // A composite reaches the caller as java.sql.Struct (PgResultSet converts it), so
                 // that is the class getObject manufactures, not the core carrier type.
                 return codec.javaType() == PgComposite.class
                         ? java.sql.Struct.class.getName()
                         : codec.javaType().getName();
+            }
+            CatalogLookups.CatalogType type = catalogType(oid);
+            if (type != null && type.typtype() == 'c') {
+                return java.sql.Struct.class.getName();
             }
         }
         return JdbcTypes.className(oid);
@@ -144,37 +153,45 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     }
 
     /**
-     * The codec for an OID the static type table does not know, resolving it against the catalog on
-     * first ask (enum, domain, composite, or an array of one) and caching the answer -- misses
-     * included, so an unresolvable OID costs one query rather than one per metadata call.
+     * The catalog's description of an OID the static type table does not know, read on first ask and
+     * cached per metadata instance -- misses included, so an unknown OID costs one query rather than
+     * one per metadata call.
      *
-     * <p>Resolution needs an idle connection. JDBC result sets are materialized (ADR-0005), so the
-     * connection is idle whenever a caller holds metadata; if it is not, or the type is genuinely
-     * unknown, the answer is simply absent and the caller falls back to the generic shape.
+     * <p>This reads {@code pg_type} rather than calling {@code resolveType}, which would also
+     * register a codec and so change how subsequent values of that type decode. Describing a column
+     * must not alter how it reads.
      */
-    private Codec<?> resolvedCodec(int oid) {
+    private CatalogLookups.CatalogType catalogType(int oid) {
+        if (statement == null) {
+            return null;
+        }
+        if (catalogTypes == null) {
+            catalogTypes = new HashMap<>();
+        } else if (catalogTypes.containsKey(oid)) {
+            return catalogTypes.get(oid);
+        }
+        CatalogLookups.CatalogType resolved = null;
+        try {
+            Connection connection = statement.getConnection();
+            if (connection != null && !connection.isClosed()) {
+                resolved = CatalogLookups.catalogType(connection, oid);
+            }
+        } catch (SQLException e) {
+            // Best effort: an unreachable catalog leaves the type undescribed, which the callers
+            // report as the generic shape rather than turning a metadata read into a failure.
+            resolved = null;
+        }
+        catalogTypes.put(oid, resolved);
+        return resolved;
+    }
+
+    /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
+    private Codec<?> registeredCodec(int oid) {
         if (!(statement instanceof PgStatement pg)) {
             return null;
         }
         CodecRegistry registry = pg.core.codecs();
-        if (registry.hasOid(oid)) {
-            return registry.forOid(oid);
-        }
-        if (resolvedCodecs == null) {
-            resolvedCodecs = new HashMap<>();
-        } else if (resolvedCodecs.containsKey(oid)) {
-            return resolvedCodecs.get(oid);
-        }
-        Codec<?> resolved;
-        try {
-            resolved = pg.core.resolveType(oid);
-        } catch (RuntimeException e) {
-            // A busy or broken connection, or a type the catalog cannot describe: unresolved is the
-            // honest answer, and it must not turn a metadata read into a failure.
-            resolved = null;
-        }
-        resolvedCodecs.put(oid, resolved);
-        return resolved;
+        return registry.hasOid(oid) ? registry.forOid(oid) : null;
     }
 
     @Override
