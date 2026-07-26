@@ -15,6 +15,10 @@ import javax.sql.PooledConnection;
  */
 public final class PgConnectionPoolDataSource implements ConnectionPoolDataSource {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PgConnectionPoolDataSource() {}
+
     private final PgSimpleDataSource delegate = new PgSimpleDataSource();
 
     public void setUrl(String url) {

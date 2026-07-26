@@ -20,6 +20,10 @@ import org.postgresql.client.core.PgInterval;
  */
 public class PGInterval extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     private int years;
     private int months;
     private int days;

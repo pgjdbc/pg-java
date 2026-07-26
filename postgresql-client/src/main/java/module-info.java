@@ -6,6 +6,9 @@
  * logging API and the ongres SCRAM client. The protocol module is {@code requires transitive}
  * because core's public API exposes protocol types (for example the cancellation key).
  */
+// The qualified export below names a module built later in this reactor, so javac cannot
+// resolve it while compiling core. Benign and unavoidable; every other module lint stays on.
+@SuppressWarnings("module")
 module org.postgresql.client.core {
     requires transitive org.postgresql.client.protocol;
     requires org.slf4j;

@@ -18,6 +18,19 @@ import org.postgresql.client.protocol.buffer.ByteSlice;
  */
 final class RangeCodecs {
 
+    // A class literal cannot carry a type argument, so the wildcard is reintroduced through
+    // Class<?>. The codec genuinely handles any element type -- that is what the wildcard says --
+    // and the erasure is identical either way.
+    @SuppressWarnings("unchecked")
+    private static Class<PgRange<?>> rangeClass() {
+        return (Class<PgRange<?>>) (Class<?>) PgRange.class;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Class<PgMultirange<?>> multirangeClass() {
+        return (Class<PgMultirange<?>>) (Class<?>) PgMultirange.class;
+    }
+
     private RangeCodecs() {}
 
     static void register(CodecRegistry registry) {
@@ -44,11 +57,11 @@ final class RangeCodecs {
         return element.decode(new ByteSlice(bytes, 0, bytes.length), ProtocolConstants.FORMAT_TEXT, context);
     }
 
-    static final class RangeCodec extends AbstractCodec<PgRange> {
+    static final class RangeCodec extends AbstractCodec<PgRange<?>> {
         private final Codec<?> element;
 
         RangeCodec(int oid, Codec<?> element) {
-            super(PgRange.class, oid);
+            super(rangeClass(), oid);
             this.element = element;
         }
 
@@ -59,7 +72,7 @@ final class RangeCodecs {
         }
 
         @Override
-        protected String encodeAsText(PgRange value, CodecContext context) {
+        protected String encodeAsText(PgRange<?> value, CodecContext context) {
             return render(element, value, context);
         }
 
@@ -164,17 +177,17 @@ final class RangeCodecs {
         }
     }
 
-    static final class MultirangeCodec extends AbstractCodec<PgMultirange> {
+    static final class MultirangeCodec extends AbstractCodec<PgMultirange<?>> {
         private final Codec<?> element;
 
         MultirangeCodec(int oid, Codec<?> element) {
-            super(PgMultirange.class, oid);
+            super(multirangeClass(), oid);
             this.element = element;
         }
 
         @Override
         @SuppressWarnings({"unchecked", "rawtypes"})
-        protected String encodeAsText(PgMultirange value, CodecContext context) {
+        protected String encodeAsText(PgMultirange<?> value, CodecContext context) {
             StringBuilder sb = new StringBuilder("{");
             boolean first = true;
             for (Object range : value.ranges()) {

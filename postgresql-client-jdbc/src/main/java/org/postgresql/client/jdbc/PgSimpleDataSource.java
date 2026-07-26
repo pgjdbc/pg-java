@@ -18,6 +18,10 @@ import javax.sql.DataSource;
  */
 public final class PgSimpleDataSource implements DataSource {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PgSimpleDataSource() {}
+
     private final PgDriver driver = new PgDriver();
     private final Properties properties = new Properties();
 

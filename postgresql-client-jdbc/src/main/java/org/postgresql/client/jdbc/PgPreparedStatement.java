@@ -587,6 +587,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         markStreamSourced(parameterIndex);
     }
 
+    /** @deprecated as on {@link java.sql.PreparedStatement}; use {@code setCharacterStream}. */
+    @Deprecated
     @Override
     public void setUnicodeStream(int parameterIndex, InputStream x, int length) throws SQLException {
         // Honor the declared length rather than draining the whole stream (N1.12 F4).

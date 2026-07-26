@@ -7,6 +7,10 @@ import org.postgresql.util.PGobject;
 /** pgjdbc-compatible PostgreSQL {@code circle} ({@code <(x,y),r>}) geometric type (N4.3). */
 public class PGcircle extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     public PGpoint center;
     public double radius;
 

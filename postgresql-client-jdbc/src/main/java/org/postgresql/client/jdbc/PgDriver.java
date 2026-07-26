@@ -45,6 +45,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class PgDriver implements Driver {
 
+    /** Public no-arg constructor, required by the java.sql.Driver ServiceLoader contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PgDriver() {}
+
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(PgDriver.class);
 
     /** The native driver's canonical scheme (ADR-0015): accepted unconditionally, owned by no one else. */

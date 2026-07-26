@@ -23,6 +23,10 @@ import java.util.Optional;
  */
 public final class InsertArrayRewriter implements BatchArrayRewriter {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public InsertArrayRewriter() {}
+
     /** The stable, versioned id (ADR-0014): the grammar of this id must not change once released. */
     public static final String ID = "builtin/insert@1";
 

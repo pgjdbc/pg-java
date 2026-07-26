@@ -7,6 +7,10 @@ import org.postgresql.util.PGobject;
 /** pgjdbc-compatible PostgreSQL {@code lseg} ({@code [(x1,y1),(x2,y2)]}) line segment (N4.3). */
 public class PGlseg extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     public PGpoint[] point;
 
     /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */

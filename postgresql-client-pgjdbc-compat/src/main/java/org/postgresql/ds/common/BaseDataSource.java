@@ -31,6 +31,10 @@ import org.postgresql.PGProperty;
  */
 public abstract class BaseDataSource implements CommonDataSource, Referenceable {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public BaseDataSource() {}
+
     private String[] serverNames = new String[] {"localhost"};
     private int[] portNumbers = new int[] {0};
     private String databaseName = "";

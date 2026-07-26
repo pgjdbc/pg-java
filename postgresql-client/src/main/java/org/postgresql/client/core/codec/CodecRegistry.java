@@ -15,6 +15,9 @@ import org.postgresql.client.core.Experimental;
 @Experimental
 public final class CodecRegistry {
 
+    /** Creates an empty instance; Codecs.defaultRegistry() builds one, and callers may build their own. */
+    public CodecRegistry() {}
+
     private final Map<Integer, Codec<?>> byOid = new HashMap<>();
     private final Map<Class<?>, Codec<?>> byType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> rangeByElementType = new HashMap<>();

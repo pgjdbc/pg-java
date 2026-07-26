@@ -18,6 +18,14 @@ import org.postgresql.ds.common.BaseDataSource;
  */
 public class PGConnectionPoolDataSource extends BaseDataSource implements ConnectionPoolDataSource, Serializable {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PGConnectionPoolDataSource() {}
+
     private boolean defaultAutoCommit = true;
 
     @Override

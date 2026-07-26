@@ -10,4 +10,11 @@ import org.postgresql.ds.PGSimpleDataSource;
  * @deprecated use {@link PGSimpleDataSource}
  */
 @Deprecated
-public class SimpleDataSource extends PGSimpleDataSource {}
+public class SimpleDataSource extends PGSimpleDataSource {
+
+    /** Serialization identity; see the superclass. */
+    private static final long serialVersionUID = 1L;
+
+    /** Public no-arg constructor, required by the DataSource contract. */
+    public SimpleDataSource() {}
+}

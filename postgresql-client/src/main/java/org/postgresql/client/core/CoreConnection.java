@@ -1340,6 +1340,8 @@ final class CoreConnection implements PgConnection {
     }
 
     /** Sets a session GUC via set_config; {@code name} is a trusted internal constant, the value binds. */
+    // The resource is opened to be closed -- running the statement is the point, the rows are not.
+    @SuppressWarnings("try")
     private void setConfig(String name, String value) {
         try (PgResultStream ignored = execute("SELECT set_config('" + name + "', $1, false)", List.of(value))) {
             // value applied for the session

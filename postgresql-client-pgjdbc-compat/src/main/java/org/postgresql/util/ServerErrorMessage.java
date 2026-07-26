@@ -14,6 +14,10 @@ import org.postgresql.client.core.PgServerMessage;
  */
 public class ServerErrorMessage implements Serializable {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     private static final int UNKNOWN = 0;
 
     private final String severity;

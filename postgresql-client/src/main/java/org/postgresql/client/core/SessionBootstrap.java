@@ -98,6 +98,8 @@ final class SessionBootstrap {
         return reported != null ? reported : runShow(connection, name);
     }
 
+    // The resource is opened to be closed -- running the SET is the point, the rows are not.
+    @SuppressWarnings("try")
     private static void setParameter(CoreConnection connection, String name, String value) {
         // SET returns no rows; the try-with-resources drains to ReadyForQuery.
         try (PgResultStream ignored = connection.execute("SET " + name + " TO '" + value + "'")) {

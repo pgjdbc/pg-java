@@ -14,6 +14,10 @@ import org.postgresql.ds.common.BaseDataSource;
  */
 public class PGXADataSource extends BaseDataSource implements XADataSource {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PGXADataSource() {}
+
     @Override
     public String getDescription() {
         return "XADataSource from pg-java pgjdbc-compat";

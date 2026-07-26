@@ -15,6 +15,10 @@ import javax.sql.XADataSource;
  */
 public final class PgXADataSource implements XADataSource {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PgXADataSource() {}
+
     private final PgSimpleDataSource delegate = new PgSimpleDataSource();
 
     public void setUrl(String url) {

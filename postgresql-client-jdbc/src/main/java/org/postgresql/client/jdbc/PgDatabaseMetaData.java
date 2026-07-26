@@ -1352,7 +1352,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             rs.getBoolean("nonuniq"),
             null,
             rs.getString("idx"),
-            (short) tableIndexOther,
+            tableIndexOther,
             (short) rs.getInt("ord"),
             rs.getString("col"),
             rs.getString("dir"),

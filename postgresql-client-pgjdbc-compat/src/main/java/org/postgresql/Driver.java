@@ -50,6 +50,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class Driver implements java.sql.Driver {
 
+    /** Public no-arg constructor, required by the java.sql.Driver ServiceLoader contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public Driver() {}
+
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(Driver.class);
 
     private static final String URL_PREFIX = "jdbc:postgresql:";

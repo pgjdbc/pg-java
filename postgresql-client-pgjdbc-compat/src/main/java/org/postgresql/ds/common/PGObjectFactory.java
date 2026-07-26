@@ -12,6 +12,10 @@ import javax.naming.spi.ObjectFactory;
  */
 public class PGObjectFactory implements ObjectFactory {
 
+    /** Public no-arg constructor, required by the JNDI ObjectFactory contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public PGObjectFactory() {}
+
     @Override
     public Object getObjectInstance(Object obj, Name name, Context nameCtx, Hashtable<?, ?> environment)
             throws Exception {

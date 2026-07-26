@@ -19,6 +19,10 @@ import org.postgresql.util.PSQLState;
  * aliases are defined locally.
  */
 public class Oid {
+
+    /** Not instantiable: a constant holder. */
+    private Oid() {}
+
     public static final int UNSPECIFIED = Oids.UNSPECIFIED;
     public static final int INT2 = Oids.INT2;
     public static final int INT2_ARRAY = Oids.INT2_ARRAY;

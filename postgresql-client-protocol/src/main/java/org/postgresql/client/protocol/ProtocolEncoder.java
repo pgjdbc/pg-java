@@ -17,6 +17,9 @@ import org.postgresql.client.protocol.message.FrontendMessage;
  */
 public final class ProtocolEncoder {
 
+    /** Creates an empty instance; a connection builds one and reuses it across sends. */
+    public ProtocolEncoder() {}
+
     private final FrameWriter writer = new FrameWriter();
 
     /** Appends a message to the buffer. */

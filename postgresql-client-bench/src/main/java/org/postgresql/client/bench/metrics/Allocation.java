@@ -45,6 +45,6 @@ public final class Allocation {
         if (BEAN == null) {
             return UNSUPPORTED;
         }
-        return BEAN.getThreadAllocatedBytes(Thread.currentThread().getId());
+        return BEAN.getThreadAllocatedBytes(Thread.currentThread().threadId());
     }
 }

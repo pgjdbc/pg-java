@@ -10,6 +10,10 @@ import org.postgresql.util.PGobject;
  */
 public class PGpoint extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     public double x;
     public double y;
 

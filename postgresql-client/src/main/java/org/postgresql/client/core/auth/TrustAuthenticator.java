@@ -13,6 +13,9 @@ import org.postgresql.client.protocol.message.AuthenticationRequest;
 @Experimental
 public final class TrustAuthenticator implements Authenticator {
 
+    /** Not instantiable: use the INSTANCE singleton. */
+    private TrustAuthenticator() {}
+
     public static final TrustAuthenticator INSTANCE = new TrustAuthenticator();
 
     @Override

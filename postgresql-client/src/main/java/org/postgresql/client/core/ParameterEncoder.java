@@ -77,7 +77,8 @@ final class ParameterEncoder {
         int count = parameters.size();
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
-        Codec<Object>[] codecs = new Codec[count];
+        @SuppressWarnings("unchecked") // generic array creation; every slot is written before it is read
+        Codec<Object>[] codecs = (Codec<Object>[]) new Codec<?>[count];
         for (int i = 0; i < count; i++) {
             resolveOne(parameters.get(i), i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }
@@ -94,7 +95,8 @@ final class ParameterEncoder {
         int count = parameters.length;
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
-        Codec<Object>[] codecs = new Codec[count];
+        @SuppressWarnings("unchecked") // generic array creation; every slot is written before it is read
+        Codec<Object>[] codecs = (Codec<Object>[]) new Codec<?>[count];
         for (int i = 0; i < count; i++) {
             resolveOne(parameters[i], i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }

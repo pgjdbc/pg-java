@@ -10,4 +10,11 @@ import org.postgresql.ds.PGConnectionPoolDataSource;
  * @deprecated use {@link PGConnectionPoolDataSource}
  */
 @Deprecated
-public class ConnectionPool extends PGConnectionPoolDataSource {}
+public class ConnectionPool extends PGConnectionPoolDataSource {
+
+    /** Serialization identity; see the superclass. */
+    private static final long serialVersionUID = 1L;
+
+    /** Public no-arg constructor, required by the DataSource contract. */
+    public ConnectionPool() {}
+}

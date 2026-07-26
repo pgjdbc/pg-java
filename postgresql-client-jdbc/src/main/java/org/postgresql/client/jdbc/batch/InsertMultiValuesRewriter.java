@@ -20,6 +20,10 @@ import java.util.Optional;
  */
 public final class InsertMultiValuesRewriter implements BatchValuesRewriter {
 
+    /** Public no-arg constructor, required by the JavaBean/DataSource contract; declared explicitly so the
+     * exported API does not rest on an implicit one. */
+    public InsertMultiValuesRewriter() {}
+
     /** The stable, versioned id (ADR-0016): the grammar of this id must not change once released. */
     public static final String ID = "builtin/insert-values@1";
 

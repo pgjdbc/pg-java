@@ -12,7 +12,10 @@ module org.postgresql.client.compat {
     requires transitive java.sql;
     requires transitive java.naming;
     requires transitive java.transaction.xa;
-    requires org.postgresql.client.jdbc;
+    // transitive: this module's own API exposes jdbc and core types (PSQLException carries
+    // PgException, PGInterval converts to PgInterval, PGobject implements SqlLiteral), so a
+    // consumer of the compat surface has to be able to read them.
+    requires transitive org.postgresql.client.jdbc;
     requires org.slf4j;
 
     exports org.postgresql;

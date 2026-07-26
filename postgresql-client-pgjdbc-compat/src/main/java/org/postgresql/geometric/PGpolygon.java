@@ -7,6 +7,10 @@ import org.postgresql.util.PGobject;
 /** pgjdbc-compatible PostgreSQL {@code polygon} ({@code ((x1,y1),(x2,y2),...)}) type (N4.3). */
 public class PGpolygon extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     public PGpoint[] points;
 
     /** True when this value is SQL NULL; {@link #getValue()} then returns {@code null}. */

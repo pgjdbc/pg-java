@@ -9,6 +9,10 @@ import java.sql.SQLException;
  */
 public class PGmoney extends PGobject {
 
+    /** Serialization identity, fixed so a recompile does not break deserialization
+     * across driver versions -- these cross process boundaries in app servers. */
+    private static final long serialVersionUID = 1L;
+
     /** The amount. Public by pgjdbc convention; client code reads it directly. */
     public double val;
 
