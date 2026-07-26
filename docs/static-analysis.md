@@ -1,0 +1,188 @@
+# Static analysis: what to add, what to skip
+
+Decision-support for N1.9. The build has had no static analysis at all; `-Xlint:all`
+is now on (report-only) and this is the case for and against everything else.
+
+The constraint stated up front, because it decides most of these: **the build must
+stay fast and must not become a place where correct code has to argue with a tool.**
+Current timings on the dev box, `-T 1`, warm local repo:
+
+| build | wall clock |
+| --- | --: |
+| `clean compile` | 23 s |
+| `clean verify` (unit tests + all gates) | 64 s |
+
+A tool that adds a few seconds is free. One that adds a minute to every `verify` will
+get skipped with `-D...skip=true` within a week, which is worse than not having it.
+
+## Where we already are
+
+Five gates exist and none of them is a general-purpose analyser:
+
+| gate | catches | cost |
+| --- | --- | --- |
+| Spotless (palantir-java-format) | formatting | ~2 s |
+| `AsciiSourcePolicyTest` | non-ASCII in source and docs | ~2 s |
+| `ModuleLayeringTest` | jdbc/compat importing protocol directly | negligible |
+| `NoSynchronizedSourcePolicyTest` | `synchronized` anywhere in shipped code (ADR-0001) | negligible |
+| `ApiSurfaceManifestTest` | undeclared public types on the exported surface (ADR-0020) | negligible |
+| JaCoCo | 20% line/branch floor | included above |
+
+They are narrow by design: each encodes one project-specific invariant that no
+off-the-shelf tool knows about. What is missing is the generic stuff -- null
+handling, resource leaks, API misuse -- which is what the tools below are for.
+
+## `-Xlint:all` -- **adopted, report-only**
+
+Free (it is javac), zero build-time cost, no dependency. Enabled with
+`showWarnings`; not `-Werror` yet.
+
+It paid for itself on the first clean build by finding a real API leak:
+`HostAndPort` had been moved to a non-exported package while still appearing in
+`PgConnectionConfig`'s and `SocketTransport`'s public signatures, so callers could
+invoke those methods but not name the type. `ApiSurfaceManifestTest` could not see
+that -- it checks which *types* are exported, not whether exported *signatures* are
+reachable. Complementary gates, both worth having.
+
+### The remaining 59 warnings, triaged
+
+| category | count | verdict |
+| --- | --: | --- |
+| exported class exposes an implicit public constructor | 18 | **Fix.** A default constructor on a utility class is unintended public API. One `private X() {}` each. |
+| missing `serialVersionUID` | 15 | **Fix.** These are the exception tree. Driver exceptions cross process boundaries (app servers, remoting); without an explicit ID, deserialization breaks on any recompile. |
+| `this-escape` | 10 | **Suppress the category.** Java 21's noisiest lint. Ours are constructors calling overridable methods on `final` classes, which cannot actually be subclassed. Real-bug rate here is zero and the fixes would be contortions. |
+| raw types | 5 | **Fix.** `Codec`, `PgRange`, `PgMultirange` used raw in the encoder and range codecs; genuine generics sloppiness in code that does unchecked casts anyway. |
+| compat signature leaks (`requires transitive`) | 5 | **Fix by declaring intent.** `PSQLException` exposes `PgException`, `PGInterval` exposes `PgInterval`. Either mark the compat module's dependency transitive or stop exposing those types. |
+| `auto-closeable resource ignored` | 2 | **Suppress locally.** The `try (X ignored = ...)` idiom is deliberate -- the resource is being closed, not used. |
+| deprecation | 2 | **Keep.** One is `Thread.getId()` in the bench; one is `setUnicodeStream`, a deprecated `java.sql` method we are *required* to implement. |
+| `module not found: org.postgresql.client.jdbc` | 1 | **Keep.** Core's qualified export names a module compiled later in the reactor. Benign and unavoidable. |
+| redundant cast | 1 | **Fix.** Trivial. |
+
+Roughly 40 real fixes, none hard. **Recommendation:** clean them, then turn on
+`-Werror` with `-Xlint:all,-this-escape` so the backlog cannot silently regrow.
+That is the only way a report-only lint stays at zero.
+
+## Candidates, ranked by value per unit of friction
+
+### 1. NullAway -- **strongest recommendation**
+
+Error Prone plugin; needs Error Prone as the carrier.
+
+**Pro.** The ADRs assume nullability invariants that nothing currently checks
+("prefer immutable types and explicit optional handling", "make illegal states
+unrepresentable"). This codebase is full of deliberate nulls with documented
+meaning -- `null` metadata before priming, `null` codec meaning "fall back to
+literal", `null` `BackendKeyData` when the server sent none, `null` deadline
+meaning unbounded. Every one of those is a convention enforced by a comment. NullAway
+turns them into declarations. It is also fast: annotation-driven, roughly 5-10%
+compile overhead, no separate build phase.
+
+**Con.** Needs `@NullMarked` (JSpecify) across four modules before it is useful, and
+that is a real one-time pass. Adds two build-time dependencies. Optional-typed
+returns will want rethinking in places.
+
+**Verdict: adopt, after the `-Xlint` backlog is clean.** Highest true-bug yield of
+anything on this list for a driver whose hot paths pass nulls around by design.
+
+### 2. Error Prone -- **adopt, as NullAway's carrier and on its own merits**
+
+**Pro.** Runs inside javac, so no separate phase -- the cheapest way to get real
+analysis. Its default ERROR checks are near-zero false positive by policy
+(`ReferenceEquality`, `MissingOverride`, `EqualsHashCode`, format-string checks).
+Notably relevant here: it catches `==` on boxed types and mistaken `equals` across
+types, both easy to hit in codec and metadata code.
+
+**Con.** Historically painful on new JDKs -- it needs `--add-exports` javac flags
+and lags major JDK releases, which matters because we now build on 21 *and* 25. That
+is the real cost, not the analysis. Budget for it breaking on a JDK bump.
+
+**Verdict: adopt at ERROR severity only.** Do not enable the WARNING tier; that is
+where the opinionated checks live and where arguments with the tool start.
+
+### 3. SpotBugs (+ FindSecBugs) -- **adopt for the protocol and codec modules only**
+
+**Pro.** Bytecode analysis, so it sees things source-level tools miss: unclosed
+streams on exception paths, ignored return values, integer overflow in size
+arithmetic. That last one is directly on point -- `FrameReader` and `PgReadBuffer`
+do bounds arithmetic on attacker-controlled lengths, and we have already had one
+overflow bug there (`analysis-013 F14`). FindSecBugs adds crypto/TLS checks relevant
+to the SCRAM and TLS code.
+
+**Con.** The slowest option: a separate `verify`-phase pass over all bytecode,
+plausibly +20-40 s on this tree, which is a ~50% increase on `clean verify`. Also
+the noisiest -- `EI_EXPOSE_REP` (returning a mutable array) will fire constantly on
+code that returns `byte[]` deliberately for performance, and suppressing that class
+of finding is most of the setup work.
+
+**Verdict: adopt narrowly.** Scope it to `postgresql-client-protocol` and the codec
+packages, where the value is concentrated and the module is small, and exclude
+`EI_EXPOSE_REP*` wholesale. Run it in CI only, not in the local default build.
+
+### 4. forbidden-apis -- **adopt, cheap and well-targeted**
+
+**Pro.** Nearly free (a bytecode scan, ~2 s) and enforces things this project
+already cares about by convention: default-locale/charset methods (`String.format`
+without a `Locale`, `new String(byte[])` without a charset) are exactly the bugs a
+driver hits when a user's locale is Turkish. `ReporterLocaleTest` exists because of
+this class of bug. It can also ban `System.out`, and JDK-version-inappropriate APIs.
+
+**Con.** Signature-list maintenance; occasional legitimate use needs a suppression.
+
+**Verdict: adopt.** Best value-to-cost ratio after `-Xlint`.
+
+### 5. Checkstyle -- **skip**
+
+**Pro.** Ubiquitous, configurable.
+
+**Con.** It overwhelmingly checks style, and Spotless with palantir-java-format
+already decides style mechanically and unarguably. Adding Checkstyle means
+maintaining a second opinion about formatting that can disagree with the first. Its
+non-style checks are a weak subset of Error Prone's.
+
+**Verdict: skip.** Pure friction here.
+
+### 6. PMD -- **skip**
+
+**Pro.** Broad rule set; the CPD copy-paste detector is genuinely useful.
+
+**Con.** High false-positive rate, rule sets need heavy curation, and it overlaps
+Error Prone and SpotBugs without beating either. The main unique value (CPD) does
+not justify the ruleset maintenance.
+
+**Verdict: skip.** Reconsider CPD alone if duplication becomes a concern.
+
+### 7. revapi / japicmp -- **defer to first release, then mandatory**
+
+**Pro.** ADR-0020 section 4 asks for exactly this: fail the build on an unapproved
+breaking change to the Stable surface.
+
+**Con.** Diffs against the last *released* artifact, and nothing is published, so it
+currently has nothing to compare. `ApiSurfaceManifestTest` is the pre-1.0 stand-in
+and covers type membership, though not member-level compatibility.
+
+**Verdict: defer, but wire it the moment N7.1 publishes a first artifact.** This is
+the gate that makes the Stable tier mean anything across versions.
+
+## Recommended sequence
+
+1. Clean the ~40 real `-Xlint` warnings, then `-Werror` with `-this-escape`. *No new
+   dependencies, no build-time cost.*
+2. **forbidden-apis.** Cheap, catches a bug class this project has already been bitten
+   by.
+3. **Error Prone at ERROR severity**, then **NullAway** once `@NullMarked` is applied.
+   Do these together -- Error Prone alone is worth less than Error Prone plus NullAway.
+4. **SpotBugs + FindSecBugs, scoped to protocol/codec, CI-only.**
+5. **revapi** at first release.
+
+Steps 1-2 should leave `clean verify` under ~70 s. Step 3 adds compile overhead but
+no new phase. Step 4 is the only one that meaningfully slows the build, which is why
+it is scoped and CI-only.
+
+## What to keep resisting
+
+Anything that produces a "score", anything requiring a server (SonarQube), and any
+tool whose default configuration must be argued down before the build is green. The
+existing gates work because each one encodes a decision this project actually made.
+A tool that imports someone else's decisions wholesale will be disabled the first
+time it blocks a correct change, and a disabled gate is worse than none -- it looks
+like coverage that is not there.

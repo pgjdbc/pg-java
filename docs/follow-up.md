@@ -236,21 +236,27 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
 
 ## N1.9 -- static-analysis gates (the non-JaCoCo half)
 
-N1.9's coverage gate landed (JaCoCo per-module `check`, 0.20 line/branch floor). The
-static-analysis half is deferred: the build has zero static analysis today (no SpotBugs, Error
-Prone, NullAway, PMD, Checkstyle, forbidden-apis, revapi), and the compiler sets no `-Xlint`.
-Turning these on would fail the build on an unknown backlog and pulls in several plugins, which
-conflicts with landing a small, currently-green change. Sequence when picked up, each landing
-report-first then flipped to failing once clean:
-- Enable `-Xlint:all` (report-only) and clean the warnings (try-with-resources, raw types,
-  deprecation, missing `serialVersionUID`).
-- SpotBugs (with the security rules) in report mode, then gate.
-- Error Prone + NullAway for the nullability/immutability invariants the ADRs assume (needs the
-  `-Xplugin` javac wiring and `@NullMarked` across modules).
-- forbidden-apis, dependency-vulnerability + license/notice checks.
-- revapi/japicmp only after the public API is frozen (N7.3).
-Also consider raising the JaCoCo floor as coverage grows (postgresql-client-jdbc unit coverage ~27% line
-is the current binding constraint).
+JaCoCo landed earlier (per-module `check`, 0.20 line/branch floor). The static half
+started 2026-07-26: **`-Xlint:all` is on, report-only**, and the tool-by-tool
+evaluation is `docs/static-analysis.md` -- which recommendation, at what cost, and
+what to skip. Read that before adding anything; the short version is
+forbidden-apis, then Error Prone + NullAway together, then SpotBugs scoped to
+protocol/codec and CI-only, and skip Checkstyle and PMD.
+
+`-Xlint` immediately found a real API leak (`HostAndPort` exported in signature but
+not as a type), which is the argument for finishing the job rather than leaving it
+at report-only.
+
+Outstanding, in order:
+
+- **Clean the ~40 real warnings and turn on `-Werror`** with `-Xlint:all,-this-escape`.
+  Triage table in `docs/static-analysis.md`; the bulk is 18 implicit public
+  constructors on exported utility classes and 15 missing `serialVersionUID` on the
+  exception tree (the latter matters -- driver exceptions cross process boundaries).
+  No new dependencies, no build-time cost. Report-only lint regrows unless gated.
+- The tool adoptions above, in the sequence that doc gives.
+- Raising the JaCoCo floor as coverage grows; `postgresql-client-jdbc` unit coverage
+  (~27% line) is the binding constraint.
 
 ## N2.7 -- cancellation-race malicious/adversarial case
 
