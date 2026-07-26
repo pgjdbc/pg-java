@@ -16,7 +16,8 @@
     },
     "interfaces": [
       "java.sql.Statement",
-      "org.postgresql.PGStatement"
+      "org.postgresql.PGStatement",
+      "org.postgresql.jdbc.PgStatement"
     ]
   },
   {
@@ -25,7 +26,8 @@
     },
     "interfaces": [
       "java.sql.PreparedStatement",
-      "org.postgresql.PGStatement"
+      "org.postgresql.PGStatement",
+      "org.postgresql.jdbc.PgStatement"
     ]
   },
   {
@@ -34,7 +36,8 @@
     },
     "interfaces": [
       "java.sql.CallableStatement",
-      "org.postgresql.PGStatement"
+      "org.postgresql.PGStatement",
+      "org.postgresql.jdbc.PgStatement"
     ]
   },
   {

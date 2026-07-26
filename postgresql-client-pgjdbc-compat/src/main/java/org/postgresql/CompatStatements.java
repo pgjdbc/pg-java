@@ -43,7 +43,7 @@ final class CompatStatements {
         }
         return (Statement) Proxy.newProxyInstance(
                 CompatStatements.class.getClassLoader(),
-                new Class<?>[] {jdbcInterface, PGStatement.class},
+                new Class<?>[] {jdbcInterface, PGStatement.class, org.postgresql.jdbc.PgStatement.class},
                 new Handler(delegate, connectionProxy, settings, hstore));
     }
 
