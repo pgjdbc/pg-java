@@ -234,32 +234,59 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
-## N1.9 -- finish widening NullAway (2026-07-26)
+## N1.9 -- the core package needs a reviewed NullAway pass, not a scripted one (2026-07-26)
 
 NullAway is at ERROR and clean over `org.postgresql.client.protocol` and the
 `core.codec`, `core.auth`, `core.transport` and `core.internal` packages. `-Xlint:all` is
-gated with `-Werror`.
+gated with `-Werror`. What remains is `org.postgresql.client.core` proper, plus
+`postgresql-client-jdbc` and the compat layer.
 
-**Next: `org.postgresql.client.core` proper, 146 findings.** That figure is measured, not
-estimated -- earlier surveys read as exactly "100" because javac caps warnings there, so
-raise `-Xmaxwarns` when re-measuring. Five files are 65% of it: `ServerErrors` (32),
-`CoreConnection` (19), `SimpleRow` (15), `PgPipeline` (15), `TypeCache` (14), with 51
-spread over the rest. Start with `ServerErrors` -- one self-contained mapping class, 22% of
-the package.
+**An attempt was made and deliberately backed out. Read this before the next one.**
 
-Add the package to `-XepOpt:NullAway:AnnotatedPackages` in the parent POM. Expect the count
-to rise while working: reports cascade, so annotating one signature surfaces its callers.
-If it proves too large for one commit, `-XepOpt:NullAway:ExcludedClasses` can carve out the
-big five temporarily, but prefer finishing the package -- an exclusion list is harder to
-retire than a package list.
+The package starts at 146 findings. Annotating them by script -- derive the fix from the
+message, re-run, repeat -- does not converge and should not be trusted:
 
-After that: `postgresql-client-jdbc`, then the compat layer. Neither is measured yet.
+- **It cascades outward faster than it closes.** Annotating a return makes every call site
+  passing that result a new "passing @Nullable where @NonNull is required". Over four
+  rounds the count went 146 -> 151 -> 131 -> 129 while the dominant category *grew* from
+  34 to 78. The mechanical categories (returns, fields, initializers) drain; the ones
+  needing judgement accumulate.
+- **It produces wrong annotations.** `CoreConnection.codecContext()` was marked
+  `@Nullable` because it returned a nullable field, but it never returns null -- it yields
+  `CodecContext.defaults()` or the value assigned immediately above. The correct fix was
+  restructuring to return a local. A script cannot tell those apart, and on a Stable type
+  a wrong `@Nullable` is a published contract that is false.
+- The attempt reached 168 annotations across 34 files, more than could be reviewed
+  individually, so it was reset rather than committed.
+
+**What to do instead.** One file per commit, reading the code:
+
+| file | findings |
+| --- | --: |
+| `ServerErrors` | 32 (already done: `PgServerMessage`'s components carry it) |
+| `CoreConnection` | 19 |
+| `SimpleRow` | 15 |
+| `PgPipeline` | 15 |
+| `TypeCache` | 14 |
+| rest of the package | 51 |
+
+Expect roughly a third of each file to be a genuine decision rather than a transcription.
+The ones already settled, from the reviewed subset that did land: `Row`'s getters,
+`PgResultStream.summary()`, `PgConnection.transactionIsolation()` and
+`PgException.serverMessage()`/`sqlState()` are annotated but not yet enforced -- the pass
+should keep them and check the implementations agree.
+
+Two decisions the next pass will have to make rather than infer: whether
+`CoreConnection.sessionState()` is nullable on the interface (it is null only between
+construction and `bootstrapSession()`, which `PgConnections.assemble` always runs, so the
+honest answer is a `requireNonNull` in the impl), and the same shape for the several
+lazily-initialised pipeline fields.
 
 Also still open from N1.9: forbidden-apis (cheap, and catches the default-locale bug class
 `ReporterLocaleTest` exists because of), Error Prone's own checks at ERROR severity
 (currently all disabled; it is present only as NullAway's carrier), SpotBugs scoped to
-protocol/codec and CI-only, and raising the JaCoCo floor as coverage grows
-(`postgresql-client-jdbc` at ~27% line is the binding constraint).
+protocol/codec and CI-only, and raising the JaCoCo floor (`postgresql-client-jdbc` at ~27%
+line is the binding constraint).
 
 ## N2.7 -- cancellation-race malicious/adversarial case
 

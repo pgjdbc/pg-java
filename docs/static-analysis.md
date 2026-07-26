@@ -82,6 +82,13 @@ Error Prone plugin; needs Error Prone as the carrier. Landed 2026-07-26.
 `-Xmaxwarns` raised (javac caps at 100 by default, which is what made earlier surveys read
 as exactly "100"). Then `postgresql-client-jdbc` and the compat layer, unmeasured.
 
+A scripted attempt at this package was backed out; `docs/follow-up.md` records why in
+detail. Short version: deriving fixes from the messages cascades outward faster than it
+closes (the dominant category grew from 34 to 78 across four rounds), and it produces
+annotations that are simply wrong -- `codecContext()` was marked `@Nullable` when it can
+never return null. On a Stable type that is a published contract that is false. This
+package wants one file per commit, read rather than transcribed.
+
 They concentrate, which makes the next pass schedulable rather than open-ended:
 
 | file | findings |
