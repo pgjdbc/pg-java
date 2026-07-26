@@ -75,6 +75,26 @@ class ResultSetMetaDataColumnOriginIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    /**
+     * Nullability comes from the source column's NOT NULL. An expression has no source, so it is
+     * genuinely unknown rather than assumed nullable -- which is the distinction JDBC's three-valued
+     * answer exists to make.
+     */
+    @Test
+    void nullabilityFollowsTheSourceColumnsDeclaration() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            stmt.execute("CREATE TEMP TABLE rsmd_null (a int PRIMARY KEY, b text, c int NOT NULL)");
+            try (ResultSet rs = stmt.executeQuery("SELECT a, b, c, a + 1 FROM rsmd_null")) {
+                ResultSetMetaData md = rs.getMetaData();
+                assertEquals(ResultSetMetaData.columnNoNulls, md.isNullable(1), "a primary key is NOT NULL");
+                assertEquals(ResultSetMetaData.columnNullable, md.isNullable(2));
+                assertEquals(ResultSetMetaData.columnNoNulls, md.isNullable(3));
+                assertEquals(ResultSetMetaData.columnNullableUnknown, md.isNullable(4), "an expression");
+            }
+        }
+    }
+
     /** An expression has no source column, so there is nothing to ask the catalog about. */
     @Test
     void expressionsAreNotAutoIncrement() throws SQLException {
