@@ -7,6 +7,7 @@ import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
@@ -132,7 +133,13 @@ final class CompatStatements {
             Object result = CompatProxies.invokeOn(delegate, method, args);
             // Result sets returned to the caller carry the compat getObject(col, Class) contract.
             if (result instanceof ResultSet rs) {
-                return PgResultSets.wrap(rs, hstore, !settings.logServerErrorDetail);
+                return PgResultSets.wrap(rs, connectionProxy, hstore, !settings.logServerErrorDetail);
+            }
+            // A prepared statement's describe-only metadata never passes through a ResultSet, so it
+            // is wrapped here too; otherwise the PGResultSetMetaData cast fails on exactly the path
+            // that reads column identity before executing.
+            if (result instanceof ResultSetMetaData metaData) {
+                return PgResultSets.wrapMetaData(metaData, connectionProxy, hstore);
             }
             return result;
         }

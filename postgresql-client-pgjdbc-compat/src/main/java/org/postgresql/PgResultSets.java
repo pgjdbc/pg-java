@@ -4,11 +4,18 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
 import org.postgresql.client.compat.internal.HstoreSupport;
 import org.postgresql.client.compat.internal.PGobjectRegistry;
+import org.postgresql.client.core.ColumnMetadata;
+import org.postgresql.client.core.RowMetadata;
+import org.postgresql.core.Field;
 import org.postgresql.util.PGobject;
 
 /**
@@ -35,11 +42,11 @@ final class PgResultSets {
     private PgResultSets() {}
 
     /** Wraps {@code delegate} so its reads answer the pgjdbc contracts above. */
-    static ResultSet wrap(ResultSet delegate, HstoreSupport hstore, boolean redactServerErrors) {
+    static ResultSet wrap(ResultSet delegate, Connection connection, HstoreSupport hstore, boolean redactServerErrors) {
         return (ResultSet) Proxy.newProxyInstance(
                 PgResultSets.class.getClassLoader(),
                 new Class<?>[] {ResultSet.class},
-                new Handler(delegate, hstore, redactServerErrors));
+                new Handler(delegate, connection, hstore, redactServerErrors));
     }
 
     /**
@@ -48,11 +55,11 @@ final class PgResultSets {
      * even when the metadata is read before any row (the native metadata answers both once the codec
      * is registered).
      */
-    static ResultSetMetaData wrapMetaData(ResultSetMetaData delegate, HstoreSupport hstore) {
+    static ResultSetMetaData wrapMetaData(ResultSetMetaData delegate, Connection connection, HstoreSupport hstore) {
         return (ResultSetMetaData) Proxy.newProxyInstance(
                 PgResultSets.class.getClassLoader(),
-                new Class<?>[] {ResultSetMetaData.class},
-                new MetaDataHandler(delegate, hstore));
+                new Class<?>[] {ResultSetMetaData.class, PGResultSetMetaData.class},
+                new MetaDataHandler(delegate, connection, hstore));
     }
 
     private static final class Handler implements InvocationHandler {
@@ -61,14 +68,16 @@ final class PgResultSets {
         private static final String NOT_SPECIAL = "";
 
         private final ResultSet delegate;
+        private final Connection connection;
         private final HstoreSupport hstore;
         private final boolean redactServerErrors;
 
         /** Lazy per-column special type names ({@link #NOT_SPECIAL} for others); see {@link #specialTypeName}. */
         private String[] specialTypeNames;
 
-        Handler(ResultSet delegate, HstoreSupport hstore, boolean redactServerErrors) {
+        Handler(ResultSet delegate, Connection connection, HstoreSupport hstore, boolean redactServerErrors) {
             this.delegate = delegate;
+            this.connection = connection;
             this.hstore = hstore;
             this.redactServerErrors = redactServerErrors;
         }
@@ -99,7 +108,7 @@ final class PgResultSets {
                     }
                 }
                 case "getMetaData" -> {
-                    return wrapMetaData(delegate.getMetaData(), hstore);
+                    return wrapMetaData(delegate.getMetaData(), connection, hstore);
                 }
                 case "unwrap" -> {
                     Class<?> iface = (Class<?>) args[0];
@@ -244,10 +253,15 @@ final class PgResultSets {
     private static final class MetaDataHandler implements InvocationHandler {
 
         private final ResultSetMetaData delegate;
+        private final Connection connection;
         private final HstoreSupport hstore;
 
-        MetaDataHandler(ResultSetMetaData delegate, HstoreSupport hstore) {
+        /** Lazy per-column base names, resolved together from one catalog round trip per table OID. */
+        private Map<Integer, String> baseColumnNames;
+
+        MetaDataHandler(ResultSetMetaData delegate, Connection connection, HstoreSupport hstore) {
             this.delegate = delegate;
+            this.connection = connection;
             this.hstore = hstore;
         }
 
@@ -281,6 +295,20 @@ final class PgResultSets {
                     }
                     return name;
                 }
+                case "getBaseColumnName" -> {
+                    return baseColumnName((Integer) args[0]);
+                }
+                case "getBaseTableName" -> {
+                    // The JDBC name already answers the source table: it is resolved from the
+                    // column's table OID, which is 0 for anything that is not a direct reference.
+                    return delegate.getTableName((Integer) args[0]);
+                }
+                case "getBaseSchemaName" -> {
+                    return delegate.getSchemaName((Integer) args[0]);
+                }
+                case "getFormat" -> {
+                    return format((Integer) args[0]);
+                }
                 case "unwrap" -> {
                     Class<?> iface = (Class<?>) args[0];
                     return iface.isInstance(proxy) ? proxy : delegate.unwrap(iface);
@@ -306,6 +334,61 @@ final class PgResultSets {
                 return method.invoke(delegate, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();
+            }
+        }
+
+        /**
+         * The wire format the server used for this column. The native metadata carries it on the
+         * core {@code ColumnMetadata} it unwraps to; metadata that is not ours (or a synthetic
+         * descriptor) reports text, which is what a column with no wire format behind it is.
+         */
+        private int format(int column) throws SQLException {
+            if (!delegate.isWrapperFor(RowMetadata.class)) {
+                return Field.TEXT_FORMAT;
+            }
+            return delegate.unwrap(RowMetadata.class).columnFormat(column);
+        }
+
+        /**
+         * The source column's name, looked up by the {@code (attrelid, attnum)} pair the server sent
+         * in the row description. Empty for a column that is not a direct table reference (an
+         * expression, literal, or aggregate carries attnum 0), and empty rather than throwing when
+         * the catalog cannot be reached -- an unresolvable name is not an error, it is an absence.
+         */
+        private String baseColumnName(int column) throws SQLException {
+            if (!delegate.isWrapperFor(RowMetadata.class)) {
+                return "";
+            }
+            ColumnMetadata source = delegate.unwrap(RowMetadata.class).column(column);
+            if (source.tableOid() == 0 || source.columnAttributeNumber() <= 0) {
+                return "";
+            }
+            int key = source.tableOid() * 31 + source.columnAttributeNumber();
+            if (baseColumnNames == null) {
+                baseColumnNames = new HashMap<>();
+            } else {
+                String cached = baseColumnNames.get(key);
+                if (cached != null) {
+                    return cached;
+                }
+            }
+            String name = lookupBaseColumnName(source.tableOid(), source.columnAttributeNumber());
+            baseColumnNames.put(key, name);
+            return name;
+        }
+
+        private String lookupBaseColumnName(int tableOid, int attributeNumber) {
+            String sql = "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid = ? AND attnum = ?";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setInt(1, tableOid);
+                statement.setInt(2, attributeNumber);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return rows.next() ? rows.getString(1) : "";
+                }
+            } catch (SQLException e) {
+                // A dropped table, a closed connection, or an aborted transaction all leave the
+                // source column simply unidentified.
+                return "";
             }
         }
     }
