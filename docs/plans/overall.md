@@ -1104,34 +1104,41 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 - [ ] **N4.7** pgjdbc-suite burn-down (`compat-suites/pgjdbc`, the real parity
   metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
   5770 passed / 1269 failed / 54 skipped. As re-measured **2026-07-26**, after
-  the excluded-class burn-down: **7331 testcases -> 6701 passed / 574 failed /
-  56 skipped**, across 164 runnable files with 84 excluded (never compile
-  against the compat surface). The failure count rose against the previous
-  6599/443/54 because 18 files and 235 testcases moved from invisible to
-  measured; every one of the 84 new failures is in those files, and no
-  previously-measured test regressed. 574 failures over 83 classes; the ranking
-  below is recomputed from that run and supersedes the original cluster list,
+  the excluded-class burn-down and the metadata/array fixes it exposed:
+  **7331 testcases -> 6764 passed / 511 failed / 56 skipped**, across 164
+  runnable files with 84 excluded (never compile against the compat surface).
+  The intermediate 574 was the burn-down alone: 18 files and 235 testcases moved
+  from invisible to measured, every new failure inside them and nothing
+  previously measured regressed. Fixing what that exposed then took 574 to 511.
+  511 failures over 82 classes; the ranking below is recomputed from that run
+  and supersedes the original cluster list,
   whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
   PGobject 78) have since been burned down.
 
-  **Newly visible (2026-07-26).** These arrived with the excluded-class burn-down
-  and have never been triaged, so they are the freshest signal and the first
-  place to spend N4.7 time. Two defects the first look already found are fixed
-  (`DatabaseMetaData.getURL` dropped host/port; `setObject` on a SQL NULL array
-  threw NPE); what follows is what remains:
-  - [ ] `ResultSetMetaDataTest` (49). Clusters: composite columns report
-    `Types.OTHER` where JDBC wants `Types.STRUCT` (12), a boolean metadata
-    predicate disagrees (13), precision/display-size report 0 for types that
-    have one (8), `getColumnClassName` on int2 (4). Also 8 cases where we report
-    a resolved `getSchemaName` ("public") and pgjdbc reports "" -- we are more
-    capable there, so that is a divergence to document, not a bug to fix.
-  - [ ] `jdbc2/ArrayTest` (22). `Array.getResultSet` is unimplemented (10); the
-    array-literal decoder keeps whitespace PostgreSQL's own parser strips (4);
-    an array of an unmapped element type reports `Types.OTHER` not
-    `Types.ARRAY` (2); binding a `timestamp[]` infers `text[]` (2).
-  - [ ] `jdbc4/jdbc41/SchemaTest` (22), `jdbc4/ArrayTest` (14),
-    `ColumnSanitiserDisabledTest` (9 -- expected, we always sanitise; confirm
-    and annotate rather than fix).
+  **Newly visible (2026-07-26) -- the two largest are done.** These arrived with
+  the excluded-class burn-down. `ResultSetMetaDataTest` went from 13 failing
+  methods to 1 and `jdbc2/ArrayTest` from 12 to 5, taking the suite from 574 to
+  511 failing testcases with no regressions. Eleven defects came out of it, all
+  fixed: `getURL` dropped host and port; `setObject` on a SQL NULL array threw
+  NPE; `isAutoIncrement` and `isNullable` were hardcoded; composites reported
+  `Types.OTHER`; precision/scale/display-size reported 0 for most types;
+  `getColumnClassName` disagreed with `getObject` for int2, the temporal types,
+  uuid, money and interval; `Array.getResultSet` was unimplemented;
+  `createArrayOf` rejected the ANSI type-name spellings and inferred `text[]`
+  from literal elements; temporal arrays materialized as `java.time` values;
+  enum and domain codecs carried no type name. What remains in those two:
+  - [ ] `ResultSetMetaDataTest.testCache` (1 of 4 parameterizations): pgjdbc
+    caches base column names for the connection's life and expects a rename to
+    stay invisible; we resolve per metadata instance. Documented divergence.
+  - [ ] `jdbc2/ArrayTest` (5): two are pgjdbc's array parser diverging from the
+    server on whitespace (see `docs/follow-up.md` -- do not "fix" by matching
+    them); two need `getArray` to work for an array whose element type has no
+    codec, including a non-comma delimiter (follow-up recorded); one is the
+    `timestamptz` base type, where we report JDBC 4.2's
+    `TIMESTAMP_WITH_TIMEZONE` and pgjdbc reports `TIMESTAMP`.
+  - [ ] Not yet triaged from the same burn-down: `jdbc4/jdbc41/SchemaTest` (22),
+    `jdbc4/ArrayTest` (14), `ColumnSanitiserDisabledTest` (9 -- expected, we
+    always sanitise; confirm and annotate rather than fix).
 
   **Still moving -- mixed triage, one by one.** These shrink whenever attention
   lands on them:
