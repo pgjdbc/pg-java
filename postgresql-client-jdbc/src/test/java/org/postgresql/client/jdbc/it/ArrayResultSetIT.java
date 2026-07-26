@@ -1,0 +1,112 @@
+package org.postgresql.client.jdbc.it;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import org.junit.jupiter.api.Test;
+
+/**
+ * {@link Array#getResultSet()}: one row per element, the 1-based index in column 1 and the value in
+ * column 2, with the value column carrying the element's own type so reads convert as they would
+ * from the original column.
+ */
+class ArrayResultSetIT extends AbstractJdbcPostgresIT {
+
+    private static Array intArray(Connection con, Statement stmt, String literal) throws SQLException {
+        try (ResultSet rs = stmt.executeQuery("SELECT " + literal + "::int4[]")) {
+            assertTrue(rs.next());
+            return rs.getArray(1);
+        }
+    }
+
+    @Test
+    void yieldsIndexAndValuePairsInOrder() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{10,20,30}'");
+            try (ResultSet rs = arr.getResultSet()) {
+                assertEquals(2, rs.getMetaData().getColumnCount());
+                assertEquals(Types.INTEGER, rs.getMetaData().getColumnType(2), "the element's own type");
+
+                for (int i = 1; i <= 3; i++) {
+                    assertTrue(rs.next());
+                    assertEquals(i, rs.getLong(1));
+                    assertEquals(i * 10, rs.getInt(2));
+                }
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    @Test
+    void nullElementsReadAsSqlNull() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{1,NULL,3}'");
+            try (ResultSet rs = arr.getResultSet()) {
+                assertTrue(rs.next());
+                assertTrue(rs.next());
+                assertNull(rs.getObject(2));
+                assertTrue(rs.wasNull());
+            }
+        }
+    }
+
+    /** The window reports the indexes the caller asked about, not 1..count. */
+    @Test
+    void theWindowedFormKeepsTheOriginalIndexes() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{10,20,30,40}'");
+            try (ResultSet rs = arr.getResultSet(2, 2)) {
+                assertTrue(rs.next());
+                assertEquals(2, rs.getLong(1));
+                assertEquals(20, rs.getInt(2));
+                assertTrue(rs.next());
+                assertEquals(3, rs.getLong(1));
+                assertEquals(30, rs.getInt(2));
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    /** JDBC lets a caller ask for more elements than there are; the window simply ends. */
+    @Test
+    void askingBeyondTheEndYieldsWhatIsThere() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            Array arr = intArray(con, stmt, "'{10,20}'");
+            try (ResultSet rs = arr.getResultSet(2, 100)) {
+                assertTrue(rs.next());
+                assertEquals(2, rs.getLong(1));
+                assertFalse(rs.next());
+            }
+            try (ResultSet rs = arr.getResultSet(9, 5)) {
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    @Test
+    void textElementsKeepTheirType() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement()) {
+            try (ResultSet outer = stmt.executeQuery("SELECT '{a,b}'::text[]")) {
+                assertTrue(outer.next());
+                try (ResultSet rs = outer.getArray(1).getResultSet()) {
+                    assertEquals(Types.VARCHAR, rs.getMetaData().getColumnType(2));
+                    assertTrue(rs.next());
+                    assertEquals("a", rs.getString(2));
+                }
+            }
+        }
+    }
+}
