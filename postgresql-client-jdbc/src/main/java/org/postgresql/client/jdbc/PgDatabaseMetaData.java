@@ -8,6 +8,7 @@ import java.sql.RowIdLifetime;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.Oids;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 
@@ -108,9 +109,29 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         return connection;
     }
 
+    /**
+     * The URL this connection's coordinates reconstruct to, as
+     * {@code jdbc:postgresql://host[:port][,host2...]/database}. Every configured host is listed, in
+     * order, because a caller reconnecting from this URL should follow the same failover policy the
+     * original connection did -- not pin itself to whichever host happened to answer.
+     *
+     * <p>Connection properties are deliberately not reproduced: the credentials among them must not
+     * be handed out through a metadata getter (ADR-0010), and a partial property list would be worse
+     * than none. A caller reconnecting from this URL supplies its own properties, which is what
+     * pgjdbc's own test utilities do.
+     */
     @Override
     public String getURL() {
-        return "jdbc:postgresql:" + connection.config().database();
+        StringBuilder url = new StringBuilder("jdbc:postgresql://");
+        String separator = "";
+        for (HostAndPort target : connection.config().hosts()) {
+            url.append(separator).append(target.host());
+            if (target.port() != HostAndPort.DEFAULT_PORT) {
+                url.append(':').append(target.port());
+            }
+            separator = ",";
+        }
+        return url.append('/').append(connection.config().database()).toString();
     }
 
     @Override
