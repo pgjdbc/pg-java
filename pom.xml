@@ -164,7 +164,11 @@
                     <configuration>
                         <showWarnings>true</showWarnings>
                         <compilerArgs>
-                            <arg>-Xlint:all</arg>
+                            <!-- this-escape fires on constructors of final classes, where the hazard it
+                                 warns about (a subclass observing a partly-built object) cannot
+                                 occur. Everything else is on, and -Werror keeps it at zero. -->
+                            <arg>-Xlint:all,-this-escape</arg>
+                            <arg>-Werror</arg>
                         </compilerArgs>
                     </configuration>
                 </plugin>
