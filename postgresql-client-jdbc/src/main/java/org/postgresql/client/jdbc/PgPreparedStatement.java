@@ -281,7 +281,12 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case java.sql.SQLXML x -> new TypedText(Oids.XML, x.getString());
             case Reader r -> readAll(r);
             case InputStream in -> readAll(in);
-            case Array a -> convertList(arrayToList(a));
+            // A nested or foreign Array: a null element list is a SQL NULL array. The top-level
+            // case goes through setArray, which additionally carries the declared type onto the NULL.
+            case Array a -> {
+                List<?> elements = arrayToList(a);
+                yield elements == null ? null : convertList(elements);
+            }
             case Struct s -> new PgComposite(s.getSQLTypeName(), convertList(Arrays.asList(s.getAttributes())));
             case List<?> l -> convertList(l);
             // A raw Java array (UUID[], String[][], int[], ...) binds as a PG array, matching
@@ -441,6 +446,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setObject(int parameterIndex, Object x) throws SQLException {
+        if (x instanceof Array array) {
+            // Same binding as setArray, rather than a second path through convert(): only setArray
+            // knows to send a SQL NULL of the declared array type for createArrayOf(type, null),
+            // and to leave an all-null array's OID unspecified for the server to infer.
+            setArray(parameterIndex, array);
+            return;
+        }
         bind(parameterIndex, convert(x));
     }
 
@@ -834,7 +846,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         return sb.append('}').toString();
     }
 
-    /** Extracts the (possibly nested) element list from a JDBC array for binding. */
+    /**
+     * The (possibly nested) element list of a JDBC array, or null when the array is a SQL NULL
+     * ({@code createArrayOf(type, null)}), which carries no elements at all.
+     */
     private static List<?> arrayToList(Array array) throws SQLException {
         if (array instanceof JdbcArray pgArray) {
             return pgArray.elements();
