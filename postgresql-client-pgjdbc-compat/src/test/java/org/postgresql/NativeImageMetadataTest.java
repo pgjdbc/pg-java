@@ -73,8 +73,59 @@ class NativeImageMetadataTest {
         assertTrue(json.contains(PreparedStatement.class.getName()), "must declare a PreparedStatement proxy");
         assertTrue(json.contains(CallableStatement.class.getName()), "must declare a CallableStatement proxy");
         assertTrue(json.contains(PGStatement.class.getName()), "statement proxies must include PGStatement");
-        // PgResultSets.wrap: the ResultSet read-shape proxy.
+        assertTrue(
+                json.contains(org.postgresql.jdbc.PgStatement.class.getName()),
+                "statement proxies must include the pgjdbc marker interface");
+        // PgResultSets.wrap: the ResultSet read-shape proxy and the metadata vendor-extension proxy.
         assertTrue(json.contains(java.sql.ResultSet.class.getName()), "must declare a ResultSet proxy");
+        assertTrue(
+                json.contains(java.sql.ResultSetMetaData.class.getName())
+                        && json.contains(org.postgresql.PGResultSetMetaData.class.getName()),
+                "the metadata proxy must declare both its interfaces");
+    }
+
+    /**
+     * Every interface each proxy is built from has to appear in the same entry, not merely somewhere
+     * in the file: native-image generates one proxy class per exact interface list, so a set that is
+     * one interface short is silently absent at run time. The checks above are substring matches
+     * over the whole document and cannot see that, which is how PGResultSetMetaData was first missed.
+     */
+    @Test
+    void proxyConfigGroupsEachProxysInterfacesTogether() throws Exception {
+        String json = readResource(BASE + "proxy-config.json");
+        assertTrue(
+                declaresProxy(
+                        json,
+                        Connection.class,
+                        PGConnection.class,
+                        org.postgresql.jdbc.PgConnection.class,
+                        org.postgresql.core.BaseConnection.class),
+                "the connection proxy's four interfaces must be one entry");
+        for (Class<?> flavour : new Class<?>[] {Statement.class, PreparedStatement.class, CallableStatement.class}) {
+            assertTrue(
+                    declaresProxy(json, flavour, PGStatement.class, org.postgresql.jdbc.PgStatement.class),
+                    flavour.getSimpleName() + "'s three interfaces must be one entry");
+        }
+        assertTrue(
+                declaresProxy(json, java.sql.ResultSetMetaData.class, org.postgresql.PGResultSetMetaData.class),
+                "the metadata proxy's two interfaces must be one entry");
+    }
+
+    /** Whether some entry's interface list names exactly {@code interfaces}, in order. */
+    private static boolean declaresProxy(String json, Class<?>... interfaces) {
+        StringBuilder expected = new StringBuilder("\"interfaces\": [");
+        for (int i = 0; i < interfaces.length; i++) {
+            expected.append(i == 0 ? "" : ",")
+                    .append(" \"")
+                    .append(interfaces[i].getName())
+                    .append("\"");
+        }
+        expected.append(" ]");
+        return normalizeWhitespace(json).contains(expected.toString());
+    }
+
+    private static String normalizeWhitespace(String json) {
+        return json.replaceAll("\\s+", " ");
     }
 
     @Test
