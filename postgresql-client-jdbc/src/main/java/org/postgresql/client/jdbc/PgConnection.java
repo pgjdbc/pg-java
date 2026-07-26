@@ -28,6 +28,7 @@ import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.jdbc.batch.BatchArrayRewriter;
 import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
+import org.postgresql.client.jdbc.internal.JdbcArray;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
@@ -595,9 +596,9 @@ public final class PgConnection implements Connection {
         if (elements == null) {
             // A null elements array is a SQL NULL of the array type (pgjdbc semantics): a real
             // Array whose getArray() is null, binding as a typed NULL.
-            return new PgArray(null, elementOid);
+            return new JdbcArray(null, elementOid);
         }
-        return new PgArray(PgArray.toList(elements, elementOid), elementOid);
+        return new JdbcArray(JdbcArray.toList(elements, elementOid), elementOid);
     }
 
     @Override

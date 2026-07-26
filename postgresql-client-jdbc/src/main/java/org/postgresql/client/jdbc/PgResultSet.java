@@ -37,6 +37,7 @@ import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.ScrollableResultStream;
 import org.postgresql.client.core.internal.jdbc.PgBooleans;
+import org.postgresql.client.jdbc.internal.JdbcArray;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
@@ -556,7 +557,7 @@ final class PgResultSet implements ResultSet {
         value = PgStruct.convertComposites(value);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
         if (value instanceof List<?> list && JdbcTypes.arrayElementOid(typeOid) != 0) {
-            return new PgArray(list, JdbcTypes.arrayElementOid(typeOid));
+            return new JdbcArray(list, JdbcTypes.arrayElementOid(typeOid));
         }
         return value;
     }
@@ -1346,7 +1347,7 @@ final class PgResultSet implements ResultSet {
         if (value instanceof List<?> list) {
             // A composite[] column's elements decode to core PgComposite values; convert them to
             // java.sql.Struct so the array's materialized elements stay within JDBC types.
-            return new PgArray(
+            return new JdbcArray(
                     (List<?>) PgStruct.convertComposites(list),
                     JdbcTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
         }

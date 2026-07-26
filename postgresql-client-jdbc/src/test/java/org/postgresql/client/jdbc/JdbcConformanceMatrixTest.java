@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.jdbc.internal.JdbcArray;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 import org.postgresql.client.protocol.Oids;
 
@@ -21,7 +22,7 @@ class JdbcConformanceMatrixTest {
 
     @Test
     void arrayGetResultSetIsUnsupported() {
-        PgArray array = new PgArray(List.of("a", "b"), Oids.TEXT);
+        JdbcArray array = new JdbcArray(List.of("a", "b"), Oids.TEXT);
         assertThrows(SQLFeatureNotSupportedException.class, array::getResultSet);
         assertThrows(SQLFeatureNotSupportedException.class, () -> array.getResultSet(1, 1));
     }

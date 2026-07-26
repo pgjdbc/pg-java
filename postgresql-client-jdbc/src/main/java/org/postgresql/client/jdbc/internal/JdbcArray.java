@@ -1,4 +1,4 @@
-package org.postgresql.client.jdbc;
+package org.postgresql.client.jdbc.internal;
 
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -7,8 +7,8 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Oids;
-import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * A JDBC {@link Array} over a core array value (C23.16 slice / type-system integration). The core
@@ -16,23 +16,23 @@ import org.postgresql.client.jdbc.internal.JdbcTypes;
  * {@code java.sql.Array}, exposing the element type from {@link JdbcTypes} and materializing the
  * elements as a Java array (nested arrays for multi-dimensional values).
  */
-final class PgArray implements Array {
+public final class JdbcArray implements Array {
 
     private final List<?> elements;
     private final int elementOid;
 
-    PgArray(List<?> elements, int elementOid) {
+    public JdbcArray(@Nullable List<?> elements, int elementOid) {
         this.elements = elements;
         this.elementOid = elementOid;
     }
 
     /** The backing (possibly nested) element list, or null for a SQL NULL array (createArrayOf(type, null)). */
-    List<?> elements() {
+    public List<?> elements() {
         return elements;
     }
 
     /** The declared element type OID, for typing a bind whose elements cannot infer one. */
-    int elementOid() {
+    public int elementOid() {
         return elementOid;
     }
 
@@ -42,7 +42,7 @@ final class PgArray implements Array {
      * {@code Object[]}. A {@code byte[]} is the scalar value of a {@code bytea} element, so it is kept whole
      * rather than recursed into when {@code elementOid} is {@code bytea}.
      */
-    static List<Object> toList(Object array, int elementOid) {
+    public static List<Object> toList(Object array, int elementOid) {
         int length = java.lang.reflect.Array.getLength(array);
         List<Object> out = new ArrayList<>(length);
         for (int i = 0; i < length; i++) {

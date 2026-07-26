@@ -53,6 +53,7 @@ import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
 import org.postgresql.client.jdbc.batch.CountSemantics;
 import org.postgresql.client.jdbc.batch.RewriteResult;
 import org.postgresql.client.jdbc.batch.ValuesTemplate;
+import org.postgresql.client.jdbc.internal.JdbcArray;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
@@ -285,10 +286,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             case List<?> l -> convertList(l);
             // A raw Java array (UUID[], String[][], int[], ...) binds as a PG array, matching
             // pgjdbc's setObject. A byte[] is a bytea scalar, not an array, and a nested byte[]
-            // element stays whole for the same reason (see PgArray.toList).
+            // element stays whole for the same reason (see JdbcArray.toList).
             default ->
                 value.getClass().isArray() && !(value instanceof byte[])
-                        ? convertList(PgArray.toList(value, Oids.BYTEA))
+                        ? convertList(JdbcArray.toList(value, Oids.BYTEA))
                         : value;
         };
     }
@@ -788,7 +789,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             bind(parameterIndex, null);
             return;
         }
-        if (x instanceof PgArray pgArray) {
+        if (x instanceof JdbcArray pgArray) {
             int arrayOid = JdbcTypes.arrayOidForElement(pgArray.elementOid());
             if (pgArray.elements() == null) {
                 // createArrayOf(type, null): a SQL NULL of the declared array type.
@@ -835,13 +836,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     /** Extracts the (possibly nested) element list from a JDBC array for binding. */
     private static List<?> arrayToList(Array array) throws SQLException {
-        if (array instanceof PgArray pgArray) {
+        if (array instanceof JdbcArray pgArray) {
             return pgArray.elements();
         }
         // A foreign Array implementation: read its Java array (which may have a primitive base type) and
         // normalize it, keyed by its base type so a bytea element's byte[] is kept whole.
         int elementOid = JdbcTypes.oidForName(array.getBaseTypeName());
-        return PgArray.toList(array.getArray(), elementOid);
+        return JdbcArray.toList(array.getArray(), elementOid);
     }
 
     /** Recursively converts JDBC element types (Date/Time/...) to the Java objects the codecs expect. */
