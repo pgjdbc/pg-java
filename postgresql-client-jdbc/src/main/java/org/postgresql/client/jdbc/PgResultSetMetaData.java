@@ -118,8 +118,8 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public int getColumnDisplaySize(int column) throws SQLException {
-        int precision = getPrecision(column);
-        return precision > 0 ? precision : 0;
+        ColumnMetadata c = column(column);
+        return JdbcTypes.displaySize(c.typeOid(), c.typeModifier());
     }
 
     @Override

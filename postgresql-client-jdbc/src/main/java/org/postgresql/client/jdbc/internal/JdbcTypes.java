@@ -237,7 +237,7 @@ public final class JdbcTypes {
     public static String className(int oid) {
         return switch (sqlType(oid)) {
             case Types.BOOLEAN, Types.BIT -> Boolean.class.getName();
-            case Types.SMALLINT -> Integer.class.getName();
+            case Types.SMALLINT -> Short.class.getName();
             case Types.INTEGER -> Integer.class.getName();
             case Types.BIGINT -> Long.class.getName();
             case Types.REAL -> Float.class.getName();
@@ -264,28 +264,98 @@ public final class JdbcTypes {
     }
 
     /**
-     * The declared precision for a type given its modifier, or 0 when not applicable. For
-     * {@code varchar}/{@code bpchar} the modifier carries the length plus a 4-byte header; for
-     * {@code numeric} the high half of the adjusted modifier carries the precision.
+     * What a type of unbounded length reports for precision and display size. An unbounded
+     * {@code text} or {@code varchar} genuinely has no maximum short of the server's 1GB field
+     * limit, so the honest answer is the widest a JDBC {@code int} can express -- not 0, which reads
+     * as "no characters" and which sizing code (column widths, buffer allocation) takes literally.
+     */
+    public static final int UNKNOWN_LENGTH = Integer.MAX_VALUE;
+
+    /**
+     * The declared precision for a type given its {@code atttypmod}, following PostgreSQL's own
+     * encoding: {@code varchar}/{@code bpchar} carry the length plus a 4-byte header, {@code numeric}
+     * carries precision in the high half of the adjusted modifier, and the temporal types report the
+     * width of their string form (JDBC has no other notion of precision for them).
      */
     public static int precision(int oid, int typeModifier) {
         return switch (oid) {
-            case Oids.VARCHAR, Oids.BPCHAR -> typeModifier >= 4 ? typeModifier - 4 : 0;
-            case Oids.NUMERIC -> typeModifier >= 4 ? ((typeModifier - 4) >> 16) & 0xFFFF : 0;
             case Oids.INT2 -> 5;
-            case Oids.INT4 -> 10;
+            case Oids.INT4, Oids.OID -> 10;
             case Oids.INT8 -> 19;
+            // float4/float8 normally yield 6 and 15 significant digits; extra_float_digits can add two.
             case Oids.FLOAT4 -> 8;
             case Oids.FLOAT8 -> 17;
+            case Oids.NUMERIC -> typeModifier >= 4 ? ((typeModifier - 4) >> 16) & 0xFFFF : 0;
+            case Oids.CHAR, Oids.BOOL -> 1;
+            case Oids.VARCHAR, Oids.BPCHAR -> typeModifier >= 4 ? typeModifier - 4 : UNKNOWN_LENGTH;
+            case Oids.DATE, Oids.TIME, Oids.TIMETZ, Oids.TIMESTAMP, Oids.TIMESTAMPTZ, Oids.INTERVAL ->
+                displaySize(oid, typeModifier);
+            case Oids.BIT -> typeModifier;
+            case Oids.VARBIT -> typeModifier == -1 ? UNKNOWN_LENGTH : typeModifier;
+            default -> UNKNOWN_LENGTH;
+        };
+    }
+
+    /**
+     * The declared scale for a type given its {@code atttypmod}, or 0 when the type has none. For the
+     * temporal types the scale is the fractional-seconds precision, which defaults to 6 when the
+     * column declares none.
+     */
+    public static int scale(int oid, int typeModifier) {
+        return switch (oid) {
+            case Oids.FLOAT4 -> 8;
+            case Oids.FLOAT8 -> 17;
+            case Oids.NUMERIC -> typeModifier >= 4 ? (typeModifier - 4) & 0xFFFF : 0;
+            case Oids.TIME, Oids.TIMETZ, Oids.TIMESTAMP, Oids.TIMESTAMPTZ -> typeModifier == -1 ? 6 : typeModifier;
+            case Oids.INTERVAL -> typeModifier == -1 ? 6 : typeModifier & 0xFFFF;
             default -> 0;
         };
     }
 
-    /** The declared scale for a type given its modifier, or 0 when not applicable. */
-    public static int scale(int oid, int typeModifier) {
-        if (oid == Oids.NUMERIC && typeModifier >= 4) {
-            return (typeModifier - 4) & 0xFFFF;
+    /**
+     * The width of a value's widest string form, for {@code ResultSetMetaData.getColumnDisplaySize}.
+     * The numbers are the worst case for each type: the longest literal the server can print.
+     */
+    public static int displaySize(int oid, int typeModifier) {
+        return switch (oid) {
+            case Oids.BOOL, Oids.CHAR -> 1;
+            case Oids.INT2 -> 6; // -32768 to 32767
+            case Oids.INT4 -> 11; // -2147483648 to 2147483647
+            case Oids.OID -> 10; // 0 to 4294967295
+            case Oids.INT8 -> 20; // -9223372036854775808 to 9223372036854775807
+            case Oids.FLOAT4 -> 15; // sign + 9 digits + point + e + sign + 2 digits
+            case Oids.FLOAT8 -> 25; // sign + 18 digits + point + e + sign + 3 digits
+            case Oids.DATE -> 13; // "4713-01-01 BC" through "31/12/32767"
+            case Oids.TIME -> 8 + secondsWidth(typeModifier);
+            case Oids.TIMETZ -> 8 + secondsWidth(typeModifier) + 6; // + "+11:30"
+            case Oids.TIMESTAMP -> 13 + 1 + 8 + secondsWidth(typeModifier); // date + space + time
+            case Oids.TIMESTAMPTZ -> 13 + 1 + 8 + secondsWidth(typeModifier) + 6;
+            // LENGTH('-123456789 years 11 months 33 days 23 hours 10.123456 seconds'::interval)
+            case Oids.INTERVAL -> 49;
+            case Oids.VARCHAR, Oids.BPCHAR -> typeModifier >= 4 ? typeModifier - 4 : UNKNOWN_LENGTH;
+            case Oids.NUMERIC -> numericDisplaySize(typeModifier);
+            case Oids.BIT -> typeModifier;
+            case Oids.VARBIT -> typeModifier == -1 ? UNKNOWN_LENGTH : typeModifier;
+            default -> UNKNOWN_LENGTH;
+        };
+    }
+
+    /** The fractional-seconds part of a temporal literal, decimal point included, for {@code typmod}. */
+    private static int secondsWidth(int typeModifier) {
+        return switch (typeModifier) {
+            case -1 -> 6 + 1; // no declared precision: the server's default of 6 digits
+            case 0 -> 0; // whole seconds, so no point either
+            case 1 -> 2 + 1; // SELECT '0:0:0.1'::time(1) prints two digits, not one
+            default -> typeModifier + 1;
+        };
+    }
+
+    private static int numericDisplaySize(int typeModifier) {
+        if (typeModifier == -1) {
+            return 131089; // LENGTH(pow(10::numeric, 131071)), 131071 being 2^17-1
         }
-        return 0;
+        int precision = ((typeModifier - 4) >> 16) & 0xFFFF;
+        int scale = (typeModifier - 4) & 0xFFFF;
+        return 1 + precision + (scale != 0 ? 1 : 0); // sign + digits + point when there is a fraction
     }
 }
