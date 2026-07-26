@@ -4,10 +4,13 @@ import java.sql.Connection;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.postgresql.client.core.ColumnMetadata;
 import org.postgresql.client.core.Oids;
+import org.postgresql.client.core.PgComposite;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecRegistry;
@@ -31,6 +34,9 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     /** (tableOid, attnum) -> whether the source column is sequence-backed, populated lazily. */
     private Map<Long, Boolean> sequenceBacked;
+
+    /** Catalog-resolved codecs for OIDs outside the static table; a null value marks a miss. */
+    private Map<Integer, Codec<?>> resolvedCodecs;
 
     PgResultSetMetaData(RowMetadata metadata, Statement statement) {
         this.metadata = metadata;
@@ -61,7 +67,22 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public int getColumnType(int column) throws SQLException {
-        return JdbcTypes.sqlType(column(column).typeOid());
+        int oid = column(column).typeOid();
+        int sqlType = JdbcTypes.sqlType(oid);
+        if (sqlType != Types.OTHER) {
+            return sqlType;
+        }
+        // A type the static table does not know may still be one JDBC has a code for: a composite is
+        // a STRUCT and a user-defined array is an ARRAY. Both are answered by what the type resolves
+        // to, since neither is distinguishable from the OID alone.
+        Codec<?> codec = resolvedCodec(oid);
+        if (codec == null) {
+            return Types.OTHER;
+        }
+        if (codec.javaType() == PgComposite.class) {
+            return Types.STRUCT;
+        }
+        return codec.javaType() == List.class ? Types.ARRAY : Types.OTHER;
     }
 
     @Override
@@ -76,7 +97,7 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         if ("unknown".equals(name)) {
             // An OID the static table does not know may still have a per-connection codec (a
             // dynamically-resolved extension type such as hstore); report the name it declares.
-            Codec<?> codec = registeredCodec(oid);
+            Codec<?> codec = resolvedCodec(oid);
             if (codec != null && codec.typeName() != null) {
                 return codec.typeName();
             }
@@ -90,9 +111,13 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         if ("unknown".equals(JdbcTypes.typeName(oid))) {
             // Same as getColumnTypeName: a per-connection codec decodes this OID to its Java type,
             // so the class name getObject callers should expect is the codec's, not String.
-            Codec<?> codec = registeredCodec(oid);
+            Codec<?> codec = resolvedCodec(oid);
             if (codec != null) {
-                return codec.javaType().getName();
+                // A composite reaches the caller as java.sql.Struct (PgResultSet converts it), so
+                // that is the class getObject manufactures, not the core carrier type.
+                return codec.javaType() == PgComposite.class
+                        ? java.sql.Struct.class.getName()
+                        : codec.javaType().getName();
             }
         }
         return JdbcTypes.className(oid);
@@ -118,13 +143,38 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         return oid == Oids.INT2 ? "smallserial" : oid == Oids.INT4 ? "serial" : "bigserial";
     }
 
-    /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
-    private Codec<?> registeredCodec(int oid) {
+    /**
+     * The codec for an OID the static type table does not know, resolving it against the catalog on
+     * first ask (enum, domain, composite, or an array of one) and caching the answer -- misses
+     * included, so an unresolvable OID costs one query rather than one per metadata call.
+     *
+     * <p>Resolution needs an idle connection. JDBC result sets are materialized (ADR-0005), so the
+     * connection is idle whenever a caller holds metadata; if it is not, or the type is genuinely
+     * unknown, the answer is simply absent and the caller falls back to the generic shape.
+     */
+    private Codec<?> resolvedCodec(int oid) {
         if (!(statement instanceof PgStatement pg)) {
             return null;
         }
         CodecRegistry registry = pg.core.codecs();
-        return registry.hasOid(oid) ? registry.forOid(oid) : null;
+        if (registry.hasOid(oid)) {
+            return registry.forOid(oid);
+        }
+        if (resolvedCodecs == null) {
+            resolvedCodecs = new HashMap<>();
+        } else if (resolvedCodecs.containsKey(oid)) {
+            return resolvedCodecs.get(oid);
+        }
+        Codec<?> resolved;
+        try {
+            resolved = pg.core.resolveType(oid);
+        } catch (RuntimeException e) {
+            // A busy or broken connection, or a type the catalog cannot describe: unresolved is the
+            // honest answer, and it must not turn a metadata read into a failure.
+            resolved = null;
+        }
+        resolvedCodecs.put(oid, resolved);
+        return resolved;
     }
 
     @Override
