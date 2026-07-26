@@ -112,5 +112,13 @@ class JdbcTypesTest {
         assertEquals(Short.class.getName(), JdbcTypes.className(Oids.INT2));
         assertEquals(Integer.class.getName(), JdbcTypes.className(Oids.INT4));
         assertEquals(Long.class.getName(), JdbcTypes.className(Oids.INT8));
+
+        // getObject hands back the java.sql temporal types, not the java.time ones the codecs
+        // decode to -- getObject(col, Class) is how a caller asks for those.
+        assertEquals(java.sql.Date.class.getName(), JdbcTypes.className(Oids.DATE));
+        assertEquals(java.sql.Time.class.getName(), JdbcTypes.className(Oids.TIME));
+        assertEquals(java.sql.Time.class.getName(), JdbcTypes.className(Oids.TIMETZ));
+        assertEquals(java.sql.Timestamp.class.getName(), JdbcTypes.className(Oids.TIMESTAMP));
+        assertEquals(java.sql.Timestamp.class.getName(), JdbcTypes.className(Oids.TIMESTAMPTZ));
     }
 }
