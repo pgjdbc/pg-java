@@ -815,8 +815,35 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 bind(parameterIndex, new TypedText(arrayOid, nullOnlyArrayLiteral(pgArray.elements())));
                 return;
             }
+            if (arrayOid != Oids.UNSPECIFIED
+                    && arrayOid != Oids.TEXT_ARRAY
+                    && hasOnlyStringLeaves(pgArray.elements())) {
+                // createArrayOf("timestamp", {"2023-09-05 16:21:50", ...}): the elements are literals
+                // for the declared type, not strings. Inferring from their Java class would send
+                // text[], which the server will not coerce to the column's type. The name the caller
+                // gave is the authority, so declare it and let the server parse the literals.
+                bind(parameterIndex, new TypedText(arrayOid, pgArray.toString()));
+                return;
+            }
         }
         bind(parameterIndex, convertList(arrayToList(x)));
+    }
+
+    /**
+     * Whether every non-null leaf of the (possibly nested) list is a String -- the shape that means
+     * the caller supplied literals rather than values of the element's Java type.
+     */
+    private static boolean hasOnlyStringLeaves(List<?> list) {
+        for (Object element : list) {
+            if (element instanceof List<?> nested) {
+                if (!hasOnlyStringLeaves(nested)) {
+                    return false;
+                }
+            } else if (element != null && !(element instanceof String)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether the (possibly nested) list holds at least one non-null, non-list value. */
