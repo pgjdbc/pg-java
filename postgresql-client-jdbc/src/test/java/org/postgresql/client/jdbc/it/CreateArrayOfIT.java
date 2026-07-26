@@ -88,7 +88,8 @@ class CreateArrayOfIT extends AbstractJdbcPostgresIT {
                 assertTrue(rs.next());
                 Object[] timestamps = (Object[]) rs.getArray(1).getArray();
                 assertEquals(2, timestamps.length);
-                assertEquals(java.sql.Timestamp.valueOf("2023-09-05 16:21:50").toLocalDateTime(), timestamps[0]);
+                // A JDBC array's elements follow getObject's mapping, so a timestamp[] is Timestamp[].
+                assertEquals(java.sql.Timestamp.valueOf("2023-09-05 16:21:50"), timestamps[0]);
                 assertEquals(
                         new java.math.BigDecimal("1.50"),
                         ((Object[]) rs.getArray(2).getArray())[0]);

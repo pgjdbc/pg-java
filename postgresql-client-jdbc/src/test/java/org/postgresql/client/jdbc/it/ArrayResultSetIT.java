@@ -147,6 +147,29 @@ class ArrayResultSetIT extends AbstractJdbcPostgresIT {
         }
     }
 
+    /**
+     * A JDBC array's elements follow the same type mapping getObject does, so a temporal array
+     * materializes as java.sql.Date/Time/Timestamp -- ported code casts the result to those.
+     */
+    @Test
+    void temporalArraysMaterializeAsTheJavaSqlTypes() throws SQLException {
+        try (Connection con = connect();
+                Statement stmt = con.createStatement();
+                ResultSet rs = stmt.executeQuery("SELECT '{2004-04-09}'::date[], '{12:34:56}'::time[],"
+                        + " '{2004-04-09 09:01:00}'::timestamp[]")) {
+            assertTrue(rs.next());
+            assertEquals(
+                    java.sql.Date.valueOf("2004-04-09"),
+                    ((java.sql.Date[]) rs.getArray(1).getArray())[0]);
+            assertEquals(
+                    java.sql.Time.valueOf("12:34:56"),
+                    ((java.sql.Time[]) rs.getArray(2).getArray())[0]);
+            assertEquals(
+                    java.sql.Timestamp.valueOf("2004-04-09 09:01:00"),
+                    ((java.sql.Timestamp[]) rs.getArray(3).getArray())[0]);
+        }
+    }
+
     @Test
     void textElementsKeepTheirType() throws SQLException {
         try (Connection con = connect();
