@@ -170,7 +170,7 @@ final class TypeCache {
             return;
         }
         switch (type[0]) {
-            case "e" -> register(oid, UserTypeCodecs.enumCodec(oid));
+            case "e" -> register(oid, UserTypeCodecs.enumCodec(oid, requireColumn(type[5], "typname")));
             case "d" -> {
                 int baseOid = parseOid(type[1]);
                 Codec<?> base = resolve(baseOid);
@@ -178,7 +178,7 @@ final class TypeCache {
                 // the base resolved; otherwise leave the text/raw fallback in place, exactly as
                 // registerArray does for an element it cannot resolve.
                 if (base != null) {
-                    register(oid, UserTypeCodecs.domainCodec(oid, base));
+                    register(oid, UserTypeCodecs.domainCodec(oid, requireColumn(type[5], "typname"), base));
                 }
             }
             case "c" -> registerComposite(oid, type[5], parseOid(type[2]));

@@ -20,14 +20,21 @@ public final class UserTypeCodecs {
 
     private UserTypeCodecs() {}
 
-    /** An enum codec: enum labels are plain text, so the value is exposed as its label String. */
-    public static Codec<String> enumCodec(int oid) {
-        return new EnumCodec(oid);
+    /**
+     * An enum codec: enum labels are plain text, so the value is exposed as its label String. The
+     * type name is carried so metadata can report the enum's own name rather than "unknown" -- the
+     * catalog lookup that resolved the type already had it.
+     */
+    public static Codec<String> enumCodec(int oid, String typeName) {
+        return new EnumCodec(oid, typeName);
     }
 
-    /** A domain codec: a domain is a constrained base type, so it decodes exactly as its base. */
-    public static Codec<?> domainCodec(int oid, Codec<?> base) {
-        return new DomainCodec(oid, base);
+    /**
+     * A domain codec: a domain is a constrained base type, so it decodes exactly as its base. Its own
+     * name is carried rather than the base's, since that is the type the column is declared as.
+     */
+    public static Codec<?> domainCodec(int oid, String typeName, Codec<?> base) {
+        return new DomainCodec(oid, typeName, base);
     }
 
     /**
@@ -60,8 +67,16 @@ public final class UserTypeCodecs {
     }
 
     static final class EnumCodec extends AbstractCodec<String> {
-        EnumCodec(int oid) {
+        private final String typeName;
+
+        EnumCodec(int oid, String typeName) {
             super(String.class, oid);
+            this.typeName = typeName;
+        }
+
+        @Override
+        public String typeName() {
+            return typeName;
         }
 
         @Override
@@ -73,12 +88,19 @@ public final class UserTypeCodecs {
     /** Delegates decode/encode to the domain's base-type codec under the domain's own OID. */
     static final class DomainCodec implements Codec<Object> {
         private final int oid;
+        private final String typeName;
         private final Codec<Object> base;
 
         @SuppressWarnings("unchecked")
-        DomainCodec(int oid, Codec<?> base) {
+        DomainCodec(int oid, String typeName, Codec<?> base) {
             this.oid = oid;
+            this.typeName = typeName;
             this.base = (Codec<Object>) base;
+        }
+
+        @Override
+        public String typeName() {
+            return typeName;
         }
 
         @Override
