@@ -261,16 +261,24 @@ message, re-run, repeat -- does not converge and should not be trusted:
 
 **What to do instead.** One file per commit, reading the code:
 
-| file | findings |
-| --- | --: |
-| `ServerErrors` | 32 (already done: `PgServerMessage`'s components carry it) |
-| `CoreConnection` | 19 |
-| `SimpleRow` | 15 |
-| `PgPipeline` | 15 |
-| `TypeCache` | 14 |
-| rest of the package | 51 |
+| file | findings | state |
+| --- | --: | --- |
+| `ServerErrors` | 32 | done -- `PgServerMessage`'s components carry it |
+| `CoreConnection` | 21 (+15 second-order) | done |
+| `TypeCache` | 15 | |
+| `SimpleRow` | 15 | |
+| `PgPipeline` | 14 | |
+| `PgLargeObject` | 5 | |
+| rest of the package | ~50 | |
+
+Package total: **99 remaining**, down from 146.
 
 Expect roughly a third of each file to be a genuine decision rather than a transcription.
+`CoreConnection` bore that out: of 36 findings (21, then 15 more as the first round's
+annotations propagated), the split was roughly half genuinely-optional values, a third
+invariants that needed stating as explicit assertions rather than annotations, and two
+that were not nullable at all -- including `codecContext()`, the one the scripted pass got
+wrong.
 The ones already settled, from the reviewed subset that did land: `Row`'s getters,
 `PgResultStream.summary()`, `PgConnection.transactionIsolation()` and
 `PgException.serverMessage()`/`sqlState()` are annotated but not yet enforced -- the pass
