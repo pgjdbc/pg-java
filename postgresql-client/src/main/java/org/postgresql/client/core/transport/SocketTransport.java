@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgConnectionException;
@@ -65,7 +66,7 @@ public final class SocketTransport implements Transport {
             Duration socketTimeout,
             boolean tcpNoDelay,
             boolean keepAlive,
-            javax.net.SocketFactory socketFactory) {
+            javax.net.@Nullable SocketFactory socketFactory) {
         Socket socket;
         try {
             socket = socketFactory != null ? socketFactory.createSocket() : new Socket();

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
@@ -64,7 +65,7 @@ public final class UnixSocketTransport implements Transport {
      * cannot hang the cancel forever (analysis-013 F5); the main connection is unbounded here because
      * its login deadline interrupts the blocking connect through the interruptible channel.
      */
-    public static UnixSocketTransport connect(Path socketPath, Duration connectTimeout) {
+    public static UnixSocketTransport connect(Path socketPath, @Nullable Duration connectTimeout) {
         long timeoutMillis = connectTimeout == null ? 0L : Math.max(0L, connectTimeout.toMillis());
         SocketChannel channel = null;
         try {
@@ -106,7 +107,7 @@ public final class UnixSocketTransport implements Transport {
         channel.configureBlocking(true);
     }
 
-    private static void closeQuietly(SocketChannel channel) {
+    private static void closeQuietly(@Nullable SocketChannel channel) {
         if (channel != null) {
             try {
                 channel.close();

@@ -12,6 +12,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.PgTimeoutException;
@@ -83,7 +84,7 @@ public final class TlsTransport implements Transport {
      * peer presented none (for example an anonymous cipher suite). The core layer derives the
      * {@code tls-server-end-point} channel binding (RFC 5929) from it for SCRAM-PLUS (Phase 8).
      */
-    public X509Certificate peerCertificate() {
+    public @Nullable X509Certificate peerCertificate() {
         try {
             Certificate[] peer = socket.getSession().getPeerCertificates();
             if (peer.length == 0 || !(peer[0] instanceof X509Certificate leaf)) {

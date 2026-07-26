@@ -37,7 +37,7 @@ public final class PgServiceFile {
                 }
                 continue;
             }
-            if (inTarget) {
+            if (inTarget && params != null) {
                 int eq = line.indexOf('=');
                 if (eq > 0) {
                     params.put(

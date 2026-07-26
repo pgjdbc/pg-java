@@ -2,6 +2,7 @@ package org.postgresql.client.core.internal;
 
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Capabilities;
 import org.postgresql.client.core.ServerVersion;
 import org.postgresql.client.protocol.message.BackendKeyData;
@@ -19,7 +20,7 @@ import org.postgresql.client.protocol.message.TransactionStatus;
  */
 public record StartupResult(
         Map<String, String> parameters,
-        BackendKeyData backendKeyData,
+        @Nullable BackendKeyData backendKeyData,
         int negotiatedProtocolVersion,
         TransactionStatus transactionStatus) {
 

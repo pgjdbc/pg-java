@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.AuthMethod;
 import org.postgresql.client.core.ChannelBindingMode;
 import org.postgresql.client.core.HostAndPort;
@@ -238,7 +239,7 @@ public final class StartupOrchestrator implements AuthExchange {
     }
 
     @Override
-    public String host() {
+    public @Nullable String host() {
         return host == null ? null : host.host();
     }
 
@@ -253,7 +254,7 @@ public final class StartupOrchestrator implements AuthExchange {
     }
 
     @Override
-    public byte[] channelBindingData() {
+    public byte @Nullable [] channelBindingData() {
         return channel.channelBindingData();
     }
 

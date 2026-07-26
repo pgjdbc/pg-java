@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Secret;
 
 /**
@@ -66,7 +67,7 @@ public final class PgPassFile {
         return field.equals("*") || field.equals(value);
     }
 
-    private static String[] splitLine(String line) {
+    private static String @Nullable [] splitLine(String line) {
         String[] out = new String[5];
         StringBuilder current = new StringBuilder();
         int field = 0;

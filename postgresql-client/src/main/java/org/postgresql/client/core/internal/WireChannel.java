@@ -1,6 +1,7 @@
 package org.postgresql.client.core.internal;
 
 import java.security.cert.X509Certificate;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.PgConnectionException;
 import org.postgresql.client.core.SizeLimits;
 import org.postgresql.client.core.transport.TlsTransport;
@@ -167,7 +168,7 @@ public final class WireChannel implements AutoCloseable {
      * or {@code null} when not running over TLS or when the peer presented no certificate.
      * Computed from the server certificate captured during the TLS handshake.
      */
-    public byte[] channelBindingData() {
+    public byte @Nullable [] channelBindingData() {
         if (transport instanceof TlsTransport tls) {
             X509Certificate peer = tls.peerCertificate();
             if (peer != null) {

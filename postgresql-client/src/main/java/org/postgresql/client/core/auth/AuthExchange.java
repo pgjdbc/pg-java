@@ -1,5 +1,6 @@
 package org.postgresql.client.core.auth;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.protocol.message.FrontendMessage;
@@ -26,6 +27,7 @@ public interface AuthExchange {
      * Unix-domain socket). Exposed because credential schemes such as AWS RDS IAM sign a secret for
      * a specific host, which varies across multi-host failover.
      */
+    @Nullable
     String host();
 
     /** The TCP port being connected to for this attempt. */
@@ -38,5 +40,5 @@ public interface AuthExchange {
      * The {@code tls-server-end-point} channel-binding value (RFC 5929) for this connection,
      * or {@code null} when not over TLS or when the peer presented no certificate.
      */
-    byte[] channelBindingData();
+    byte @Nullable [] channelBindingData();
 }

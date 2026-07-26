@@ -1,5 +1,6 @@
 package org.postgresql.client.core.auth;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.AuthMethod;
 import org.postgresql.client.core.Experimental;
 
@@ -22,4 +23,4 @@ import org.postgresql.client.core.Experimental;
  */
 @Experimental
 public record AuthenticationContext(
-        AuthMethod method, String user, String host, int port, String database, boolean isTls) {}
+        AuthMethod method, String user, @Nullable String host, int port, String database, boolean isTls) {}

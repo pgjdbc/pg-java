@@ -1,6 +1,7 @@
 package org.postgresql.client.core.internal;
 
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Redacts secrets from text destined for logs or {@code toString} output (ADR-0010).
@@ -20,7 +21,7 @@ public final class Redaction {
     private Redaction() {}
 
     /** Redacts any password embedded in a connection URL's userinfo or parameters. */
-    public static String redactUrl(String url) {
+    public static @Nullable String redactUrl(@Nullable String url) {
         if (url == null) {
             return null;
         }

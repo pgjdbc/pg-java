@@ -5,6 +5,7 @@ import com.ongres.scram.common.StringPreparation;
 import com.ongres.scram.common.exception.ScramException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.ChannelBindingMode;
 import org.postgresql.client.core.PgAuthenticationException;
 import org.postgresql.client.core.Secret;
@@ -105,7 +106,7 @@ final class ScramMechanism {
      * uses it when all three are available; {@code disable} never does.
      */
     private static boolean decideChannelBinding(
-            ChannelBindingMode mode, boolean isTls, boolean serverOffersPlus, byte[] channelBinding) {
+            ChannelBindingMode mode, boolean isTls, boolean serverOffersPlus, byte @Nullable [] channelBinding) {
         return switch (mode) {
             case DISABLE -> false;
             case PREFER -> isTls && channelBinding != null && serverOffersPlus;

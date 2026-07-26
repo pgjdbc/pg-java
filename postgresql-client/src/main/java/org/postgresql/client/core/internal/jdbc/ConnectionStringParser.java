@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Autosave;
 import org.postgresql.client.core.ChannelBindingMode;
 import org.postgresql.client.core.HostAndPort;
@@ -64,7 +65,7 @@ public final class ConnectionStringParser {
         return toConfig(params, hosts, env == null ? Map.of() : env);
     }
 
-    private static String matchingScheme(String s) {
+    private static @Nullable String matchingScheme(String s) {
         for (String scheme : URI_SCHEMES) {
             if (s.regionMatches(true, 0, scheme, 0, scheme.length())) {
                 return s.substring(0, scheme.length());
@@ -479,7 +480,7 @@ public final class ConnectionStringParser {
         return v.isEmpty() || v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
     }
 
-    private static String firstNonNull(String... values) {
+    private static @Nullable String firstNonNull(@Nullable String... values) {
         for (String value : values) {
             if (value != null) {
                 return value;

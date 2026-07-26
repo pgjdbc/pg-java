@@ -2,6 +2,7 @@ package org.postgresql.client.core.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.AuthMethod;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgAuthenticationException;
@@ -29,8 +30,8 @@ public final class StandardAuthenticator implements Authenticator {
 
     private static final Logger LOG = LoggerFactory.getLogger(StandardAuthenticator.class);
 
-    private final AuthenticationProvider provider;
-    private ScramMechanism scram;
+    private final @Nullable AuthenticationProvider provider;
+    private @Nullable ScramMechanism scram;
 
     /** Uses the configured password as the credential. */
     public StandardAuthenticator() {
@@ -41,7 +42,7 @@ public final class StandardAuthenticator implements Authenticator {
      * Resolves the credential through {@code provider} per connection, falling back to the
      * configured password when {@code provider} is {@code null}.
      */
-    public StandardAuthenticator(AuthenticationProvider provider) {
+    public StandardAuthenticator(@Nullable AuthenticationProvider provider) {
         this.provider = provider;
     }
 
@@ -136,7 +137,8 @@ public final class StandardAuthenticator implements Authenticator {
     }
 
     /** The disclosure warning, or {@code null} over TLS or a local Unix socket. Package-private for tests. */
-    static String passwordOverPlaintextWarning(AuthMethod method, boolean tls, String host, int port) {
+    static @Nullable String passwordOverPlaintextWarning(
+            AuthMethod method, boolean tls, @Nullable String host, int port) {
         boolean unixSocket = host == null || host.isEmpty() || host.startsWith("/");
         if (tls || unixSocket) {
             return null;
@@ -164,7 +166,7 @@ public final class StandardAuthenticator implements Authenticator {
      * reject the mechanism), otherwise a copy of the configured password (the config's own
      * {@link Secret} is left intact). Returns {@code null} when no credential is available.
      */
-    private Secret resolveSecret(AuthMethod method, AuthExchange exchange) {
+    private @Nullable Secret resolveSecret(AuthMethod method, AuthExchange exchange) {
         if (provider != null) {
             AuthenticationContext context = new AuthenticationContext(
                     method,
