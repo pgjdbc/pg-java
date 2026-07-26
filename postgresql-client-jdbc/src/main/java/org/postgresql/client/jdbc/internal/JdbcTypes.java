@@ -235,6 +235,18 @@ public final class JdbcTypes {
 
     /** The Java class name reported for a type OID (for {@code getColumnClassName}). */
     public static String className(int oid) {
+        // Types whose JDBC code is OTHER but whose Java value is not a String: the code cannot
+        // distinguish them, so they are named by OID before falling through to the code-based table.
+        String byOid =
+                switch (oid) {
+                    case Oids.UUID -> java.util.UUID.class.getName();
+                    case Oids.MONEY -> java.math.BigDecimal.class.getName();
+                    case Oids.INTERVAL -> "org.postgresql.client.core.PgInterval";
+                    default -> null;
+                };
+        if (byOid != null) {
+            return byOid;
+        }
         return switch (sqlType(oid)) {
             case Types.BOOLEAN, Types.BIT -> Boolean.class.getName();
             case Types.SMALLINT -> Short.class.getName();
@@ -245,11 +257,12 @@ public final class JdbcTypes {
             case Types.NUMERIC -> java.math.BigDecimal.class.getName();
             case Types.CHAR, Types.VARCHAR -> String.class.getName();
             case Types.BINARY -> "[B";
-            case Types.DATE -> java.time.LocalDate.class.getName();
-            case Types.TIME -> java.time.LocalTime.class.getName();
-            case Types.TIME_WITH_TIMEZONE -> java.time.OffsetTime.class.getName();
-            case Types.TIMESTAMP -> java.time.LocalDateTime.class.getName();
-            case Types.TIMESTAMP_WITH_TIMEZONE -> java.time.OffsetDateTime.class.getName();
+            // The temporal types report java.sql.Date/Time/Timestamp, which is what getObject
+            // manufactures (JDBC Appendix B, and what PgResultSet.getObject returns) -- not the
+            // java.time values the codecs decode to and getObject(col, Class) can still ask for.
+            case Types.DATE -> java.sql.Date.class.getName();
+            case Types.TIME, Types.TIME_WITH_TIMEZONE -> java.sql.Time.class.getName();
+            case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> java.sql.Timestamp.class.getName();
             case Types.ARRAY -> java.sql.Array.class.getName();
             default -> String.class.getName();
         };
