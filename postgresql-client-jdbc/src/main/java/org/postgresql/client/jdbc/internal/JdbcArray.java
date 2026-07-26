@@ -21,9 +21,17 @@ public final class JdbcArray implements Array {
     private final List<?> elements;
     private final int elementOid;
 
+    /** Builds the {@link #getResultSet()} view, or null when this array cannot produce one. */
+    private final ResultSetFactory resultSets;
+
     public JdbcArray(@Nullable List<?> elements, int elementOid) {
+        this(elements, elementOid, null);
+    }
+
+    public JdbcArray(@Nullable List<?> elements, int elementOid, @Nullable ResultSetFactory resultSets) {
         this.elements = elements;
         this.elementOid = elementOid;
+        this.resultSets = resultSets;
     }
 
     /** The backing (possibly nested) element list, or null for a SQL NULL array (createArrayOf(type, null)). */
@@ -143,24 +151,59 @@ public final class JdbcArray implements Array {
         }
     }
 
+    /**
+     * Builds the two-column result set {@link Array#getResultSet()} specifies. Supplied by the JDBC
+     * layer, which owns the in-memory result-set machinery; an array built without one (the compat
+     * layer constructs arrays directly from a literal) reports the method as unsupported rather than
+     * pretending.
+     */
+    @FunctionalInterface
+    public interface ResultSetFactory {
+        ResultSet of(List<?> elements, int elementOid, long firstIndex);
+    }
+
     @Override
     public ResultSet getResultSet() throws SQLException {
-        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+        return getResultSet(1, Integer.MAX_VALUE);
     }
 
     @Override
     public ResultSet getResultSet(Map<String, Class<?>> map) throws SQLException {
-        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+        return getResultSet(1, Integer.MAX_VALUE, map);
     }
 
     @Override
     public ResultSet getResultSet(long index, int count) throws SQLException {
-        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+        if (resultSets == null) {
+            throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+        }
+        return resultSets.of(window(index, count), elementOid, index);
     }
 
     @Override
     public ResultSet getResultSet(long index, int count, Map<String, Class<?>> map) throws SQLException {
-        throw new SQLFeatureNotSupportedException("Array.getResultSet is not supported");
+        // The type map selects Java classes per SQL type name; the elements are already decoded, so
+        // there is nothing left for it to influence. pgjdbc ignores it here too.
+        return getResultSet(index, count);
+    }
+
+    /**
+     * The {@code count} elements starting at the 1-based {@code index}, clamped to what the array
+     * actually holds -- JDBC allows asking for more than there are.
+     */
+    private List<?> window(long index, int count) throws SQLException {
+        if (elements == null) {
+            throw new SQLException("the array is SQL NULL, so it has no elements to iterate");
+        }
+        if (index < 1) {
+            throw new SQLException("array index must be 1 or greater, got " + index);
+        }
+        if (count < 0) {
+            throw new SQLException("array element count must not be negative, got " + count);
+        }
+        int from = (int) Math.min(index - 1, elements.size());
+        int to = (int) Math.min((long) from + count, elements.size());
+        return elements.subList(from, to);
     }
 
     @Override

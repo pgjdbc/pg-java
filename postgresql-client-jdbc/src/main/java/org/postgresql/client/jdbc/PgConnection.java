@@ -596,9 +596,9 @@ public final class PgConnection implements Connection {
         if (elements == null) {
             // A null elements array is a SQL NULL of the array type (pgjdbc semantics): a real
             // Array whose getArray() is null, binding as a typed NULL.
-            return new JdbcArray(null, elementOid);
+            return new JdbcArray(null, elementOid, ResultSets::forArray);
         }
-        return new JdbcArray(JdbcArray.toList(elements, elementOid), elementOid);
+        return new JdbcArray(JdbcArray.toList(elements, elementOid), elementOid, ResultSets::forArray);
     }
 
     @Override

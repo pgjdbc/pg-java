@@ -557,7 +557,7 @@ final class PgResultSet implements ResultSet {
         value = PgStruct.convertComposites(value);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
         if (value instanceof List<?> list && JdbcTypes.arrayElementOid(typeOid) != 0) {
-            return new JdbcArray(list, JdbcTypes.arrayElementOid(typeOid));
+            return new JdbcArray(list, JdbcTypes.arrayElementOid(typeOid), ResultSets::forArray);
         }
         return value;
     }
@@ -1349,7 +1349,8 @@ final class PgResultSet implements ResultSet {
             // java.sql.Struct so the array's materialized elements stay within JDBC types.
             return new JdbcArray(
                     (List<?>) PgStruct.convertComposites(list),
-                    JdbcTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+                    JdbcTypes.arrayElementOid(metadata.column(columnIndex).typeOid()),
+                    ResultSets::forArray);
         }
         throw new SQLException("column " + columnIndex + " is not an array");
     }

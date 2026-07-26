@@ -58,4 +58,22 @@ final class ResultSets {
     static PgResultSet of(List<Object[]> rows, String... columnNames) {
         return new PgResultSet(null, new MaterializedResultStream(metadata(columnNames), rows));
     }
+
+    /**
+     * The result set JDBC specifies for {@link java.sql.Array#getResultSet()}: one row per element,
+     * with the element's 1-based array index in column {@code INDEX} and its value in column
+     * {@code VALUE}. The value column carries the element's own type OID, so reads of it convert the
+     * way reads of the original column would.
+     *
+     * @param firstIndex the array index of {@code elements.get(0)}, so a windowed
+     *     {@code getResultSet(index, count)} still reports the indexes the caller asked about
+     */
+    static PgResultSet forArray(List<?> elements, int elementOid, long firstIndex) {
+        List<ColumnMetadata> columns = List.of(new Column("INDEX", Oids.INT8, -1), new Column("VALUE", elementOid, -1));
+        List<Object[]> rows = new ArrayList<>(elements.size());
+        for (int i = 0; i < elements.size(); i++) {
+            rows.add(new Object[] {firstIndex + i, elements.get(i)});
+        }
+        return new PgResultSet(null, new MaterializedResultStream(new Metadata(columns), rows));
+    }
 }
