@@ -69,6 +69,19 @@ final class CompatConnectionView implements PGConnection {
         return haveMinimumServerVersion(version.getVersionNum());
     }
 
+    /** The server's version in the numeric XXYYZZ form pgjdbc's internals report. */
+    int serverVersionNum() throws SQLException {
+        org.postgresql.client.core.ServerVersion server = core().capabilities().serverVersion();
+        return server.major() >= 10
+                ? server.major() * 10000 + server.minor()
+                : server.major() * 10000 + server.minor() * 100;
+    }
+
+    /** The negotiated protocol version's minor number: 0 for 3.0, 2 for 3.2. */
+    int negotiatedProtocolMinorVersion() throws SQLException {
+        return core().negotiatedProtocolVersion() & 0xFFFF;
+    }
+
     @Override
     public org.postgresql.jdbc.AutoSave getAutosave() {
         try {

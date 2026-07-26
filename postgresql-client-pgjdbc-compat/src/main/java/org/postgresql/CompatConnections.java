@@ -51,6 +51,7 @@ final class CompatConnections {
         private final CompatConnectionView api;
         private final org.postgresql.client.compat.internal.HstoreSupport hstore;
         private final org.postgresql.client.compat.internal.CompatTypeInfo typeInfo;
+        private final CompatQueryExecutorView queryExecutor;
 
         Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
@@ -58,6 +59,7 @@ final class CompatConnections {
             this.api = new CompatConnectionView(delegate, settings);
             this.hstore = new org.postgresql.client.compat.internal.HstoreSupport(delegate);
             this.typeInfo = new org.postgresql.client.compat.internal.CompatTypeInfo(delegate);
+            this.queryExecutor = new CompatQueryExecutorView(this.api);
         }
 
         @Override
@@ -99,6 +101,9 @@ final class CompatConnections {
                     return args[0] instanceof org.postgresql.core.Version version
                             ? api.haveMinimumServerVersion(version)
                             : api.haveMinimumServerVersion((Integer) args[0]);
+                }
+                case "getQueryExecutor" -> {
+                    return queryExecutor;
                 }
                 case "getTypeInfo" -> {
                     // The vendor type view, not DatabaseMetaData.getTypeInfo(): that one is declared

@@ -11,7 +11,8 @@ import org.postgresql.PGConnection;
  * exposes it as an interface over {@link Connection} and {@link PGConnection} plus the members ported
  * code needs -- currently {@link #getTransactionState()}, {@link #isColumnSanitiserDisabled()}, {@link #getTypeInfo()} and
  * the {@code haveMinimumServerVersion} pair.
- * The query executor is deliberately not surfaced.
+ * The query executor is surfaced as a narrow view, not as pg-java's execution path; see
+ * {@link QueryExecutor}.
  */
 public interface BaseConnection extends Connection, PGConnection {
 
@@ -35,4 +36,10 @@ public interface BaseConnection extends Connection, PGConnection {
 
     /** Whether the connected server is at least {@code version}. */
     boolean haveMinimumServerVersion(Version version) throws SQLException;
+
+    /**
+     * A view onto the connection under the name pgjdbc gives its protocol engine. pg-java has no
+     * engine object to hand out and would not expose one (ADR-0020); see {@link QueryExecutor}.
+     */
+    QueryExecutor getQueryExecutor();
 }
