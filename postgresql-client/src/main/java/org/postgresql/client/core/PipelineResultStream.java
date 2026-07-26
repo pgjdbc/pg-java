@@ -27,7 +27,8 @@ final class PipelineResultStream implements PgResultStream {
     private boolean closed;
     private final OneShot onCloseHook;
 
-    PipelineResultStream(CoreConnection connection, PgPipeline pipeline, PipelineHandle handle, Runnable onCloseHook) {
+    PipelineResultStream(
+            CoreConnection connection, PgPipeline pipeline, PipelineHandle handle, @Nullable Runnable onCloseHook) {
         this.pipeline = pipeline;
         this.handle = handle;
         this.sizeLimits = connection.config().sizeLimits();

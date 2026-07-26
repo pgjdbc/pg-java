@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.CommandComplete;
 import org.postgresql.client.protocol.message.EmptyQueryResponse;
@@ -14,7 +15,7 @@ import org.postgresql.client.protocol.message.RowDescription;
  */
 final class SimpleQueryResultStream extends PullResultStream {
 
-    SimpleQueryResultStream(CoreConnection connection, String sql, Runnable onCloseHook) {
+    SimpleQueryResultStream(CoreConnection connection, String sql, @Nullable Runnable onCloseHook) {
         super(connection, onCloseHook);
         start();
     }

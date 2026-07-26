@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.message.FieldDescription;
 import org.postgresql.client.protocol.message.RowDescription;
@@ -30,9 +31,9 @@ final class SimpleRowMetadata implements RowMetadata {
     // Lazily materialized column objects (only when columns()/column() is asked for) and label maps.
     // The metadata is shared across a result's rows (rows are transient, ADR-0005) and the driver is
     // single-threaded per connection, so no synchronization is needed.
-    private List<ColumnMetadata> columns;
-    private Map<String, Integer> exactNameIndex;
-    private Map<String, Integer> lowerNameIndex;
+    private @Nullable List<ColumnMetadata> columns;
+    private @Nullable Map<String, Integer> exactNameIndex;
+    private @Nullable Map<String, Integer> lowerNameIndex;
 
     private SimpleRowMetadata(
             String[] names, int[] typeOids, int[] typeModifiers, int[] tableOids, int[] attnums, int[] formats) {
@@ -140,9 +141,11 @@ final class SimpleRowMetadata implements RowMetadata {
 
     @Override
     public int indexOf(String columnName) {
-        if (exactNameIndex == null) {
-            Map<String, Integer> exact = new HashMap<>(Math.max(1, names.length * 2));
-            Map<String, Integer> lower = new HashMap<>(Math.max(1, names.length * 2));
+        Map<String, Integer> exact = exactNameIndex;
+        Map<String, Integer> lower = lowerNameIndex;
+        if (exact == null || lower == null) {
+            exact = new HashMap<>(Math.max(1, names.length * 2));
+            lower = new HashMap<>(Math.max(1, names.length * 2));
             // First match wins for duplicate labels: only the first (lowest) index is kept.
             for (int i = 0; i < names.length; i++) {
                 exact.putIfAbsent(names[i], i + 1);
@@ -151,9 +154,9 @@ final class SimpleRowMetadata implements RowMetadata {
             exactNameIndex = exact;
             lowerNameIndex = lower;
         }
-        Integer position = exactNameIndex.get(columnName);
+        Integer position = exact.get(columnName);
         if (position == null) {
-            position = lowerNameIndex.get(columnName.toLowerCase(Locale.ROOT));
+            position = lower.get(columnName.toLowerCase(Locale.ROOT));
         }
         return position == null ? -1 : position;
     }

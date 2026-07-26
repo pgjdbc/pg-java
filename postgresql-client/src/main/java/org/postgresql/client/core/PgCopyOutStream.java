@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.CommandComplete;
@@ -41,7 +42,7 @@ public final class PgCopyOutStream implements AutoCloseable {
     }
 
     /** The next chunk of COPY data, or {@code null} once the copy is complete. */
-    public byte[] readChunk() {
+    public byte @Nullable [] readChunk() {
         if (ended) {
             return null;
         }

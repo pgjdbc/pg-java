@@ -2,6 +2,7 @@ package org.postgresql.client.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.DataRow;
 
 /**
@@ -160,7 +161,7 @@ final class BufferedResultStream implements ScrollableResultStream {
     }
 
     @Override
-    public ResultSummary summary() {
+    public @Nullable ResultSummary summary() {
         return null;
     }
 

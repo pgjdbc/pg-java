@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.DataRow;
 
@@ -17,7 +18,7 @@ final class RowExposure {
             throw new IllegalStateException(
                     "no current row: call next() and check it returned true before currentRow()");
         }
-        return row;
+        return Objects.requireNonNull(row, "an exposed row is set before rowAvailable");
     }
 
     /**

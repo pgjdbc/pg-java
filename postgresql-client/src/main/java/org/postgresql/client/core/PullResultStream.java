@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.protocol.message.BackendMessage;
@@ -27,14 +29,14 @@ abstract class PullResultStream implements PgResultStream {
     // The value-size limits are fixed for the connection, so resolve them once instead of per row.
     private final SizeLimits sizeLimits;
 
-    protected SimpleRow row;
+    protected @Nullable SimpleRow row;
     protected RowMetadata metadata = SimpleRowMetadata.EMPTY;
-    protected ResultSummary summary;
+    protected @Nullable ResultSummary summary;
     protected boolean rowAvailable;
     protected boolean resultEnded;
     private boolean readyForQuerySeen;
-    private TransactionStatus finalStatus;
-    private PgException drainError;
+    private @Nullable TransactionStatus finalStatus;
+    private @Nullable PgException drainError;
     private boolean closed;
     private boolean released;
     private final OneShot onCloseHook;
@@ -44,7 +46,7 @@ abstract class PullResultStream implements PgResultStream {
      * registered before {@code start()}/{@code prime()} runs: a result that completes -- or fails
      * -- during priming still disarms the timer (analysis-004 F8). May be {@code null}.
      */
-    protected PullResultStream(CoreConnection connection, Runnable onCloseHook) {
+    protected PullResultStream(CoreConnection connection, @Nullable Runnable onCloseHook) {
         this.connection = connection;
         this.channel = connection.channelForExecutor();
         this.sizeLimits = connection.config().sizeLimits();
@@ -71,6 +73,15 @@ abstract class PullResultStream implements PgResultStream {
     /** Reads up to the first row, the result tag, or an error; sets {@link #metadata}/{@link #summary}. */
     protected abstract void prime();
 
+    /**
+     * The transient row, which the constructor allocates for exactly the results that can yield a
+     * DataRow. A DataRow arriving without one would mean the server sent rows for a result whose
+     * RowDescription declared no columns, or after the result had already ended.
+     */
+    private SimpleRow requireRow() {
+        return Objects.requireNonNull(row, "a result that yields rows has a transient row");
+    }
+
     @Override
     public boolean next() {
         if (closed || resultEnded) {
@@ -82,7 +93,7 @@ abstract class PullResultStream implements PgResultStream {
             switch (message) {
                 case DataRow dataRow -> {
                     checkValueLengths(dataRow);
-                    row.update(dataRow);
+                    requireRow().update(dataRow);
                     rowAvailable = true;
                     return true;
                 }
@@ -132,7 +143,7 @@ abstract class PullResultStream implements PgResultStream {
     }
 
     @Override
-    public ResultSummary summary() {
+    public @Nullable ResultSummary summary() {
         return summary;
     }
 

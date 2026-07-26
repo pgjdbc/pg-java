@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.BindComplete;
 import org.postgresql.client.protocol.message.CommandComplete;
@@ -34,7 +35,7 @@ final class ExtendedQueryResultStream extends PullResultStream {
     private boolean syncSent;
 
     /** The unnamed fast path: a portal Describe was sent, so the metadata comes from a RowDescription. */
-    ExtendedQueryResultStream(CoreConnection connection, int fetchSize, Runnable onCloseHook) {
+    ExtendedQueryResultStream(CoreConnection connection, int fetchSize, @Nullable Runnable onCloseHook) {
         this(connection, fetchSize, onCloseHook, null);
     }
 
@@ -43,7 +44,10 @@ final class ExtendedQueryResultStream extends PullResultStream {
      * the result metadata and priming stops at BindComplete instead of waiting for a RowDescription.
      */
     ExtendedQueryResultStream(
-            CoreConnection connection, int fetchSize, Runnable onCloseHook, RowMetadata preparedMetadata) {
+            CoreConnection connection,
+            int fetchSize,
+            @Nullable Runnable onCloseHook,
+            @Nullable RowMetadata preparedMetadata) {
         super(connection, onCloseHook);
         this.fetchSize = fetchSize;
         this.syncSent = fetchSize <= 0; // the unbounded path sent Sync with the request
