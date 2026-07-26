@@ -1137,19 +1137,18 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
     Done in `compat-suites/pgjdbc/EXCLUDED-CLASSES.md` (2026-07-25): 574 test
     methods total -- 249 test pgjdbc internals, 133 are features we do not ship,
     and **192 across 26 files are behavior we implement but are not measuring**.
-  - [x] Burn down that in-scope 192 at the compile level. All six clustered
-    blockers landed 2026-07-22..26, plus `util.DriverInfo` (13), `core.Field` and
-    `org.postgresql.jdbc.PgStatement`: **154 of the 192 unblocked**, per
-    `compat-suites/pgjdbc/EXCLUDED-CLASSES.md`. Two needed a friend-not-public
-    module seam rather than new behavior (`org.postgresql.client.jdbc.internal`
-    exported to compat; core's `internal.jdbc` export widened to name it), since
-    the knowledge already existed one layer down. Expect some to land as
-    newly-*visible* failures; that is the point.
-  - [ ] The remaining 38: `jdbc2/TransactionStateTest` (16),
-    `util/ObjectFactoryTest` (9), `jdbc/PgSQLXMLTest` (7), `jdbc/ScramTest` (7),
-    `jdbc/DeepBatchedInsertStatementTest` (6), and the 1-to-3-method files.
-    `BaseConnection.getQueryExecutor()` (16) needs a decision first, since
-    satisfying it means exposing a pgjdbc internal or a stand-in.
+  - [x] Burn down that in-scope 192 at the compile level. **Done 2026-07-26:
+    170 unblocked, zero pending symbols**, per
+    `compat-suites/pgjdbc/EXCLUDED-CLASSES.md`. The other 22 (five files) were
+    misclassified and moved to bucket A -- each has pgjdbc's own implementation
+    as its subject, which no other driver can supply. Two symbols needed a
+    friend-not-public module seam rather than new behavior
+    (`org.postgresql.client.jdbc.internal` exported to compat; core's
+    `internal.jdbc` export widened to name it), since the knowledge already
+    existed one layer down. `getQueryExecutor()` needed no decision in the end:
+    its callers want three connection-level facts, not an engine, so it landed as
+    a documented view with the execution path still unexported (ADR-0020). Expect
+    some of the 170 to land as newly-*visible* failures; that is the point.
   - Refresh the baseline as clusters close so wins are locked in; the two
     held-out flakes (`MiscTest.singleThreadCancel`,
     `PreparedStatementTest.testSetFloatString`) need root-causing.
