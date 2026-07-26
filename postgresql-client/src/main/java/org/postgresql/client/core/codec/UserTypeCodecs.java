@@ -2,6 +2,7 @@ package org.postgresql.client.core.codec;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgComposite;
 import org.postgresql.client.core.PgException;
@@ -168,7 +169,7 @@ public final class UserTypeCodecs {
         }
 
         /** An empty, unquoted field is SQL NULL; a quoted empty field is the empty value. */
-        private Object decodeField(int field, String raw, boolean fieldQuoted, CodecContext context) {
+        private @Nullable Object decodeField(int field, String raw, boolean fieldQuoted, CodecContext context) {
             if (!fieldQuoted && raw.isEmpty()) {
                 return null;
             }

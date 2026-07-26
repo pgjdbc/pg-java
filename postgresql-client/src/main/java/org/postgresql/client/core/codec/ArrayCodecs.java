@@ -2,6 +2,8 @@ package org.postgresql.client.core.codec;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
@@ -55,7 +57,11 @@ final class ArrayCodecs {
     }
 
     private static void register(CodecRegistry registry, int arrayOid, int elementOid, boolean canonical) {
-        Codec<?> element = registry.forOid(elementOid);
+        // Bootstrap order: the element codec is registered by an earlier register() call in
+        // Codecs.defaultRegistry(). Assert it rather than assume it -- a reordering there would
+        // otherwise surface as an NPE inside an unrelated codec.
+        Codec<?> element = Objects.requireNonNull(
+                registry.forOid(elementOid), () -> "no element codec registered for OID " + elementOid);
         ArrayCodec arrayCodec = new ArrayCodec(arrayOid, element);
         registry.register(arrayCodec);
         if (canonical) {
@@ -293,7 +299,7 @@ final class ArrayCodecs {
             return out;
         }
 
-        private Object readElement() {
+        private @Nullable Object readElement() {
             int len = readInt();
             if (len == -1) {
                 return null;
@@ -502,7 +508,7 @@ final class ArrayCodecs {
             return out;
         }
 
-        private Object parseElement() {
+        private @Nullable Object parseElement() {
             if (b[i] == '"') {
                 return decodeQuoted();
             }

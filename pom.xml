@@ -195,7 +195,7 @@
                             <arg>-XDcompilePolicy=simple</arg>
                             <arg>--should-stop=ifError=FLOW</arg>
                             <arg>-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR
-                                -XepOpt:NullAway:AnnotatedPackages=org.postgresql.client.protocol
+                                -XepOpt:NullAway:AnnotatedPackages=org.postgresql.client.protocol,org.postgresql.client.core.codec
                                 -XepOpt:NullAway:ExcludedFieldAnnotations=org.junit.jupiter.api.io.TempDir</arg>
                         </compilerArgs>
                         <annotationProcessorPaths>

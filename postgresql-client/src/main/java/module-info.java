@@ -11,6 +11,9 @@
 @SuppressWarnings("module")
 module org.postgresql.client.core {
     requires transitive org.postgresql.client.protocol;
+    // Nullness annotations: `static` (compile-time only, CLASS retention) and `transitive`
+    // because they appear in exported signatures (docs/dependencies.md).
+    requires static transitive org.jspecify;
     requires org.slf4j;
     requires com.ongres.scram.client;
     requires com.ongres.scram.common;

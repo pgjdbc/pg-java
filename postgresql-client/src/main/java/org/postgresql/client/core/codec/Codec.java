@@ -1,5 +1,6 @@
 package org.postgresql.client.core.codec;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
@@ -47,7 +48,7 @@ public interface Codec<T> {
      * registered for a dynamically-resolved type (an extension type such as {@code hstore}, whose
      * OID is assigned per database) can report the name here so result-set metadata reflects it.
      */
-    default String typeName() {
+    default @Nullable String typeName() {
         return null;
     }
 

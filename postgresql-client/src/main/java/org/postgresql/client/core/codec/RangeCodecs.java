@@ -2,6 +2,7 @@ package org.postgresql.client.core.codec;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgMultirange;
 import org.postgresql.client.core.PgRange;
@@ -43,7 +44,9 @@ final class RangeCodecs {
     }
 
     private static void registerRange(CodecRegistry registry, int rangeOid, int elementOid, int multirangeOid) {
-        Codec<?> element = registry.forOid(elementOid);
+        // Bootstrap order, as in ArrayCodecs.register: the element codec is already registered.
+        Codec<?> element = Objects.requireNonNull(
+                registry.forOid(elementOid), () -> "no element codec registered for OID " + elementOid);
         RangeCodec rangeCodec = new RangeCodec(rangeOid, element);
         MultirangeCodec multirangeCodec = new MultirangeCodec(multirangeOid, element);
         registry.register(rangeCodec);

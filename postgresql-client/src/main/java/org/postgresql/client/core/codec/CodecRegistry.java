@@ -2,6 +2,7 @@ package org.postgresql.client.core.codec;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 
 /**
@@ -23,7 +24,7 @@ public final class CodecRegistry {
     private final Map<Class<?>, Codec<?>> rangeByElementType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> multirangeByElementType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> arrayByElementType = new HashMap<>();
-    private Codec<?> fallback;
+    private @Nullable Codec<?> fallback;
 
     /** Registers a codec for all of its OIDs and (as the first wins) its Java type. */
     public void register(Codec<?> codec) {
@@ -52,7 +53,7 @@ public final class CodecRegistry {
     }
 
     /** The codec for an OID, or the fallback when none is registered (may be null before C10.2). */
-    public Codec<?> forOid(int oid) {
+    public @Nullable Codec<?> forOid(int oid) {
         Codec<?> codec = byOid.get(oid);
         return codec != null ? codec : fallback;
     }
@@ -72,7 +73,7 @@ public final class CodecRegistry {
 
     /** The codec registered for a Java type, or {@code null} if none. */
     @SuppressWarnings("unchecked")
-    public <T> Codec<T> forType(Class<T> type) {
+    public <T> @Nullable Codec<T> forType(Class<T> type) {
         return (Codec<T>) byType.get(type);
     }
 
@@ -88,12 +89,12 @@ public final class CodecRegistry {
     }
 
     /** The range codec whose element (subtype) Java type is {@code elementType}, or {@code null}. */
-    public Codec<?> rangeForElementType(Class<?> elementType) {
+    public @Nullable Codec<?> rangeForElementType(Class<?> elementType) {
         return rangeByElementType.get(elementType);
     }
 
     /** The multirange codec whose element (subtype) Java type is {@code elementType}, or {@code null}. */
-    public Codec<?> multirangeForElementType(Class<?> elementType) {
+    public @Nullable Codec<?> multirangeForElementType(Class<?> elementType) {
         return multirangeByElementType.get(elementType);
     }
 
@@ -108,12 +109,12 @@ public final class CodecRegistry {
     }
 
     /** The canonical array codec whose element Java type is {@code elementType}, or {@code null}. */
-    public Codec<?> arrayForElementType(Class<?> elementType) {
+    public @Nullable Codec<?> arrayForElementType(Class<?> elementType) {
         return arrayByElementType.get(elementType);
     }
 
     /** The text/raw fallback codec. */
-    public Codec<?> fallback() {
+    public @Nullable Codec<?> fallback() {
         return fallback;
     }
 }
