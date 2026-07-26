@@ -53,6 +53,7 @@ import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
 import org.postgresql.client.jdbc.batch.CountSemantics;
 import org.postgresql.client.jdbc.batch.RewriteResult;
 import org.postgresql.client.jdbc.batch.ValuesTemplate;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * A JDBC {@link PreparedStatement} over the core extended-query path (C23.8, milestone M5).
@@ -316,15 +317,15 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     @Override
     public void setNull(int parameterIndex, int sqlType) throws SQLException {
-        bind(parameterIndex, typedNull(PgTypes.oidForSqlType(sqlType)));
+        bind(parameterIndex, typedNull(JdbcTypes.oidForSqlType(sqlType)));
     }
 
     @Override
     public void setNull(int parameterIndex, int sqlType, String typeName) throws SQLException {
         // A specific type name (e.g. a domain or enum) takes precedence over the generic sqlType.
-        int oid = typeName != null ? PgTypes.oidForName(typeName) : Oids.UNSPECIFIED;
+        int oid = typeName != null ? JdbcTypes.oidForName(typeName) : Oids.UNSPECIFIED;
         if (oid == Oids.UNSPECIFIED) {
-            oid = PgTypes.oidForSqlType(sqlType);
+            oid = JdbcTypes.oidForSqlType(sqlType);
         }
         bind(parameterIndex, typedNull(oid));
     }
@@ -788,7 +789,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             return;
         }
         if (x instanceof PgArray pgArray) {
-            int arrayOid = PgTypes.arrayOidForElement(pgArray.elementOid());
+            int arrayOid = JdbcTypes.arrayOidForElement(pgArray.elementOid());
             if (pgArray.elements() == null) {
                 // createArrayOf(type, null): a SQL NULL of the declared array type.
                 bind(parameterIndex, typedNull(arrayOid));
@@ -839,7 +840,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         }
         // A foreign Array implementation: read its Java array (which may have a primitive base type) and
         // normalize it, keyed by its base type so a bytea element's byte[] is kept whole.
-        int elementOid = PgTypes.oidForName(array.getBaseTypeName());
+        int elementOid = JdbcTypes.oidForName(array.getBaseTypeName());
         return PgArray.toList(array.getArray(), elementOid);
     }
 

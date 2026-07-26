@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import org.postgresql.client.core.Oids;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * {@link DatabaseMetaData} (C23.12): product/driver identification, identifier handling, capability
@@ -980,22 +981,22 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                             Integer decimalDigits;
                             if (domain) {
                                 int domTypmod = rs.getInt("domtypmod");
-                                decimalDigits = PgTypes.scale(baseOid, typmod);
+                                decimalDigits = JdbcTypes.scale(baseOid, typmod);
                                 if (domTypmod == -1) {
-                                    columnSize = PgTypes.precision(baseOid, typmod);
+                                    columnSize = JdbcTypes.precision(baseOid, typmod);
                                 } else if (baseOid == Oids.NUMERIC) {
-                                    decimalDigits = PgTypes.scale(baseOid, domTypmod);
-                                    columnSize = PgTypes.precision(baseOid, domTypmod);
+                                    decimalDigits = JdbcTypes.scale(baseOid, domTypmod);
+                                    columnSize = JdbcTypes.precision(baseOid, domTypmod);
                                 } else {
                                     columnSize = domTypmod;
                                 }
                             } else {
                                 // An array column reports its element type's size/scale for the
                                 // column typmod (numeric(5,2)[] -> 5/2), matching pgjdbc.
-                                int elementOid = PgTypes.arrayElementOid(oid);
+                                int elementOid = JdbcTypes.arrayElementOid(oid);
                                 int sizeOid = elementOid != Oids.UNSPECIFIED ? elementOid : oid;
-                                columnSize = PgTypes.precision(sizeOid, typmod);
-                                decimalDigits = PgTypes.scale(sizeOid, typmod);
+                                columnSize = JdbcTypes.precision(sizeOid, typmod);
+                                decimalDigits = JdbcTypes.scale(sizeOid, typmod);
                             }
                             boolean notNull = rs.getBoolean("notnull") || (domain && rs.getBoolean("domnotnull"));
                             boolean identity = !rs.getString("identity").isEmpty();
@@ -1019,7 +1020,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                             // Character and binary types report CHAR_OCTET_LENGTH equal to COLUMN_SIZE.
                             // A domain column's DATA_TYPE is DISTINCT (pgjdbc parity); its TYPE_NAME
                             // stays the domain's name.
-                            int sqlType = domain ? java.sql.Types.DISTINCT : PgTypes.sqlType(oid);
+                            int sqlType = domain ? java.sql.Types.DISTINCT : JdbcTypes.sqlType(oid);
                             Integer charOctetLength =
                                     switch (sqlType) {
                                         case java.sql.Types.CHAR,
@@ -1054,7 +1055,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                                 null,
                                 // SOURCE_DATA_TYPE: the domain's base-type JDBC code for a
                                 // DISTINCT column (pgjdbc parity), null otherwise.
-                                domain ? (short) PgTypes.sqlType(baseOid) : null,
+                                domain ? (short) JdbcTypes.sqlType(baseOid) : null,
                                 autoIncrement ? "YES" : "NO",
                                 generated ? "YES" : "NO"
                             };
@@ -1392,19 +1393,19 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "ORDER BY t.typname";
         List<Object[]> rows = query(sql, List.of(), rs -> {
             int oid = rs.getInt("oid");
-            int sqlType = PgTypes.sqlType(oid);
+            int sqlType = JdbcTypes.sqlType(oid);
             boolean text = sqlType == java.sql.Types.VARCHAR || sqlType == java.sql.Types.CHAR;
             return new Object[] {
                 rs.getString("name"),
                 sqlType,
-                PgTypes.precision(oid, -1),
+                JdbcTypes.precision(oid, -1),
                 text ? "'" : null,
                 text ? "'" : null,
                 null,
                 (short) typeNullable,
                 text,
                 (short) typeSearchable,
-                !PgTypes.isSigned(oid),
+                !JdbcTypes.isSigned(oid),
                 false,
                 false,
                 null,
@@ -1595,8 +1596,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             procName,
             colName,
             (short) columnType,
-            PgTypes.sqlType(typeOid),
-            PgTypes.typeName(typeOid),
+            JdbcTypes.sqlType(typeOid),
+            JdbcTypes.typeName(typeOid),
             null,
             null,
             null,
@@ -1805,8 +1806,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             funcName,
             colName,
             (short) columnType,
-            PgTypes.sqlType(typeOid),
-            PgTypes.typeName(typeOid),
+            JdbcTypes.sqlType(typeOid),
+            JdbcTypes.typeName(typeOid),
             null,
             null,
             null,
@@ -1919,9 +1920,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 return new Object[] {
                     (short) scope,
                     rs.getString("col"),
-                    PgTypes.sqlType(oid),
-                    PgTypes.typeName(oid),
-                    PgTypes.precision(oid, typmod),
+                    JdbcTypes.sqlType(oid),
+                    JdbcTypes.typeName(oid),
+                    JdbcTypes.precision(oid, typmod),
                     null,
                     null,
                     (short) bestRowNotPseudo
@@ -1986,7 +1987,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                     // BASE_TYPE (JDBC SMALLINT): for a DISTINCT type (a DOMAIN) it is the JDBC type of the domain's
                     // underlying base type; null for composites and enums (matching pgjdbc).
                     int baseTypeOid = rs.getInt("basetype");
-                    Short baseType = "d".equals(kind) && baseTypeOid != 0 ? (short) PgTypes.sqlType(baseTypeOid) : null;
+                    Short baseType =
+                            "d".equals(kind) && baseTypeOid != 0 ? (short) JdbcTypes.sqlType(baseTypeOid) : null;
                     return new Object[] {
                         catalogName(),
                         rs.getString("schem"),

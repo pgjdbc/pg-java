@@ -3,6 +3,7 @@ package org.postgresql.client.jdbc;
 import java.sql.ParameterMetaData;
 import java.sql.SQLException;
 import org.postgresql.client.core.Oids;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * {@link ParameterMetaData} for a prepared statement (C23.8).
@@ -35,17 +36,17 @@ final class PgParameterMetaData implements ParameterMetaData {
 
     @Override
     public int getParameterType(int param) throws SQLException {
-        return PgTypes.sqlType(oid(param));
+        return JdbcTypes.sqlType(oid(param));
     }
 
     @Override
     public String getParameterTypeName(int param) throws SQLException {
-        return PgTypes.typeName(oid(param));
+        return JdbcTypes.typeName(oid(param));
     }
 
     @Override
     public String getParameterClassName(int param) throws SQLException {
-        return PgTypes.className(oid(param));
+        return JdbcTypes.className(oid(param));
     }
 
     @Override
@@ -62,7 +63,7 @@ final class PgParameterMetaData implements ParameterMetaData {
 
     @Override
     public boolean isSigned(int param) throws SQLException {
-        return PgTypes.isSigned(oid(param));
+        return JdbcTypes.isSigned(oid(param));
     }
 
     @Override

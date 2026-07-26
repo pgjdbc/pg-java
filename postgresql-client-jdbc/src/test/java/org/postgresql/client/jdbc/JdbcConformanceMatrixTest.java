@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 import org.postgresql.client.protocol.Oids;
 
 /**
@@ -62,13 +63,13 @@ class JdbcConformanceMatrixTest {
      */
     @Test
     void createArrayOfElementNameResolution() {
-        assertEquals(Oids.INT4, PgTypes.oidForName("integer"));
-        assertEquals(Oids.INT4, PgTypes.oidForName("int4"));
-        assertEquals(Oids.TEXT, PgTypes.oidForName("text"));
+        assertEquals(Oids.INT4, JdbcTypes.oidForName("integer"));
+        assertEquals(Oids.INT4, JdbcTypes.oidForName("int4"));
+        assertEquals(Oids.TEXT, JdbcTypes.oidForName("text"));
         // The PostgreSQL array-type spelling (leading underscore) is accepted for the element name.
-        assertEquals(Oids.INT4, PgTypes.oidForName("_int4"));
+        assertEquals(Oids.INT4, JdbcTypes.oidForName("_int4"));
         // An unknown / user-defined type name is left to server inference, not silently mistyped.
-        assertEquals(Oids.UNSPECIFIED, PgTypes.oidForName("mood"));
-        assertNotEquals(Oids.UNSPECIFIED, PgTypes.oidForName("uuid"));
+        assertEquals(Oids.UNSPECIFIED, JdbcTypes.oidForName("mood"));
+        assertNotEquals(Oids.UNSPECIFIED, JdbcTypes.oidForName("uuid"));
     }
 }

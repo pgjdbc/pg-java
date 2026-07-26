@@ -8,11 +8,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.postgresql.client.core.Oids;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * A JDBC {@link Array} over a core array value (C23.16 slice / type-system integration). The core
  * array codec decodes a PostgreSQL array to a (possibly nested) {@link List}; this adapts it to
- * {@code java.sql.Array}, exposing the element type from {@link PgTypes} and materializing the
+ * {@code java.sql.Array}, exposing the element type from {@link JdbcTypes} and materializing the
  * elements as a Java array (nested arrays for multi-dimensional values).
  */
 final class PgArray implements Array {
@@ -56,12 +57,12 @@ final class PgArray implements Array {
 
     @Override
     public String getBaseTypeName() {
-        return PgTypes.typeName(elementOid);
+        return JdbcTypes.typeName(elementOid);
     }
 
     @Override
     public int getBaseType() {
-        return PgTypes.sqlType(elementOid);
+        return JdbcTypes.sqlType(elementOid);
     }
 
     @Override
@@ -136,7 +137,7 @@ final class PgArray implements Array {
             }
         }
         try {
-            return Class.forName(PgTypes.className(elementOid));
+            return Class.forName(JdbcTypes.className(elementOid));
         } catch (ClassNotFoundException e) {
             return Object.class;
         }

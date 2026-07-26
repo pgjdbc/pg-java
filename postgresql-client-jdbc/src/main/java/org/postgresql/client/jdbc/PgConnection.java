@@ -28,6 +28,7 @@ import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.jdbc.batch.BatchArrayRewriter;
 import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * A JDBC {@link Connection} backed by a core {@link org.postgresql.client.core.PgConnection} (C23.4).
@@ -590,7 +591,7 @@ public final class PgConnection implements Connection {
      * array works.
      */
     public Array createArrayOf(String typeName, Object elements) throws SQLException {
-        int elementOid = PgTypes.oidForName(typeName);
+        int elementOid = JdbcTypes.oidForName(typeName);
         if (elements == null) {
             // A null elements array is a SQL NULL of the array type (pgjdbc semantics): a real
             // Array whose getArray() is null, binding as a typed NULL.

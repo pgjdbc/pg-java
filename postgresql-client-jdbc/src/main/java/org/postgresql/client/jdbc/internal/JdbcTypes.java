@@ -1,4 +1,4 @@
-package org.postgresql.client.jdbc;
+package org.postgresql.client.jdbc.internal;
 
 import java.sql.Types;
 import org.postgresql.client.core.Oids;
@@ -10,12 +10,12 @@ import org.postgresql.client.core.Oids;
  * back to {@link Types#OTHER} and a generic type name, which keeps the driver usable for
  * user-defined types via the text/raw path.
  */
-final class PgTypes {
+public final class JdbcTypes {
 
-    private PgTypes() {}
+    private JdbcTypes() {}
 
     /** The JDBC {@link Types} code for a column of the given type OID. */
-    static int sqlType(int oid) {
+    public static int sqlType(int oid) {
         return switch (oid) {
             case Oids.BOOL -> Types.BOOLEAN;
             case Oids.BYTEA -> Types.BINARY;
@@ -45,7 +45,7 @@ final class PgTypes {
      * The element type OID for a built-in array OID, or {@link Oids#UNSPECIFIED} if {@code oid} is
      * not a known array type. Used to recognize array columns and to describe their element type.
      */
-    static int arrayElementOid(int oid) {
+    public static int arrayElementOid(int oid) {
         return switch (oid) {
             case Oids.BOOL_ARRAY -> Oids.BOOL;
             case Oids.BYTEA_ARRAY -> Oids.BYTEA;
@@ -80,7 +80,7 @@ final class PgTypes {
      * declare an array parameter's type when its elements cannot infer one (an all-null or empty
      * {@code createArrayOf} array).
      */
-    static int arrayOidForElement(int elementOid) {
+    public static int arrayOidForElement(int elementOid) {
         return switch (elementOid) {
             case Oids.BOOL -> Oids.BOOL_ARRAY;
             case Oids.BYTEA -> Oids.BYTEA_ARRAY;
@@ -110,7 +110,7 @@ final class PgTypes {
     }
 
     /** The PostgreSQL type name reported for a type OID (for {@code getColumnTypeName}). */
-    static String typeName(int oid) {
+    public static String typeName(int oid) {
         return switch (oid) {
             case Oids.BOOL -> "bool";
             case Oids.BYTEA -> "bytea";
@@ -174,7 +174,7 @@ final class PgTypes {
      * PostgreSQL spellings and common SQL aliases; {@link Oids#UNSPECIFIED} for an unrecognized name.
      * A leading underscore (the PostgreSQL array-type spelling) is ignored.
      */
-    static int oidForName(String typeName) {
+    public static int oidForName(String typeName) {
         String name = typeName.toLowerCase(java.util.Locale.ROOT).trim();
         if (name.startsWith("_")) {
             name = name.substring(1);
@@ -212,7 +212,7 @@ final class PgTypes {
      * typed NULL). An unmapped or genuinely untyped code yields {@link Oids#UNSPECIFIED}, leaving
      * the type to server inference.
      */
-    static int oidForSqlType(int sqlType) {
+    public static int oidForSqlType(int sqlType) {
         return switch (sqlType) {
             case Types.BIT, Types.BOOLEAN -> Oids.BOOL;
             case Types.TINYINT, Types.SMALLINT -> Oids.INT2;
@@ -234,7 +234,7 @@ final class PgTypes {
     }
 
     /** The Java class name reported for a type OID (for {@code getColumnClassName}). */
-    static String className(int oid) {
+    public static String className(int oid) {
         return switch (sqlType(oid)) {
             case Types.BOOLEAN, Types.BIT -> Boolean.class.getName();
             case Types.SMALLINT -> Integer.class.getName();
@@ -256,7 +256,7 @@ final class PgTypes {
     }
 
     /** Whether the type is a signed number (for {@code ResultSetMetaData.isSigned}). */
-    static boolean isSigned(int oid) {
+    public static boolean isSigned(int oid) {
         return switch (oid) {
             case Oids.INT2, Oids.INT4, Oids.INT8, Oids.FLOAT4, Oids.FLOAT8, Oids.NUMERIC, Oids.MONEY -> true;
             default -> false;
@@ -268,7 +268,7 @@ final class PgTypes {
      * {@code varchar}/{@code bpchar} the modifier carries the length plus a 4-byte header; for
      * {@code numeric} the high half of the adjusted modifier carries the precision.
      */
-    static int precision(int oid, int typeModifier) {
+    public static int precision(int oid, int typeModifier) {
         return switch (oid) {
             case Oids.VARCHAR, Oids.BPCHAR -> typeModifier >= 4 ? typeModifier - 4 : 0;
             case Oids.NUMERIC -> typeModifier >= 4 ? ((typeModifier - 4) >> 16) & 0xFFFF : 0;
@@ -282,7 +282,7 @@ final class PgTypes {
     }
 
     /** The declared scale for a type given its modifier, or 0 when not applicable. */
-    static int scale(int oid, int typeModifier) {
+    public static int scale(int oid, int typeModifier) {
         if (oid == Oids.NUMERIC && typeModifier >= 4) {
             return (typeModifier - 4) & 0xFFFF;
         }

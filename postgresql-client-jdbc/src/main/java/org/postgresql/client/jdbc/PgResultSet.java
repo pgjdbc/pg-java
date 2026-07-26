@@ -37,6 +37,7 @@ import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.ScrollableResultStream;
 import org.postgresql.client.core.internal.jdbc.PgBooleans;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * A JDBC {@link ResultSet} over a core {@link PgResultStream} (C23.7, C23.16).
@@ -554,8 +555,8 @@ final class PgResultSet implements ResultSet {
         // inside a user-defined array's List) as java.sql.Struct per the JDBC contract (C23.16).
         value = PgStruct.convertComposites(value);
         // An array column's natural value is a List; surface it as java.sql.Array per the JDBC contract.
-        if (value instanceof List<?> list && PgTypes.arrayElementOid(typeOid) != 0) {
-            return new PgArray(list, PgTypes.arrayElementOid(typeOid));
+        if (value instanceof List<?> list && JdbcTypes.arrayElementOid(typeOid) != 0) {
+            return new PgArray(list, JdbcTypes.arrayElementOid(typeOid));
         }
         return value;
     }
@@ -1347,7 +1348,7 @@ final class PgResultSet implements ResultSet {
             // java.sql.Struct so the array's materialized elements stay within JDBC types.
             return new PgArray(
                     (List<?>) PgStruct.convertComposites(list),
-                    PgTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
+                    JdbcTypes.arrayElementOid(metadata.column(columnIndex).typeOid()));
         }
         throw new SQLException("column " + columnIndex + " is not an array");
     }

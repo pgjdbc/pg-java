@@ -11,12 +11,13 @@ import org.postgresql.client.core.Oids;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecRegistry;
+import org.postgresql.client.jdbc.internal.JdbcTypes;
 
 /**
  * {@link ResultSetMetaData} over a core {@link RowMetadata} (C23.7, C23.16).
  *
  * <p>Per-column type facts (JDBC type code, type name, class name, precision/scale, signedness)
- * come from {@link PgTypes}. A column that is a direct table reference carries its source table OID
+ * come from {@link JdbcTypes}. A column that is a direct table reference carries its source table OID
  * and {@code attnum}; columns that are expressions, literals, or aggregates carry 0 and are reported
  * read-only. Table and schema names are resolved lazily against {@code pg_catalog} (one round trip,
  * cached) the first time they are requested; if the connection is unavailable they report empty.
@@ -57,13 +58,13 @@ final class PgResultSetMetaData implements ResultSetMetaData {
 
     @Override
     public int getColumnType(int column) throws SQLException {
-        return PgTypes.sqlType(column(column).typeOid());
+        return JdbcTypes.sqlType(column(column).typeOid());
     }
 
     @Override
     public String getColumnTypeName(int column) throws SQLException {
         int oid = column(column).typeOid();
-        String name = PgTypes.typeName(oid);
+        String name = JdbcTypes.typeName(oid);
         if ("unknown".equals(name)) {
             // An OID the static table does not know may still have a per-connection codec (a
             // dynamically-resolved extension type such as hstore); report the name it declares.
@@ -78,7 +79,7 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     @Override
     public String getColumnClassName(int column) throws SQLException {
         int oid = column(column).typeOid();
-        if ("unknown".equals(PgTypes.typeName(oid))) {
+        if ("unknown".equals(JdbcTypes.typeName(oid))) {
             // Same as getColumnTypeName: a per-connection codec decodes this OID to its Java type,
             // so the class name getObject callers should expect is the codec's, not String.
             Codec<?> codec = registeredCodec(oid);
@@ -86,7 +87,7 @@ final class PgResultSetMetaData implements ResultSetMetaData {
                 return codec.javaType().getName();
             }
         }
-        return PgTypes.className(oid);
+        return JdbcTypes.className(oid);
     }
 
     /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
@@ -101,18 +102,18 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     @Override
     public int getPrecision(int column) throws SQLException {
         ColumnMetadata c = column(column);
-        return PgTypes.precision(c.typeOid(), c.typeModifier());
+        return JdbcTypes.precision(c.typeOid(), c.typeModifier());
     }
 
     @Override
     public int getScale(int column) throws SQLException {
         ColumnMetadata c = column(column);
-        return PgTypes.scale(c.typeOid(), c.typeModifier());
+        return JdbcTypes.scale(c.typeOid(), c.typeModifier());
     }
 
     @Override
     public boolean isSigned(int column) throws SQLException {
-        return PgTypes.isSigned(column(column).typeOid());
+        return JdbcTypes.isSigned(column(column).typeOid());
     }
 
     @Override
