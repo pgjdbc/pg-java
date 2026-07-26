@@ -19,6 +19,25 @@ import org.junit.jupiter.api.Test;
  */
 class CreateArrayOfIT extends AbstractJdbcPostgresIT {
 
+    /**
+     * setObject must bind a SQL NULL array the same way setArray does. It used to take a different
+     * path through the value converter, which read the (absent) element list and threw NPE -- so
+     * {@code setObject(i, conn.createArrayOf(type, null))} failed where {@code setArray} worked.
+     */
+    @Test
+    void setObjectBindsANullArrayLikeSetArray() throws Exception {
+        try (Connection conn = connect()) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ?::float8[]")) {
+                ps.setObject(1, conn.createArrayOf("float8", null));
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertNull(rs.getArray(1));
+                    assertTrue(rs.wasNull());
+                }
+            }
+        }
+    }
+
     @Test
     void nullElementsMakeASqlNullArray() throws Exception {
         try (Connection conn = connect()) {
