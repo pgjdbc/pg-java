@@ -32,10 +32,10 @@ They are narrow by design: each encodes one project-specific invariant that no
 off-the-shelf tool knows about. What is missing is the generic stuff -- null
 handling, resource leaks, API misuse -- which is what the tools below are for.
 
-## `-Xlint:all` -- **adopted, report-only**
+## `-Xlint:all` -- **adopted and gated**
 
-Free (it is javac), zero build-time cost, no dependency. Enabled with
-`showWarnings`; not `-Werror` yet.
+Free (it is javac), zero build-time cost, no dependency. Now `-Werror` with
+`-Xlint:all,-this-escape`; the backlog below is cleared.
 
 It paid for itself on the first clean build by finding a real API leak:
 `HostAndPort` had been moved to a non-exported package while still appearing in
@@ -58,15 +58,28 @@ reachable. Complementary gates, both worth having.
 | `module not found: org.postgresql.client.jdbc` | 1 | **Keep.** Core's qualified export names a module compiled later in the reactor. Benign and unavoidable. |
 | redundant cast | 1 | **Fix.** Trivial. |
 
-Roughly 40 real fixes, none hard. **Recommendation:** clean them, then turn on
-`-Werror` with `-Xlint:all,-this-escape` so the backlog cannot silently regrow.
-That is the only way a report-only lint stays at zero.
+**Done (2026-07-26).** All of the above are fixed and `-Werror` is on, so the backlog
+cannot silently regrow. Two turned out to be judgement calls I got wrong on the first
+pass and corrected: `ProtocolEncoder` and `CodecRegistry` looked like stateless helpers
+but are constructed by callers, so they keep public constructors.
 
 ## Candidates, ranked by value per unit of friction
 
-### 1. NullAway -- **strongest recommendation**
+### 1. NullAway -- **adopted, scoped to `postgresql-client-protocol`**
 
-Error Prone plugin; needs Error Prone as the carrier.
+Error Prone plugin; needs Error Prone as the carrier. Landed 2026-07-26.
+
+**Where it stands.** ERROR severity, `AnnotatedPackages=org.postgresql.client.protocol`.
+A whole-tree survey first: **276+ findings**, with core and jdbc each hitting NullAway's
+100-per-compilation cap, so the true total is higher. That is too large to land in one
+change, and a half-annotated tree leaves the check red or disabled. Protocol went first
+because it parses untrusted bytes and is small enough to finish; its 11 findings were all
+nullability the javadoc already described and nothing enforced.
+
+**To widen it**, add a package to `AnnotatedPackages` in the parent POM's Error Prone
+argument and fix what appears. Suggested order: `core.codec` (self-contained), then
+`core`, then `jdbc`, then `compat`. Expect the count to rise as you go -- NullAway reports
+cascade, so fixing one signature surfaces its callers.
 
 **Pro.** The ADRs assume nullability invariants that nothing currently checks
 ("prefer immutable types and explicit optional handling", "make illegal states

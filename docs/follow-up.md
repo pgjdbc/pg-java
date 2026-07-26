@@ -234,29 +234,30 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
-## N1.9 -- static-analysis gates (the non-JaCoCo half)
+## N1.9 -- widen NullAway beyond the protocol module (2026-07-26)
 
-JaCoCo landed earlier (per-module `check`, 0.20 line/branch floor). The static half
-started 2026-07-26: **`-Xlint:all` is on, report-only**, and the tool-by-tool
-evaluation is `docs/static-analysis.md` -- which recommendation, at what cost, and
-what to skip. Read that before adding anything; the short version is
-forbidden-apis, then Error Prone + NullAway together, then SpotBugs scoped to
-protocol/codec and CI-only, and skip Checkstyle and PMD.
+`-Xlint:all` is clean and gated with `-Werror`; NullAway is on at ERROR for
+`org.postgresql.client.protocol`. `docs/static-analysis.md` carries the tool-by-tool
+evaluation and the adoption order.
 
-`-Xlint` immediately found a real API leak (`HostAndPort` exported in signature but
-not as a type), which is the argument for finishing the job rather than leaving it
-at report-only.
+What remains is widening NullAway. The whole-tree survey found **276+ findings**, with
+`postgresql-client` and `postgresql-client-jdbc` each hitting NullAway's 100-per-
+compilation cap -- so the real total is higher, probably 400-600. Widen one package at a
+time by adding to `-XepOpt:NullAway:AnnotatedPackages` in the parent POM; suggested order
+is `core.codec`, then `core`, then `jdbc`, then the compat layer. Expect counts to rise
+while working: NullAway's reports cascade, so annotating one signature surfaces its
+callers.
 
-Outstanding, in order:
+This is worth doing rather than parking. The codebase is full of deliberate nulls whose
+meaning lives only in a comment -- a null codec means "fall back to the record literal",
+a null deadline means unbounded, null metadata means "not yet primed", a null
+`BackendKeyData` means the server sent none. Each is an invariant a reader has to take on
+trust today.
 
-- **Clean the ~40 real warnings and turn on `-Werror`** with `-Xlint:all,-this-escape`.
-  Triage table in `docs/static-analysis.md`; the bulk is 18 implicit public
-  constructors on exported utility classes and 15 missing `serialVersionUID` on the
-  exception tree (the latter matters -- driver exceptions cross process boundaries).
-  No new dependencies, no build-time cost. Report-only lint regrows unless gated.
-- The tool adoptions above, in the sequence that doc gives.
-- Raising the JaCoCo floor as coverage grows; `postgresql-client-jdbc` unit coverage
-  (~27% line) is the binding constraint.
+Also still open from N1.9: forbidden-apis (cheap, next), Error Prone's own checks at
+ERROR severity (currently all disabled -- it is present only as NullAway's carrier),
+SpotBugs scoped to protocol/codec and CI-only, and raising the JaCoCo floor as coverage
+grows (`postgresql-client-jdbc` at ~27% line is the binding constraint).
 
 ## N2.7 -- cancellation-race malicious/adversarial case
 
