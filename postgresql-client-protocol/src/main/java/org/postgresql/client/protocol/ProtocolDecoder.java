@@ -1,5 +1,6 @@
 package org.postgresql.client.protocol;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
 import org.postgresql.client.protocol.framing.Frame;
 import org.postgresql.client.protocol.framing.FrameReader;
@@ -78,7 +79,7 @@ public final class ProtocolDecoder {
     }
 
     /** Decodes the next complete backend message, or {@code null} if more bytes are needed. */
-    public BackendMessage next() {
+    public @Nullable BackendMessage next() {
         // Reused frame + cursor: the decoder consumes each frame synchronously and every decoder copies
         // out what it retains (DataRow follows the transient-row contract), so nothing outlives this call
         // and a steady-state connection allocates no Frame/PgReadBuffer per message (task 2).

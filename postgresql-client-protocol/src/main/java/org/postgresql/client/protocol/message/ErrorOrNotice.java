@@ -3,6 +3,7 @@ package org.postgresql.client.protocol.message;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
 
 /**
@@ -55,7 +56,7 @@ public final class ErrorOrNotice {
     }
 
     /** The raw value of a field by its type code, or {@code null} if absent. */
-    public String field(byte code) {
+    public @Nullable String field(byte code) {
         return fields.get(code);
     }
 
@@ -65,78 +66,78 @@ public final class ErrorOrNotice {
     }
 
     /** Localized severity (for example {@code ERROR}, {@code FATAL}, {@code NOTICE}). */
-    public String severity() {
+    public @Nullable String severity() {
         return field(SEVERITY);
     }
 
     /** Non-localized severity (PG 9.6+); preferred for programmatic checks when present. */
-    public String severityNonLocalized() {
+    public @Nullable String severityNonLocalized() {
         return field(SEVERITY_NON_LOCALIZED);
     }
 
-    public String sqlState() {
+    public @Nullable String sqlState() {
         return field(SQLSTATE);
     }
 
-    public String message() {
+    public @Nullable String message() {
         return field(MESSAGE);
     }
 
-    public String detail() {
+    public @Nullable String detail() {
         return field(DETAIL);
     }
 
-    public String hint() {
+    public @Nullable String hint() {
         return field(HINT);
     }
 
     /** 1-based character position in the original query, or {@code null} if absent/unparseable. */
-    public Integer position() {
+    public @Nullable Integer position() {
         return parseIntOrNull(field(POSITION));
     }
 
     /** 1-based position in an internally generated query, or {@code null}. */
-    public Integer internalPosition() {
+    public @Nullable Integer internalPosition() {
         return parseIntOrNull(field(INTERNAL_POSITION));
     }
 
-    public String internalQuery() {
+    public @Nullable String internalQuery() {
         return field(INTERNAL_QUERY);
     }
 
-    public String where() {
+    public @Nullable String where() {
         return field(WHERE);
     }
 
-    public String schema() {
+    public @Nullable String schema() {
         return field(SCHEMA);
     }
 
-    public String table() {
+    public @Nullable String table() {
         return field(TABLE);
     }
 
-    public String column() {
+    public @Nullable String column() {
         return field(COLUMN);
     }
 
-    public String dataTypeName() {
+    public @Nullable String dataTypeName() {
         return field(DATA_TYPE);
     }
 
-    public String constraint() {
+    public @Nullable String constraint() {
         return field(CONSTRAINT);
     }
 
-    public String file() {
+    public @Nullable String file() {
         return field(FILE);
     }
 
-    public String line() {
+    public @Nullable String line() {
         return field(LINE);
     }
 
-    public String routine() {
+    public @Nullable String routine() {
         return field(ROUTINE);
     }
 
@@ -145,7 +146,7 @@ public final class ErrorOrNotice {
         return "ErrorOrNotice{severity=" + severity() + ", sqlState=" + sqlState() + ", message=" + message() + "}";
     }
 
-    private static Integer parseIntOrNull(String s) {
+    private static @Nullable Integer parseIntOrNull(@Nullable String s) {
         if (s == null) {
             return null;
         }

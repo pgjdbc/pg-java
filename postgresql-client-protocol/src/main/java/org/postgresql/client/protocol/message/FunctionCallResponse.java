@@ -1,5 +1,6 @@
 package org.postgresql.client.protocol.message;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.ProtocolException;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
 
@@ -9,7 +10,7 @@ import org.postgresql.client.protocol.buffer.PgReadBuffer;
  *
  * @param result the raw result bytes, or {@code null} for SQL NULL
  */
-public record FunctionCallResponse(byte[] result) implements BackendMessage {
+public record FunctionCallResponse(byte @Nullable [] result) implements BackendMessage {
 
     private static final int NULL_LENGTH = -1;
 

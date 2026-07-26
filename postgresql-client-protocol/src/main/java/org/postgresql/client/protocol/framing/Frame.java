@@ -1,6 +1,7 @@
 package org.postgresql.client.protocol.framing;
 
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
 
 /**
@@ -30,14 +31,17 @@ import org.postgresql.client.protocol.buffer.PgReadBuffer;
  */
 public final class Frame {
 
+    /** The buffer a freshly constructed frame views, before {@link #set} points it at a message. */
+    private static final byte[] EMPTY = new byte[0];
+
     private boolean typed;
     private byte type;
-    private byte[] buffer;
+    private byte[] buffer = EMPTY;
     private int offset;
     private int length;
     // Lazily created read cursor over the payload, re-pointed on each payloadReader() call so a reused
     // frame does not allocate a fresh PgReadBuffer per message (task 2).
-    private PgReadBuffer payloadReader;
+    private @Nullable PgReadBuffer payloadReader;
 
     Frame() {}
 

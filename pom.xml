@@ -57,6 +57,14 @@
         <native-maven-plugin.version>0.10.0</native-maven-plugin.version>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
 
+        <!-- Static analysis (build-time only; never in the shipped artifacts). NullAway needs
+             Error Prone as its carrier; see docs/static-analysis.md for why these two and not
+             the rest. jspecify supplies @Nullable/@NullMarked and is provided-scope: the
+             annotations are CLASS-retention, so they are absent at runtime. -->
+        <errorprone.version>2.36.0</errorprone.version>
+        <nullaway.version>0.12.3</nullaway.version>
+        <jspecify.version>1.0.0</jspecify.version>
+
         <!-- Runtime dependency versions (manually vetted; see docs/dependencies.md).
              Declared here for governance even before a module consumes them. -->
         <scram.version>3.4</scram.version>
@@ -77,6 +85,17 @@
              reject docker-java's stale 1.32 default. See the failsafe config below. -->
         <docker.api.version>1.41</docker.api.version>
     </properties>
+
+    <dependencies>
+        <!-- Nullness annotations, everywhere. Provided scope and CLASS retention, so this adds
+             nothing to the runtime graph of a consumer (docs/dependencies.md). -->
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>${jspecify.version}</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
 
     <dependencyManagement>
         <dependencies>
@@ -166,10 +185,31 @@
                         <compilerArgs>
                             <!-- this-escape fires on constructors of final classes, where the hazard it
                                  warns about (a subclass observing a partly-built object) cannot
-                                 occur. Everything else is on, and -Werror keeps it at zero. -->
+                                 occur. Everything else is on, and Werror keeps it at zero. -->
                             <arg>-Xlint:all,-this-escape</arg>
                             <arg>-Werror</arg>
+                            
+                            <!-- Error Prone is here only to carry NullAway: every one of its own
+                                 checks is off via XepDisableAllChecks. Adopting them is a separate
+                                 decision (docs/static-analysis.md) and a separate backlog. -->
+                            <arg>-XDcompilePolicy=simple</arg>
+                            <arg>--should-stop=ifError=FLOW</arg>
+                            <arg>-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR
+                                -XepOpt:NullAway:AnnotatedPackages=org.postgresql.client.protocol
+                                -XepOpt:NullAway:ExcludedFieldAnnotations=org.junit.jupiter.api.io.TempDir</arg>
                         </compilerArgs>
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>com.google.errorprone</groupId>
+                                <artifactId>error_prone_core</artifactId>
+                                <version>${errorprone.version}</version>
+                            </path>
+                            <path>
+                                <groupId>com.uber.nullaway</groupId>
+                                <artifactId>nullaway</artifactId>
+                                <version>${nullaway.version}</version>
+                            </path>
+                        </annotationProcessorPaths>
                     </configuration>
                 </plugin>
                 <plugin>

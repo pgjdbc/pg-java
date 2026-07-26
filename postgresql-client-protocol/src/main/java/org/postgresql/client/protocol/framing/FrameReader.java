@@ -1,5 +1,6 @@
 package org.postgresql.client.protocol.framing;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.ProtocolException;
 
 /**
@@ -147,13 +148,13 @@ public final class FrameReader {
      * Pulls the next complete typed frame as a fresh {@link Frame}, or {@code null} if more bytes are
      * needed. The decode hot path uses {@link #nextTypedFrameReused()} instead.
      */
-    public Frame nextTypedFrame() {
+    public @Nullable Frame nextTypedFrame() {
         Frame frame = new Frame();
         return fill(true, frame) ? frame : null;
     }
 
     /** Pulls the next complete typeless (startup-phase) frame as a fresh {@link Frame}, or {@code null}. */
-    public Frame nextTypelessFrame() {
+    public @Nullable Frame nextTypelessFrame() {
         Frame frame = new Frame();
         return fill(false, frame) ? frame : null;
     }
@@ -163,7 +164,7 @@ public final class FrameReader {
      * bytes are needed (task 2). The returned frame -- and any {@link Frame#payloadReader()} taken from
      * it -- is valid only until the next pull; the decoder consumes it synchronously.
      */
-    public Frame nextTypedFrameReused() {
+    public @Nullable Frame nextTypedFrameReused() {
         return fill(true, reusableFrame) ? reusableFrame : null;
     }
 

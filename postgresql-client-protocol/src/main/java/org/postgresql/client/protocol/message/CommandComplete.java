@@ -3,6 +3,7 @@ package org.postgresql.client.protocol.message;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
 
 /**
@@ -135,7 +136,7 @@ public final class CommandComplete implements BackendMessage {
             return new Parsed(tag, -1, -1);
         }
 
-        private static Long tryParseLong(String s) {
+        private static @Nullable Long tryParseLong(String s) {
             try {
                 return Long.valueOf(s);
             } catch (NumberFormatException e) {

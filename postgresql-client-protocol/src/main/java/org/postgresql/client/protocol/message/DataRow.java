@@ -1,6 +1,7 @@
 package org.postgresql.client.protocol.message;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.ProtocolException;
 import org.postgresql.client.protocol.buffer.ByteSlice;
 import org.postgresql.client.protocol.buffer.PgReadBuffer;
@@ -156,7 +157,7 @@ public final class DataRow implements BackendMessage {
      * for SQL NULL. Constructed lazily; hot primitive callers should prefer {@link #payload()}
      * plus {@link #columnOffset(int)}/{@link #columnLength(int)} to avoid the per-access allocation.
      */
-    public ByteSlice column(int index) {
+    public @Nullable ByteSlice column(int index) {
         int length = columns[Objects.checkIndex(index, columnCount) * 2 + 1];
         return length < 0 ? null : new ByteSlice(payload, columns[index * 2], length);
     }
