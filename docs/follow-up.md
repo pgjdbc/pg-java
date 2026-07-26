@@ -234,6 +234,42 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
+## Array text decoding keeps whitespace the server strips (2026-07-26)
+
+PostgreSQL's `array_in` drops leading and trailing whitespace from an *unquoted*
+array element; our text array decoder keeps it. pgjdbc's `jdbc2/ArrayTest`
+(`testDirectFieldString`, `testStringEscaping`) catches it, 4 cases, and became
+visible only once the compat `PgArray` landed.
+
+Do not fix this from the test's expectations alone -- they encode pgjdbc's parse,
+not necessarily the server's. Establish the truth empirically first: `SELECT
+'{  a  ,"  b  "}'::text[]` and friends against a real server, including the
+characters that look like whitespace but are not to PostgreSQL's scanner (it
+treats space, tab, newline, carriage return and form feed as whitespace, and
+notably not vertical tab U+000B or the Unicode spaces such as U+2001). A quoted
+element keeps its whitespace exactly; only unquoted ones are trimmed. Then pin
+the rule with an IT that compares our decode against the server's own round trip
+rather than against a literal expectation.
+
+The decoder is the array codec's text path, so the fix lands in core and benefits
+the native API as much as the compat layer.
+Files: `postgresql-client/src/main/java/org/postgresql/client/core/codec/ArrayCodecs.java`.
+
+## java.sql.Array.getResultSet is unimplemented (2026-07-26)
+
+`Array.getResultSet()` and its three overloads throw
+`SQLFeatureNotSupportedException`. It is 10 of the 22 failures in pgjdbc's
+`jdbc2/ArrayTest` and the single largest item in that file.
+
+The contract is a two-column result set (index, value) over the array's elements,
+ordered by index, with the index overloads windowing it. The elements are already
+materialized as a `List`, so this needs no server round trip -- it is an
+in-memory `ResultSet` over a known list, the same shape
+`PgDatabaseMetaData` already builds for its synthetic result sets. Reuse that
+rather than inventing a second one.
+Files: `postgresql-client-jdbc/src/main/java/org/postgresql/client/jdbc/internal/JdbcArray.java`,
+and whatever `PgDatabaseMetaData` uses to build a fixed result set.
+
 ## PGBinaryObject is declared but not honored (2026-07-26)
 
 `org.postgresql.util.PGBinaryObject` exists on the compat surface so ported code
