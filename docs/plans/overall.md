@@ -1290,11 +1290,20 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
   guide.
 - [ ] **N7.3** Pre-1.0 API lockdown; finalize `module-info` surfaces; expanded
   fuzzing (C24.5).
-  - [ ] Promote a real interface over `CoreConnection` (or bless the class and
-    split it internally) -- the concrete class is the de facto public API.
-  - [ ] Decide the protocol-types-on-the-public-surface question (core
-    `requires transitive` protocol; codec SPI exposes
-    `PgWriteBuffer`/`ByteSlice`).
+  - [x] Promote a real interface over `CoreConnection` (or bless the class and
+    split it internally) -- the concrete class is the de facto public API. Done
+    2026-07-26 (ADR-0020): `PgConnection` carries the native API, `PgPreparedStatement`
+    does the same for `CorePreparedStatement`, and both implementations are
+    package-private. `docs/api-surface.md` is the enumerated surface and
+    `ApiSurfaceManifestTest` enforces it.
+  - [ ] Decide the protocol-types-on-the-public-surface question. Settled for the
+    *core API*: the protocol-typed accessors (`backendKeyData`, `transactionStatus`,
+    `channelBindingData`) are deliberately off `PgConnection`, since putting them on
+    it would place the `jdbc -> core -> protocol` layering on the public surface;
+    `backendProcessId()`/`transactionStatusCode()` answer the same questions without
+    the dependency. Still open: core `requires transitive` protocol, and the codec
+    SPI exposing `PgWriteBuffer`/`ByteSlice` (both Experimental, so the decision can
+    wait, but not past 1.0).
   - [ ] A debug-mode epoch check for the transient Row/ByteSlice contract
     (currently enforced by comment only).
   - [ ] Grow the wire corpus with real libpq/Wireshark captures and the
