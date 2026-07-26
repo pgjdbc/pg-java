@@ -1,5 +1,7 @@
 package org.postgresql.client.core.internal;
 
+import org.jspecify.annotations.Nullable;
+
 /** The SQLSTATE codes the driver branches on, named so call sites read as policy, not literals. */
 public final class SqlStates {
 
@@ -25,7 +27,7 @@ public final class SqlStates {
      * True when an execute failed because the server-side prepared statement or its plan is gone or
      * invalid, so dropping it from the cache and re-preparing can succeed (ADR-0012, N1.21).
      */
-    public static boolean invalidatedPreparedStatement(String sqlState) {
+    public static boolean invalidatedPreparedStatement(@Nullable String sqlState) {
         return CACHED_PLAN_CHANGED.equals(sqlState) || PREPARED_STATEMENT_GONE.equals(sqlState);
     }
 }

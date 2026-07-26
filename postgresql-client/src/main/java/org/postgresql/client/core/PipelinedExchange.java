@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.protocol.message.BackendMessage;
@@ -40,7 +41,7 @@ final class PipelinedExchange {
     static final long PIPELINE_WINDOW_BYTE_BUDGET = 64L * 1024;
 
     /** The ReadyForQuery status and any error (server or client-detected) captured for one section. */
-    record Section(TransactionStatus status, PgServerMessage error) {}
+    record Section(TransactionStatus status, @Nullable PgServerMessage error) {}
 
     /**
      * Routes one non-terminal backend message while a section drains. Returns a client-detected
@@ -49,6 +50,7 @@ final class PipelinedExchange {
      * stop recording update counts) once the section has failed.
      */
     interface SectionSink {
+        @Nullable
         PgServerMessage onMessage(BackendMessage message, boolean errored);
     }
 

@@ -9,12 +9,14 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
@@ -79,21 +81,23 @@ final class CoreConnection implements PgConnection {
     private final TypeCache typeCache = new TypeCache(this, codecs);
     private final ResultFormatPolicy resultFormatPolicy = ResultFormatPolicy.TEXT;
     private final int prepareThreshold;
-    private final PreparedStatementCache statementCache;
-    private SessionState sessionState;
+    // Null when the statement cache is disabled (prepareThreshold 0, cache size 0, or a query
+    // mode that forbids named statements); every use is guarded on that.
+    private final @Nullable PreparedStatementCache statementCache;
+    private @Nullable SessionState sessionState;
     // Cached decode context, rebuilt only when sessionState (an immutable record) is replaced.
-    private SessionState codecContextSource;
-    private CodecContext cachedCodecContext;
+    private @Nullable SessionState codecContextSource;
+    private @Nullable CodecContext cachedCodecContext;
     // Single-entry memo for the prepared-statement cache key (N5.7 P9): the same statement executed
     // repeatedly passes the same SQL reference with the same parameter-type OIDs and search_path, so
     // this reuses the last key instead of rebuilding it (StringBuilder + toString) on every execute.
     // Purely a string-building optimization -- the key is only reused when (sql, search_path, OIDs)
     // all match, so it always equals what cacheKey(...) would build and can never cause a wrong hit.
     // Single-threaded per connection (ADR-0005), so no synchronization.
-    private String lastCacheKeySql;
-    private String lastCacheKeySearchPath;
-    private int[] lastCacheKeyOids;
-    private String lastCacheKey;
+    private @Nullable String lastCacheKeySql;
+    private @Nullable String lastCacheKeySearchPath;
+    private int @Nullable [] lastCacheKeyOids;
+    private @Nullable String lastCacheKey;
     private TransactionStatus transactionStatus;
     private boolean open = true;
     // volatile: cancel() reads it from another thread to decide whether a query is in flight worth
@@ -102,7 +106,7 @@ final class CoreConnection implements PgConnection {
     private volatile boolean broken; // volatile: the background notification listener marks broken
     private boolean autoCommit = true;
     private boolean autosaveActive;
-    private IsolationLevel isolationLevel;
+    private @Nullable IsolationLevel isolationLevel;
     private boolean readOnly;
     private int statementCounter;
     // The background notification listener thread mutates warnings and runtimeParameters via
@@ -118,7 +122,7 @@ final class CoreConnection implements PgConnection {
     // Names of server statements a deallocate could not send because the connection was busy or
     // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
     private final Set<String> pendingDeallocations = new LinkedHashSet<>();
-    private volatile Consumer<PgNotification> notificationHandler;
+    private volatile @Nullable Consumer<PgNotification> notificationHandler;
 
     /** Client-side query-timeout arming/escalation; package-visible as a unit-test seam. */
     final QueryTimeoutController queryTimeouts = new QueryTimeoutController(this);
@@ -328,12 +332,12 @@ final class CoreConnection implements PgConnection {
     /** The single-execute composite resolver: lenient, may run catalog lookups while idle. */
     private final ParameterEncoder.CompositeResolver lenientComposites = new ParameterEncoder.CompositeResolver() {
         @Override
-        public Codec<?> composite(String typeName) {
+        public @Nullable Codec<?> composite(String typeName) {
             return resolveCompositeLenient(typeName);
         }
 
         @Override
-        public Codec<?> compositeArray(String typeName) {
+        public @Nullable Codec<?> compositeArray(String typeName) {
             return resolveCompositeArrayLenient(typeName);
         }
     };
@@ -360,7 +364,7 @@ final class CoreConnection implements PgConnection {
      * batch path guards against. Best-effort: any lookup failure yields {@code null} and the same
      * literal/inference fallback.
      */
-    private Codec<?> resolveCompositeLenient(String typeName) {
+    private @Nullable Codec<?> resolveCompositeLenient(String typeName) {
         if (busy || !isOpen() || isBroken()) {
             return typeCache.peekComposite(typeName);
         }
@@ -372,7 +376,7 @@ final class CoreConnection implements PgConnection {
     }
 
     /** The composite-array analogue of {@link #resolveCompositeLenient} (a bound List of composites). */
-    private Codec<?> resolveCompositeArrayLenient(String typeName) {
+    private @Nullable Codec<?> resolveCompositeArrayLenient(String typeName) {
         if (busy || !isOpen() || isBroken()) {
             return typeCache.peekCompositeArray(typeName);
         }
@@ -480,11 +484,11 @@ final class CoreConnection implements PgConnection {
         ParameterEncoder.Deferred encoded = encodeDeferred(parameters);
         int[] parameterOids = encoded.typeOids();
         String key = cacheKeyMemoized(sql, parameterOids);
-        CorePreparedStatement statement = statementCache.get(key);
+        CorePreparedStatement statement = cache().get(key);
         if (statement == null) {
             // Only count uses while un-cached; once promoted, the cache hit above short-circuits and
             // the counter is dropped, so the counter map never accumulates entries for cached SQL.
-            if (statementCache.recordUse(key) < prepareThreshold) {
+            if (cache().recordUse(key) < prepareThreshold) {
                 return executeUnnamed(sql, encoded, fetchSize);
             }
             statement = cacheNewStatement(key, sql, parameterOids);
@@ -503,7 +507,7 @@ final class CoreConnection implements PgConnection {
             if (!retryable || transactionStatus == TransactionStatus.FAILED) {
                 throw e;
             }
-            statementCache.remove(key);
+            cache().remove(key);
             if (SqlStates.CACHED_PLAN_CHANGED.equals(sqlState)) {
                 // On 26000 the server-side statement is already gone; only 0A000 leaves one behind.
                 deallocate(statement);
@@ -540,10 +544,12 @@ final class CoreConnection implements PgConnection {
      */
     String cacheKeyMemoized(String sql, int[] parameterOids) {
         String searchPath = runtimeParameters.getOrDefault("search_path", "");
-        if (sql.equals(lastCacheKeySql)
+        String memoized = lastCacheKey;
+        if (memoized != null
+                && sql.equals(lastCacheKeySql)
                 && searchPath.equals(lastCacheKeySearchPath)
                 && Arrays.equals(parameterOids, lastCacheKeyOids)) {
-            return lastCacheKey;
+            return memoized;
         }
         String key = cacheKey(sql, parameterOids);
         lastCacheKeySql = sql;
@@ -585,7 +591,7 @@ final class CoreConnection implements PgConnection {
     /** Prepares {@code sql}, caches it under {@code key}, and deallocates any evicted statement. */
     private CorePreparedStatement cacheNewStatement(String key, String sql, int[] parameterOids) {
         CorePreparedStatement prepared = prepare(sql, parameterOids);
-        CorePreparedStatement evicted = statementCache.put(key, prepared);
+        CorePreparedStatement evicted = cache().put(key, prepared);
         if (evicted != null) {
             deallocate(evicted);
         }
@@ -737,10 +743,10 @@ final class CoreConnection implements PgConnection {
         private final BatchSectionSink sink = new BatchSectionSink();
 
         /** The next still-unbound, already-resolved set; null once every set is bound. */
-        private ParameterEncoder.Deferred carried;
+        private ParameterEncoder.@Nullable Deferred carried;
 
         private int done;
-        private TransactionStatus lastStatus;
+        private @Nullable TransactionStatus lastStatus;
         private boolean runEnded;
 
         BatchExecution(String sql, List<Object[]> parameterSets, int windowSize) {
@@ -785,7 +791,8 @@ final class CoreConnection implements PgConnection {
                     firstRunStatement = null;
                     runOne(statement);
                 }
-                onQueryComplete(lastStatus);
+                onQueryComplete(
+                        Objects.requireNonNull(lastStatus, "a non-empty batch always completes at least one window"));
                 return counts;
             } finally {
                 if (disarm != null) {
@@ -796,7 +803,11 @@ final class CoreConnection implements PgConnection {
 
         /** Streams one run's windows: Parse (unless cached) on the first, Close piggybacked on the last. */
         private void runOne(BatchStatement statement) {
-            int[] profile = carried.typeOids();
+            // A run always starts with a carried set: run() resolves set 0 before the first run,
+            // and fillWindow only ends a run by carrying the next set over or exhausting the batch.
+            ParameterEncoder.Deferred first =
+                    Objects.requireNonNull(carried, "a run always begins with a resolved parameter set");
+            int[] profile = first.typeOids();
             String name = statement.name();
             boolean parsed = statement.cached() != null;
             runEnded = false;
@@ -846,8 +857,9 @@ final class CoreConnection implements PgConnection {
                     // window is flushed. The window never ran and the connection sits at
                     // ReadyForQuery from the prior window; release it and report the committed
                     // prefix rather than leaving it busy forever (A12-M11).
-                    exchange.append(
-                            new Bind("", name, carried.parameterFormatCodes(), carried.values(), NO_RESULT_FORMATS));
+                    ParameterEncoder.Deferred set =
+                            Objects.requireNonNull(carried, "fillWindow always has a resolved set to bind");
+                    exchange.append(new Bind("", name, set.parameterFormatCodes(), set.values(), NO_RESULT_FORMATS));
                 } catch (RuntimeException encodeError) {
                     onQueryComplete(lastStatus != null ? lastStatus : transactionStatus);
                     throw batchResolutionFailure(encodeError, counts, done);
@@ -1008,7 +1020,8 @@ final class CoreConnection implements PgConnection {
      * call, re-pointed per window via {@link #startWindow} (no per-row allocation, N5.7).
      */
     private final class BatchSectionSink implements PipelinedExchange.SectionSink {
-        private long[] counts;
+        // Re-pointed per window by startWindow(); null only between construction and the first.
+        private long @Nullable [] counts;
         private int offset;
         private int chunk;
         private int filled;
@@ -1021,7 +1034,7 @@ final class CoreConnection implements PgConnection {
         }
 
         @Override
-        public PgServerMessage onMessage(BackendMessage message, boolean errored) {
+        public @Nullable PgServerMessage onMessage(BackendMessage message, boolean errored) {
             switch (message) {
                 case ParseComplete ignored -> {
                     /* statement parsed (first window of the run only) */
@@ -1042,8 +1055,9 @@ final class CoreConnection implements PgConnection {
                     return errored ? null : batchRowError();
                 }
                 case CommandComplete complete -> {
-                    if (!errored && filled < chunk) {
-                        counts[offset + filled] = complete.hasAffectedRows() ? complete.affectedRows() : 0L;
+                    long[] target = counts;
+                    if (!errored && target != null && filled < chunk) {
+                        target[offset + filled] = complete.hasAffectedRows() ? complete.affectedRows() : 0L;
                     }
                     filled++;
                 }
@@ -1070,7 +1084,8 @@ final class CoreConnection implements PgConnection {
      * non-null, already parsed and never closed by the batch) or a fresh per-call name (parsed
      * inline, Close piggybacked on the run's last window).
      */
-    private record BatchStatement(String name, String key, CorePreparedStatement cached) {}
+    private record BatchStatement(
+            String name, @Nullable String key, @Nullable CorePreparedStatement cached) {}
 
     /**
      * Picks a batch run's statement, mirroring {@link #executeCached}'s promotion policy on the
@@ -1113,8 +1128,11 @@ final class CoreConnection implements PgConnection {
             }
             return;
         }
-        if (SqlStates.invalidatedPreparedStatement(result.error().sqlState())) {
-            statementCache.remove(statement.key());
+        PgServerMessage error =
+                Objects.requireNonNull(result.error(), "failedBatchStatement is only called for a failed section");
+        if (SqlStates.invalidatedPreparedStatement(error.sqlState())) {
+            // Past the early return above the statement is a cache entry, so it has a key.
+            cache().remove(Objects.requireNonNull(statement.key(), "a cached batch statement has a cache key"));
             deallocate(statement.cached());
         }
     }
@@ -1178,6 +1196,16 @@ final class CoreConnection implements PgConnection {
         } catch (RuntimeException e) {
             markBroken();
         }
+    }
+
+    /**
+     * The statement cache on a path that only runs when caching is enabled. {@code executeCached},
+     * {@code cacheNewStatement} and {@code failedBatchStatement} are each reached only after a
+     * {@code statementCache != null} test, so the precondition is asserted here once rather than
+     * re-tested at every use.
+     */
+    private PreparedStatementCache cache() {
+        return Objects.requireNonNull(statementCache, "the prepared-statement cache is disabled");
     }
 
     /** Arms the client-side query timeout; see {@link QueryTimeoutController#arm()}. */
@@ -1292,7 +1320,7 @@ final class CoreConnection implements PgConnection {
     }
 
     /** The transaction isolation level applied when a transaction opens, or {@code null} for default. */
-    public IsolationLevel transactionIsolation() {
+    public @Nullable IsolationLevel transactionIsolation() {
         return isolationLevel;
     }
 
@@ -1384,16 +1412,20 @@ final class CoreConnection implements PgConnection {
 
     /** Creates a new large object (read/write) and returns its OID. */
     public long createLargeObject() {
-        byte[] result = fastpathCall(
-                LargeObjects.LO_CREAT,
-                new byte[][] {LargeObjects.int4(LargeObjects.INV_READ | LargeObjects.INV_WRITE)});
+        byte[] result = requireFastpathResult(
+                fastpathCall(
+                        LargeObjects.LO_CREAT,
+                        new byte[][] {LargeObjects.int4(LargeObjects.INV_READ | LargeObjects.INV_WRITE)}),
+                "lo_creat");
         return Integer.toUnsignedLong(LargeObjects.toInt4(result));
     }
 
     /** Opens an existing large object, returning a handle valid within the current transaction. */
     public PgLargeObject openLargeObject(long oid, int mode) {
-        byte[] result = fastpathCall(
-                LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)});
+        byte[] result = requireFastpathResult(
+                fastpathCall(
+                        LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)}),
+                "lo_open");
         return new PgLargeObject(this, LargeObjects.toInt4(result));
     }
 
@@ -1402,8 +1434,20 @@ final class CoreConnection implements PgConnection {
         fastpathCall(LargeObjects.LO_UNLINK, new byte[][] {LargeObjects.int4((int) oid)});
     }
 
+    /**
+     * The result of a fastpath call that must produce one. The protocol can answer SQL NULL, but
+     * the {@code lo_*} functions used here never do, so a null is a protocol violation rather
+     * than something a caller should have to handle.
+     */
+    private static byte[] requireFastpathResult(byte @Nullable [] result, String function) {
+        if (result == null) {
+            throw new PgConnectionException(function + " returned no result");
+        }
+        return result;
+    }
+
     /** Invokes a function via the legacy fastpath protocol (binary args and result). */
-    byte[] fastpathCall(int functionOid, byte[][] arguments) {
+    byte @Nullable [] fastpathCall(int functionOid, byte[][] arguments) {
         requireOpen();
         requireIdle();
         requireUsableTransaction();
@@ -1507,16 +1551,16 @@ final class CoreConnection implements PgConnection {
     }
 
     /** The tighter of two read bounds, where {@code null}/zero/negative means unbounded. */
-    private static Duration smallerBound(Duration a, Duration b) {
-        boolean aSet = a != null && !a.isZero() && !a.isNegative();
-        boolean bSet = b != null && !b.isZero() && !b.isNegative();
-        if (!aSet) {
-            return bSet ? b : null;
+    private static @Nullable Duration smallerBound(@Nullable Duration a, @Nullable Duration b) {
+        Duration first = a != null && !a.isZero() && !a.isNegative() ? a : null;
+        Duration second = b != null && !b.isZero() && !b.isNegative() ? b : null;
+        if (first == null) {
+            return second;
         }
-        if (!bSet) {
-            return a;
+        if (second == null) {
+            return first;
         }
-        return a.compareTo(b) <= 0 ? a : b;
+        return first.compareTo(second) <= 0 ? first : second;
     }
 
     /**
@@ -1855,7 +1899,7 @@ final class CoreConnection implements PgConnection {
     }
 
     /** The cancellation key (process ID + secret), or {@code null} if none was sent. */
-    public BackendKeyData backendKeyData() {
+    public @Nullable BackendKeyData backendKeyData() {
         return startup.backendKeyData();
     }
 
@@ -1903,7 +1947,7 @@ final class CoreConnection implements PgConnection {
 
     /** The session state resolved after authentication (encoding, datetimes, time zone). */
     public SessionState sessionState() {
-        return sessionState;
+        return Objects.requireNonNull(sessionState, "session state is resolved during connect");
     }
 
     /** The value-codec registry for this connection (built-ins plus any per-database codecs). */
@@ -1922,11 +1966,13 @@ final class CoreConnection implements PgConnection {
         if (s == null) {
             return CodecContext.defaults();
         }
-        if (s != codecContextSource) {
-            cachedCodecContext = new CodecContext(s.clientEncoding(), s.integerDatetimes(), sessionZone(s));
+        CodecContext cached = cachedCodecContext;
+        if (s != codecContextSource || cached == null) {
+            cached = new CodecContext(s.clientEncoding(), s.integerDatetimes(), sessionZone(s));
+            cachedCodecContext = cached;
             codecContextSource = s;
         }
-        return cachedCodecContext;
+        return cached;
     }
 
     /**
@@ -2000,7 +2046,7 @@ final class CoreConnection implements PgConnection {
      * The {@code tls-server-end-point} channel-binding value (RFC 5929), or {@code null} when
      * the connection is not over TLS. Consumed by SCRAM-SHA-256-PLUS (Phase 8).
      */
-    public byte[] channelBindingData() {
+    public byte @Nullable [] channelBindingData() {
         return channel.channelBindingData();
     }
 

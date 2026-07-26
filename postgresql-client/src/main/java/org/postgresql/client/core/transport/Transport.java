@@ -1,5 +1,6 @@
 package org.postgresql.client.core.transport;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Experimental;
 
 /**
@@ -60,7 +61,7 @@ public interface Transport extends AutoCloseable {
      * timeout. Applied at runtime (for JDBC {@code Connection.setNetworkTimeout}); the default is a
      * no-op for in-memory transports that have no socket.
      */
-    default void setReadTimeout(java.time.Duration timeout) {}
+    default void setReadTimeout(java.time.@Nullable Duration timeout) {}
 
     boolean isOpen();
 

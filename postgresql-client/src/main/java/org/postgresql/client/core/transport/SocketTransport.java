@@ -173,7 +173,7 @@ public final class SocketTransport implements Transport {
     }
 
     @Override
-    public void setReadTimeout(Duration timeout) {
+    public void setReadTimeout(@Nullable Duration timeout) {
         try {
             socket.setSoTimeout(timeout == null ? 0 : toMillis(timeout));
         } catch (IOException e) {

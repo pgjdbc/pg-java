@@ -199,7 +199,7 @@ public final class UnixSocketTransport implements Transport {
      * {@link #read} can bound the wait; {@code null}/zero clears it and restores blocking reads.
      */
     @Override
-    public void setReadTimeout(Duration timeout) {
+    public void setReadTimeout(@Nullable Duration timeout) {
         long millis = timeout == null || timeout.isZero() || timeout.isNegative() ? 0 : timeout.toMillis();
         try {
             readTimeoutMillis = millis;

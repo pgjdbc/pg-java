@@ -150,7 +150,7 @@ public final class TlsTransport implements Transport {
     }
 
     @Override
-    public void setReadTimeout(java.time.Duration timeout) {
+    public void setReadTimeout(java.time.@Nullable Duration timeout) {
         try {
             socket.setSoTimeout(timeout == null ? 0 : (int) Math.min(timeout.toMillis(), Integer.MAX_VALUE));
         } catch (IOException e) {

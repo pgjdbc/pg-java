@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.transport.SocketTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.core.transport.UnixSocketTransport;
@@ -28,7 +29,7 @@ final class Cancellation {
 
     private Cancellation() {}
 
-    static void cancel(HostAndPort host, PgConnectionConfig config, BackendKeyData key, boolean useTls) {
+    static void cancel(HostAndPort host, PgConnectionConfig config, @Nullable BackendKeyData key, boolean useTls) {
         if (key == null) {
             throw new PgException("the server sent no cancellation key; this query cannot be cancelled");
         }

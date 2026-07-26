@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
@@ -48,8 +49,10 @@ final class ParameterEncoder {
      * for the batch path (a miss throws, since the pipelined send cannot query the catalog).
      */
     interface CompositeResolver {
+        @Nullable
         Codec<?> composite(String typeName);
 
+        @Nullable
         Codec<?> compositeArray(String typeName);
     }
 

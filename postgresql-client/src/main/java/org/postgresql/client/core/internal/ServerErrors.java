@@ -1,5 +1,6 @@
 package org.postgresql.client.core.internal;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.PgNotice;
 import org.postgresql.client.core.PgServerMessage;
 import org.postgresql.client.protocol.message.ErrorOrNotice;
@@ -42,7 +43,7 @@ public final class ServerErrors {
      * A synthetic {@code ERROR}-severity {@link PgServerMessage} for a driver-detected condition (one
      * the server did not itself report), carrying only a SQLSTATE and message.
      */
-    public static PgServerMessage client(String sqlState, String message) {
+    public static PgServerMessage client(String sqlState, @Nullable String message) {
         return new PgServerMessage(
                 "ERROR", "ERROR", sqlState, message, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null);
