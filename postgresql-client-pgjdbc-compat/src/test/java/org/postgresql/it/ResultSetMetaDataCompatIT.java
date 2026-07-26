@@ -46,6 +46,39 @@ class ResultSetMetaDataCompatIT extends AbstractCompatPostgresIT {
     }
 
     /**
+     * pgjdbc's getSchemaName is unconditionally "" -- it never resolved one -- so the compat layer
+     * reports the same and keeps the resolved schema on getBaseSchemaName. The native driver answers
+     * getSchemaName properly; this is a divergence the compat layer creates on purpose.
+     */
+    @Test
+    void jdbcSchemaNameIsEmptyButTheBaseSchemaNameIsReal() throws SQLException {
+        try (Connection con = connect()) {
+            try (Statement stmt = con.createStatement()) {
+                stmt.execute("CREATE TABLE IF NOT EXISTS rsmd_schema (a int)");
+            }
+            try (Statement stmt = con.createStatement();
+                    ResultSet rs = stmt.executeQuery("SELECT a, a + 1 FROM rsmd_schema")) {
+                ResultSetMetaData md = rs.getMetaData();
+                PGResultSetMetaData pg = assertInstanceOf(PGResultSetMetaData.class, md);
+
+                assertEquals("", md.getSchemaName(1));
+                assertEquals("public", pg.getBaseSchemaName(1));
+
+                // An expression has no source, so even the base name is absent.
+                assertEquals("", md.getSchemaName(2));
+                assertEquals("", pg.getBaseSchemaName(2));
+
+                // The table name is not subject to the same fiction: pgjdbc reports it too.
+                assertEquals("rsmd_schema", md.getTableName(1));
+            } finally {
+                try (Statement stmt = con.createStatement()) {
+                    stmt.execute("DROP TABLE IF EXISTS rsmd_schema");
+                }
+            }
+        }
+    }
+
+    /**
      * A rename is visible to the next statement. pgjdbc caches base names for the life of the
      * connection and keeps reporting the old one; we resolve per metadata instance, so this is a
      * deliberate difference rather than an accident, and worth pinning as such.
