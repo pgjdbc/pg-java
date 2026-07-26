@@ -443,6 +443,87 @@ public final class Driver implements java.sql.Driver {
         return false;
     }
 
+    /**
+     * The connection properties a pgjdbc URL carries, layered over {@code defaults}: the host, port
+     * and database name under {@code PGHOST}/{@code PGPORT}/{@code PGDBNAME}, plus every query
+     * parameter under its own name. Returns null when {@code url} is not a PostgreSQL URL, which is
+     * how ported code (and pgjdbc's own {@code acceptsURL}) tests one.
+     *
+     * <p>Property names are left in pgjdbc's spelling rather than translated to the native driver's:
+     * a caller reading this map is asking what the URL said, not what the driver will do with it.
+     * Values are URL-decoded. A missing host defaults to {@code localhost} and a missing port to
+     * {@code 5432}, as libpq and pgjdbc both do.
+     */
+    public static Properties parseURL(String url, Properties defaults) {
+        if (url == null || !url.toLowerCase(Locale.ROOT).startsWith(URL_PREFIX)) {
+            return null;
+        }
+        Properties parsed = new Properties();
+        if (defaults != null) {
+            for (String name : defaults.stringPropertyNames()) {
+                parsed.setProperty(name, defaults.getProperty(name));
+            }
+        }
+        int question = url.indexOf('?');
+        String authorityAndPath = url.substring(URL_PREFIX.length(), question < 0 ? url.length() : question);
+        if (question >= 0) {
+            for (String pair : url.substring(question + 1).split("&")) {
+                if (pair.isEmpty()) {
+                    continue;
+                }
+                int eq = pair.indexOf('=');
+                String name = eq < 0 ? pair : pair.substring(0, eq);
+                parsed.setProperty(decode(name), eq < 0 ? "" : decode(pair.substring(eq + 1)));
+            }
+        }
+        if (!parseAuthority(authorityAndPath, parsed)) {
+            return null;
+        }
+        return parsed;
+    }
+
+    /**
+     * Fills in host, port and database from the {@code //host:port/database} form (or the bare
+     * {@code database} form, which means the local server). Returns false for a malformed port,
+     * which is what makes the whole URL unacceptable rather than partly understood.
+     */
+    private static boolean parseAuthority(String authorityAndPath, Properties parsed) {
+        String host = "localhost";
+        String port = "5432";
+        String database;
+        if (authorityAndPath.startsWith("//")) {
+            String rest = authorityAndPath.substring(2);
+            int slash = rest.indexOf('/');
+            String authority = slash < 0 ? rest : rest.substring(0, slash);
+            database = slash < 0 ? "" : rest.substring(slash + 1);
+            // A bracketed IPv6 literal keeps its colons; only a colon after the closing bracket,
+            // or in a plain host, separates the port.
+            int colon =
+                    authority.startsWith("[") ? authority.indexOf(':', authority.indexOf(']')) : authority.indexOf(':');
+            if (colon >= 0) {
+                port = authority.substring(colon + 1);
+                authority = authority.substring(0, colon);
+                try {
+                    int value = Integer.parseInt(port);
+                    if (value < 1 || value > 65535) {
+                        return false;
+                    }
+                } catch (NumberFormatException e) {
+                    return false;
+                }
+            }
+            if (!authority.isEmpty()) {
+                host = authority;
+            }
+        } else {
+            database = authorityAndPath;
+        }
+        parsed.setProperty(PGProperty.PG_HOST.getName(), decode(host));
+        parsed.setProperty(PGProperty.PG_PORT.getName(), port);
+        parsed.setProperty(PGProperty.PG_DBNAME.getName(), decode(database));
+        return true;
+    }
+
     @Override
     public Logger getParentLogger() throws SQLFeatureNotSupportedException {
         // The driver logs via SLF4J, not java.util.logging.
