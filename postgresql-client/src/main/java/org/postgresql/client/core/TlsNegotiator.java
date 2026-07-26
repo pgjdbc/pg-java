@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.transport.SocketTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.protocol.ProtocolEncoder;
@@ -30,7 +31,7 @@ final class TlsNegotiator {
      * upgraded TLS transport. Returns {@code null} if the server declines ({@code 'N'}); the
      * caller may then continue in plaintext or fail, depending on {@link SslMode}.
      */
-    static Transport negotiate(SocketTransport plain, PgConnectionConfig config, String host, int port) {
+    static @Nullable Transport negotiate(SocketTransport plain, PgConnectionConfig config, String host, int port) {
         plain.write(ProtocolEncoder.encode(SSLRequest.instance()));
         plain.flush();
 

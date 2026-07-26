@@ -32,6 +32,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Loads TLS trust material and client key material from the files named by an
@@ -72,7 +73,7 @@ final class SslMaterials {
     }
 
     /** Key managers for mutual TLS, or {@code null} when no client certificate is configured. */
-    static KeyManager[] keyManagers(SslConfig ssl) {
+    static KeyManager @Nullable [] keyManagers(SslConfig ssl) {
         if (ssl.certFile() == null && ssl.keyFile() == null) {
             return null;
         }
@@ -99,7 +100,7 @@ final class SslMaterials {
      * The TLS protocol list to enforce a min/max bound, intersected with the context's
      * supported protocols, or {@code null} when neither bound is set.
      */
-    static String[] protocols(SSLContext context, String minVersion, String maxVersion) {
+    static String @Nullable [] protocols(SSLContext context, @Nullable String minVersion, @Nullable String maxVersion) {
         if (minVersion == null && maxVersion == null) {
             return null;
         }
@@ -130,7 +131,7 @@ final class SslMaterials {
         return idx;
     }
 
-    private static KeyStore trustStoreFrom(Path rootCertFile) throws GeneralSecurityException, IOException {
+    private static KeyStore trustStoreFrom(@Nullable Path rootCertFile) throws GeneralSecurityException, IOException {
         KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
         trustStore.load(null, null);
         CertificateFactory factory = CertificateFactory.getInstance("X.509");
@@ -158,7 +159,7 @@ final class SslMaterials {
         }
     }
 
-    private static PrivateKey loadPrivateKey(Path keyFile, Secret password)
+    private static PrivateKey loadPrivateKey(Path keyFile, @Nullable Secret password)
             throws GeneralSecurityException, IOException {
         byte[] raw = Files.readAllBytes(keyFile);
         String text = new String(raw, StandardCharsets.US_ASCII);
@@ -180,7 +181,7 @@ final class SslMaterials {
         return generatePrivateKey(spec);
     }
 
-    private static PKCS8EncodedKeySpec decryptPkcs8(byte[] der, Secret password)
+    private static PKCS8EncodedKeySpec decryptPkcs8(byte[] der, @Nullable Secret password)
             throws GeneralSecurityException, IOException {
         char[] pw = password != null ? password.chars() : new char[0]; // caller-owned alias; do NOT zero
         EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(der);

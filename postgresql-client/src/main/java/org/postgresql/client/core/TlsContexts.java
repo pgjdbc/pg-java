@@ -9,6 +9,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Builds the {@link SSLContext} and {@link SSLParameters} used to upgrade a connection to
@@ -54,7 +55,7 @@ final class TlsContexts {
      * The trust managers for a mode: encrypt-only modes do not validate; verify modes use a
      * configured CA file (with optional CRL) when present, or the platform store ({@code null}).
      */
-    private static TrustManager[] trustManagers(SslMode mode, SslConfig ssl) {
+    private static TrustManager @Nullable [] trustManagers(SslMode mode, SslConfig ssl) {
         if (!mode.verifiesCertificate()) {
             return new TrustManager[] {INSECURE_TRUST_MANAGER};
         }

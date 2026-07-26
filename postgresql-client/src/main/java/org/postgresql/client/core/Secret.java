@@ -4,7 +4,9 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.Redaction;
 
 /**
@@ -19,7 +21,7 @@ import org.postgresql.client.core.internal.Redaction;
  */
 public final class Secret implements AutoCloseable {
 
-    private char[] value;
+    private char @Nullable [] value;
 
     private Secret(char[] value) {
         this.value = value;
@@ -47,7 +49,7 @@ public final class Secret implements AutoCloseable {
     /** The secret characters. Callers must not retain the returned array. */
     public char[] chars() {
         requireNotCleared();
-        return value;
+        return Objects.requireNonNull(value, "a non-cleared secret holds its characters");
     }
 
     /** A freshly encoded UTF-8 byte copy of the secret; the caller clears it after use. */

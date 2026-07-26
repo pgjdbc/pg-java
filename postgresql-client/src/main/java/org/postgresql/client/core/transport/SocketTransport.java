@@ -48,8 +48,8 @@ public final class SocketTransport implements Transport {
     /** Connects to {@code hostAndPort}, applying timeouts and TCP options. */
     public static SocketTransport connect(
             HostAndPort hostAndPort,
-            Duration connectTimeout,
-            Duration socketTimeout,
+            @Nullable Duration connectTimeout,
+            @Nullable Duration socketTimeout,
             boolean tcpNoDelay,
             boolean keepAlive) {
         return connect(hostAndPort, connectTimeout, socketTimeout, tcpNoDelay, keepAlive, null);
@@ -62,8 +62,8 @@ public final class SocketTransport implements Transport {
      */
     public static SocketTransport connect(
             HostAndPort hostAndPort,
-            Duration connectTimeout,
-            Duration socketTimeout,
+            @Nullable Duration connectTimeout,
+            @Nullable Duration socketTimeout,
             boolean tcpNoDelay,
             boolean keepAlive,
             javax.net.@Nullable SocketFactory socketFactory) {

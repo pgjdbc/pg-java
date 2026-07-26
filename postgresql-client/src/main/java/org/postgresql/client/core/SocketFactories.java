@@ -1,7 +1,9 @@
 package org.postgresql.client.core;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.Objects;
 import javax.net.SocketFactory;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Instantiates the user-supplied {@link SocketFactory} named by the {@code socketFactory}
@@ -14,7 +16,7 @@ final class SocketFactories {
     private SocketFactories() {}
 
     /** Returns the configured factory, or {@code null} when the config names none. */
-    static SocketFactory create(PgConnectionConfig config) {
+    static @Nullable SocketFactory create(PgConnectionConfig config) {
         String className = config.socketFactory();
         if (className == null || className.isEmpty()) {
             return null;
@@ -33,8 +35,8 @@ final class SocketFactories {
         } catch (PgException e) {
             throw e;
         } catch (InvocationTargetException e) {
-            throw new PgConfigurationException(
-                    "socketFactory " + className + " constructor threw: " + e.getCause(), e.getCause());
+            Throwable cause = Objects.requireNonNullElse(e.getCause(), e);
+            throw new PgConfigurationException("socketFactory " + className + " constructor threw: " + cause, cause);
         } catch (ReflectiveOperationException e) {
             throw new PgConfigurationException("failed to instantiate socketFactory " + className + ": " + e, e);
         }

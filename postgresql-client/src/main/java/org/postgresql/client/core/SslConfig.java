@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.nio.file.Path;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.Redaction;
 
 /**
@@ -19,16 +20,16 @@ public final class SslConfig {
 
     private static final SslConfig DEFAULTS = builder().build();
 
-    private final Path rootCertFile;
-    private final Path certFile;
-    private final Path keyFile;
-    private final Secret keyPassword;
-    private final Path crlFile;
+    private final @Nullable Path rootCertFile;
+    private final @Nullable Path certFile;
+    private final @Nullable Path keyFile;
+    private final @Nullable Secret keyPassword;
+    private final @Nullable Path crlFile;
     private final boolean sni;
-    private final String minProtocolVersion;
-    private final String maxProtocolVersion;
-    private final SSLContext sslContext;
-    private final SSLSocketFactory sslSocketFactory;
+    private final @Nullable String minProtocolVersion;
+    private final @Nullable String maxProtocolVersion;
+    private final @Nullable SSLContext sslContext;
+    private final @Nullable SSLSocketFactory sslSocketFactory;
 
     private SslConfig(Builder builder) {
         this.rootCertFile = builder.rootCertFile;
@@ -52,27 +53,27 @@ public final class SslConfig {
     }
 
     /** A custom CA certificate file (PEM or DER); null trusts the platform store. */
-    public Path rootCertFile() {
+    public @Nullable Path rootCertFile() {
         return rootCertFile;
     }
 
     /** The client certificate (chain) for mutual TLS, or null. */
-    public Path certFile() {
+    public @Nullable Path certFile() {
         return certFile;
     }
 
     /** The client private key (PKCS#8, PEM or DER) for mutual TLS, or null. */
-    public Path keyFile() {
+    public @Nullable Path keyFile() {
         return keyFile;
     }
 
     /** The passphrase protecting an encrypted client key, or null. */
-    public Secret keyPassword() {
+    public @Nullable Secret keyPassword() {
         return keyPassword;
     }
 
     /** A certificate revocation list to enforce, or null. */
-    public Path crlFile() {
+    public @Nullable Path crlFile() {
         return crlFile;
     }
 
@@ -82,22 +83,22 @@ public final class SslConfig {
     }
 
     /** The minimum allowed TLS protocol (for example {@code TLSv1.2}), or null for the JDK default. */
-    public String minProtocolVersion() {
+    public @Nullable String minProtocolVersion() {
         return minProtocolVersion;
     }
 
     /** The maximum allowed TLS protocol, or null for the JDK default. */
-    public String maxProtocolVersion() {
+    public @Nullable String maxProtocolVersion() {
         return maxProtocolVersion;
     }
 
     /** A fully custom {@link SSLContext} that bypasses the per-mode context building, or null. */
-    public SSLContext sslContext() {
+    public @Nullable SSLContext sslContext() {
         return sslContext;
     }
 
     /** A fully custom {@link SSLSocketFactory} used in place of the context's factory, or null. */
-    public SSLSocketFactory sslSocketFactory() {
+    public @Nullable SSLSocketFactory sslSocketFactory() {
         return sslSocketFactory;
     }
 
@@ -119,16 +120,16 @@ public final class SslConfig {
     /** Mutable builder for {@link SslConfig}. */
     public static final class Builder {
 
-        private Path rootCertFile;
-        private Path certFile;
-        private Path keyFile;
-        private Secret keyPassword;
-        private Path crlFile;
+        private @Nullable Path rootCertFile;
+        private @Nullable Path certFile;
+        private @Nullable Path keyFile;
+        private @Nullable Secret keyPassword;
+        private @Nullable Path crlFile;
         private boolean sni = true;
-        private String minProtocolVersion;
-        private String maxProtocolVersion;
-        private SSLContext sslContext;
-        private SSLSocketFactory sslSocketFactory;
+        private @Nullable String minProtocolVersion;
+        private @Nullable String maxProtocolVersion;
+        private @Nullable SSLContext sslContext;
+        private @Nullable SSLSocketFactory sslSocketFactory;
 
         private Builder() {}
 
