@@ -13,4 +13,12 @@ import org.postgresql.PGConnection;
  * yields the same proxy and every method it declares is already served. Members are added here only as
  * ported code needs them.
  */
-public interface PgConnection extends Connection, PGConnection {}
+public interface PgConnection extends Connection, PGConnection {
+
+    /**
+     * The connection's view of the type catalog. Declared here as well as on
+     * {@link org.postgresql.core.BaseConnection} because ported code reaches it through whichever of
+     * the two it happens to hold; both unwrap to the same proxy and are served identically.
+     */
+    org.postgresql.core.TypeInfo getTypeInfo();
+}

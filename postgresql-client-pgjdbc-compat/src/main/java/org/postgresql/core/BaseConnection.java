@@ -8,8 +8,8 @@ import org.postgresql.PGConnection;
  * the internal connection contract that unions the JDBC {@link Connection} surface with the vendor ring;
  * ported code reaches it with {@code connection.unwrap(BaseConnection.class)}. The pg-java compat driver
  * exposes it as an interface over {@link Connection} and {@link PGConnection} plus the members ported
- * code needs -- currently {@link #getTransactionState()} and {@link #isColumnSanitiserDisabled()}.
- * Deeper internals (the query executor, the type cache) are deliberately not surfaced.
+ * code needs -- currently {@link #getTransactionState()}, {@link #isColumnSanitiserDisabled()} and {@link #getTypeInfo()}.
+ * The query executor is deliberately not surfaced.
  */
 public interface BaseConnection extends Connection, PGConnection {
 
@@ -24,4 +24,7 @@ public interface BaseConnection extends Connection, PGConnection {
      * the driver actually does rather than echoing the property back.
      */
     boolean isColumnSanitiserDisabled();
+
+    /** The connection's view of the type catalog (OIDs, type names, JDBC type codes). */
+    TypeInfo getTypeInfo();
 }

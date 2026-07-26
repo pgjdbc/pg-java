@@ -50,12 +50,14 @@ final class CompatConnections {
         private final VendorSettings settings;
         private final CompatConnectionView api;
         private final org.postgresql.client.compat.internal.HstoreSupport hstore;
+        private final org.postgresql.client.compat.internal.CompatTypeInfo typeInfo;
 
         Handler(Connection delegate, VendorSettings settings) {
             this.delegate = delegate;
             this.settings = settings;
             this.api = new CompatConnectionView(delegate, settings);
             this.hstore = new org.postgresql.client.compat.internal.HstoreSupport(delegate);
+            this.typeInfo = new org.postgresql.client.compat.internal.CompatTypeInfo(delegate);
         }
 
         @Override
@@ -92,6 +94,11 @@ final class CompatConnections {
                 }
                 case "isColumnSanitiserDisabled" -> {
                     return api.isColumnSanitiserDisabled();
+                }
+                case "getTypeInfo" -> {
+                    // The vendor type view, not DatabaseMetaData.getTypeInfo(): that one is declared
+                    // on DatabaseMetaData, not Connection, so the names cannot collide here.
+                    return typeInfo;
                 }
                 default -> {
                     Object common = CompatProxies.invokeCommon(proxy, delegate, "PgCompatConnection", method, args);
