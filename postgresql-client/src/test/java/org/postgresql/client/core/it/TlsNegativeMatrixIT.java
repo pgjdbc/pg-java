@@ -25,9 +25,9 @@ import javax.net.ssl.X509TrustManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgAuthenticationException;
 import org.postgresql.client.core.PgConfigurationException;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
@@ -73,7 +73,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
-    private static boolean sessionIsEncrypted(CoreConnection connection) {
+    private static boolean sessionIsEncrypted(PgConnection connection) {
         try (PgResultStream rs = connection.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) {
             assertTrue(rs.next(), "pg_stat_ssl should report a row for the current backend");
             return Boolean.TRUE.equals(rs.currentRow().getBoolean(1));
@@ -143,7 +143,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     void expiredServerCertStillConnectsWithRequire() {
         // require encrypts without validating (libpq parity), so an expired certificate is
         // acceptable there; this control proves the verify-* failures above are validation.
-        try (CoreConnection connection = PgConnections.connect(containerConfig(ExpiredCert.CONTAINER, "localhost")
+        try (PgConnection connection = PgConnections.connect(containerConfig(ExpiredCert.CONTAINER, "localhost")
                 .sslMode(SslMode.REQUIRE)
                 .build())) {
             assertTrue(
@@ -214,7 +214,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
 
     @Test
     void mutualTlsWithValidClientCertConnects() {
-        try (CoreConnection connection = PgConnections.connect(containerConfig(ClientCertAuth.CONTAINER, "localhost")
+        try (PgConnection connection = PgConnections.connect(containerConfig(ClientCertAuth.CONTAINER, "localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .sslConfig(SslConfig.builder()
                         .rootCertFile(ClientCertAuth.SERVER_CA)
@@ -232,7 +232,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
 
     @Test
     void mutualTlsWithEncryptedClientKeyConnects() {
-        try (CoreConnection connection = PgConnections.connect(containerConfig(ClientCertAuth.CONTAINER, "localhost")
+        try (PgConnection connection = PgConnections.connect(containerConfig(ClientCertAuth.CONTAINER, "localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .sslConfig(SslConfig.builder()
                         .rootCertFile(ClientCertAuth.SERVER_CA)
@@ -324,7 +324,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
         // Control for the revocation test: with revocation checking active but nothing
         // revoked, verify-ca must still connect -- proving the failure above is the
         // revocation itself, not the CRL plumbing failing everything closed.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .sslConfig(SslConfig.builder()
                         .rootCertFile(CA_CERT)
@@ -433,7 +433,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     void sniSentByDefaultMatchesConnectHost() throws Exception {
         RecordingSslSocketFactory factory =
                 new RecordingSslSocketFactory(contextWith(TRUST_ALL).getSocketFactory());
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslConfig(SslConfig.builder().sslSocketFactory(factory).build())
                 .build())) {
@@ -451,7 +451,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     void sniDisabledSendsNoServerName() throws Exception {
         RecordingSslSocketFactory factory =
                 new RecordingSslSocketFactory(contextWith(TRUST_ALL).getSocketFactory());
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslConfig(
                         SslConfig.builder().sni(false).sslSocketFactory(factory).build())
@@ -535,7 +535,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
                 return new X509Certificate[0];
             }
         });
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslConfig(SslConfig.builder().sslContext(counting).build())
                 .build())) {
@@ -578,7 +578,7 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     void protocolPinnedToTls12IsHonored() {
         // Every server in the CI matrix supports TLSv1.2; pinning both bounds to it makes the
         // negotiated protocol deterministic and observable from the server's pg_stat_ssl view.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslConfig(SslConfig.builder()
                         .minProtocolVersion("TLSv1.2")

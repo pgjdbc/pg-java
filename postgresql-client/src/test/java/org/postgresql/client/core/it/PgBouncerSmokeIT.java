@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -22,7 +22,7 @@ class PgBouncerSmokeIT extends AbstractPgBouncerIT {
 
     @Test
     void simpleQueryRoundTripsThroughPooler() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             try (PgResultStream rs = connection.execute("SELECT 1")) {
                 assertTrue(rs.next());
@@ -33,7 +33,7 @@ class PgBouncerSmokeIT extends AbstractPgBouncerIT {
 
     @Test
     void parameterizedQueryUsesUnnamedStatementThroughPooler() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             try (PgResultStream rs = connection.execute("SELECT $1::int + $2::int", List.<Object>of(40, 2))) {
                 assertTrue(rs.next());
@@ -47,7 +47,7 @@ class PgBouncerSmokeIT extends AbstractPgBouncerIT {
         // In transaction mode each autocommit statement may land on a different backend
         // session, so the server-reported backend PID is not guaranteed stable. We only
         // assert the pooler keeps serving valid backend PIDs across many round trips.
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             for (int i = 0; i < 10; i++) {
                 try (PgResultStream rs = connection.execute("SELECT pg_backend_pid()")) {

@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -22,7 +22,7 @@ import org.postgresql.client.core.PgResultStream;
 class SequenceIT extends AbstractPostgresIT {
 
     /** Runs {@code sql}, advances to the first row, and returns its single bigint column. */
-    private static long lng(CoreConnection c, String sql) {
+    private static long lng(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getLong(1);
@@ -31,7 +31,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void nextvalIncrements() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s1").close();
             assertEquals(1L, lng(c, "SELECT nextval('s1')"));
             assertEquals(2L, lng(c, "SELECT nextval('s1')"));
@@ -41,7 +41,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void currvalAfterNextval() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s2").close();
             assertEquals(1L, lng(c, "SELECT nextval('s2')"));
             assertEquals(1L, lng(c, "SELECT currval('s2')"));
@@ -52,7 +52,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void setval() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s3").close();
             assertEquals(100L, lng(c, "SELECT setval('s3', 100)"));
             assertEquals(101L, lng(c, "SELECT nextval('s3')"));
@@ -64,7 +64,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void incrementByAndStart() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s4 START WITH 10 INCREMENT BY 5").close();
             assertEquals(10L, lng(c, "SELECT nextval('s4')"));
             assertEquals(15L, lng(c, "SELECT nextval('s4')"));
@@ -74,7 +74,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void lastval() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s5").close();
             assertEquals(1L, lng(c, "SELECT nextval('s5')"));
             // lastval returns the value most recently produced by nextval in this session.
@@ -84,7 +84,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void serialColumnUsesSequence() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP TABLE seqt (id serial, v text)").close();
             c.execute("INSERT INTO seqt (v) VALUES ('a')").close();
             c.execute("INSERT INTO seqt (v) VALUES ('b')").close();
@@ -101,7 +101,7 @@ class SequenceIT extends AbstractPostgresIT {
 
     @Test
     void cycleSequence() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("CREATE TEMP SEQUENCE s7 MINVALUE 1 MAXVALUE 3 CYCLE").close();
             assertEquals(1L, lng(c, "SELECT nextval('s7')"));
             assertEquals(2L, lng(c, "SELECT nextval('s7')"));

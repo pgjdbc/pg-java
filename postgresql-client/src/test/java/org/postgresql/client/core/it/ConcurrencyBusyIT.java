@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgCopyOutStream;
 import org.postgresql.client.core.PgException;
@@ -30,13 +30,13 @@ import org.postgresql.client.core.PgResultStream;
 class ConcurrencyBusyIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection wired to the shared container. */
-    private static CoreConnection newConnection() {
+    private static PgConnection newConnection() {
         return PgConnections.connect(connectionConfig().build());
     }
 
     @Test
     void secondQueryWhileStreamOpenThrows() {
-        try (CoreConnection c = newConnection()) {
+        try (PgConnection c = newConnection()) {
             PgResultStream rs = c.execute("SELECT generate_series(1, 100)");
             try {
                 // Pull one row so the stream is mid-result but not drained: the connection is busy.
@@ -50,7 +50,7 @@ class ConcurrencyBusyIT extends AbstractPostgresIT {
 
     @Test
     void connectionReusableAfterStreamClosed() {
-        try (CoreConnection c = newConnection()) {
+        try (PgConnection c = newConnection()) {
             PgResultStream rs = c.execute("SELECT generate_series(1, 100)");
             assertTrue(rs.next(), "expected at least one row");
             rs.close();
@@ -65,7 +65,7 @@ class ConcurrencyBusyIT extends AbstractPostgresIT {
 
     @Test
     void connectionReusableAfterFullDrain() {
-        try (CoreConnection c = newConnection()) {
+        try (PgConnection c = newConnection()) {
             int rows = 0;
             try (PgResultStream rs = c.execute("SELECT generate_series(1, 5)")) {
                 while (rs.next()) {
@@ -84,7 +84,7 @@ class ConcurrencyBusyIT extends AbstractPostgresIT {
 
     @Test
     void copyHoldsConnectionBusy() {
-        try (CoreConnection c = newConnection()) {
+        try (PgConnection c = newConnection()) {
             PgCopyOutStream out = c.copyOut("COPY (SELECT 1) TO STDOUT");
             try {
                 // The COPY holds the connection busy until it is drained or closed.
@@ -103,7 +103,7 @@ class ConcurrencyBusyIT extends AbstractPostgresIT {
 
     @Test
     void closeWhileStreamOpenIsClean() {
-        CoreConnection c = newConnection();
+        PgConnection c = newConnection();
         PgResultStream rs = c.execute("SELECT generate_series(1, 100)");
         assertTrue(rs.next(), "expected at least one row");
 

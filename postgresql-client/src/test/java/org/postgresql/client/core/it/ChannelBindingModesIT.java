@@ -7,7 +7,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.postgresql.client.core.ChannelBindingMode;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.SslConfig;
@@ -40,7 +40,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
-    private static boolean sessionIsEncrypted(CoreConnection connection) {
+    private static boolean sessionIsEncrypted(PgConnection connection) {
         try (PgResultStream rs = connection.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) {
             assertTrue(rs.next(), "pg_stat_ssl should report a row for the current backend");
             return Boolean.TRUE.equals(rs.currentRow().getBoolean(1));
@@ -54,7 +54,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     @Test
     void channelBindingDisableOverTlsConnects() {
         // DISABLE forces plain SCRAM even though TLS is present; the session is still encrypted.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .channelBinding(ChannelBindingMode.DISABLE)
                 .build())) {
@@ -67,7 +67,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     @Test
     void channelBindingPreferOverTlsConnects() {
         // PREFER negotiates SCRAM PLUS when TLS is available, which it is here.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .channelBinding(ChannelBindingMode.PREFER)
                 .build())) {
@@ -80,7 +80,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     @Test
     void channelBindingPreferWithoutTlsConnects() {
         // PREFER must fall back gracefully to plain SCRAM when there is no channel to bind to.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.DISABLE)
                 .channelBinding(ChannelBindingMode.PREFER)
                 .build())) {
@@ -94,7 +94,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     @Test
     void channelBindingDisableWithoutTlsConnects() {
         // DISABLE plus no TLS is the plain-SCRAM-over-plaintext baseline.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.DISABLE)
                 .channelBinding(ChannelBindingMode.DISABLE)
                 .build())) {
@@ -109,7 +109,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     void channelBindingRequireOverVerifyFull() {
         assumeServerAtLeast("SCRAM channel binding (SCRAM-SHA-256-PLUS)", 11);
         // Channel binding must work on a fully certificate- and hostname-verified connection.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .channelBinding(ChannelBindingMode.REQUIRE)
                 .sslConfig(trustingCa())
@@ -123,7 +123,7 @@ class ChannelBindingModesIT extends AbstractTlsPostgresIT {
     void channelBindingRequireOverVerifyCa() {
         assumeServerAtLeast("SCRAM channel binding (SCRAM-SHA-256-PLUS)", 11);
         // Channel binding must work on a certificate-verified (but not hostname-verified) connection.
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .channelBinding(ChannelBindingMode.REQUIRE)
                 .sslConfig(trustingCa())

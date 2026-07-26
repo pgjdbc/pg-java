@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.SslMode;
@@ -27,7 +27,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
     }
 
     /** Decodes the single value produced by {@code sql} as {@code type}. */
-    private static <T> T selectAs(CoreConnection connection, String sql, Class<T> type) {
+    private static <T> T selectAs(PgConnection connection, String sql, Class<T> type) {
         try (PgResultStream rs = connection.execute(sql)) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().get(1, type);
@@ -36,7 +36,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
 
     @Test
     void connectsViaUriString() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(ConnectionStringParser.parse(baseUrl() + "?sslmode=disable"))) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
         }
@@ -44,7 +44,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
 
     @Test
     void applicationNameFromUrl() {
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&application_name=connstr-it"))) {
             assertEquals(
                     "connstr-it", selectAs(connection, "SELECT current_setting('application_name')", String.class));
@@ -66,7 +66,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
                 + " password=" + pgPassword()
                 + " dbname=" + pgDatabase()
                 + " sslmode=disable";
-        try (CoreConnection connection = PgConnections.connect(ConnectionStringParser.parse(keyValue))) {
+        try (PgConnection connection = PgConnections.connect(ConnectionStringParser.parse(keyValue))) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
         }
     }
@@ -82,7 +82,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
     void connectTimeoutParam() {
         var config = ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&connect_timeout=15");
         assertEquals(Duration.ofSeconds(15), config.connectTimeout());
-        try (CoreConnection connection = PgConnections.connect(config)) {
+        try (PgConnection connection = PgConnections.connect(config)) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
         }
     }

@@ -26,7 +26,7 @@ import org.postgresql.client.protocol.message.DataRow;
  * default (fetch-size 0) result sets coexist across statements on one connection, the interleaving
  * model the JDBC spec prescribes.
  */
-public final class BufferedResultStream implements ScrollableResultStream {
+final class BufferedResultStream implements ScrollableResultStream {
 
     private final RowMetadata metadata;
     private final List<DataRow> rows;

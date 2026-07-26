@@ -55,7 +55,7 @@ class NotificationListenerTest {
                     BackendWire.parameterStatus("client_encoding", "UTF8"),
                     BackendWire.readyForQuery('I'));
         });
-        return PgConnections.connect(config(server));
+        return (CoreConnection) PgConnections.connect(config(server));
     }
 
     @Test

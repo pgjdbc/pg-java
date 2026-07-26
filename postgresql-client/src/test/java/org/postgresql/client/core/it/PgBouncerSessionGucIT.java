@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -31,7 +31,7 @@ import org.postgresql.client.core.PgResultStream;
 class PgBouncerSessionGucIT extends AbstractPgBouncerIT {
 
     /** Reads a GUC back from the server via current_setting (the authoritative value). */
-    private static String setting(CoreConnection c, String name) {
+    private static String setting(PgConnection c, String name) {
         try (PgResultStream rs = c.execute("SELECT current_setting('" + name + "')")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getString(1);
@@ -40,7 +40,7 @@ class PgBouncerSessionGucIT extends AbstractPgBouncerIT {
 
     @Test
     void setLocalHonoredWithinTransaction() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             c.begin();
             try {
@@ -58,7 +58,7 @@ class PgBouncerSessionGucIT extends AbstractPgBouncerIT {
 
     @Test
     void setLocalScopedToTransaction() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             // First transaction: SET LOCAL a distinctive value and confirm it is honored here.
             c.begin();
@@ -88,7 +88,7 @@ class PgBouncerSessionGucIT extends AbstractPgBouncerIT {
 
     @Test
     void gucSetAndReadInSameTransaction() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             c.begin();
             try {

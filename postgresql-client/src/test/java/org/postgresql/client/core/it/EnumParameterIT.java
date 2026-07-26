@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
@@ -21,7 +21,7 @@ import org.postgresql.client.core.PgResultStream;
  * text and coerced into the enum, so the driver needs no result codec for the enum unless the value
  * is read back as the enum itself. Casts let enums flow through {@code WHERE} and ordering predicates
  * without registering a codec; the dedicated {@link #enumDecodedViaResolveType()} case mirrors
- * {@code UserDefinedTypesIT}'s {@link CoreConnection#resolveType(int)} + {@code getObject(1)} pattern
+ * {@code UserDefinedTypesIT}'s {@link PgConnection#resolveType(int)} + {@code getObject(1)} pattern
  * to confirm the enum still decodes to its label String.
  *
  * <p>Each test uses a distinct enum type name (and drops it first) so the shared container stays
@@ -31,7 +31,7 @@ import org.postgresql.client.core.PgResultStream;
 class EnumParameterIT extends AbstractPostgresIT {
 
     /** Looks up the OID of a type by name via {@code regtype}, on an idle connection. */
-    private static int typeOid(CoreConnection c, String typeName) {
+    private static int typeOid(PgConnection c, String typeName) {
         try (PgResultStream rs = c.execute("SELECT '" + typeName + "'::regtype::oid")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getLong(1).intValue();
@@ -40,7 +40,7 @@ class EnumParameterIT extends AbstractPostgresIT {
 
     @Test
     void enumValueAsParameterCastToText() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood1").close();
             c.execute("CREATE TYPE mood1 AS ENUM ('sad','ok','happy')").close();
             // Bind the label as text, cast it to the enum, then read it back as text so no enum
@@ -54,7 +54,7 @@ class EnumParameterIT extends AbstractPostgresIT {
 
     @Test
     void enumParameterInWherePredicate() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood2").close();
             c.execute("CREATE TYPE mood2 AS ENUM ('sad','ok','happy')").close();
             c.execute("CREATE TEMP TABLE t_mood2 (m mood2)").close();
@@ -70,7 +70,7 @@ class EnumParameterIT extends AbstractPostgresIT {
 
     @Test
     void enumOrderingFollowsDeclarationOrder() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood3").close();
             c.execute("CREATE TYPE mood3 AS ENUM ('sad','ok','happy')").close();
             // Enum ordering is declaration order, so 'sad' sorts before 'happy'.
@@ -83,7 +83,7 @@ class EnumParameterIT extends AbstractPostgresIT {
 
     @Test
     void enumDecodedViaResolveType() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood4").close();
             c.execute("CREATE TYPE mood4 AS ENUM ('sad','ok','happy')").close();
             // Register the enum codec on the idle connection, then decode the enum value directly.
@@ -98,7 +98,7 @@ class EnumParameterIT extends AbstractPostgresIT {
 
     @Test
     void invalidEnumValueErrors() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS mood5").close();
             c.execute("CREATE TYPE mood5 AS ENUM ('sad','ok','happy')").close();
             // A label that is not part of the enum is rejected by the server.

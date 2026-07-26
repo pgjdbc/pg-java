@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -17,8 +17,8 @@ import org.postgresql.client.core.PgResultStream;
  * <p>Per the wire protocol's asynchronous-message model, the server emits a {@code ParameterStatus}
  * report whenever a GUC marked {@code GUC_REPORT} changes value (and once for each such GUC during
  * startup). The driver routes these reports through
- * {@link CoreConnection#applyParameterStatus(String, String)} (see {@code pullNonAsync}), which
- * updates the map returned by {@link CoreConnection#parameters()}. The reported GUCs are a fixed
+ * {@link PgConnection#applyParameterStatus(String, String)} (see {@code pullNonAsync}), which
+ * updates the map returned by {@link PgConnection#parameters()}. The reported GUCs are a fixed
  * set: application_name, client_encoding, DateStyle, IntervalStyle, TimeZone, server_version,
  * server_encoding, integer_datetimes, standard_conforming_strings, is_superuser,
  * session_authorization, and in_hot_standby; notably {@code search_path} and {@code
@@ -33,12 +33,12 @@ import org.postgresql.client.core.PgResultStream;
 class ServerParameterStatusIT extends AbstractPostgresIT {
 
     /** Runs a statement via the simple protocol and drains/closes it (releasing the connection). */
-    private static void run(CoreConnection c, String sql) {
+    private static void run(PgConnection c, String sql) {
         c.execute(sql).close();
     }
 
     /** Reads a GUC back from the server via current_setting (the authoritative value). */
-    private static String setting(CoreConnection c, String name) {
+    private static String setting(PgConnection c, String name) {
         try (PgResultStream rs = c.execute("SELECT current_setting('" + name + "')")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getString(1);
@@ -47,7 +47,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void timeZoneUpdatePropagates() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             run(c, "SET TimeZone TO 'UTC'");
             assertEquals("UTC", c.parameters().get("TimeZone"));
             run(c, "SET TimeZone TO 'America/New_York'");
@@ -57,7 +57,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void applicationNameUpdatePropagates() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             run(c, "SET application_name TO 'psit'");
             assertEquals("psit", c.parameters().get("application_name"));
         }
@@ -65,7 +65,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void dateStyleUpdatePropagates() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             run(c, "SET DateStyle TO 'German, DMY'");
             String reported = c.parameters().get("DateStyle");
             assertNotNull(reported, "DateStyle should be reported via ParameterStatus");
@@ -75,7 +75,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void initialParametersPresent() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // These GUC_REPORT variables are sent during startup, before the first query runs.
             assertNotNull(c.parameters().get("server_version"), "server_version should be present at startup");
             assertEquals("UTF8", c.parameters().get("client_encoding"));
@@ -86,7 +86,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void nonReportedGucDoesNotAppear() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             run(c, "SET statement_timeout TO '1234ms'");
             // The server applied it (authoritative read via current_setting)...
             assertEquals("1234ms", setting(c, "statement_timeout"));
@@ -100,7 +100,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void parametersReflectAfterMultipleSets() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             run(c, "SET TimeZone TO 'UTC'");
             run(c, "SET application_name TO 'first'");
             run(c, "SET DateStyle TO 'ISO, MDY'");
@@ -118,7 +118,7 @@ class ServerParameterStatusIT extends AbstractPostgresIT {
 
     @Test
     void resetRestoresReportedParameter() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // Capture the startup default; the server reports it again on RESET.
             String initialTimeZone = c.parameters().get("TimeZone");
             assertNotNull(initialTimeZone, "TimeZone should be reported at startup");

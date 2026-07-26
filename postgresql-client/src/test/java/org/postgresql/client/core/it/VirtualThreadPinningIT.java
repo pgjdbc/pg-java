@@ -18,7 +18,7 @@ import jdk.jfr.consumer.RecordedStackTrace;
 import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -101,8 +101,7 @@ class VirtualThreadPinningIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection and fully drains several server-side series, forcing blocking reads. */
     private static void runQueries() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             for (int round = 0; round < ROUNDS; round++) {
                 int rows = 0;
                 try (PgResultStream rs = connection.execute("SELECT * FROM generate_series(1, " + SERIES + ")")) {

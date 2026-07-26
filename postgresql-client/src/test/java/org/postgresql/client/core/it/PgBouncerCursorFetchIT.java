@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -32,7 +32,7 @@ class PgBouncerCursorFetchIT extends AbstractPgBouncerIT {
 
     @Test
     void fetchSizeStreamingInsideTransaction() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
             long count = 0;
@@ -51,7 +51,7 @@ class PgBouncerCursorFetchIT extends AbstractPgBouncerIT {
 
     @Test
     void fetchSizeOfOneInsideTransaction() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
             long count = 0;
@@ -67,7 +67,7 @@ class PgBouncerCursorFetchIT extends AbstractPgBouncerIT {
 
     @Test
     void fetchSizeLargerThanResultInsideTransaction() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
             long count = 0;

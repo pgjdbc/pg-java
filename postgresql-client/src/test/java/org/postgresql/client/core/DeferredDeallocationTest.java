@@ -83,8 +83,8 @@ class DeferredDeallocationTest {
         Script script = new Script();
         CoreConnection connection = connect(new MockServer().onMessage(script));
 
-        CorePreparedStatement doomed = connection.prepare("select 1");
-        CorePreparedStatement streaming = connection.prepare("select 1");
+        CorePreparedStatement doomed = (CorePreparedStatement) connection.prepare("select 1");
+        CorePreparedStatement streaming = (CorePreparedStatement) connection.prepare("select 1");
 
         // Open a bounded stream so the connection is busy, then close the other statement mid-stream.
         try (PgResultStream rs = connection.executePrepared(streaming, List.of(), 1)) {

@@ -7,12 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.IsolationLevel;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
-import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * Exercises transaction control against a real PostgreSQL: autocommit semantics, explicit
@@ -24,7 +23,7 @@ import org.postgresql.client.protocol.message.TransactionStatus;
 class TransactionsIT extends AbstractPostgresIT {
 
     /** Runs {@code sql} for its side effects, draining and releasing the result stream. */
-    private static void exec(CoreConnection c, String sql) {
+    private static void exec(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             while (rs.next()) {
                 // drain
@@ -33,7 +32,7 @@ class TransactionsIT extends AbstractPostgresIT {
     }
 
     /** Counts the rows in {@code table}. */
-    private static long count(CoreConnection c, String table) {
+    private static long count(PgConnection c, String table) {
         try (PgResultStream rs = c.execute("SELECT count(*) FROM " + table)) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getLong(1);
@@ -41,13 +40,13 @@ class TransactionsIT extends AbstractPostgresIT {
     }
 
     /** Creates a per-connection temp table {@code t} with a single integer column. */
-    private static void createTempTable(CoreConnection c) {
+    private static void createTempTable(PgConnection c) {
         exec(c, "CREATE TEMP TABLE t (id int)");
     }
 
     @Test
     void autoCommitPersistsEachStatement() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             assertTrue(c.isAutoCommit());
             createTempTable(c);
             exec(c, "INSERT INTO t (id) VALUES (1)");
@@ -58,7 +57,7 @@ class TransactionsIT extends AbstractPostgresIT {
 
     @Test
     void rollbackDiscardsChanges() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             createTempTable(c);
             c.setAutoCommit(false);
             exec(c, "INSERT INTO t (id) VALUES (1)");
@@ -69,7 +68,7 @@ class TransactionsIT extends AbstractPostgresIT {
 
     @Test
     void commitPersistsChanges() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             createTempTable(c);
             c.setAutoCommit(false);
             exec(c, "INSERT INTO t (id) VALUES (1)");
@@ -80,7 +79,7 @@ class TransactionsIT extends AbstractPostgresIT {
 
     @Test
     void explicitBeginCommit() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             createTempTable(c);
             c.begin();
             exec(c, "INSERT INTO t (id) VALUES (42)");
@@ -91,16 +90,16 @@ class TransactionsIT extends AbstractPostgresIT {
 
     @Test
     void abortedTransactionRecoversAfterRollback() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.setAutoCommit(false);
             // A division by zero aborts the transaction block on the server.
             assertThrows(PgException.class, () -> exec(c, "SELECT 1/0"));
-            assertEquals(TransactionStatus.FAILED, c.transactionStatus());
+            assertEquals('E', c.transactionStatusCode());
             // Until a rollback, every further command is rejected in the failed-transaction state.
             assertThrows(PgException.class, () -> exec(c, "SELECT 1"));
             c.rollback();
             // After the rollback the connection is usable again.
-            assertEquals(TransactionStatus.IDLE, c.transactionStatus());
+            assertEquals('I', c.transactionStatusCode());
             try (PgResultStream rs = c.execute("SELECT 1")) {
                 assertTrue(rs.next());
                 assertEquals(1, rs.currentRow().getInt(1));
@@ -110,20 +109,20 @@ class TransactionsIT extends AbstractPostgresIT {
 
     @Test
     void transactionStatusReflectsState() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
-            assertEquals(TransactionStatus.IDLE, c.transactionStatus());
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
+            assertEquals('I', c.transactionStatusCode());
             c.begin();
-            assertEquals(TransactionStatus.IN_TRANSACTION, c.transactionStatus());
+            assertEquals('T', c.transactionStatusCode());
             exec(c, "SELECT 1");
-            assertEquals(TransactionStatus.IN_TRANSACTION, c.transactionStatus());
+            assertEquals('T', c.transactionStatusCode());
             c.commit();
-            assertEquals(TransactionStatus.IDLE, c.transactionStatus());
+            assertEquals('I', c.transactionStatusCode());
         }
     }
 
     @Test
     void isolationLevelCanBeSet() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.setTransactionIsolation(IsolationLevel.SERIALIZABLE);
             assertEquals(IsolationLevel.SERIALIZABLE, c.transactionIsolation());
             c.begin();

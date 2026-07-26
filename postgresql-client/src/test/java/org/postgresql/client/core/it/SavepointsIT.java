@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.postgresql.client.core.Autosave;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
@@ -26,26 +26,26 @@ import org.postgresql.client.core.PgResultStream;
 class SavepointsIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection with the default (NEVER) autosave mode. */
-    private static CoreConnection open() {
+    private static PgConnection open() {
         return PgConnections.connect(connectionConfig().build());
     }
 
     /** Creates an empty single-column temp table on {@code c} (run while in autocommit). */
-    private static void createTempTable(CoreConnection c) {
+    private static void createTempTable(PgConnection c) {
         try (PgResultStream ignored = c.execute("CREATE TEMP TABLE sp_t (v text)")) {
             // DDL has no rows; closing releases the connection
         }
     }
 
     /** Inserts a single text value into the temp table. */
-    private static void insert(CoreConnection c, String value) {
+    private static void insert(PgConnection c, String value) {
         try (PgResultStream ignored = c.execute("INSERT INTO sp_t (v) VALUES ('" + value + "')")) {
             // command completes; closing releases the connection
         }
     }
 
     /** Returns the number of rows in the temp table. */
-    private static long count(CoreConnection c) {
+    private static long count(PgConnection c) {
         try (PgResultStream rs = c.execute("SELECT count(*) FROM sp_t")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getLong(1);
@@ -53,7 +53,7 @@ class SavepointsIT extends AbstractPostgresIT {
     }
 
     /** Returns the single text value in the temp table (fails if not exactly one row). */
-    private static String onlyValue(CoreConnection c) {
+    private static String onlyValue(PgConnection c) {
         try (PgResultStream rs = c.execute("SELECT v FROM sp_t")) {
             assertTrue(rs.next(), "expected one row");
             String value = rs.currentRow().get(1, String.class);
@@ -64,7 +64,7 @@ class SavepointsIT extends AbstractPostgresIT {
 
     @Test
     void rollbackToSavepointDiscardsLaterWork() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             createTempTable(c);
             c.setAutoCommit(false);
             insert(c, "A");
@@ -79,7 +79,7 @@ class SavepointsIT extends AbstractPostgresIT {
 
     @Test
     void releaseSavepointKeepsWork() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             createTempTable(c);
             c.setAutoCommit(false);
             insert(c, "A");
@@ -93,7 +93,7 @@ class SavepointsIT extends AbstractPostgresIT {
 
     @Test
     void nestedSavepoints() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             createTempTable(c);
             c.setAutoCommit(false);
             insert(c, "A");
@@ -110,7 +110,7 @@ class SavepointsIT extends AbstractPostgresIT {
 
     @Test
     void autosaveAlwaysSurvivesStatementError() {
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().autosave(Autosave.ALWAYS).build())) {
             createTempTable(c);
             c.setAutoCommit(false);
@@ -128,7 +128,7 @@ class SavepointsIT extends AbstractPostgresIT {
     void autosaveAlwaysDoesNotSavepointTheTransactionsFirstStatement() {
         // SET TRANSACTION ISOLATION LEVEL must be the transaction's first statement and must not
         // run in a subtransaction, so no autosave savepoint may precede it (pgjdbc #3307).
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().autosave(Autosave.ALWAYS).build())) {
             createTempTable(c);
             c.setAutoCommit(false);
@@ -143,7 +143,7 @@ class SavepointsIT extends AbstractPostgresIT {
     void autosaveAlwaysRecoversWhenTheFirstStatementFails() {
         // The first statement runs without a savepoint (nothing to protect); its failure aborts an
         // empty transaction, which recovery rolls back outright so the next statement proceeds.
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().autosave(Autosave.ALWAYS).build())) {
             createTempTable(c);
             c.setAutoCommit(false);

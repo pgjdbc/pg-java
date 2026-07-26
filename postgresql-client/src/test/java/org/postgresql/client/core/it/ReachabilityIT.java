@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -22,8 +22,7 @@ class ReachabilityIT extends AbstractPostgresIT {
 
     @Test
     void connectsToRealPostgresAndReportsServerVersion() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             assertTrue(connection.isOpen(), "connection should be open after startup");
             // Every backend reports server_version; its presence confirms a real handshake.
             assertNotNull(
@@ -33,8 +32,7 @@ class ReachabilityIT extends AbstractPostgresIT {
 
     @Test
     void selectOneRoundTrips() {
-        try (CoreConnection connection =
-                        PgConnections.connect(connectionConfig().build());
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build());
                 PgResultStream rs = connection.execute("SELECT 1")) {
             assertTrue(rs.next(), "expected one row");
             assertEquals(1, rs.currentRow().getInt(1));

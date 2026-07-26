@@ -1,11 +1,10 @@
 package org.postgresql.client.core.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.ProtocolVersionPolicy;
@@ -39,7 +38,7 @@ class ProtocolVersionNegotiationIT extends AbstractPostgresIT {
 
     @Test
     void latestNegotiatesUpOnPg18AndFallsBackOnOlderServers() {
-        try (CoreConnection connection = PgConnections.connect(connectionConfig()
+        try (PgConnection connection = PgConnections.connect(connectionConfig()
                 .protocolVersionPolicy(ProtocolVersionPolicy.LATEST)
                 .build())) {
             assertEquals(
@@ -53,7 +52,7 @@ class ProtocolVersionNegotiationIT extends AbstractPostgresIT {
 
     @Test
     void explicitThreeZeroAlwaysConnects() {
-        try (CoreConnection connection = PgConnections.connect(connectionConfig()
+        try (PgConnection connection = PgConnections.connect(connectionConfig()
                 .protocolVersionPolicy(ProtocolVersionPolicy.V3_0)
                 .build())) {
             assertEquals(ProtocolConstants.PROTOCOL_3_0, connection.negotiatedProtocolVersion());
@@ -66,15 +65,15 @@ class ProtocolVersionNegotiationIT extends AbstractPostgresIT {
      * sent a cancellation key we can carry (its width is protocol-dependent, so a 3.2 session that
      * mis-decoded the variable-length secret would show up here rather than at cancel time).
      */
-    private static void assertUsableSession(CoreConnection connection) {
+    private static void assertUsableSession(PgConnection connection) {
         try (PgResultStream rows = connection.execute("SELECT 42")) {
             assertTrue(rows.next(), "expected one row");
             assertEquals(42, rows.currentRow().getInt(1));
         }
-        assertNotNull(connection.backendKeyData(), "expected a cancellation key");
-        assertTrue(
-                connection.backendKeyData().secretKey().length >= 4,
-                "cancellation secret should be at least the 3.0 width");
+        // A positive PID proves the BackendKeyData decoded. Its secret width is validated where it
+        // is parsed (BackendKeyData.decode rejects anything under 4 bytes), so a 3.2 session that
+        // mis-read the variable-length secret fails at the protocol layer, not here.
+        assertTrue(connection.backendProcessId() > 0, "expected a decoded cancellation key");
     }
 
     private static String describe(int versionCode) {

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgNotification;
@@ -23,7 +23,7 @@ import org.postgresql.client.core.PgResultStream;
  * NOTIFY and a listening session collects the resulting {@link PgNotification}s. This covers
  * the asynchronous-message / event model where the server delivers NotificationResponse
  * messages either piggybacked on other traffic or at transaction boundaries, so an idle
- * listener must perform a round trip (here via {@link CoreConnection#pollNotifications()}) to
+ * listener must perform a round trip (here via {@link PgConnection#pollNotifications()}) to
  * pick them up (ADR-0003).
  *
  * <p>Delivery timing is not deterministic, so each assertion uses a bounded retry loop around
@@ -39,7 +39,7 @@ class NotificationsIT extends AbstractPostgresIT {
     private static final long POLL_SLEEP_MILLIS = 50L;
 
     /** Runs {@code sql} purely for its side effect, discarding (and closing) the result stream. */
-    private static void run(CoreConnection connection, String sql) {
+    private static void run(PgConnection connection, String sql) {
         try (PgResultStream rs = connection.execute(sql)) {
             // LISTEN/NOTIFY produce no rows; we only need the command to complete.
             while (rs.next()) {
@@ -52,7 +52,7 @@ class NotificationsIT extends AbstractPostgresIT {
      * Polls {@code listener} until at least one notification arrives or attempts are exhausted,
      * returning the first batch seen (possibly empty if nothing was delivered).
      */
-    private static List<PgNotification> pollForAny(CoreConnection listener) throws InterruptedException {
+    private static List<PgNotification> pollForAny(PgConnection listener) throws InterruptedException {
         for (int attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
             List<PgNotification> batch = listener.pollNotifications();
             if (!batch.isEmpty()) {
@@ -67,8 +67,7 @@ class NotificationsIT extends AbstractPostgresIT {
      * Polls {@code listener} repeatedly, accumulating notifications until {@code expected} have
      * been collected or attempts are exhausted.
      */
-    private static List<PgNotification> pollForCount(CoreConnection listener, int expected)
-            throws InterruptedException {
+    private static List<PgNotification> pollForCount(PgConnection listener, int expected) throws InterruptedException {
         List<PgNotification> collected = new ArrayList<>();
         for (int attempt = 0; attempt < MAX_POLL_ATTEMPTS && collected.size() < expected; attempt++) {
             collected.addAll(listener.pollNotifications());
@@ -82,9 +81,8 @@ class NotificationsIT extends AbstractPostgresIT {
 
     @Test
     void receivesNotificationFromAnotherConnection() throws InterruptedException {
-        try (CoreConnection listener = PgConnections.connect(connectionConfig().build());
-                CoreConnection notifier =
-                        PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection listener = PgConnections.connect(connectionConfig().build());
+                PgConnection notifier = PgConnections.connect(connectionConfig().build())) {
             run(listener, "LISTEN chan1");
             run(notifier, "NOTIFY chan1, 'hello'");
 
@@ -98,8 +96,7 @@ class NotificationsIT extends AbstractPostgresIT {
 
     @Test
     void selfNotificationIsReceived() throws InterruptedException {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             run(connection, "LISTEN selfchan");
             run(connection, "NOTIFY selfchan, 'self'");
 
@@ -109,15 +106,14 @@ class NotificationsIT extends AbstractPostgresIT {
             assertEquals("selfchan", n.channel());
             assertEquals("self", n.payload());
             // A self-notify is tagged with this very backend's process id.
-            assertEquals(connection.backendKeyData().processId(), n.processId());
+            assertEquals(connection.backendProcessId(), n.processId());
         }
     }
 
     @Test
     void notificationCarriesEmptyPayloadWhenNoneGiven() throws InterruptedException {
-        try (CoreConnection listener = PgConnections.connect(connectionConfig().build());
-                CoreConnection notifier =
-                        PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection listener = PgConnections.connect(connectionConfig().build());
+                PgConnection notifier = PgConnections.connect(connectionConfig().build())) {
             run(listener, "LISTEN chan2");
             run(notifier, "NOTIFY chan2");
 
@@ -132,9 +128,8 @@ class NotificationsIT extends AbstractPostgresIT {
     @Test
     void backgroundListenerDeliversNotification() throws Exception {
         // analysis-004 F10: the background listener owns the socket; delivery is push-based.
-        try (CoreConnection listener = PgConnections.connect(connectionConfig().build());
-                CoreConnection notifier =
-                        PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection listener = PgConnections.connect(connectionConfig().build());
+                PgConnection notifier = PgConnections.connect(connectionConfig().build())) {
             run(listener, "LISTEN bgchan");
             AtomicReference<PgNotification> received = new AtomicReference<>();
             CountDownLatch latch = new CountDownLatch(1);
@@ -161,9 +156,8 @@ class NotificationsIT extends AbstractPostgresIT {
 
     @Test
     void multipleNotificationsAreQueued() throws InterruptedException {
-        try (CoreConnection listener = PgConnections.connect(connectionConfig().build());
-                CoreConnection notifier =
-                        PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection listener = PgConnections.connect(connectionConfig().build());
+                PgConnection notifier = PgConnections.connect(connectionConfig().build())) {
             run(listener, "LISTEN chan3");
             run(notifier, "NOTIFY chan3, 'one'");
             run(notifier, "NOTIFY chan3, 'two'");

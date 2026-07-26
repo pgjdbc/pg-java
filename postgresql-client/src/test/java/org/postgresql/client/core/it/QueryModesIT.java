@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
@@ -31,7 +31,7 @@ class QueryModesIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection for {@code mode}, decodes the single value of {@code sql} as int. */
     private static int selectIntInMode(QueryMode mode, String sql, List<Object> params) {
-        try (CoreConnection c =
+        try (PgConnection c =
                         PgConnections.connect(connectionConfig().queryMode(mode).build());
                 PgResultStream rs = c.execute(sql, params)) {
             assertTrue(rs.next(), "expected one row");
@@ -41,7 +41,7 @@ class QueryModesIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection for {@code mode}, decodes the single value of {@code sql} as a String. */
     private static String selectStringInMode(QueryMode mode, String sql, List<Object> params) {
-        try (CoreConnection c =
+        try (PgConnection c =
                         PgConnections.connect(connectionConfig().queryMode(mode).build());
                 PgResultStream rs = c.execute(sql, params)) {
             assertTrue(rs.next(), "expected one row");
@@ -74,7 +74,7 @@ class QueryModesIT extends AbstractPostgresIT {
 
     @Test
     void multiStatementScriptExecutes() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // A multi-statement simple-query script with side effects; we verify the effects
             // rather than assuming how multiple result sets are surfaced.
             c.execute("CREATE TEMP TABLE qm (x int); INSERT INTO qm VALUES (1),(2),(3)")
@@ -93,7 +93,7 @@ class QueryModesIT extends AbstractPostgresIT {
 
     @Test
     void emptyQueryReturnsNoRows() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build());
+        try (PgConnection c = PgConnections.connect(connectionConfig().build());
                 PgResultStream rs = c.execute("")) {
             // An empty query string is valid and yields an EmptyQueryResponse: no rows.
             assertFalse(rs.next());

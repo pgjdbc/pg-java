@@ -38,11 +38,11 @@ public final class PgConnections {
 
     private PgConnections() {}
 
-    public static CoreConnection connect(PgConnectionConfig config) {
+    public static PgConnection connect(PgConnectionConfig config) {
         return connect(config, new StandardAuthenticator(), PgConnectionListener.NO_OP);
     }
 
-    public static CoreConnection connect(
+    public static PgConnection connect(
             PgConnectionConfig config, Authenticator authenticator, PgConnectionListener listener) {
         List<HostAndPort> hosts = orderedHosts(config);
         TargetServerType target = config.targetServerType();

@@ -2,7 +2,7 @@ package org.postgresql.client.core.it;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Assumptions;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.ProtocolVersionPolicy;
@@ -151,7 +151,7 @@ public abstract class AbstractPostgresIT {
     protected static ServerVersion serverVersion() {
         ServerVersion cached = serverVersion;
         if (cached == null) {
-            try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+            try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
                 cached = c.capabilities().serverVersion();
             }
             serverVersion = cached;

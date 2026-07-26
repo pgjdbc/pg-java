@@ -59,7 +59,7 @@ class PgConnectionsTest {
                     BackendWire.backendKeyData(7, 8),
                     BackendWire.readyForQuery('I')));
 
-            try (CoreConnection connection = PgConnections.connect(config(server))) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config(server))) {
                 assertTrue(connection.isOpen());
                 assertEquals("180000", connection.parameters().get("server_version_num"));
                 assertEquals(7, connection.backendKeyData().processId());
@@ -113,7 +113,7 @@ class PgConnectionsTest {
                     BackendWire.backendKeyData(7, 8),
                     BackendWire.readyForQuery('I')));
 
-            try (CoreConnection connection = PgConnections.connect(config(server))) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config(server))) {
                 org.postgresql.client.core.codec.CodecContext first = connection.codecContext();
                 // Repeated access with no state change returns the very same instance (no allocation).
                 assertSame(first, connection.codecContext());
@@ -162,7 +162,7 @@ class PgConnectionsTest {
                     .socketTimeout(java.time.Duration.ofSeconds(5))
                     .build();
 
-            try (CoreConnection connection = PgConnections.connect(config)) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config)) {
                 assertTrue(connection.isOpen());
                 // The connection records the host it landed on (not firstHost), so out-of-band
                 // cancellation targets the right server under failover (analysis-004 F7).
@@ -187,7 +187,7 @@ class PgConnectionsTest {
                             BackendWire.commandComplete("SELECT 1"),
                             BackendWire.readyForQuery('I')));
 
-            try (CoreConnection connection = PgConnections.connect(config(server));
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config(server));
                     PgResultStream rs = connection.execute("SELECT 1")) {
                 assertTrue(rs.next());
                 assertEquals(1, rs.currentRow().getInt(1));
@@ -274,7 +274,7 @@ class PgConnectionsTest {
                     BackendWire.readyForQuery('I')));
             // No scripted query handler: the SELECT 1 probe gets no reply.
 
-            try (CoreConnection connection = PgConnections.connect(config(server))) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config(server))) {
                 connection.setNetworkTimeout(java.time.Duration.ofMillis(300));
                 long start = System.nanoTime();
                 boolean valid = connection.isValid(java.time.Duration.ZERO);
@@ -346,7 +346,7 @@ class PgConnectionsTest {
                     .loginTimeout(java.time.Duration.ofSeconds(10))
                     .build();
 
-            try (CoreConnection connection = PgConnections.connect(config)) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config)) {
                 assertTrue(connection.isOpen());
             }
             assertFalse(Thread.currentThread().isInterrupted());
@@ -364,7 +364,7 @@ class PgConnectionsTest {
                     BackendWire.parameterStatus("client_encoding", "UTF8"),
                     BackendWire.readyForQuery('I')));
 
-            CoreConnection connection = PgConnections.connect(config(server));
+            CoreConnection connection = (CoreConnection) PgConnections.connect(config(server));
             connection.close();
             connection.close(); // no error
             assertFalse(connection.isOpen());

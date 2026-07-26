@@ -65,7 +65,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Single-threaded per use; not shared across threads (ADR-0005).
  */
-public final class CoreConnection implements PgConnection {
+final class CoreConnection implements PgConnection {
 
     private static final Logger LOG = LoggerFactory.getLogger(CoreConnection.class);
 

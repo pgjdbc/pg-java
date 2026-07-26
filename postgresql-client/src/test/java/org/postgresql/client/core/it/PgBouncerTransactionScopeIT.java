@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -29,7 +29,7 @@ class PgBouncerTransactionScopeIT extends AbstractPgBouncerIT {
 
     @Test
     void multiStatementTransactionPinnedToOneBackend() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
 
@@ -67,7 +67,7 @@ class PgBouncerTransactionScopeIT extends AbstractPgBouncerIT {
 
     @Test
     void tempTableVisibleWithinTransaction() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
 
@@ -100,7 +100,7 @@ class PgBouncerTransactionScopeIT extends AbstractPgBouncerIT {
 
     @Test
     void rollbackDiscardsTransactionWork() {
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
 

@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -21,7 +21,7 @@ class OidBinaryDecodeIT extends AbstractPostgresIT {
 
     @Test
     void oidColumnDecodesOnTheServerPreparedBinaryPath() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             String sql = "SELECT oid, relname FROM pg_class WHERE relname = 'pg_class'";
             for (int i = 0; i < 2; i++) { // the 2nd execution is server-prepared -> binary results
@@ -37,7 +37,7 @@ class OidBinaryDecodeIT extends AbstractPostgresIT {
 
     @Test
     void oidValuesAboveIntegerMaxDecodeUnsigned() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             String sql = "SELECT 4294967294::oid";
             for (int i = 0; i < 2; i++) {

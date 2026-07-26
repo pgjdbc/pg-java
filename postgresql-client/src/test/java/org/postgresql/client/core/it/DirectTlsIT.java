@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgConfigurationException;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.SslConfig;
@@ -42,7 +42,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
     }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
-    private static boolean sessionIsEncrypted(CoreConnection connection) {
+    private static boolean sessionIsEncrypted(PgConnection connection) {
         try (PgResultStream rs = connection.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) {
             assertTrue(rs.next(), "pg_stat_ssl should report a row for the current backend");
             return Boolean.TRUE.equals(rs.currentRow().getBoolean(1));
@@ -63,7 +63,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
     @Test
     void directTlsWithRequireConnects() {
         assumeDirectTlsServer();
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .sslNegotiation(SslNegotiation.DIRECT)
                 .build())) {
@@ -75,7 +75,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
     @Test
     void directTlsWithVerifyFullConnects() {
         assumeDirectTlsServer();
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .sslConfig(trustingCa())
                 .sslNegotiation(SslNegotiation.DIRECT)
@@ -94,7 +94,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
     @Test
     void directTlsWithVerifyCaConnects() {
         assumeDirectTlsServer();
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .sslConfig(trustingCa())
                 .sslNegotiation(SslNegotiation.DIRECT)
@@ -132,7 +132,7 @@ class DirectTlsIT extends AbstractTlsPostgresIT {
     void defaultNegotiationStillWorks() {
         // Contrast: the default POSTGRES negotiation (SSLRequest handshake) still encrypts,
         // confirming only the direct path carries the require-or-stronger restriction.
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
             assertTrue(
                     sessionIsEncrypted(connection),

@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -23,7 +23,7 @@ import org.postgresql.client.core.PgResultStream;
 class StatementCachingIT extends AbstractPostgresIT {
 
     /** Reads the single bigint scalar produced by {@code sql}, fully draining the result stream. */
-    private static long scalarLong(CoreConnection c, String sql) {
+    private static long scalarLong(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             assertTrue(rs.next(), "expected one row");
             Long value = rs.currentRow().getLong(1);
@@ -33,7 +33,7 @@ class StatementCachingIT extends AbstractPostgresIT {
     }
 
     /** Reads the single int4 scalar produced by binding {@code param} to {@code sql}. */
-    private static int scalarInt(CoreConnection c, String sql, Object param) {
+    private static int scalarInt(PgConnection c, String sql, Object param) {
         try (PgResultStream rs = c.execute(sql, List.of(param))) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getInt(1);
@@ -41,13 +41,13 @@ class StatementCachingIT extends AbstractPostgresIT {
     }
 
     /** Counts the prepared statements currently registered for this session. */
-    private static long preparedStatementCount(CoreConnection c) {
+    private static long preparedStatementCount(PgConnection c) {
         return scalarLong(c, "SELECT count(*) FROM pg_prepared_statements");
     }
 
     @Test
     void statementBecomesServerPreparedAfterThreshold() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(2).build())) {
             for (int i = 0; i < 5; i++) {
                 assertEquals(i, scalarInt(c, "SELECT $1::int4", i));
@@ -60,7 +60,7 @@ class StatementCachingIT extends AbstractPostgresIT {
 
     @Test
     void prepareThresholdZeroDisablesServerPreparation() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(0).build())) {
             for (int i = 0; i < 10; i++) {
                 assertEquals(i, scalarInt(c, "SELECT $1::int4", i));
@@ -74,7 +74,7 @@ class StatementCachingIT extends AbstractPostgresIT {
 
     @Test
     void repeatedExecutionReturnsCorrectResults() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             for (int i = 1; i <= 10; i++) {
                 assertEquals(i, scalarInt(c, "SELECT $1::int4", i), "value at iteration " + i);
@@ -86,7 +86,7 @@ class StatementCachingIT extends AbstractPostgresIT {
     void searchPathChangeReturnsRowsFromNewSchema() {
         // analysis-004 F6: the same SQL under a different search_path must resolve the new schema's
         // objects, via re-keying (setSearchPath) and via invalidation (raw SET search_path).
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             c.execute("DROP SCHEMA IF EXISTS sp_a CASCADE").close();
             c.execute("DROP SCHEMA IF EXISTS sp_b CASCADE").close();
@@ -118,7 +118,7 @@ class StatementCachingIT extends AbstractPostgresIT {
     void userIssuedDiscardAllDoesNotBreakCachedStatements() {
         // analysis-004 F6 (adjacent): DISCARD ALL deallocates server statements; the client cache
         // must be invalidated too, or the next cached execute fails with 26000.
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             assertEquals(7, scalarInt(c, "SELECT $1::int4", 7));
             assertEquals(8, scalarInt(c, "SELECT $1::int4", 8)); // promoted and cached
@@ -128,7 +128,7 @@ class StatementCachingIT extends AbstractPostgresIT {
     }
 
     /** Reads the single text scalar produced by {@code sql} on the extended path. */
-    private static String scalarText(CoreConnection c, String sql) {
+    private static String scalarText(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql, List.of())) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getString(1);
@@ -137,7 +137,7 @@ class StatementCachingIT extends AbstractPostgresIT {
 
     @Test
     void differentParameterValuesReuseOnePreparedStatement() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             List<String> params = List.of("alpha", "beta", "gamma", "delta", "epsilon");
             for (String param : params) {

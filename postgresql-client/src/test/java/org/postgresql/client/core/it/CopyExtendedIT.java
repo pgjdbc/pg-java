@@ -8,7 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgCopyInStream;
 import org.postgresql.client.core.PgCopyOutStream;
@@ -40,7 +40,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
         return new String(drain(out), StandardCharsets.UTF_8);
     }
 
-    private static long count(CoreConnection connection, String table) {
+    private static long count(PgConnection connection, String table) {
         try (PgResultStream rs = connection.execute("SELECT count(*) FROM " + table)) {
             assertTrue(rs.next());
             return rs.currentRow().getLong(1);
@@ -49,8 +49,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void copyInManyRows() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
 
             int rows = 10000;
@@ -77,8 +76,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void copyInWithNulls() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
 
             // The text format encodes SQL NULL as the two-character marker backslash-N.
@@ -100,8 +98,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void copyInCustomDelimiter() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
 
             try (PgCopyInStream in = connection.copyIn("COPY t FROM STDIN WITH (DELIMITER '|')")) {
@@ -123,8 +120,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void copyOutMixedTypes() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection
                     .execute("CREATE TEMP TABLE t (id int, name text, flag boolean, d date, amount numeric)")
                     .close();
@@ -145,8 +141,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void copyOutWithNullPrintsBackslashN() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, val text)").close();
             connection.execute("INSERT INTO t VALUES (1, NULL)").close();
 
@@ -159,8 +154,7 @@ class CopyExtendedIT extends AbstractPostgresIT {
 
     @Test
     void roundTripLargeViaCopy() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE src (id int, val text)").close();
             connection.execute("CREATE TEMP TABLE dst (id int, val text)").close();
             connection

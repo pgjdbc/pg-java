@@ -81,7 +81,7 @@ class PreparedExecuteSkipsDescribeTest {
     void namedExecuteSendsBindExecuteSyncWithoutDescribe() {
         Script script = new Script();
         try (CoreConnection conn = connect(new MockServer().onMessage(script))) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 // The Bind requested binary for the int4 column, and the seeded metadata reflects it,

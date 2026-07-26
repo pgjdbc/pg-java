@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -36,7 +36,7 @@ class PgBouncerAdvisoryLockIT extends AbstractPgBouncerIT {
     @Test
     void xactAdvisoryLockHeldWithinTransactionAndReleasedAtCommit() {
         long key = 7700001L;
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             // Acquire the transaction-scoped lock and observe it within the SAME transaction,
             // because the backend is pinned to this client only while the transaction is open.
@@ -67,7 +67,7 @@ class PgBouncerAdvisoryLockIT extends AbstractPgBouncerIT {
     @Test
     void tryXactAdvisoryLockSucceedsInFreshTransaction() {
         long key2 = 7700002L;
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             connection.begin();
             try (PgResultStream rs = connection.execute("SELECT pg_try_advisory_xact_lock(" + key2 + ")")) {
@@ -81,7 +81,7 @@ class PgBouncerAdvisoryLockIT extends AbstractPgBouncerIT {
     @Test
     void twoSequentialTransactionsCanEachAcquireSameXactKey() {
         long key3 = 7700003L;
-        try (CoreConnection connection =
+        try (PgConnection connection =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             // Transaction A acquires the lock and commits, releasing it at the transaction boundary.
             connection.begin();

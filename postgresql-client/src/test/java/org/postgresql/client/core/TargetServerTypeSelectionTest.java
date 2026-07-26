@@ -88,7 +88,7 @@ class TargetServerTypeSelectionTest {
         try (LoopbackPgServer standby = standby();
                 LoopbackPgServer primary = primary()) {
             try (CoreConnection connection =
-                    PgConnections.connect(config(TargetServerType.PRIMARY, standby, primary))) {
+                    (CoreConnection) PgConnections.connect(config(TargetServerType.PRIMARY, standby, primary))) {
                 assertFalse(isReadOnly(connection), "PRIMARY must land on the read-write server");
             }
             assertEquals(1, standby.connections(), "the standby was probed once and rejected");
@@ -101,7 +101,7 @@ class TargetServerTypeSelectionTest {
         try (LoopbackPgServer primary = primary();
                 LoopbackPgServer standby = standby()) {
             try (CoreConnection connection =
-                    PgConnections.connect(config(TargetServerType.SECONDARY, primary, standby))) {
+                    (CoreConnection) PgConnections.connect(config(TargetServerType.SECONDARY, primary, standby))) {
                 assertTrue(isReadOnly(connection), "SECONDARY must land on the read-only server");
             }
             assertEquals(1, primary.connections(), "the primary was probed once and rejected");
@@ -113,7 +113,7 @@ class TargetServerTypeSelectionTest {
     void preferSecondaryPicksAStandbyOnTheFirstPass() throws IOException {
         try (LoopbackPgServer primary = primary();
                 LoopbackPgServer standby = standby()) {
-            try (CoreConnection connection =
+            try (CoreConnection connection = (CoreConnection)
                     PgConnections.connect(config(TargetServerType.PREFER_SECONDARY, primary, standby))) {
                 assertTrue(isReadOnly(connection));
             }
@@ -127,7 +127,7 @@ class TargetServerTypeSelectionTest {
         try (LoopbackPgServer first = primary();
                 LoopbackPgServer second = primary()) {
             try (CoreConnection connection =
-                    PgConnections.connect(config(TargetServerType.PREFER_SECONDARY, first, second))) {
+                    (CoreConnection) PgConnections.connect(config(TargetServerType.PREFER_SECONDARY, first, second))) {
                 assertFalse(isReadOnly(connection), "with no standby anywhere, any server wins on pass two");
             }
             // Pass one probed and rejected both; pass two reconnected to the first host.
@@ -167,7 +167,7 @@ class TargetServerTypeSelectionTest {
                     .host(deadHost, deadPort)
                     .host(live.host(), live.port())
                     .build();
-            try (CoreConnection connection = PgConnections.connect(config)) {
+            try (CoreConnection connection = (CoreConnection) PgConnections.connect(config)) {
                 assertFalse(isReadOnly(connection));
             }
             assertEquals(1, live.connections());

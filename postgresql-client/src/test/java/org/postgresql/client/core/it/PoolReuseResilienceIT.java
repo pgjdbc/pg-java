@@ -6,11 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
-import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
  * Exercises the connection-reuse and error-recovery patterns an external connection pool drives,
@@ -26,12 +25,12 @@ import org.postgresql.client.protocol.message.TransactionStatus;
 class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection wired to the shared container. */
-    private static CoreConnection open() {
+    private static PgConnection open() {
         return PgConnections.connect(connectionConfig().build());
     }
 
     /** Runs a single-column, single-row int query and returns the value. */
-    private static int queryInt(CoreConnection c, String sql) {
+    private static int queryInt(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             assertTrue(rs.next(), "expected one row from: " + sql);
             return rs.currentRow().getInt(1);
@@ -43,7 +42,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
      * from {@link PgResultStream#next()}, not from {@code execute()} or {@code close()}, so callers
      * wrap this in {@code assertThrows} to assert a failing statement.
      */
-    private static void consume(CoreConnection c, String sql) {
+    private static void consume(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             while (rs.next()) {
                 // drain; the server error surfaces here
@@ -53,7 +52,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     @Test
     void resetAndRevalidateManyCycles() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             for (int i = 0; i < 50; i++) {
                 assertEquals(i, queryInt(c, "SELECT " + i), "query returns its input on cycle " + i);
                 c.reset();
@@ -65,7 +64,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     @Test
     void resetClearsTempTablesAcrossReuse() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             c.execute("CREATE TEMP TABLE pr_t(x int)").close();
             c.execute("INSERT INTO pr_t(x) VALUES (42)").close();
             assertEquals(1, queryInt(c, "SELECT count(*) FROM pr_t"), "temp table holds the inserted row");
@@ -83,31 +82,25 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     @Test
     void resetRollsBackOpenTransaction() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             c.setAutoCommit(false);
             // Begin work inside the lazily-opened transaction, but never commit it.
             c.execute("CREATE TEMP TABLE pr_tx(x int)").close();
             c.execute("INSERT INTO pr_tx(x) VALUES (1)").close();
-            assertEquals(
-                    TransactionStatus.IN_TRANSACTION,
-                    c.transactionStatus(),
-                    "uncommitted work leaves the transaction in progress");
+            assertEquals('T', c.transactionStatusCode(), "uncommitted work leaves the transaction in progress");
 
             c.reset();
 
             // reset() rolled the transaction back; we only assert it is no longer in progress and the
             // connection is usable. reset() does not promise to flip autoCommit back on.
-            assertEquals(
-                    TransactionStatus.IDLE,
-                    c.transactionStatus(),
-                    "reset rolls back the open transaction to the idle state");
+            assertEquals('I', c.transactionStatusCode(), "reset rolls back the open transaction to the idle state");
             assertEquals(1, queryInt(c, "SELECT 1"), "connection is usable after reset rolls back the transaction");
         }
     }
 
     @Test
     void recoverAfterStatementError() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             // A division-by-zero error surfaces while consuming the stream.
             assertThrows(PgException.class, () -> consume(c, "SELECT 1/0"));
 
@@ -119,7 +112,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     @Test
     void resetAfterAbortedTransactionRestores() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             c.setAutoCommit(false);
             // Failing inside a transaction aborts it; subsequent queries are rejected until rollback.
             assertThrows(PgException.class, () -> consume(c, "SELECT 1/0"));
@@ -135,7 +128,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
 
     @Test
     void isValidIsRepeatable() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             for (int i = 0; i < 10; i++) {
                 assertTrue(c.isValid(), "isValid is repeatable on a healthy connection, call " + i);
                 assertEquals(i, queryInt(c, "SELECT " + i), "interleaved query still works on call " + i);
@@ -146,7 +139,7 @@ class PoolReuseResilienceIT extends AbstractPostgresIT {
     @Test
     void manySequentialConnections() {
         for (int i = 0; i < 20; i++) {
-            try (CoreConnection c = open()) {
+            try (PgConnection c = open()) {
                 assertEquals(1, queryInt(c, "SELECT 1"), "fresh connection " + i + " works");
             }
         }

@@ -8,13 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
 
 /**
- * Exercises {@link CoreConnection} resilience to backend termination and dropped connections
+ * Exercises {@link PgConnection} resilience to backend termination and dropped connections
  * against a real PostgreSQL: a session whose backend is killed (via pg_terminate_backend) sees
  * its next read fail, the connection is marked broken, and further use is rejected while close()
  * stays quiet.
@@ -29,12 +29,12 @@ import org.postgresql.client.core.PgResultStream;
 class ConnectionResilienceIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection wired to the shared container. */
-    private static CoreConnection open() {
+    private static PgConnection open() {
         return PgConnections.connect(connectionConfig().build());
     }
 
     /** Terminates {@code pid}'s backend from {@code killer}, draining the result. */
-    private static void terminate(CoreConnection killer, int pid) {
+    private static void terminate(PgConnection killer, int pid) {
         try (PgResultStream rs = killer.execute("SELECT pg_terminate_backend(" + pid + ")")) {
             while (rs.next()) {
                 // drain
@@ -43,8 +43,8 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
     }
 
     /** Drives {@code victim} until a query fails after its backend was terminated by {@code killer}. */
-    private static CoreConnection breakViaTermination(CoreConnection victim, CoreConnection killer) {
-        int pid = victim.backendKeyData().processId();
+    private static PgConnection breakViaTermination(PgConnection victim, PgConnection killer) {
+        int pid = victim.backendProcessId();
         terminate(killer, pid);
         assertThrows(PgException.class, () -> {
             try (PgResultStream rs = victim.execute("SELECT 1")) {
@@ -58,9 +58,9 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void terminatedBackendBreaksConnection() {
-        try (CoreConnection victim = open();
-                CoreConnection killer = open()) {
-            int pid = victim.backendKeyData().processId();
+        try (PgConnection victim = open();
+                PgConnection killer = open()) {
+            int pid = victim.backendProcessId();
             assertTrue(pid > 0, "the victim backend has a positive process ID");
 
             terminate(killer, pid);
@@ -81,12 +81,12 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void newConnectionWorksAfterPeerTerminated() {
-        try (CoreConnection victim = open();
-                CoreConnection killer = open()) {
+        try (PgConnection victim = open();
+                PgConnection killer = open()) {
             breakViaTermination(victim, killer);
 
             // The server itself is healthy: a brand-new connection works.
-            try (CoreConnection fresh = open();
+            try (PgConnection fresh = open();
                     PgResultStream rs = fresh.execute("SELECT 1")) {
                 assertTrue(rs.next(), "expected one row");
                 assertEquals(1, rs.currentRow().getInt(1));
@@ -96,7 +96,7 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void selfTerminateErrors() {
-        try (CoreConnection victim = open()) {
+        try (PgConnection victim = open()) {
             // The backend cancels/terminates itself; consuming the stream surfaces the failure.
             assertThrows(PgException.class, () -> {
                 try (PgResultStream rs = victim.execute("SELECT pg_terminate_backend(pg_backend_pid())")) {
@@ -112,8 +112,8 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void brokenConnectionRejectsFurtherUse() {
-        try (CoreConnection victim = open();
-                CoreConnection killer = open()) {
+        try (PgConnection victim = open();
+                PgConnection killer = open()) {
             breakViaTermination(victim, killer);
 
             // The broken/closed guard rejects any further use.
@@ -123,9 +123,9 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void closeOnBrokenConnectionIsQuiet() {
-        CoreConnection killer = open();
+        PgConnection killer = open();
         try {
-            CoreConnection victim = open();
+            PgConnection victim = open();
             breakViaTermination(victim, killer);
 
             // close() is best-effort: it drops the socket without throwing on a broken connection.
@@ -138,8 +138,8 @@ class ConnectionResilienceIT extends AbstractPostgresIT {
 
     @Test
     void isValidReturnsFalseForBrokenConnection() {
-        try (CoreConnection victim = open();
-                CoreConnection killer = open()) {
+        try (PgConnection victim = open();
+                PgConnection killer = open()) {
             breakViaTermination(victim, killer);
 
             // isValid runs SELECT 1 and catches the failure, reporting the connection as dead.

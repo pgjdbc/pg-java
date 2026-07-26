@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgCopyInStream;
 import org.postgresql.client.core.PgCopyOutStream;
@@ -41,7 +41,7 @@ class CopyIT extends AbstractPostgresIT {
         return new String(drain(out), StandardCharsets.UTF_8);
     }
 
-    private static long count(CoreConnection connection, String table) {
+    private static long count(PgConnection connection, String table) {
         try (PgResultStream rs = connection.execute("SELECT count(*) FROM " + table)) {
             assertTrue(rs.next());
             return rs.currentRow().getLong(1);
@@ -50,8 +50,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyInThenOutTextFormat() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, name text)").close();
 
             try (PgCopyInStream in = connection.copyIn("COPY t FROM STDIN")) {
@@ -69,8 +68,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyInCsvFormat() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, name text)").close();
 
             try (PgCopyInStream in = connection.copyIn("COPY t FROM STDIN WITH (FORMAT csv)")) {
@@ -83,8 +81,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyOutCsvWithHeader() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int, name text)").close();
             connection.execute("INSERT INTO t VALUES (1, 'alice'), (2, 'bob')").close();
 
@@ -97,8 +94,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyBinaryRoundTrips() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection
                     .execute("CREATE TEMP TABLE src (id int, name text, flag boolean)")
                     .close();
@@ -130,8 +126,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyInFailAbortsWithoutInserting() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int)").close();
 
             PgCopyInStream in = connection.copyIn("COPY t FROM STDIN");
@@ -145,8 +140,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyOutServerErrorDuringCloseDrainLeavesConnectionUsable() { // analysis-005 F7
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             // The division fails mid-stream (row 500), well after the CopyOutResponse primes.
             PgCopyOutStream out =
                     connection.copyOut("COPY (SELECT 1/(500-i) FROM generate_series(1, 1000) i) TO STDOUT");
@@ -163,8 +157,7 @@ class CopyIT extends AbstractPostgresIT {
 
     @Test
     void copyInMalformedDataRaisesAndConnectionRecovers() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             connection.execute("CREATE TEMP TABLE t (id int)").close();
 
             PgCopyInStream in = connection.copyIn("COPY t FROM STDIN");

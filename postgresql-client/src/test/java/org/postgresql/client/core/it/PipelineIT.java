@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgBatchException;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgPipeline;
@@ -29,11 +29,11 @@ import org.postgresql.client.core.QueryMode;
  */
 class PipelineIT extends AbstractPostgresIT {
 
-    private static CoreConnection connect() {
+    private static PgConnection connect() {
         return PgConnections.connect(connectionConfig().build());
     }
 
-    private static long countRows(CoreConnection connection, String table) {
+    private static long countRows(PgConnection connection, String table) {
         try (PgResultStream rs = connection.execute("select count(*) from " + table, List.of())) {
             assertTrue(rs.next());
             return rs.currentRow().getLong(1);
@@ -42,7 +42,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void heterogeneousStatementsPipelineAndReadInOrder() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl1 (id int primary key, v text)", List.of())
                     .close();
@@ -81,7 +81,7 @@ class PipelineIT extends AbstractPostgresIT {
         // Consecutive identical statements in one section skip the redundant Parse (the server keeps
         // the unnamed statement parsed and each re-Binds it); every one must still bind its own
         // parameters. An interleaved different statement forces a re-Parse, then back again.
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl10 (id int primary key, v text)", List.of())
                     .close();
@@ -122,7 +122,7 @@ class PipelineIT extends AbstractPostgresIT {
         // A row-returning statement read in section 0 caches its row shape; the same statement in a
         // later section skips the Describe and decodes against the cached metadata. The rows must
         // still come back correct and correctly typed.
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             try (PgPipeline pipeline = connection.pipeline()) {
                 PgPipelineStatement s0 = pipeline.queue("select $1::int as n, $2::text as t", List.of(1, "a"));
                 pipeline.sync();
@@ -152,7 +152,7 @@ class PipelineIT extends AbstractPostgresIT {
         // A pipeline names its statements pgpl_1, pgpl_2, ...; a later pipeline on the same
         // connection generates the same names. They must not collide (42P05), which they only avoid
         // if the first pipeline's statements were deallocated before the second parses them.
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl11 (id int)", List.of())
                     .close();
@@ -171,7 +171,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void autocommitSectionsCommitIndependentlyAndAFailedSectionRollsBackWhole() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl2 (id int primary key)", List.of())
                     .close();
@@ -215,7 +215,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void skippedStatementsReportTheSectionsFirstError() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl3 (id int primary key)", List.of())
                     .close();
@@ -237,7 +237,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void explicitTransactionAbortFailsLaterSectionsUntilRollback() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl4 (id int primary key)", List.of())
                     .close();
@@ -264,7 +264,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void wideBindsAndWideRowsBothBeyondTheWindowBudgetDoNotDeadlock() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl5 (id int, pad text)", List.of())
                     .close();
@@ -307,7 +307,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void bulkBindStreamsCountsAndSplitsProfiles() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl6 (v bigint)", List.of())
                     .close();
@@ -332,7 +332,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void bulkBindFailureReportsCompletedPrefix() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl7 (id int primary key)", List.of())
                     .close();
@@ -355,7 +355,7 @@ class PipelineIT extends AbstractPostgresIT {
         // A DEFERRABLE INITIALLY DEFERRED constraint fires at the implicit COMMIT, so the
         // ErrorResponse arrives at the Sync boundary with no statement in flight. The pipeline must
         // record it and recover on the following ReadyForQuery, not mark the connection broken.
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute(
                             "create temporary table pl8 "
@@ -391,7 +391,7 @@ class PipelineIT extends AbstractPostgresIT {
         // A zero-column result is legal PostgreSQL: RowDescription declares no columns yet real
         // DataRows follow. The stream must expose them (a 0-column currentRow) instead of NPEing.
         assumeServerAtLeast("SELECT with an empty target list", 9, 4);
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             try (PgPipeline pipeline = connection.pipeline()) {
                 PgPipelineStatement zeroCols = pipeline.queue("select from generate_series(1, 3)");
                 PgPipelineStatement after = pipeline.queue("select 7");
@@ -422,7 +422,7 @@ class PipelineIT extends AbstractPostgresIT {
         // must not run in the fresh implicit transaction the recovery Sync opens. Before the fix
         // the queueing loop resumed after the recovery Sync and silently applied every later set,
         // uncounted, while the exception claimed the batch stopped at the duplicate.
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             connection
                     .execute("create temporary table pl9 (id int primary key)", List.of())
                     .close();
@@ -451,7 +451,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void unnamedOnlyQueryModePipelines() {
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 connectionConfig().queryMode(QueryMode.UNNAMED_ONLY).build())) {
             try (PgPipeline pipeline = connection.pipeline()) {
                 PgPipelineStatement select = pipeline.queue("select $1::int + 1", List.of(41));
@@ -466,7 +466,7 @@ class PipelineIT extends AbstractPostgresIT {
 
     @Test
     void connectionStaysUsableAfterErrorsAndAbandonedPipelines() {
-        try (CoreConnection connection = connect()) {
+        try (PgConnection connection = connect()) {
             // An error with no Sync queued: the recovery Sync realigns the connection.
             try (PgPipeline pipeline = connection.pipeline()) {
                 PgPipelineStatement bad = pipeline.queue("select no_such_column");

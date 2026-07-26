@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
@@ -15,7 +15,7 @@ import org.postgresql.client.core.PgResultStream;
 /**
  * Exercises query cancellation and timeouts against a real PostgreSQL (ADR-0003 / ADR-0004).
  *
- * <p>{@code CoreConnection.cancel()} sends a cancel request out-of-band (safe from another thread
+ * <p>{@code PgConnection.cancel()} sends a cancel request out-of-band (safe from another thread
  * while the connection is blocked in a query); the cancelled query then fails on its result stream
  * with SQLSTATE 57014 ("query canceled"). The server reports cancellation as an ordinary
  * {@code ErrorResponse}, so it surfaces as a plain {@link PgException} carrying 57014 -- not
@@ -35,7 +35,7 @@ import org.postgresql.client.core.PgResultStream;
 class CancellationTimeoutIT extends AbstractPostgresIT {
 
     /** Runs {@code sql} and fully consumes the result stream so any cancel/timeout error surfaces. */
-    private static void consume(CoreConnection c, String sql) {
+    private static void consume(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             while (rs.next()) {
                 // drain rows; the cancel/timeout error is thrown from next()
@@ -45,7 +45,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
 
     @Test
     void serverStatementTimeoutAbortsLongQuery() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("SET statement_timeout = '500ms'").close();
             // The server cancels the overrunning statement and reports SQLSTATE 57014.
             PgException error = assertThrows(PgException.class, () -> consume(c, "SELECT pg_sleep(30)"));
@@ -55,7 +55,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
 
     @Test
     void connectionUsableAfterTimeout() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("SET statement_timeout = '500ms'").close();
             assertThrows(PgException.class, () -> consume(c, "SELECT pg_sleep(30)"));
 
@@ -71,7 +71,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
 
     @Test
     void cancelStopsInFlightQuery() throws InterruptedException {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // Start the canceller before the blocking query so the cancel arrives mid-flight.
             Thread canceller = new Thread(
                     () -> {
@@ -100,7 +100,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
         // analysis-004 F8: a bare pg_sleep produces no row until it finishes, so the query blocks
         // before its first row (simple protocol: in next(); extended: in prime(), since responses
         // are flushed only at Sync). The timer -- armed before the request is sent -- cancels it.
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().queryTimeout(Duration.ofMillis(500)).build())) {
             PgException error = assertThrows(PgException.class, () -> consume(c, "SELECT pg_sleep(30)"));
             assertEquals("57014", error.sqlState(), "client queryTimeout cancels a query blocked before first flush");
@@ -115,7 +115,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
 
     @Test
     void clientQueryTimeoutCancelsExtendedQueryBlockedInPrime() {
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().queryTimeout(Duration.ofMillis(500)).build())) {
             PgException error = assertThrows(PgException.class, () -> {
                 try (PgResultStream rs = c.execute("SELECT pg_sleep(30)", java.util.List.of())) {
@@ -130,7 +130,7 @@ class CancellationTimeoutIT extends AbstractPostgresIT {
 
     @Test
     void shortQueryUnderClientTimeoutSucceeds() {
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().queryTimeout(Duration.ofSeconds(30)).build())) {
             // A brief sleep well under the 30s client timeout must not trip the timer.
             consume(c, "SELECT pg_sleep(0.1)");

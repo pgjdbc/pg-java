@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.RowMetadata;
@@ -34,7 +34,7 @@ import org.postgresql.client.core.RowMetadata;
 class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     /** Looks up the OID of a type by name via {@code regtype}, on an idle connection. */
-    private static long oidOf(CoreConnection c, String typeName) {
+    private static long oidOf(PgConnection c, String typeName) {
         try (PgResultStream rs = c.execute("SELECT '" + typeName + "'::regtype::oid")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getLong(1);
@@ -42,7 +42,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
     }
 
     /** Returns the type OID of the first result column of {@code sql}, taken from the RowDescription. */
-    private static int colOid(CoreConnection c, String sql) {
+    private static int colOid(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             RowMetadata metadata = rs.metadata();
             return metadata.column(1).typeOid();
@@ -51,7 +51,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     @Test
     void enumColumnReportsEnumOid() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS utm_mood").close();
             c.execute("CREATE TYPE utm_mood AS ENUM ('a','b')").close();
             assertEquals(
@@ -63,7 +63,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     @Test
     void domainColumnReportsBaseType() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP DOMAIN IF EXISTS utm_pos").close();
             c.execute("CREATE DOMAIN utm_pos AS int CHECK (VALUE > 0)").close();
             // For a cast-to-domain expression PostgreSQL reports the domain's underlying BASE type
@@ -75,7 +75,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     @Test
     void compositeColumnReportsCompositeOid() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS utm_pt").close();
             c.execute("CREATE TYPE utm_pt AS (x int, y int)").close();
             assertEquals(
@@ -87,7 +87,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     @Test
     void tableRowtypeColumn() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TABLE IF EXISTS utm_tbl").close();
             c.execute("CREATE TEMP TABLE utm_tbl (a int, b text)").close();
             // A whole-row reference has the table's composite rowtype; the table name resolves to
@@ -101,7 +101,7 @@ class UserTypeColumnMetadataIT extends AbstractPostgresIT {
 
     @Test
     void enumArrayColumn() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("DROP TYPE IF EXISTS utm_color").close();
             c.execute("CREATE TYPE utm_color AS ENUM ('r','g')").close();
             long arrOid;

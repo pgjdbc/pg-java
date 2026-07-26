@@ -11,14 +11,14 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgNotice;
 
 /**
  * Exercises the non-fatal server message channel: NOTICE and WARNING responses arrive
  * out of band, never throw, and accumulate on the connection where they can be read via
- * {@link CoreConnection#warnings()} and reset via {@link CoreConnection#clearWarnings()}
+ * {@link PgConnection#warnings()} and reset via {@link PgConnection#clearWarnings()}
  * (ADR-0007 exception/warning model, ADR-0003).
  *
  * <p>Server notices are provoked with {@code RAISE NOTICE}/{@code RAISE WARNING} inside a
@@ -30,7 +30,7 @@ import org.postgresql.client.core.PgNotice;
 @Timeout(60)
 class NoticesWarningsIT extends AbstractPostgresIT {
 
-    private static CoreConnection connection;
+    private static PgConnection connection;
 
     @BeforeAll
     static void open() {

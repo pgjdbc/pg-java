@@ -14,8 +14,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgAuthenticationException;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
@@ -104,8 +104,7 @@ class TrustAuthIT {
 
     @Test
     void trustConnectsWithoutPasswordAndRoundTrips() {
-        try (CoreConnection connection =
-                PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection connection = PgConnections.connect(connectionConfig().build())) {
             assertTrue(connection.isOpen(), "trust authentication should open the connection with no password");
             try (PgResultStream rs = connection.execute("SELECT 1")) {
                 assertTrue(rs.next(), "expected one row");
@@ -119,7 +118,7 @@ class TrustAuthIT {
     void requireAuthNoneIsSatisfiedByTrust() {
         PgConnectionConfig config =
                 connectionConfig().requireAuth(RequireAuth.fromString("none")).build();
-        try (CoreConnection connection = PgConnections.connect(config)) {
+        try (PgConnection connection = PgConnections.connect(config)) {
             assertTrue(connection.isOpen(), "require_auth=none should accept a trust connection");
         }
     }

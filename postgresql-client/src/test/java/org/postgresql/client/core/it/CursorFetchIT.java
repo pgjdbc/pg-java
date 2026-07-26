@@ -8,7 +8,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.Row;
@@ -29,7 +29,7 @@ class CursorFetchIT extends AbstractPostgresIT {
     /** Parameterized series query; {@code $1} is the upper bound, ordered ascending. */
     private static final String SERIES = "SELECT i FROM generate_series(1, $1) AS i ORDER BY i";
 
-    private static CoreConnection connection;
+    private static PgConnection connection;
 
     @BeforeAll
     static void open() {
@@ -44,7 +44,7 @@ class CursorFetchIT extends AbstractPostgresIT {
     }
 
     /** Reads the single int produced by {@code sql} on {@code conn}, requiring exactly one row. */
-    private static int selectInt(CoreConnection conn, String sql) {
+    private static int selectInt(PgConnection conn, String sql) {
         try (PgResultStream rs = conn.execute(sql)) {
             assertTrue(rs.next(), "expected one row");
             Integer value = rs.currentRow().getInt(1);
@@ -93,7 +93,7 @@ class CursorFetchIT extends AbstractPostgresIT {
 
     @Test
     void defaultFetchSizeConfigStreams() {
-        try (CoreConnection scoped =
+        try (PgConnection scoped =
                 PgConnections.connect(connectionConfig().defaultFetchSize(25).build())) {
             try (PgResultStream rs = scoped.execute(SERIES, List.<Object>of(200))) {
                 assertEquals(200, rs.count(), "the 2-arg execute must stream using the configured default fetch size");

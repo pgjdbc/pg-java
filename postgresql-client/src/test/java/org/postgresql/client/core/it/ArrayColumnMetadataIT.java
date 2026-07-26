@@ -7,7 +7,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.RowMetadata;
@@ -38,7 +38,7 @@ class ArrayColumnMetadataIT extends AbstractPostgresIT {
     private static final int TIMESTAMP_ARRAY = 1115;
     private static final int UUID_ARRAY = 2951;
 
-    private static CoreConnection connection;
+    private static PgConnection connection;
 
     @BeforeAll
     static void open() {

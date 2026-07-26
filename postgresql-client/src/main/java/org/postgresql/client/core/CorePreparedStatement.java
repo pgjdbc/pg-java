@@ -15,7 +15,7 @@ import java.util.List;
  *
  * <p>Single-threaded per use, like the connection (ADR-0005).
  */
-public final class CorePreparedStatement implements PgPreparedStatement {
+final class CorePreparedStatement implements PgPreparedStatement {
 
     private final CoreConnection connection;
     private final String name;

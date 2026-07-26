@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -33,7 +33,7 @@ import org.postgresql.client.core.PgResultStream;
 class PgBouncerPreparedStatementIT extends AbstractPgBouncerIT {
 
     /** Counts the named prepared statements registered on the backend serving this call. */
-    private static long preparedCount(CoreConnection c) {
+    private static long preparedCount(PgConnection c) {
         try (PgResultStream rs = c.execute("SELECT count(*) FROM pg_prepared_statements")) {
             assertTrue(rs.next(), "expected one row");
             Long value = rs.currentRow().getLong(1);
@@ -48,7 +48,7 @@ class PgBouncerPreparedStatementIT extends AbstractPgBouncerIT {
         // (non-pooler) mode this repetition would eventually promote the statement to a server-side
         // named prepared statement. Under poolerCompatible() promotion is disabled, so no named
         // statement is ever created and the per-backend count stays at zero throughout.
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             for (int i = 0; i < 20; i++) {
                 try (PgResultStream rs = c.execute("SELECT $1::int", List.<Object>of(i))) {
@@ -67,7 +67,7 @@ class PgBouncerPreparedStatementIT extends AbstractPgBouncerIT {
     void parameterizedResultsRemainCorrect() {
         // Confirms the unnamed-only extended protocol returns correct results through the pooler for
         // distinct parameterized queries.
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().poolerCompatible().build())) {
             try (PgResultStream rs = c.execute("SELECT $1::text || $2::text", List.<Object>of("pg", "java"))) {
                 assertTrue(rs.next(), "expected one row");

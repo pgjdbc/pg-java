@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -27,7 +27,7 @@ import org.postgresql.client.core.PgResultStream;
 class RuntimeParametersIT extends AbstractPostgresIT {
 
     /** Reads a GUC back from the server via current_setting (the authoritative value). */
-    private static String setting(CoreConnection c, String name) {
+    private static String setting(PgConnection c, String name) {
         try (PgResultStream rs = c.execute("SELECT current_setting('" + name + "')")) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getString(1);
@@ -36,7 +36,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void applicationNameIsApplied() {
-        try (CoreConnection c = PgConnections.connect(
+        try (PgConnection c = PgConnections.connect(
                 connectionConfig().applicationName("pg-java-it").build())) {
             assertEquals("pg-java-it", setting(c, "application_name"));
             // application_name is a ParameterStatus GUC, so the server should report it back too.
@@ -46,7 +46,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void searchPathViaRuntimeParameter() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig()
+        try (PgConnection c = PgConnections.connect(connectionConfig()
                 .runtimeParameter("search_path", "public, pg_catalog")
                 .build())) {
             assertTrue(setting(c, "search_path").contains("public"), "search_path should contain public");
@@ -55,7 +55,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void forcedDateStyleIsIso() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // The driver forces DateStyle=ISO; the server reports it via ParameterStatus.
             assertTrue(c.parameters().get("DateStyle").startsWith("ISO"), "reported DateStyle should start with ISO");
             assertTrue(setting(c, "DateStyle").contains("ISO"), "current_setting DateStyle should contain ISO");
@@ -64,14 +64,14 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void clientEncodingIsUtf8() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             assertEquals("UTF8", c.parameters().get("client_encoding"));
         }
     }
 
     @Test
     void setGucAtRuntime() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("SET statement_timeout = '12345ms'").close();
             // Postgres normalizes the duration back to "12345ms".
             assertEquals("12345ms", setting(c, "statement_timeout"));
@@ -82,7 +82,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void setLocalAndShow() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             String version;
             try (PgResultStream rs = c.execute("SHOW server_version")) {
                 assertTrue(rs.next(), "expected one row");
@@ -97,7 +97,7 @@ class RuntimeParametersIT extends AbstractPostgresIT {
 
     @Test
     void timeZoneCanBeSet() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.execute("SET TimeZone TO 'UTC'").close();
             assertEquals("UTC", setting(c, "TimeZone"));
         }

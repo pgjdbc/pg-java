@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgLargeObject;
@@ -26,7 +26,7 @@ class LargeObjectsIT extends AbstractPostgresIT {
 
     @Test
     void createWriteSeekReadUnlinkRoundTrip() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.begin();
             long oid = c.createLargeObject();
             byte[] payload = "hello large object".getBytes(StandardCharsets.UTF_8);
@@ -54,7 +54,7 @@ class LargeObjectsIT extends AbstractPostgresIT {
     @Test
     void seek64AndTell64TrackPositionsExactly() { // analysis-005 F4
         assumeServerAtLeast("lo_lseek64/lo_tell64", 9, 3);
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             c.begin();
             long oid = c.createLargeObject();
             try (PgLargeObject lo = c.openLargeObject(oid, READWRITE)) {
@@ -79,7 +79,7 @@ class LargeObjectsIT extends AbstractPostgresIT {
 
     @Test
     void largeObjectRequiresATransaction() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // Autocommit: the descriptor dies with the implicit transaction, so reads fail clearly.
             long oid = c.createLargeObject();
             PgLargeObject lo = c.openLargeObject(oid, READWRITE);

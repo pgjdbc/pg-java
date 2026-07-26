@@ -139,7 +139,7 @@ class SimpleRowBinaryDecodeTest {
     void getByTypeUsesColumnOidNotRequestedType() { // analysis-004 F14(d)
         MockServer server = columnServer(Oids.TEXT_ARRAY, BackendWire.dataRow("{a,b,c}"));
         try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 // get(i, List.class) must decode via the text[] codec, not the first List codec (bool[]).
@@ -153,7 +153,7 @@ class SimpleRowBinaryDecodeTest {
         MockServer server = columnServer(
                 Oids.BYTEA, BackendWire.dataRowBinary(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}));
         try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 assertEquals("\\xdeadbeef", rs.currentRow().getString(1));
@@ -165,7 +165,7 @@ class SimpleRowBinaryDecodeTest {
     void cachesBinaryResultFormatVectorAtPrepare() { // task 7
         MockServer server = columnServer(Oids.INT4, BackendWire.dataRow("42"));
         try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             // The vector is computed once at prepare from the described int4 column, which uses binary.
             assertArrayEquals(new int[] {ProtocolConstants.FORMAT_BINARY}, ps.resultFormatCodes());
             // Cached by reference, so every execute reuses the same array.
@@ -177,7 +177,7 @@ class SimpleRowBinaryDecodeTest {
     void cachesCompactAllTextVectorForTextColumn() { // task 7
         MockServer server = columnServer(Oids.TEXT, BackendWire.dataRow("x"));
         try (CoreConnection conn = connect(server)) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             // A text column needs no binary, so the result-format array stays empty ("all text").
             assertEquals(0, ps.resultFormatCodes().length);
         }
@@ -186,7 +186,7 @@ class SimpleRowBinaryDecodeTest {
     @Test
     void binaryInt4DecodesThroughEveryGetter() {
         try (CoreConnection conn = connect(binaryInt4Server(new byte[] {0, 0, 0, 42}))) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 assertEquals(
@@ -252,7 +252,7 @@ class SimpleRowBinaryDecodeTest {
     /** Runs {@code assertion} over one binary column of the given OID served on the named path. */
     private static void assertBinaryColumn(int typeOid, byte[] binary, java.util.function.Consumer<Row> assertion) {
         try (CoreConnection conn = connect(columnServer(typeOid, BackendWire.dataRowBinary(binary)))) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 assertEquals(
@@ -342,7 +342,7 @@ class SimpleRowBinaryDecodeTest {
     @Test
     void binaryNullColumnStaysNull() {
         try (CoreConnection conn = connect(binaryInt4Server(null))) {
-            CorePreparedStatement ps = conn.prepare("select 1");
+            CorePreparedStatement ps = (CorePreparedStatement) conn.prepare("select 1");
             try (PgResultStream rs = conn.executePrepared(ps, List.of(), 0)) {
                 assertTrue(rs.next());
                 Row row = rs.currentRow();

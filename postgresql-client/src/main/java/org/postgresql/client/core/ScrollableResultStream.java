@@ -11,6 +11,20 @@ package org.postgresql.client.core;
  */
 public interface ScrollableResultStream extends PgResultStream {
 
+    /**
+     * Drains a live cursor into a buffered, scrollable result, retaining at most {@code maxRows}
+     * rows ({@code 0} = all) and closing the live stream -- which returns the connection to idle, so
+     * results from different statements can be read interleaved (the ADR-0005 JDBC amendment).
+     *
+     * <p>Rows are kept as their raw column bytes and decoded lazily on access, so a buffered read
+     * produces byte-for-byte what the streaming path would, and a column nobody reads is never
+     * decoded. This factory is the supported way to obtain one: the implementation is Internal
+     * (ADR-0020).
+     */
+    static ScrollableResultStream buffering(PgResultStream live, PgConnection connection, int maxRows) {
+        return BufferedResultStream.drain(live, connection, maxRows);
+    }
+
     /** Moves to the previous row; {@code false} (and before-first) when already at the first row. */
     boolean previous();
 

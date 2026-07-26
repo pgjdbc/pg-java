@@ -9,8 +9,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.postgresql.client.core.ChannelBindingMode;
-import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgAuthenticationException;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnectionConfig;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
@@ -41,7 +41,7 @@ class TlsIT extends AbstractTlsPostgresIT {
     }
 
     /** Whether the server reports the current backend's connection as TLS-encrypted. */
-    private static boolean sessionIsEncrypted(CoreConnection connection) {
+    private static boolean sessionIsEncrypted(PgConnection connection) {
         try (PgResultStream rs = connection.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) {
             assertTrue(rs.next(), "pg_stat_ssl should report a row for the current backend");
             return Boolean.TRUE.equals(rs.currentRow().getBoolean(1));
@@ -54,7 +54,7 @@ class TlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void requireEncryptsTheSession() {
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
             assertTrue(sessionIsEncrypted(connection), "sslmode=require must yield an encrypted session");
         }
@@ -62,7 +62,7 @@ class TlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void cancelsOverTls() throws InterruptedException {
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 connectionConfig("localhost").sslMode(SslMode.REQUIRE).build())) {
             assertTrue(sessionIsEncrypted(connection), "precondition: the connection under test must be TLS");
             // The out-of-band cancel side connection must itself negotiate TLS (A7-F5): on this
@@ -95,7 +95,7 @@ class TlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void disableLeavesTheSessionPlaintext() {
-        try (CoreConnection connection = PgConnections.connect(
+        try (PgConnection connection = PgConnections.connect(
                 connectionConfig("localhost").sslMode(SslMode.DISABLE).build())) {
             assertFalse(sessionIsEncrypted(connection), "sslmode=disable must not encrypt the session");
         }
@@ -103,7 +103,7 @@ class TlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void verifyCaWithTrustedRootConnects() {
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .sslConfig(trustingCa())
                 .build())) {
@@ -113,7 +113,7 @@ class TlsIT extends AbstractTlsPostgresIT {
 
     @Test
     void verifyFullWithMatchingHostnameConnects() {
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_FULL)
                 .sslConfig(trustingCa())
                 .build())) {
@@ -149,7 +149,7 @@ class TlsIT extends AbstractTlsPostgresIT {
     @Test
     void channelBindingRequireSucceedsOverTls() {
         assumeServerAtLeast("SCRAM channel binding (SCRAM-SHA-256-PLUS)", 11);
-        try (CoreConnection connection = PgConnections.connect(connectionConfig("localhost")
+        try (PgConnection connection = PgConnections.connect(connectionConfig("localhost")
                 .sslMode(SslMode.REQUIRE)
                 .channelBinding(ChannelBindingMode.REQUIRE)
                 .build())) {

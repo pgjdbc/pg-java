@@ -8,9 +8,9 @@ import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.postgresql.client.core.CoreConnection;
-import org.postgresql.client.core.CorePreparedStatement;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
+import org.postgresql.client.core.PgPreparedStatement;
 import org.postgresql.client.core.PgResultStream;
 
 /**
@@ -33,7 +33,7 @@ import org.postgresql.client.core.PgResultStream;
  */
 class GetStringServerTextParityIT extends AbstractPostgresIT {
 
-    private static CoreConnection connection;
+    private static PgConnection connection;
 
     @BeforeAll
     static void connect() {
@@ -157,7 +157,7 @@ class GetStringServerTextParityIT extends AbstractPostgresIT {
             }
             // Prepared/named path: the format vector requests binary wherever the codec
             // prefers it, so this exercises the textValue renderings against the oracle.
-            try (CorePreparedStatement ps = connection.prepare(sample.sql())) {
+            try (PgPreparedStatement ps = connection.prepare(sample.sql())) {
                 try (PgResultStream rs = ps.execute(List.of())) {
                     assertRowParity(rs, sample, "preferred", failures);
                 }
@@ -179,7 +179,7 @@ class GetStringServerTextParityIT extends AbstractPostgresIT {
                 connection.execute("SET TimeZone TO '" + zone + "'").close();
                 for (String expression : expressions) {
                     Sample sample = new Sample("timestamptz", expression);
-                    try (CorePreparedStatement ps = connection.prepare(sample.sql());
+                    try (PgPreparedStatement ps = connection.prepare(sample.sql());
                             PgResultStream rs = ps.execute(List.of())) {
                         assertTrue(rs.next(), sample.toString());
                         assertEquals(

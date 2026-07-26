@@ -8,14 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
-import org.postgresql.client.protocol.message.BackendKeyData;
 
 /**
- * Exercises the {@link CoreConnection} lifecycle against a real PostgreSQL: open/valid state,
+ * Exercises the {@link PgConnection} lifecycle against a real PostgreSQL: open/valid state,
  * idempotent close, use-after-close rejection, session reset, and the negotiated startup
  * metadata (backend key data, server parameters).
  *
@@ -28,13 +27,13 @@ import org.postgresql.client.protocol.message.BackendKeyData;
 class ConnectionLifecycleIT extends AbstractPostgresIT {
 
     /** Opens a fresh connection wired to the shared container. */
-    private static CoreConnection open() {
+    private static PgConnection open() {
         return PgConnections.connect(connectionConfig().build());
     }
 
     @Test
     void openConnectionIsOpenAndValid() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             assertTrue(c.isOpen(), "a freshly connected session is open");
             assertFalse(c.isBroken(), "a freshly connected session is not broken");
             assertTrue(c.isValid(), "a freshly connected session is valid");
@@ -43,7 +42,7 @@ class ConnectionLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void closeMakesConnectionNotOpen() {
-        CoreConnection c = open();
+        PgConnection c = open();
         try {
             assertTrue(c.isOpen(), "open before close");
             c.close();
@@ -55,7 +54,7 @@ class ConnectionLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void doubleCloseIsIdempotent() {
-        CoreConnection c = open();
+        PgConnection c = open();
         c.close();
         c.close();
         assertFalse(c.isOpen(), "still closed after a second close");
@@ -63,21 +62,21 @@ class ConnectionLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void useAfterCloseThrows() {
-        CoreConnection c = open();
+        PgConnection c = open();
         c.close();
         assertThrows(PgException.class, () -> c.execute("SELECT 1"));
     }
 
     @Test
     void isValidFalseAfterClose() {
-        CoreConnection c = open();
+        PgConnection c = open();
         c.close();
         assertFalse(c.isValid(), "a closed connection is not valid");
     }
 
     @Test
     void resetClearsSessionState() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             c.execute("SET search_path TO public").close();
             c.execute("CREATE TEMP TABLE rt(x int)").close();
 
@@ -107,22 +106,21 @@ class ConnectionLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void backendKeyDataIsPopulated() {
-        try (CoreConnection c = open()) {
-            BackendKeyData key = c.backendKeyData();
-            assertNotNull(key, "startup negotiated a cancellation key");
-            assertTrue(key.processId() > 0, "the backend process ID is positive");
+        try (PgConnection c = open()) {
+            int pid = c.backendProcessId();
+            assertTrue(pid > 0, "startup negotiated a cancellation key with a positive process ID");
 
             // The cancellation key matches the backend's own PID.
             try (PgResultStream rs = c.execute("SELECT pg_backend_pid()")) {
                 assertTrue(rs.next(), "expected one row");
-                assertEquals(key.processId(), rs.currentRow().getInt(1));
+                assertEquals(pid, rs.currentRow().getInt(1));
             }
         }
     }
 
     @Test
     void parametersExposesServerVersion() {
-        try (CoreConnection c = open()) {
+        try (PgConnection c = open()) {
             String serverVersion = c.parameters().get("server_version");
             assertNotNull(serverVersion, "server_version is reported via ParameterStatus");
             assertFalse(serverVersion.isEmpty(), "server_version is non-empty");

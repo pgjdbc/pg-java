@@ -10,7 +10,6 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.postgresql.client.core.BufferedResultStream;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgPipeline;
 import org.postgresql.client.core.PgPipelineStatement;
@@ -18,6 +17,7 @@ import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.ResultSummary;
 import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
+import org.postgresql.client.core.ScrollableResultStream;
 
 /**
  * A JDBC {@link Statement} over the core connection (C23.6).
@@ -169,7 +169,7 @@ public class PgStatement implements Statement {
                 // never decoding a column the caller does not read (analysis-013 F1/F2/F13).
                 PgResultStream buffered = resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
                         ? MaterializedResultStream.drain(stream, maxRows)
-                        : BufferedResultStream.drain(stream, core, maxRows);
+                        : ScrollableResultStream.buffering(stream, core, maxRows);
                 currentResultSet = new PgResultSet(this, buffered, resultSetType, resultSetConcurrency);
             } else {
                 currentResultSet = new PgResultSet(this, stream);

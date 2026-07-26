@@ -15,7 +15,7 @@ import org.postgresql.client.core.internal.jdbc.PgBooleans;
  * decoded row: generated keys (an {@code INSERT ... RETURNING} result buffered so the affected-row
  * count can be read while the keys remain available and outlive the live cursor), synthetic
  * result sets built from literal values, and updatable result sets whose rows are edited in place.
- * Read-only wire results instead use {@link org.postgresql.client.core.BufferedResultStream}, which
+ * Read-only wire results instead use {@link org.postgresql.client.core.ScrollableResultStream#buffering}, which
  * retains raw bytes and decodes lazily (analysis-013 F1/F2/F13).
  */
 final class MaterializedResultStream implements ScrollableResultStream {

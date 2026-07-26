@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.postgresql.client.core.ColumnMetadata;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgResultStream;
@@ -26,7 +26,7 @@ import org.postgresql.client.core.RowMetadata;
 @Timeout(60)
 class RowMetadataAccessIT extends AbstractPostgresIT {
 
-    private static CoreConnection connection;
+    private static PgConnection connection;
 
     @BeforeAll
     static void open() {

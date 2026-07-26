@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.Row;
@@ -22,7 +22,7 @@ import org.postgresql.client.core.Row;
 class AdvisoryLocksIT extends AbstractPostgresIT {
 
     /** Runs {@code SELECT pg_try_advisory_lock(key)} on {@code c} and returns whether it was granted. */
-    private static boolean tryLock(CoreConnection c, long key) {
+    private static boolean tryLock(PgConnection c, long key) {
         try (PgResultStream rs = c.execute("SELECT pg_try_advisory_lock(" + key + ")")) {
             assertTrue(rs.next(), "expected one row");
             Row row = rs.currentRow();
@@ -31,7 +31,7 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     }
 
     /** Runs {@code SELECT pg_advisory_unlock(key)} on {@code c} and returns whether a lock was released. */
-    private static boolean unlock(CoreConnection c, long key) {
+    private static boolean unlock(PgConnection c, long key) {
         try (PgResultStream rs = c.execute("SELECT pg_advisory_unlock(" + key + ")")) {
             assertTrue(rs.next(), "expected one row");
             Row row = rs.currentRow();
@@ -40,7 +40,7 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     }
 
     /** Executes {@code sql} for its side effect and closes the resulting stream immediately. */
-    private static void run(CoreConnection c, String sql) {
+    private static void run(PgConnection c, String sql) {
         try (PgResultStream rs = c.execute(sql)) {
             rs.next();
         }
@@ -49,8 +49,8 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     @Test
     void tryAdvisoryLockIsExclusiveAcrossConnections() {
         long key = 424242L;
-        try (CoreConnection a = PgConnections.connect(connectionConfig().build());
-                CoreConnection b = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection a = PgConnections.connect(connectionConfig().build());
+                PgConnection b = PgConnections.connect(connectionConfig().build())) {
             assertTrue(tryLock(a, key), "A should acquire the lock");
             assertFalse(tryLock(b, key), "B must not acquire a lock A holds");
             assertTrue(unlock(a, key), "A should release its lock");
@@ -62,7 +62,7 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     @Test
     void sessionLockHeldUntilUnlock() {
         long key2 = 525252L;
-        try (CoreConnection a = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection a = PgConnections.connect(connectionConfig().build())) {
             // Blocking form, but uncontended here, so it returns immediately.
             run(a, "SELECT pg_advisory_lock(" + key2 + ")");
             long held;
@@ -78,7 +78,7 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     @Test
     void unlockWithoutLockReturnsFalse() {
         long key = 999999L;
-        try (CoreConnection a = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection a = PgConnections.connect(connectionConfig().build())) {
             assertFalse(unlock(a, key), "unlocking a lock that was never held returns false");
         }
     }
@@ -86,8 +86,8 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     @Test
     void xactAdvisoryLockReleasedOnCommit() {
         long key3 = 636363L;
-        try (CoreConnection a = PgConnections.connect(connectionConfig().build());
-                CoreConnection b = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection a = PgConnections.connect(connectionConfig().build());
+                PgConnection b = PgConnections.connect(connectionConfig().build())) {
             a.setAutoCommit(false);
             // Transaction-scoped lock: held until A's transaction ends.
             run(a, "SELECT pg_advisory_xact_lock(" + key3 + ")");
@@ -102,8 +102,8 @@ class AdvisoryLocksIT extends AbstractPostgresIT {
     void twoDifferentKeysDoNotConflict() {
         long keyA = 717171L;
         long keyB = 818181L;
-        try (CoreConnection a = PgConnections.connect(connectionConfig().build());
-                CoreConnection b = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection a = PgConnections.connect(connectionConfig().build());
+                PgConnection b = PgConnections.connect(connectionConfig().build())) {
             assertTrue(tryLock(a, keyA), "A should acquire keyA");
             assertTrue(tryLock(b, keyB), "B should acquire keyB (a different key)");
             assertTrue(unlock(a, keyA), "A should release keyA");

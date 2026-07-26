@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.CoreConnection;
+import org.postgresql.client.core.PgConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 
@@ -25,7 +25,7 @@ import org.postgresql.client.core.PgResultStream;
 class PreparedStatementLifecycleIT extends AbstractPostgresIT {
 
     /** Counts the prepared statements currently registered for this session. */
-    private static long preparedCount(CoreConnection c) {
+    private static long preparedCount(PgConnection c) {
         try (PgResultStream rs = c.execute("SELECT count(*) FROM pg_prepared_statements")) {
             assertTrue(rs.next(), "expected one row");
             Long value = rs.currentRow().getLong(1);
@@ -35,7 +35,7 @@ class PreparedStatementLifecycleIT extends AbstractPostgresIT {
     }
 
     /** Reads the single int4 scalar produced by binding {@code params} to {@code sql}. */
-    private static int scalarInt(CoreConnection c, String sql, List<Object> params) {
+    private static int scalarInt(PgConnection c, String sql, List<Object> params) {
         try (PgResultStream rs = c.execute(sql, params)) {
             assertTrue(rs.next(), "expected one row");
             return rs.currentRow().getInt(1);
@@ -44,7 +44,7 @@ class PreparedStatementLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void deallocateAllClearsServerPreparedStatements() {
-        try (CoreConnection c =
+        try (PgConnection c =
                 PgConnections.connect(connectionConfig().prepareThreshold(1).build())) {
             // Two distinct SQL texts, each executed enough times to be promoted to server-prepared.
             for (int i = 0; i < 3; i++) {
@@ -70,7 +70,7 @@ class PreparedStatementLifecycleIT extends AbstractPostgresIT {
     @Test
     void cacheEvictionWithSmallCache() {
         // Cache holds at most 2 server-prepared statements; promotion happens on the first reuse.
-        try (CoreConnection c = PgConnections.connect(connectionConfig()
+        try (PgConnection c = PgConnections.connect(connectionConfig()
                 .prepareThreshold(1)
                 .preparedStatementCacheQueries(2)
                 .build())) {
@@ -92,7 +92,7 @@ class PreparedStatementLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void resultsCorrectAcrossManyDistinctStatements() {
-        try (CoreConnection c = PgConnections.connect(connectionConfig().build())) {
+        try (PgConnection c = PgConnections.connect(connectionConfig().build())) {
             // 20 distinct SQL texts run once each: exercises the first-execution / non-cached path.
             for (int k = 0; k < 20; k++) {
                 String sql = "SELECT $1::int4 + " + k;
@@ -103,9 +103,9 @@ class PreparedStatementLifecycleIT extends AbstractPostgresIT {
 
     @Test
     void preparedStatementsArerPerConnection() {
-        try (CoreConnection a = PgConnections.connect(
+        try (PgConnection a = PgConnections.connect(
                         connectionConfig().prepareThreshold(1).build());
-                CoreConnection b = PgConnections.connect(
+                PgConnection b = PgConnections.connect(
                         connectionConfig().prepareThreshold(1).build())) {
             // Prepare a statement on connection A only (run it twice to cross the threshold).
             for (int i = 0; i < 2; i++) {
