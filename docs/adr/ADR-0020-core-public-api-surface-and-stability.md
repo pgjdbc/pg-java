@@ -184,40 +184,51 @@ Grounded in the current inventory and actual downstream usage. To be finalized i
   including pure orchestration classes, as permanent contract. Directly defeats
   the goal of being able to change internals.
 
-## Implementation status (2026-07-25)
+## Implementation status (2026-07-26)
 
-Accepted and started. The policy stands as written; what follows is what is
-built, so a reader does not have to assume the code matches.
+Accepted and largely built. The policy stands as written; what follows is what
+is in the code, so a reader does not have to assume the two match.
 
 **Done**
 
-- The tier vocabulary and the manifest (sections 1 and 3): `docs/api-surface.md`
-  enumerates every Stable and Experimental type, and `@Experimental`
+- Tiers and manifest (sections 1 and 3): `docs/api-surface.md` enumerates every
+  Stable and Experimental type, and `@Experimental`
   (`org.postgresql.client.core.Experimental`) marks the tier in javadoc.
 - Enforcement (section 4), adapted. The revapi/japicmp gate this ADR asks for
-  diffs against the last released artifact, and nothing is published yet, so it
-  has nothing to diff. `ApiSurfaceManifestTest` is the pre-1.0 mechanism: it
+  diffs against the last released artifact, and nothing is published, so it has
+  nothing to diff. `ApiSurfaceManifestTest` is the pre-1.0 mechanism: it
   reflects over the exported packages and fails when a public type has no tier,
   when the manifest names a type that is gone, or when the annotation and the
-  manifest disagree. Writing it immediately found nine unclassified exported
-  types. The binary-compatibility gate becomes meaningful at the first release
-  (N7.1/N7.3) and is still wanted then.
-- The first half of section 2: the ten Internal types nothing outside core
-  referenced now live in the non-exported `org.postgresql.client.core.internal`.
-  The exported surface went from 74 types to 61.
+  manifest disagree. It has caught every surface change made since, including
+  the ones in this ADR's own implementation. The binary-compatibility gate is
+  still wanted at the first release (N7.1/N7.3).
+- Interface extraction for the connection (section 6). `PgConnection` was a
+  10-method skeleton; it is now the native API, and `CoreConnection` -- 61
+  public methods -- is the implementation behind it. `PgPreparedStatement` is
+  the same split for `CorePreparedStatement`. Both adapter modules bind the
+  interfaces, so neither needs privileged access to an implementation.
+  Section 2's premise that `CoreConnection` needs a qualified export to a friend
+  module turned out not to hold once the interface existed, which is the better
+  outcome.
+- Relocation (section 2), for everything that can move independently: ten types
+  nothing outside core referenced are in the non-exported
+  `org.postgresql.client.core.internal`; `ConnectionStringParser` and
+  `PgBooleans` are in `org.postgresql.client.core.internal.jdbc`,
+  qualified-exported to the JDBC module alone.
 
 **Not done**
 
-- Qualified exports for the internals the in-repo adapters bind to
-  (`CoreConnection`, `CorePreparedStatement`, `BufferedResultStream`,
-  `ConnectionStringParser`, `PgBooleans`). Note this ADR's section 2 names only
-  `org.postgresql.client.jdbc` as the friend module; the pgjdbc compat module
-  postdates the ADR and also binds `CoreConnection`, so the qualified export
-  needs both -- or `CoreConnection` needs an interface to hide behind.
-- Section 6, the interface extraction: `PgPipeline`, `PgPipelineBatch`,
-  `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`, `PgLargeObject`
-  and `CorePreparedStatement` -> `PgPreparedStatement` all still ship concrete.
-  This is the part that stops consumers binding to methods we never meant to
-  support, and the most invasive.
+- Moving the execution engine. `CoreConnection`, `CorePreparedStatement` and
+  `BufferedResultStream` are still in an exported package. They cannot move one
+  at a time: `CoreConnection` collaborates with fourteen package-private classes
+  in `core`, `CorePreparedStatement` with `SimpleRowMetadata`,
+  `BufferedResultStream` with `SimpleRow`. Moving any of them means moving the
+  engine as a unit -- roughly thirty classes -- which is one coherent change, not
+  three small ones. Nothing binds them from outside core any more, so the
+  remaining exposure is that a third party *could*, not that anyone does.
+- The rest of section 6: `PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`,
+  `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject` still ship as concrete
+  classes on the Stable surface. They are part of the same engine move, since
+  their implementations reach the same package-private internals.
 
 Both are tracked in `docs/follow-up.md`.

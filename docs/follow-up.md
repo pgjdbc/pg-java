@@ -1,35 +1,41 @@
 # Follow-ups deferred by the milestone loop
 
-## ADR-0020: the two halves not yet built (2026-07-25)
+## ADR-0020: move the execution engine into core.internal (2026-07-26)
 
-The manifest, the `@Experimental` marker, its enforcing test, and the
-relocation of the ten unreferenced internals landed. Two pieces remain, both
-in `postgresql-client`.
+Everything in ADR-0020 has landed except one change, which is large because it
+cannot be subdivided.
 
-**Qualified exports for the adapter-visible internals.** `CoreConnection`,
-`CorePreparedStatement`, `BufferedResultStream`, `ConnectionStringParser` and
-`PgBooleans` are classified Internal but still sit in unqualified `exports`
-packages, because `postgresql-client-jdbc` (and, for `CoreConnection`, the
-compat module) binds them. ADR-0020 names only jdbc as the friend module; the
-compat module postdates it and unwraps `CoreConnection` directly
-(`CompatConnectionView.core()`, `HstoreSupport`), so a qualified export needs
-`... to org.postgresql.client.jdbc, org.postgresql.client.compat` -- or
-`CoreConnection` gets an interface and the adapters stop naming the class. The
-second is better and is the same work as the next item.
-Files: `postgresql-client/src/main/java/module-info.java`, the five types, and
-their references in the two adapter modules. `docs/api-surface.md`'s
-"Pending relocation" table is the live list.
+`CoreConnection`, `CorePreparedStatement` and `BufferedResultStream` are
+classified Internal and still sit in the exported `org.postgresql.client.core`.
+Nothing outside core binds them any more -- `PgConnection` and
+`PgPreparedStatement` are the interfaces both adapters use -- so the exposure is
+that a third party *could* bind them, not that anyone does.
 
-**Interface extraction (ADR-0020 section 6).** `PgPipeline`,
-`PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`,
-`PgLargeObject` and `CorePreparedStatement` (-> a `PgPreparedStatement`
-interface) ship as concrete classes on the Stable surface. A concrete class
-leaks every public member it has and every one it will ever gain; an interface
-exposes the contract and nothing else. Each needs the interface extracted, the
-implementation renamed into `core.internal`, and the manifest row updated -- the
-same shape as the existing `PgConnection`/`CoreConnection` and `Row`/`SimpleRow`
-pairs. Mechanical but wide, and it is the point at which the surface stops
-being able to drift by accident.
+They cannot move individually. `CoreConnection` collaborates with fourteen
+package-private classes in `core` (`PullResultStream`, `SimpleQueryResultStream`,
+`ExtendedQueryResultStream`, `PipelinedExchange`, `PreparedStatementCache`,
+`TypeCache`, `QueryTimeoutController`, `BackgroundListener`, `ParameterEncoder`,
+`SessionBootstrap`, `SessionCommands`, `Cancellation`, `LargeObjects`,
+`SimpleRowMetadata`); `CorePreparedStatement` needs `SimpleRowMetadata`;
+`BufferedResultStream` needs `SimpleRow`. Move one and its collaborators' members
+must become visible across a package boundary, which drags the rest along.
+
+So the shape of the work is: move the execution engine -- roughly thirty classes
+-- into `org.postgresql.client.core.internal` in one commit, making their
+entry points public *within that non-exported package* (public there is not
+surface). What stays in `org.postgresql.client.core` is exactly the manifest:
+interfaces, value types, enums, exceptions, config.
+
+The same move covers the rest of ADR-0020 section 6. `PgPipeline`,
+`PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream` and
+`PgLargeObject` ship concrete on the Stable surface and reach the same
+package-private internals; each needs an interface in `core` with the
+implementation renamed into the internal package, following the
+`PgConnection`/`CoreConnection` and `Row`/`SimpleRow` pattern.
+
+Do it as one commit per layer with `ApiSurfaceManifestTest` green at each step;
+it will name anything left behind. `docs/api-surface.md`'s "Pending relocation"
+table is the live checklist, and empty is the finish line.
 
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
