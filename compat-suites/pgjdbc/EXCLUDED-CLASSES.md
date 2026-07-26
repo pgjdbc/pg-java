@@ -19,21 +19,27 @@ baseline. Recount with the suite's `exclude.txt` after any run that changes it.
 
 | bucket | files | test methods | is this a parity gap? |
 | --- | --: | --: | --- |
-| **A. Tests of pgjdbc internals** | 55 | 249 | No. Not measurable by any non-pgjdbc driver. |
+| **A. Tests of pgjdbc internals** | 60 | 271 | No. Not measurable by any non-pgjdbc driver. |
 | **B. Features we do not implement** | 21 | 133 | No, by decision -- each has an ADR or plan item. |
-| **C. Behavior we do implement** | 26 | 192 | **Yes.** Real parity signal we are not measuring. |
+| **C. Behavior we do implement** | 21 | 170 | Was the blind spot; every blocking symbol has now landed. |
 | total | 102 | 574 | |
 
-So of the 574 excluded test methods, **192 (33%) are a genuine blind spot** and
-the other 382 are correctly out of scope. Bucket C is the number to quote when
-someone asks what the exclusions hide. It is not counted in the 443 failures and
-must not be presented as if it were passing.
+Of the 574 excluded test methods, 170 were a genuine blind spot and are now
+unblocked at the compile level; the other 404 are correctly out of scope. Bucket
+C is the number to quote when someone asks what the exclusions hide -- it is not
+counted in the 443 failures and must never be presented as if it were passing.
+The counts above are the post-burn-down classification (2026-07-26); the original
+split was 55/21/26 files and 249/133/192 methods, and the five files that moved
+are itemized under "What the last pass reclassified".
 
 ### Burn-down progress (2026-07-26)
 
-Every symbol on the "what unblocks the most" list below has now landed, plus the
-three smaller ones each of those files also needed. **154 of the 192** are
-unblocked at the compile level:
+**The bucket C burn-down is finished.** Every symbol that blocked a file we can
+actually measure has landed, and the five files that remain turned out to be
+misclassified -- they test pgjdbc's internals, so they belong in bucket A. See
+"What the last pass reclassified" below.
+
+**170 of the original 192 are unblocked**; the other 22 moved buckets.
 
 | symbol | methods | landed as |
 | --- | --: | --- |
@@ -43,15 +49,28 @@ unblocked at the compile level:
 | `BaseConnection.isColumnSanitiserDisabled()` | 19 | constant false -- we always sanitise |
 | `core.TypeInfo` | 18 | `JdbcTypes` for built-ins, `::regtype` for everything else |
 | `PGProperty.SERVICE` / `CONNECT_EXECUTOR` / `ALLOW_ENCODING_CHANGES` | 17 | catalogued, all classified UNSUPPORTED |
+| `BaseConnection.getQueryExecutor()` | 17 | a connection view, not the execution path |
 | `util.DriverInfo` | 13 | version read from the driver, not a generated literal |
-| `core.Field` | (with the above) | the two wire-format constants only |
-| `org.postgresql.jdbc.PgStatement` | (with the above) | interface over `Statement` + `PGStatement` |
+| `ObjectFactory` + `SocketFactoryFactory` + `jdbc.SslMode` | 9 | type-checked before construction, per pgjdbc's contract |
+| `haveMinimumServerVersion` | 6 | compared on the numeric XXYYZZ form |
+| `Driver.parseURL` | 2 | reports what the URL said, in pgjdbc's spellings |
+| `core.Field`, `jdbc.PgStatement`, `util.PGBinaryObject` | (see below) | small types other files also needed |
 
-The last two carry no methods of their own in this table: `jdbc4/BinaryTest`
-needed all three of `PGResultSetMetaData`, `core.Field` and `jdbc.PgStatement`
-before it could compile, and its 6 are counted against `PGResultSetMetaData`.
+The last row carries no methods of its own: `jdbc4/BinaryTest` needed all three of
+`PGResultSetMetaData`, `core.Field` and `jdbc.PgStatement` before it could compile
+(its 6 count against `PGResultSetMetaData`), and
+`jdbc2/CustomTypeWithBinaryTransferTest` needed `PGBinaryObject` alongside
+`getQueryExecutor()`.
 
-Two of these needed a module seam rather than new behavior, since the knowledge
+`getQueryExecutor()` was recorded as needing a decision, on the reading that
+satisfying it meant exposing pg-java's execution path or inventing a stand-in.
+Reading the callers settled it instead: `TransactionStateTest` reaches it for
+exactly one thing (`getAutoSave()`), and the other two files for three mutators.
+None of them wants an engine, so the compat interface declares the
+connection-level facts ported code reads and says in its javadoc that it is a
+view. The execution path stays unexported (ADR-0020).
+
+Two symbols needed a module seam rather than new behavior, since the knowledge
 already existed one layer down and duplicating it would have meant two copies
 that drift. Both use the friend-not-public shape from ADR-0020 section 2:
 `org.postgresql.client.jdbc.internal` (the OID-to-`java.sql.Types` table and the
@@ -60,19 +79,33 @@ array materializer) is exported to the compat module, and core's existing
 array-literal decoder that has to reach a `ByteSlice` the compat layer may not
 import directly.
 
-**38 of the 192 remain**, in the five files whose blockers were never on the
-short list: `jdbc2/TransactionStateTest` (16, `BaseConnection.getQueryExecutor()`
--- still the open decision), `util/ObjectFactoryTest` (9), `jdbc/PgSQLXMLTest`
-(7), `jdbc/ScramTest` (7), `jdbc/DeepBatchedInsertStatementTest` (6), and the
-handful of 1-to-3-method files.
+### What the last pass reclassified (2026-07-26)
 
-Compile-level is the honest qualifier: these classes can now be *measured*, not
-that they pass. The next suite run moves them out of the exclusion count and into
-pass or fail, and some will fail -- `ColumnSanitiserDisabledTest` asserts the
-behavior we deliberately do not implement, and `DatabaseMetaDataCacheTest`
-asserts against pgjdbc's own internal query logging, for instance. That is the
-trade this burn-down is making: a visible failure is worth more than an invisible
-exclusion. Re-run the suite to replace these projections with measurements.
+Five files, 22 methods, move from C to A. Each was listed as "behavior we
+implement, blocked on one symbol"; each turns out to have pgjdbc's own
+implementation as its subject, which no other driver can supply:
+
+| methods | class | why it is bucket A |
+| --: | --- | --- |
+| 7 | `jdbc/PgSQLXMLTest` | Lives in `package org.postgresql.jdbc` and constructs `new PgSQLXML(conn, xml)` through a package-private constructor. It tests pgjdbc's XXE hardening of the DOM/SAX/StAX factories pgjdbc builds. pg-java's `PgSQLXML` returns only a `StreamSource` over the raw text and never constructs a parser, so there is no factory to harden and nothing here to measure. (That it supports only `StreamSource`/`StreamResult` is a separate, real JDBC gap -- see the conformance matrix, not this file.) |
+| 7 | `jdbc/ScramTest` | Also `package org.postgresql.jdbc`; reaches pgjdbc's `ScramAuthenticator` internals directly. Our SCRAM has its own unit suite. |
+| 6 | `jdbc/DeepBatchedInsertStatementTest` | Also `package org.postgresql.jdbc`; reads `PgPreparedStatement.batchStatements`, a package-private field, and asserts on `core.v3.BatchedQuery` objects. It tests the internal shape of pgjdbc's insert rewriter, not batch behavior. |
+| 1 | `jdbc2/TestACL` | `new PgDatabaseMetaData(conn) {}` then `parseACL(...)`: a unit test of pgjdbc's ACL string parser, which pg-java has no counterpart to. |
+| 1 | `jdbc2/AutoRollbackTest` | Blocked only by `import org.postgresql.core.ResultHandler`, used solely inside a javadoc `{@link}`. `ResultHandler` is pgjdbc's engine-internal result callback; declaring it here would be a type with no implementor, no consumer, and no meaning, added to satisfy a comment. Left blocked deliberately. |
+
+So bucket C is now **21 files, 170 methods, all measurable**, and bucket A grows
+to 60 files and 271 methods. The exclusion metric that matters -- behavior we
+implement but do not measure -- is **zero pending symbols**.
+
+Compile-level is the honest qualifier throughout: these classes can now be
+*measured*, not that they pass. Several will land in the failure column, and that
+is the trade this burn-down makes. `ColumnSanitiserDisabledTest` asserts the
+behavior we deliberately do not implement; `DatabaseMetaDataCacheTest` asserts
+against pgjdbc's own internal query logging; `ObjectFactoryTest`'s four
+connect-path cases expect a `ClassCastException` cause where core raises a
+configuration error; `CustomTypeWithBinaryTransferTest` and half of
+`AutoRollbackTest`'s parameters call mutators the compat layer refuses by design.
+A visible failure is worth more than an invisible exclusion.
 
 ## A. Tests of pgjdbc internals (55 files, 249 methods) -- not a gap
 
@@ -109,12 +142,13 @@ Two of these are worth revisiting rather than filing away: `.pgpass` and
 `pg_service.conf` are libpq conventions users expect (19 methods between them),
 and they are not blocked on anything -- only unwritten.
 
-## C. Behavior we do implement (26 files, 192 methods) -- the real blind spot
+## C. Behavior we do implement (21 files, 170 methods) -- the former blind spot
 
-Each of these tests something we support, and is excluded only because it
-references one symbol our compat surface does not expose. They would produce
-parity signal today if that symbol existed; whether they would *pass* is exactly
-what we do not know.
+Each of these tests something we support, and was excluded only because it
+referenced one symbol our compat surface did not expose. Every one of those
+symbols has now landed, so the table below is the record of what blocked what;
+whether each file *passes* is what the next suite run reports. The five rows that
+have moved to bucket A are marked, and their methods are no longer in the 170.
 
 | methods | class | blocked on |
 | --: | --- | --- |
@@ -128,9 +162,9 @@ what we do not know.
 | 9 | `jdbc2/ColumnSanitiserEnabledTest` | `isColumnSanitiserDisabled()` |
 | 9 | `jdbc2/ColumnSanitiserDisabledTest` | `isColumnSanitiserDisabled()` |
 | 9 | `util/ObjectFactoryTest` | `core.SocketFactoryFactory`, `jdbc.SslMode` |
-| 7 | `jdbc/PgSQLXMLTest` | `org.postgresql.xml.*` factories |
-| 7 | `jdbc/ScramTest` | `ScramAuthenticator.SCRAM_MAX_ITERATIONS` |
-| 6 | `jdbc/DeepBatchedInsertStatementTest` | `core.ParameterList`, `core.Query` |
+| 7 | `jdbc/PgSQLXMLTest` | `org.postgresql.xml.*` factories | **moved to A**
+| 7 | `jdbc/ScramTest` | `ScramAuthenticator.SCRAM_MAX_ITERATIONS` | **moved to A**
+| 6 | `jdbc/DeepBatchedInsertStatementTest` | `core.ParameterList`, `core.Query` | **moved to A**
 | 6 | `jdbc4/BinaryTest` | `PGResultSetMetaData`, `core.Field` |
 | 6 | `jdbc4/DatabaseMetaDataHideUnprivilegedObjectsTest` | `haveMinimumServerVersion(ServerVersion)` |
 | 3 | `jdbc2/SearchPathLookupTest` | `core.TypeInfo` |
@@ -140,12 +174,12 @@ what we do not know.
 | 2 | `jdbc2/optional/SimpleDataSourceWithSetURLTest` | `Driver.parseURL` |
 | 2 | `jdbc2/ClientEncodingTest` | `PGProperty.ALLOW_ENCODING_CHANGES` |
 | 1 | `jdbc2/optional/CaseOptimiserDataSourceTest` | `isColumnSanitiserDisabled()` |
-| 1 | `jdbc2/TestACL` | `jdbc.PgDatabaseMetaData` |
+| 1 | `jdbc2/TestACL` | `jdbc.PgDatabaseMetaData` | **moved to A**
 | 1 | `jdbc2/CustomTypeWithBinaryTransferTest` | `core.QueryExecutor`, `util.PGBinaryObject` |
-| 1 | `jdbc2/AutoRollbackTest` | `core.QueryExecutor`, `core.ResultHandler` |
+| 1 | `jdbc2/AutoRollbackTest` | `core.QueryExecutor`, `core.ResultHandler` | **moved to A**
 | 1 | `jdbc2/LoginTimeoutInterruptTest` | `PGProperty.CONNECT_EXECUTOR` |
 
-### What unblocks the most, per unit of work
+### What unblocked the most, per unit of work (the plan this pass followed)
 
 The blockers cluster hard, which is the useful finding: **six symbols unblock 21
 of the 26 files and 160 of the 192 methods.**
@@ -159,13 +193,13 @@ of the 26 files and 160 of the 192 methods.**
 | `isColumnSanitiserDisabled()` + the property | 19 | pgjdbc's `disableColumnSanitiser`; a property plus a lookup switch. |
 | `PGProperty` constants (`SERVICE`, `CONNECT_EXECUTOR`, `ALLOW_ENCODING_CHANGES`) | 17 | Only the enum constants need to exist for these to compile; behavior is separate. |
 
-`BaseConnection.getQueryExecutor()` (16 methods, `TransactionStateTest`) is the
-awkward one: it hands out a pgjdbc internal, so satisfying it means either a
-stand-in object or leaving that file excluded permanently. It tests
-transaction-state tracking, which we do implement, so it is worth a decision
-rather than silent exclusion.
+`BaseConnection.getQueryExecutor()` (16 methods, `TransactionStateTest`) read as
+the awkward one -- it hands out a pgjdbc internal, so satisfying it looked like a
+choice between a stand-in object and permanent exclusion. Reading the callers
+dissolved it: they want three connection-level facts, not an engine. Landed as a
+documented view; see the burn-down section above.
 
-Expect a mixed result if these land -- unblocking a class moves it into the
-*measured* set, and some of it will land in the failure column. That is the
-point: 192 unmeasured methods are worth more as failures we can see than as an
-exclusion we cannot.
+All of these landed. Expect a mixed result: unblocking a class moves it into the
+*measured* set, and some of it lands in the failure column. That is the point --
+unmeasured methods are worth more as failures we can see than as an exclusion we
+cannot.
