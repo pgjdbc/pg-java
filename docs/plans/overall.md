@@ -844,8 +844,9 @@ phase annotation disagree, this section is newer.
   JFR-based). (it)
 - [ ] **C24.3** Differential test harness vs libpq/pgjdbc (= N5.6). (it)
 - [x] **C24.4** Coverage gates (JaCoCo per-module check, 0.20 floor -- a
-  regression tripwire, not an assurance gate; static analysis deferred to
-  `docs/follow-up.md` N1.9 section). (no tests)
+  regression tripwire, not an assurance gate) plus `-Xlint:all` under `-Werror`
+  and NullAway at ERROR over the protocol and core packages; the jdbc/compat
+  modules remain, see `docs/follow-up.md` N1.9. (no tests)
 - [ ] **C24.5** Expanded fuzzing. (unit)
 - [ ] **C24.6** Javadoc, user guide, docs site (= N7.2). (no tests)
 - [x] **C24.7** PostgreSQL version matrix + PgBouncer job in CI (= N1.6). (it)
@@ -897,8 +898,9 @@ Convert every claim into something fixed or verified by automation.
   capability gating that already exists.
 - [x] **N1.7** Virtual-thread non-pinning load test (C24.2).
 - [x] **N1.8** ASCII-only policy gated by `AsciiSourcePolicyTest`.
-- [x] **N1.9** JaCoCo coverage gate (static-analysis half deferred:
-  `docs/follow-up.md` N1.9 section).
+- [x] **N1.9** JaCoCo coverage gate, `-Xlint:all` under `-Werror`, and NullAway
+  at ERROR over `org.postgresql.client.protocol` and `org.postgresql.client.core`
+  (jdbc/compat and the remaining tools deferred: `docs/follow-up.md` N1.9).
 - [x] **N1.10** README/status reconciliation.
 - [x] **N1.11** Multi-statement trailing error no longer swallowed
   (`drainToReadyForQuery` captures and rethrows).
