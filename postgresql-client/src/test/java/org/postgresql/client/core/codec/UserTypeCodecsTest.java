@@ -35,13 +35,26 @@ class UserTypeCodecsTest {
 
     @Test
     void enumDecodesLabel() {
-        assertEquals("active", decode(UserTypeCodecs.enumCodec(99001), "active"));
+        assertEquals("active", decode(UserTypeCodecs.enumCodec(99001, "status_t"), "active"));
     }
 
     @Test
     void domainDecodesAsBase() {
-        Codec<?> domain = UserTypeCodecs.domainCodec(99002, registry.forOid(Oids.INT4));
+        Codec<?> domain = UserTypeCodecs.domainCodec(99002, "positive_int", registry.forOid(Oids.INT4));
         assertEquals(42, decode(domain, "42"));
+    }
+
+    /**
+     * An enum and a domain report their own catalog name, not the base type's and not nothing: the
+     * lookup that resolved them already had it, and metadata has no other source for it.
+     */
+    @Test
+    void userTypesCarryTheirCatalogName() {
+        assertEquals("status_t", UserTypeCodecs.enumCodec(99001, "status_t").typeName());
+        assertEquals(
+                "positive_int",
+                UserTypeCodecs.domainCodec(99002, "positive_int", registry.forOid(Oids.INT4))
+                        .typeName());
     }
 
     @Test
@@ -60,7 +73,7 @@ class UserTypeCodecsTest {
     void arrayDecodesUserEnumElements() {
         // A user-defined enum[] whose array type is not globally registered (A7-F3): the array codec
         // decodes {sad,ok} to a List of enum-label Strings via the element codec, not raw text.
-        Codec<?> enumArray = UserTypeCodecs.arrayCodec(99010, UserTypeCodecs.enumCodec(99001));
+        Codec<?> enumArray = UserTypeCodecs.arrayCodec(99010, UserTypeCodecs.enumCodec(99001, "mood_t"));
         assertEquals(List.of("sad", "ok"), decode(enumArray, "{sad,ok}"));
     }
 
