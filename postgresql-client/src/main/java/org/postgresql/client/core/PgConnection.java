@@ -229,6 +229,7 @@ public interface PgConnection extends AutoCloseable {
      * Resolves a user-defined type OID (enum, domain, composite, or an array of one) to a codec by
      * querying the catalog and caching it. Requires the connection to be idle.
      */
+    @Nullable
     Codec<?> resolveType(int oid);
 
     /** Drops every cache-registered user-type codec so the next resolve re-queries the catalog. */

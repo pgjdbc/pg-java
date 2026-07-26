@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,9 +28,11 @@ final class QueryTimeoutController {
     private final CoreConnection connection;
 
     /** Per-execute query timeout override (JDBC {@code Statement.setQueryTimeout}); null uses the config. */
+    @Nullable
     Duration override;
 
     /** The most recently armed query-timeout future; a package-private seam for unit tests. */
+    @Nullable
     ScheduledFuture<?> active;
 
     QueryTimeoutController(CoreConnection connection) {
@@ -46,6 +49,7 @@ final class QueryTimeoutController {
      * retry arms a fresh, attempt-scoped timer. The server {@code statement_timeout} is a
      * separate, server-side mechanism a caller may set via SET.
      */
+    @Nullable
     Runnable arm() {
         Duration timeout = override != null ? override : connection.config().queryTimeout();
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
@@ -77,8 +81,9 @@ final class QueryTimeoutController {
                             QueryTimers.scheduleBlocking(() -> escalateStuckCancel(inFlight), CANCEL_ESCALATION_GRACE));
                     // A disarm racing the scheduling above may have missed the reference; it
                     // already cleared inFlight, so the task no-ops -- just stop the timer.
-                    if (!inFlight.get()) {
-                        escalation.get().cancel(false);
+                    ScheduledFuture<?> scheduled = escalation.get();
+                    if (!inFlight.get() && scheduled != null) {
+                        scheduled.cancel(false);
                     }
                 },
                 timeout);

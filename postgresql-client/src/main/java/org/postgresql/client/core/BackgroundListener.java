@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.ErrorResponse;
@@ -27,7 +28,7 @@ final class BackgroundListener {
 
     private volatile boolean listening;
     private volatile boolean stopRequested;
-    private Thread thread;
+    private @Nullable Thread thread;
 
     BackgroundListener(CoreConnection connection) {
         this.connection = connection;

@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A {@link Runnable} that runs its delegate at most once; later runs (and a null delegate) are
  * no-ops. Replaces the hand-rolled "run the hook, then null the field" pattern the result streams
@@ -11,14 +13,14 @@ final class OneShot implements Runnable {
     /** A shared no-op for the hook-absent case, so call sites never need a null check. */
     static final OneShot NONE = new OneShot(null);
 
-    private Runnable delegate;
+    private @Nullable Runnable delegate;
 
-    private OneShot(Runnable delegate) {
+    private OneShot(@Nullable Runnable delegate) {
         this.delegate = delegate;
     }
 
     /** Wraps {@code delegate} (which may be null) so {@link #run()} fires it at most once. */
-    static OneShot of(Runnable delegate) {
+    static OneShot of(@Nullable Runnable delegate) {
         return delegate == null ? NONE : new OneShot(delegate);
     }
 

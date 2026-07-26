@@ -182,7 +182,7 @@ final class CoreConnection implements PgConnection {
      * by a same-connection DROP/ALTER of a TYPE or DOMAIN (A7-F4); call {@link #invalidateTypes()} to
      * force re-resolution after DDL issued out of band.
      */
-    public Codec<?> resolveType(int oid) {
+    public @Nullable Codec<?> resolveType(int oid) {
         requireOpen();
         requireIdle();
         return typeCache.resolve(oid);
@@ -1209,6 +1209,7 @@ final class CoreConnection implements PgConnection {
     }
 
     /** Arms the client-side query timeout; see {@link QueryTimeoutController#arm()}. */
+    @Nullable
     Runnable armQueryTimeout() {
         return queryTimeouts.arm();
     }
@@ -1670,7 +1671,7 @@ final class CoreConnection implements PgConnection {
      * (isValid's bounded check, the NOTIFY listener's poll tick) restore <em>this</em> value, not the
      * immutable config default, so a live {@code setNetworkTimeout} survives them (A7-F6 / N1.12 F6).
      */
-    private Duration effectiveReadTimeout;
+    private @Nullable Duration effectiveReadTimeout;
 
     /**
      * Sets the per-execute query timeout for the next {@code execute}, taking precedence over the

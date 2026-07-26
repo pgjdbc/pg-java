@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A per-connection LRU cache of server-prepared statements with prepareThreshold tracking
@@ -42,11 +43,13 @@ final class PreparedStatementCache {
         return useCounts.merge(key, 1, Integer::sum);
     }
 
+    @Nullable
     CorePreparedStatement get(String key) {
         return entries.get(key);
     }
 
     /** Inserts a statement, returning the LRU statement evicted to stay within capacity, or null. */
+    @Nullable
     CorePreparedStatement put(String key, CorePreparedStatement statement) {
         entries.put(key, statement);
         // The statement is now cached; its promotion counter is dead weight (presence in `entries`
@@ -62,6 +65,7 @@ final class PreparedStatementCache {
         return null;
     }
 
+    @Nullable
     CorePreparedStatement remove(String key) {
         return entries.remove(key);
     }
