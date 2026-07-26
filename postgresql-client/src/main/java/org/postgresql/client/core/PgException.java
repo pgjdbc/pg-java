@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The unchecked root of the native API's exception hierarchy (ADR-0007).
  *
@@ -17,7 +19,7 @@ public class PgException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
-    private final PgServerMessage serverMessage;
+    private final @Nullable PgServerMessage serverMessage;
 
     public PgException(String message) {
         super(message);
@@ -35,12 +37,12 @@ public class PgException extends RuntimeException {
     }
 
     /** The structured server error fields, or {@code null} for a client-side failure. */
-    public PgServerMessage serverMessage() {
+    public @Nullable PgServerMessage serverMessage() {
         return serverMessage;
     }
 
     /** The SQLSTATE code, or {@code null} if this is not a server error. */
-    public String sqlState() {
+    public @Nullable String sqlState() {
         return serverMessage == null ? null : serverMessage.sqlState();
     }
 }

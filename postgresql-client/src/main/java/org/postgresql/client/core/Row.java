@@ -1,5 +1,7 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A single result row, accessed by 1-based column index or by column name.
  *
@@ -20,16 +22,21 @@ public interface Row {
 
     boolean isNull(int columnIndex);
 
+    @Nullable
     String getString(int columnIndex);
 
     String getString(String columnName);
 
+    @Nullable
     Boolean getBoolean(int columnIndex);
 
+    @Nullable
     Integer getInt(int columnIndex);
 
+    @Nullable
     Long getLong(int columnIndex);
 
+    @Nullable
     Double getDouble(int columnIndex);
 
     /**
@@ -52,8 +59,9 @@ public interface Row {
     byte[] getBytes(int columnIndex);
 
     /** The column value as the driver's natural Java type for its PostgreSQL type. */
+    @Nullable
     Object getObject(int columnIndex);
 
     /** The column value coerced to {@code type}. */
-    <T> T get(int columnIndex, Class<T> type);
+    <T> @Nullable T get(int columnIndex, Class<T> type);
 }

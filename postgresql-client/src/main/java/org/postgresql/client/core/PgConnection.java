@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
@@ -104,6 +105,7 @@ public interface PgConnection extends AutoCloseable {
     void setAutoCommit(boolean autoCommit);
 
     /** The isolation level applied to subsequently opened transactions, or {@code null} for default. */
+    @Nullable
     IsolationLevel transactionIsolation();
 
     void setTransactionIsolation(IsolationLevel isolationLevel);

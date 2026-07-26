@@ -3,6 +3,7 @@ package org.postgresql.client.core;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A pull-based, forward-only cursor over a query result (ADR-0005). The fundamental
@@ -41,6 +42,7 @@ public interface PgResultStream extends AutoCloseable {
      * The command summary (tag, affected rows). Available once the current result is
      * fully consumed; for non-row commands it is available immediately.
      */
+    @Nullable
     ResultSummary summary();
 
     /** Drains/discards remaining rows and frees the result, releasing the connection. */
