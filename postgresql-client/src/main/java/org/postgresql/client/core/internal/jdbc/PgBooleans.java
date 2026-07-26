@@ -1,4 +1,4 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal.jdbc;
 
 /**
  * PostgreSQL's boolean text tokens, parsed in one place so every reader of a bool value (row

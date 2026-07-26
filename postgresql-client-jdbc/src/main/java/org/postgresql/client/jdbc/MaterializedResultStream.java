@@ -2,12 +2,12 @@ package org.postgresql.client.jdbc;
 
 import java.util.List;
 import org.postgresql.client.core.ColumnMetadata;
-import org.postgresql.client.core.PgBooleans;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.ResultSummary;
 import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.ScrollableResultStream;
+import org.postgresql.client.core.internal.jdbc.PgBooleans;
 
 /**
  * An in-memory {@link org.postgresql.client.core.PgResultStream} over rows already drained from the

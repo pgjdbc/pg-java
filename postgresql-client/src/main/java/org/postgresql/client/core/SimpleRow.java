@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import org.postgresql.client.core.codec.Codec;
+import org.postgresql.client.core.internal.jdbc.PgBooleans;
 import org.postgresql.client.protocol.Oids;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.BinaryNumbers;

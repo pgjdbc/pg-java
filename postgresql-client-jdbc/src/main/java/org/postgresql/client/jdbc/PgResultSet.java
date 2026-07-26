@@ -32,11 +32,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.postgresql.client.core.Oids;
-import org.postgresql.client.core.PgBooleans;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.ScrollableResultStream;
+import org.postgresql.client.core.internal.jdbc.PgBooleans;
 
 /**
  * A JDBC {@link ResultSet} over a core {@link PgResultStream} (C23.7, C23.16).

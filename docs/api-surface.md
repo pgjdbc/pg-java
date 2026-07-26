@@ -26,16 +26,21 @@ only shrink -- adding a new name to it needs a deliberate edit and a reviewer as
 
 The ten types nothing outside core referenced have already moved to the non-exported
 `org.postgresql.client.core.internal` (with `SqlStates`, `TlsChannelBinding` and
-`ProtocolVersionUnsupportedException`, which the move pulled along). What remains is the set that
-in-repo adapters bind to, each needing either a qualified export or an interface first.
+`ProtocolVersionUnsupportedException`, which the move pulled along). `ConnectionStringParser` and
+`PgBooleans` followed into `org.postgresql.client.core.internal.jdbc`, qualified-exported to the
+JDBC module alone -- "friend, not public", which is what ADR-0020 section 2 asks a qualified export
+to express.
+
+The three that remain all reach package-private core internals (`CoreConnection` through fourteen of
+them, `CorePreparedStatement` through `SimpleRowMetadata`, `BufferedResultStream` through
+`SimpleRow`), so they cannot move one at a time: the execution engine moves as a unit or not at all.
+That is a single coherent piece of work, tracked in `docs/follow-up.md`.
 
 | type | why it is still exported |
 | --- | --- |
 | `CoreConnection` | `PgConnection` is now the full native interface and both adapters bind it, so no qualified export is needed; what remains is moving the class, which means making its many package-private collaborators' entry points visible across the package split. |
 | `CorePreparedStatement` | The `PgPreparedStatement` interface now exists and jdbc binds it; the class is free to move. |
 | `BufferedResultStream` | Consumers should bind `ScrollableResultStream`; jdbc still names the class. |
-| `ConnectionStringParser` | jdbc calls it directly for URL parsing. |
-| `PgBooleans` | jdbc reuses the boolean text grammar. |
 
 ## Stable
 

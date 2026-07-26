@@ -1,4 +1,4 @@
-package org.postgresql.client.core;
+package org.postgresql.client.core.internal.jdbc;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -8,6 +8,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.postgresql.client.core.Autosave;
+import org.postgresql.client.core.ChannelBindingMode;
+import org.postgresql.client.core.PgConfigurationException;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.PgConnections;
+import org.postgresql.client.core.ProtocolVersionPolicy;
+import org.postgresql.client.core.QueryMode;
+import org.postgresql.client.core.RequireAuth;
+import org.postgresql.client.core.Secret;
+import org.postgresql.client.core.SslConfig;
+import org.postgresql.client.core.SslMode;
+import org.postgresql.client.core.SslNegotiation;
+import org.postgresql.client.core.StringType;
+import org.postgresql.client.core.TargetServerType;
 import org.postgresql.client.core.internal.HostAndPort;
 
 /**

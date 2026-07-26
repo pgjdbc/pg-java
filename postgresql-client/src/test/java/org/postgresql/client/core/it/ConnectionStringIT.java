@@ -6,11 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.client.core.ConnectionStringParser;
 import org.postgresql.client.core.CoreConnection;
 import org.postgresql.client.core.PgConnections;
 import org.postgresql.client.core.PgResultStream;
 import org.postgresql.client.core.SslMode;
+import org.postgresql.client.core.internal.jdbc.ConnectionStringParser;
 
 /**
  * Drives the {@link ConnectionStringParser} end to end against a real PostgreSQL: a connection
