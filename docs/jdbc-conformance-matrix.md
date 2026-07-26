@@ -42,7 +42,7 @@ throwing would break them.
 | holdability (both `HOLD_CURSORS_OVER_COMMIT` / `CLOSE_CURSORS_AT_COMMIT`) | FULL | validated in `PgConnection` |
 | savepoints | FULL | C23.11 |
 | `nativeSQL` / escape processing | FULL | `SqlParser` (`{fn ...}`, `{call ...}`, date/time literals, outer joins) |
-| `createArrayOf` | LIMITED | builds a bindable `PgArray` (`PgConnection.java:487`); built-in element type names map to OIDs, an unrecognized name falls back to server inference (`PgTypes.oidForName`) |
+| `createArrayOf` | LIMITED | builds a bindable `JdbcArray` (`PgConnection.java:487`); built-in element type names map to OIDs, an unrecognized name falls back to server inference (`JdbcTypes.oidForName`) |
 | custom type maps (`get/setTypeMap`) | UNSUPPORTED | `PgConnection.java:427` |
 | `setNetworkTimeout` enforcement | FULL | applied to the socket read timeout via core (`PgConnection.java:542`); survives `isValid` / the NOTIFY listener (A7-F6) |
 

@@ -29,22 +29,50 @@ the other 382 are correctly out of scope. Bucket C is the number to quote when
 someone asks what the exclusions hide. It is not counted in the 443 failures and
 must not be presented as if it were passing.
 
-### Burn-down progress (2026-07-25)
+### Burn-down progress (2026-07-26)
 
-Three symbols have landed, unblocking **61 of the 192** at the compile level:
+Every symbol on the "what unblocks the most" list below has now landed, plus the
+three smaller ones each of those files also needed. **154 of the 192** are
+unblocked at the compile level:
 
 | symbol | methods | landed as |
 | --- | --: | --- |
 | `PGConnection.getAutosave()` | 25 | a getter over the connection's real mode |
+| `org.postgresql.jdbc.PgArray` | 23 | decodes the literal through the core array codec |
+| `PGResultSetMetaData` | 21 | base names over the row description, format from `ColumnMetadata` |
 | `BaseConnection.isColumnSanitiserDisabled()` | 19 | constant false -- we always sanitise |
+| `core.TypeInfo` | 18 | `JdbcTypes` for built-ins, `::regtype` for everything else |
 | `PGProperty.SERVICE` / `CONNECT_EXECUTOR` / `ALLOW_ENCODING_CHANGES` | 17 | catalogued, all classified UNSUPPORTED |
+| `util.DriverInfo` | 13 | version read from the driver, not a generated literal |
+| `core.Field` | (with the above) | the two wire-format constants only |
+| `org.postgresql.jdbc.PgStatement` | (with the above) | interface over `Statement` + `PGStatement` |
+
+The last two carry no methods of their own in this table: `jdbc4/BinaryTest`
+needed all three of `PGResultSetMetaData`, `core.Field` and `jdbc.PgStatement`
+before it could compile, and its 6 are counted against `PGResultSetMetaData`.
+
+Two of these needed a module seam rather than new behavior, since the knowledge
+already existed one layer down and duplicating it would have meant two copies
+that drift. Both use the friend-not-public shape from ADR-0020 section 2:
+`org.postgresql.client.jdbc.internal` (the OID-to-`java.sql.Types` table and the
+array materializer) is exported to the compat module, and core's existing
+`org.postgresql.client.core.internal.jdbc` export widens to name it too, for an
+array-literal decoder that has to reach a `ByteSlice` the compat layer may not
+import directly.
+
+**38 of the 192 remain**, in the five files whose blockers were never on the
+short list: `jdbc2/TransactionStateTest` (16, `BaseConnection.getQueryExecutor()`
+-- still the open decision), `util/ObjectFactoryTest` (9), `jdbc/PgSQLXMLTest`
+(7), `jdbc/ScramTest` (7), `jdbc/DeepBatchedInsertStatementTest` (6), and the
+handful of 1-to-3-method files.
 
 Compile-level is the honest qualifier: these classes can now be *measured*, not
 that they pass. The next suite run moves them out of the exclusion count and into
 pass or fail, and some will fail -- `ColumnSanitiserDisabledTest` asserts the
-behavior we deliberately do not implement, for instance. That is the trade this
-burn-down is making: a visible failure is worth more than an invisible exclusion.
-Re-run the suite to replace these projections with measurements.
+behavior we deliberately do not implement, and `DatabaseMetaDataCacheTest`
+asserts against pgjdbc's own internal query logging, for instance. That is the
+trade this burn-down is making: a visible failure is worth more than an invisible
+exclusion. Re-run the suite to replace these projections with measurements.
 
 ## A. Tests of pgjdbc internals (55 files, 249 methods) -- not a gap
 

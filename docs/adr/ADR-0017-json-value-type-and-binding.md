@@ -13,7 +13,7 @@ open question, not core". This leaves two sharp edges for users.
 
 - A decoded json value is indistinguishable from a `varchar`: `getObject` and
   `getString` return the same `String`, and JDBC metadata reports the column as
-  `Types.VARCHAR` (`PgTypes`). Callers cannot tell json apart from text without
+  `Types.VARCHAR` (`JdbcTypes`). Callers cannot tell json apart from text without
   inspecting the column type name out of band.
 - Binding is lossy on type. A `String` parameter is bound as `varchar` by default
   (`ParameterTyping.stringParameterOid`), so writing json relies on PostgreSQL's
