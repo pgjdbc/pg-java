@@ -27,22 +27,26 @@ public final class PgLargeObject implements AutoCloseable {
     /** Writes {@code data} at the current position and returns the number of bytes written. */
     public int write(byte[] data) {
         requireOpen();
-        return LargeObjects.toInt4(
-                connection.fastpathCall(LargeObjects.LO_WRITE, new byte[][] {LargeObjects.int4(fd), data}));
+        return LargeObjects.toInt4(LargeObjects.required(
+                connection.fastpathCall(LargeObjects.LO_WRITE, new byte[][] {LargeObjects.int4(fd), data}),
+                "lo_write"));
     }
 
     /** Seeks to {@code offset} relative to {@code whence} ({@code SEEK_SET}/{@code CUR}/{@code END}). */
     public int seek(int offset, int whence) {
         requireOpen();
-        return LargeObjects.toInt4(connection.fastpathCall(
-                LargeObjects.LO_LSEEK,
-                new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(offset), LargeObjects.int4(whence)}));
+        return LargeObjects.toInt4(LargeObjects.required(
+                connection.fastpathCall(
+                        LargeObjects.LO_LSEEK,
+                        new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(offset), LargeObjects.int4(whence)}),
+                "lo_lseek"));
     }
 
     /** The current read/write position. */
     public int tell() {
         requireOpen();
-        return LargeObjects.toInt4(connection.fastpathCall(LargeObjects.LO_TELL, new byte[][] {LargeObjects.int4(fd)}));
+        return LargeObjects.toInt4(LargeObjects.required(
+                connection.fastpathCall(LargeObjects.LO_TELL, new byte[][] {LargeObjects.int4(fd)}), "lo_tell"));
     }
 
     /**
@@ -58,9 +62,11 @@ public final class PgLargeObject implements AutoCloseable {
         if (!supports64()) {
             return seekLegacy(offset, whence);
         }
-        return LargeObjects.toInt8(connection.fastpathCall(
-                LargeObjects.LO_LSEEK64,
-                new byte[][] {LargeObjects.int4(fd), LargeObjects.int8(offset), LargeObjects.int4(whence)}));
+        return LargeObjects.toInt8(LargeObjects.required(
+                connection.fastpathCall(
+                        LargeObjects.LO_LSEEK64,
+                        new byte[][] {LargeObjects.int4(fd), LargeObjects.int8(offset), LargeObjects.int4(whence)}),
+                "lo_lseek64"));
     }
 
     /**
@@ -72,8 +78,8 @@ public final class PgLargeObject implements AutoCloseable {
         if (!supports64()) {
             return tell();
         }
-        return LargeObjects.toInt8(
-                connection.fastpathCall(LargeObjects.LO_TELL64, new byte[][] {LargeObjects.int4(fd)}));
+        return LargeObjects.toInt8(LargeObjects.required(
+                connection.fastpathCall(LargeObjects.LO_TELL64, new byte[][] {LargeObjects.int4(fd)}), "lo_tell64"));
     }
 
     /** Truncates (or zero-extends) the object to {@code length} bytes. */

@@ -1,5 +1,6 @@
 package org.postgresql.client.core;
 
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.protocol.buffer.BinaryNumbers;
 
 /**
@@ -46,11 +47,22 @@ final class LargeObjects {
         return new byte[] {(byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value};
     }
 
+    /**
+     * The result of a {@code lo_*} fastpath call, which is never SQL NULL: every one of these
+     * functions is declared to return a value. A null means the server answered a FunctionCallResponse
+     * with a -1 length, so treat it as a protocol violation rather than decoding it as a zero.
+     */
+    static byte[] required(byte @Nullable [] result, String function) {
+        if (result == null) {
+            throw new PgConnectionException(function + " returned no result");
+        }
+        return result;
+    }
+
     /** Decodes a 4-byte big-endian int result (int4/oid/fd). */
     static int toInt4(byte[] bytes) {
-        if (bytes == null || bytes.length != 4) {
-            throw new PgException(
-                    "expected a 4-byte large-object result, got " + (bytes == null ? "null" : bytes.length + " bytes"));
+        if (bytes.length != 4) {
+            throw new PgException("expected a 4-byte large-object result, got " + bytes.length + " bytes");
         }
         return BinaryNumbers.int32(bytes, 0);
     }
@@ -67,9 +79,8 @@ final class LargeObjects {
 
     /** Decodes an 8-byte big-endian long result (int8 position). */
     static long toInt8(byte[] bytes) {
-        if (bytes == null || bytes.length != 8) {
-            throw new PgException("expected an 8-byte large-object result, got "
-                    + (bytes == null ? "null" : bytes.length + " bytes"));
+        if (bytes.length != 8) {
+            throw new PgException("expected an 8-byte large-object result, got " + bytes.length + " bytes");
         }
         return BinaryNumbers.int64(bytes, 0);
     }
