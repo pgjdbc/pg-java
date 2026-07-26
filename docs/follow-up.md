@@ -1,5 +1,34 @@
 # Follow-ups deferred by the milestone loop
 
+## CancellationTimeoutIT is load-sensitive (2026-07-26)
+
+`clientQueryTimeoutCancelsQueryBlockedInPrime` failed once on the postgres:15
+leg of a full 9.1-18 matrix run -- `expected: <57014> but was: <null>`, i.e. the
+`PgException` it caught carried no SQLSTATE, so the query failed for a reason
+other than the server cancelling it. It then passed twice in isolation on the
+same image, and 14 and 16 passed in the same sweep, so this is timing, not a
+version-specific bug and not a regression from the ADR-0020 work landing
+alongside it.
+
+Not root-caused. The test arms a 500 ms client `queryTimeout` against
+`SELECT pg_sleep(30)` and expects the out-of-band cancel to come back as 57014.
+Under load (the matrix runs fifteen Maven builds and containers back to back)
+the plausible failure is the timer firing before the query is actually on the
+wire and in flight, so `cancel()` sees a not-yet-busy connection and skips --
+`CoreConnection.cancel` deliberately no-ops when `!busy` -- and the query then
+dies some other way. That is a guess, not a diagnosis.
+
+Worth doing properly, because it will flake in CI the same way and a
+cancellation test that cries wolf is worse than none: reproduce it under
+artificial load, and either make the assertion wait for the query to be
+observably in flight or widen it to accept the honest set of outcomes. Related:
+`docs/follow-up.md`'s N2.7 entry already wants a mock-server harness for the
+adversarial cancellation interleavings, which is where a deterministic version
+of this belongs.
+Files: `postgresql-client/src/test/java/org/postgresql/client/core/it/CancellationTimeoutIT.java`,
+`postgresql-client/src/main/java/org/postgresql/client/core/QueryTimeoutController.java`,
+`CoreConnection.cancel`.
+
 ## ADR-0020: move the execution engine into core.internal (2026-07-26)
 
 Everything in ADR-0020 has landed except one change, which is large because it
