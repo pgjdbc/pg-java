@@ -27,14 +27,29 @@ class LargeObjectsTest {
     }
 
     @Test
-    void toInt8RejectsWrongLengthOrNull() {
-        assertThrows(PgException.class, () -> LargeObjects.toInt8(null));
+    void toInt8RejectsWrongLength() {
         assertThrows(PgException.class, () -> LargeObjects.toInt8(new byte[4]));
     }
 
     @Test
-    void toInt4RejectsWrongLengthOrNull() {
-        assertThrows(PgException.class, () -> LargeObjects.toInt4(null));
+    void toInt4RejectsWrongLength() {
         assertThrows(PgException.class, () -> LargeObjects.toInt4(new byte[8]));
+    }
+
+    /**
+     * A null result means the server answered the fastpath call with a -1 length, which none of the
+     * {@code lo_*} functions may do. It is rejected before decoding, with the function named, rather
+     * than surfacing as "expected a 4-byte result, got null" from the length check.
+     */
+    @Test
+    void requiredRejectsAnAbsentResult() {
+        PgException e = assertThrows(PgConnectionException.class, () -> LargeObjects.required(null, "lo_tell"));
+        assertEquals("lo_tell returned no result", e.getMessage());
+    }
+
+    @Test
+    void requiredPassesAPresentResult() {
+        byte[] result = new byte[] {0, 0, 0, 7};
+        assertArrayEquals(result, LargeObjects.required(result, "lo_tell"));
     }
 }
