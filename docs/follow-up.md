@@ -234,6 +234,32 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
+## PGBinaryObject is declared but not honored (2026-07-26)
+
+`org.postgresql.util.PGBinaryObject` exists on the compat surface so ported code
+that implements it compiles, but nothing calls it: a `PGobject` subclass that
+implements it is still sent and read through its text form
+(`getValue()`/`setValue(String)`).
+
+That is a missed optimization rather than a wrong value, and only for a type
+whose text and binary forms are both valid -- which is every type that worked
+under pgjdbc's text query mode. A type that implements *only* the binary methods
+and leaves `getValue()` unusable would break, and would have broken under pgjdbc
+in text mode too.
+
+Honoring it means a codec that binds `lengthInBytes()`/`toBytes()` on the write
+side and `setByteValue()` on the read side, registered for the type's OID the way
+`PGobjectCodec` already registers the text form. `PGobjectRegistry` is where the
+per-OID mapping lives, so the natural shape is a binary-capable variant selected
+when the registered class implements `PGBinaryObject`. Until then the workaround
+is to register a core `Codec` directly on the connection.
+
+pgjdbc's `CustomTypeWithBinaryTransferTest` covers this, and also calls
+`QueryExecutor.removeBinarySendOid`, which the compat layer refuses; both need
+answering before that file passes.
+Files: `postgresql-client-pgjdbc-compat/src/main/java/org/postgresql/util/PGBinaryObject.java`,
+`.../client/compat/internal/PGobjectCodec.java`, `.../PGobjectRegistry.java`.
+
 ## N1.9 -- NullAway beyond core: the jdbc and compat modules (2026-07-26)
 
 NullAway is at ERROR and clean over `org.postgresql.client.protocol` and all of
