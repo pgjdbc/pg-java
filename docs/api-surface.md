@@ -19,28 +19,25 @@ packages and fails if a public type is missing here, if a type listed here has v
 
 ## Pending relocation
 
-ADR-0020 classifies these Internal, but they are still in unqualified `exports` packages: JPMS is
-supposed to be the enforcement, and until they move, the only thing standing between them and a
-downstream consumer is this sentence. The manifest test tracks them as a distinct set so the list can
-only shrink -- adding a new name to it needs a deliberate edit and a reviewer asking why.
+**None.** Every type ADR-0020 classifies Internal is now unreachable from outside the module.
 
-The ten types nothing outside core referenced have already moved to the non-exported
-`org.postgresql.client.core.internal` (with `SqlStates`, `TlsChannelBinding` and
-`ProtocolVersionUnsupportedException`, which the move pulled along). `ConnectionStringParser` and
-`PgBooleans` followed into `org.postgresql.client.core.internal.jdbc`, qualified-exported to the
-JDBC module alone -- "friend, not public", which is what ADR-0020 section 2 asks a qualified export
-to express.
+Two mechanisms got there, and the cheaper one did most of the work. Types nothing outside core
+referenced moved to the non-exported `org.postgresql.client.core.internal`; `ConnectionStringParser`
+and `PgBooleans` moved to `org.postgresql.client.core.internal.jdbc`, qualified-exported to the JDBC
+module alone. The last three -- `CoreConnection`, `CorePreparedStatement` and `BufferedResultStream`
+-- simply stopped being `public`. Their collaborators were already package-private, which is exactly
+as unreachable as a non-exported package, so relocating them would have inflated thirty classes'
+members to `public` to buy nothing a modifier did not already provide.
 
-The three that remain all reach package-private core internals (`CoreConnection` through fourteen of
-them, `CorePreparedStatement` through `SimpleRowMetadata`, `BufferedResultStream` through
-`SimpleRow`), so they cannot move one at a time: the execution engine moves as a unit or not at all.
-That is a single coherent piece of work, tracked in `docs/follow-up.md`.
+What made that possible was the interfaces: `PgConnection`, `PgPreparedStatement` and
+`ScrollableResultStream.buffering` are what callers name, so the implementations had no reason to be
+visible. `PgConnections.connect` returns `PgConnection` for the same reason -- a factory's return
+type was the one thing forcing `CoreConnection` to be public.
 
-| type | why it is still exported |
-| --- | --- |
-| `CoreConnection` | `PgConnection` is now the full native interface and both adapters bind it, so no qualified export is needed; what remains is moving the class, which means making its many package-private collaborators' entry points visible across the package split. |
-| `CorePreparedStatement` | The `PgPreparedStatement` interface now exists and jdbc binds it; the class is free to move. |
-| `BufferedResultStream` | Consumers should bind `ScrollableResultStream`; jdbc still names the class. |
+Relocating the engine into `core.internal` remains available as tidying -- a flat package holding
+both `PgInterval` and `PipelinedExchange` does not tell a newcomer which is which -- but it is an
+organisational choice now, not a compatibility one, and it would be done against a package that is
+already inert.
 
 ## Stable
 

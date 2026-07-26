@@ -186,49 +186,54 @@ Grounded in the current inventory and actual downstream usage. To be finalized i
 
 ## Implementation status (2026-07-26)
 
-Accepted and largely built. The policy stands as written; what follows is what
-is in the code, so a reader does not have to assume the two match.
+Accepted and implemented. No type this ADR classifies Internal is reachable from
+outside the module.
 
 **Done**
 
 - Tiers and manifest (sections 1 and 3): `docs/api-surface.md` enumerates every
-  Stable and Experimental type, and `@Experimental`
-  (`org.postgresql.client.core.Experimental`) marks the tier in javadoc.
+  Stable and Experimental type, and `@Experimental` marks the tier in javadoc.
 - Enforcement (section 4), adapted. The revapi/japicmp gate this ADR asks for
   diffs against the last released artifact, and nothing is published, so it has
-  nothing to diff. `ApiSurfaceManifestTest` is the pre-1.0 mechanism: it
-  reflects over the exported packages and fails when a public type has no tier,
-  when the manifest names a type that is gone, or when the annotation and the
-  manifest disagree. It has caught every surface change made since, including
-  the ones in this ADR's own implementation. The binary-compatibility gate is
-  still wanted at the first release (N7.1/N7.3).
-- Interface extraction for the connection (section 6). `PgConnection` was a
-  10-method skeleton; it is now the native API, and `CoreConnection` -- 61
-  public methods -- is the implementation behind it. `PgPreparedStatement` is
-  the same split for `CorePreparedStatement`. Both adapter modules bind the
-  interfaces, so neither needs privileged access to an implementation.
-  Section 2's premise that `CoreConnection` needs a qualified export to a friend
-  module turned out not to hold once the interface existed, which is the better
-  outcome.
-- Relocation (section 2), for everything that can move independently: ten types
-  nothing outside core referenced are in the non-exported
-  `org.postgresql.client.core.internal`; `ConnectionStringParser` and
-  `PgBooleans` are in `org.postgresql.client.core.internal.jdbc`,
-  qualified-exported to the JDBC module alone.
+  nothing to diff. `ApiSurfaceManifestTest` is the pre-1.0 mechanism: it reflects
+  over the exported packages and fails when a public type has no tier, when the
+  manifest names a type that is gone, or when the annotation and the manifest
+  disagree. It caught every surface change made while implementing this ADR,
+  including the last three leaving. The binary-compatibility gate is still wanted
+  at the first release (N7.1/N7.3).
+- Interface extraction (section 6) for the connection and statement:
+  `PgConnection` grew from a 10-method skeleton into the native API, and
+  `PgPreparedStatement` splits `CorePreparedStatement` the same way.
+- Internals unreachable (section 2), by two mechanisms.
 
-**Not done**
+**Two corrections to this ADR, found by building it**
 
-- Moving the execution engine. `CoreConnection`, `CorePreparedStatement` and
-  `BufferedResultStream` are still in an exported package. They cannot move one
-  at a time: `CoreConnection` collaborates with fourteen package-private classes
-  in `core`, `CorePreparedStatement` with `SimpleRowMetadata`,
-  `BufferedResultStream` with `SimpleRow`. Moving any of them means moving the
-  engine as a unit -- roughly thirty classes -- which is one coherent change, not
-  three small ones. Nothing binds them from outside core any more, so the
-  remaining exposure is that a third party *could*, not that anyone does.
+- Section 2 assumed `CoreConnection` would need a qualified export to the
+  adapter modules. Once `PgConnection` carried the native API, neither module
+  had a reason to name the class, so no export was needed. (The premise also
+  named only `org.postgresql.client.jdbc` as a friend; the compat module
+  postdates this ADR and would have needed naming too.)
+- Section 2's remedy -- "internal types move into non-exported
+  `org.postgresql.client.core.internal`" -- is not the only one, and was the
+  expensive one for the last three types. `CoreConnection`,
+  `CorePreparedStatement` and `BufferedResultStream` collaborate with about
+  thirty package-private classes in `core`. Those collaborators are *already*
+  unreachable outside the module: package-private and non-exported are the same
+  guarantee. Relocating would have meant inflating all of their members to
+  `public` to survive the package split -- buying nothing that dropping three
+  `public` modifiers already provided. Relocation is right when a type must be
+  reachable from elsewhere *inside* the module (which is why the qualified-export
+  package exists); visibility reduction is right when it need not be.
+
+  Relocating the engine remains available as organisational tidying. It is no
+  longer a compatibility question.
+
+**Still open**
+
 - The rest of section 6: `PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`,
-  `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject` still ship as concrete
-  classes on the Stable surface. They are part of the same engine move, since
-  their implementations reach the same package-private internals.
-
-Both are tracked in `docs/follow-up.md`.
+  `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject` are Stable concrete
+  classes rather than interfaces, so they expose every public member they have
+  and every one they gain. Unlike the relocation, this one cannot be solved with
+  a modifier -- callers must name these types -- so each needs an interface with
+  the implementation made package-private, exactly as `PgConnection` and
+  `PgPreparedStatement` were done. Tracked in `docs/follow-up.md`.

@@ -29,42 +29,29 @@ Files: `postgresql-client/src/test/java/org/postgresql/client/core/it/Cancellati
 `postgresql-client/src/main/java/org/postgresql/client/core/QueryTimeoutController.java`,
 `CoreConnection.cancel`.
 
-## ADR-0020: move the execution engine into core.internal (2026-07-26)
+## ADR-0020: interfaces for the remaining behavioral types (2026-07-26)
 
-Everything in ADR-0020 has landed except one change, which is large because it
-cannot be subdivided.
+Everything else in ADR-0020 is done. What is left is section 6 for six types that
+are still Stable *concrete classes*: `PgPipeline`, `PgPipelineBatch`,
+`PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`, `PgLargeObject`.
 
-`CoreConnection`, `CorePreparedStatement` and `BufferedResultStream` are
-classified Internal and still sit in the exported `org.postgresql.client.core`.
-Nothing outside core binds them any more -- `PgConnection` and
-`PgPreparedStatement` are the interfaces both adapters use -- so the exposure is
-that a third party *could* bind them, not that anyone does.
+A concrete class on the surface exposes every public member it has and every one
+it later gains; an interface exposes the contract. This cannot be fixed the way
+`CoreConnection` was -- callers genuinely name these types, so they cannot simply
+stop being public. Each needs the `PgConnection`/`CoreConnection` treatment: an
+interface in `org.postgresql.client.core` carrying the contract, the
+implementation made package-private (renamed `Core*`/`Simple*` to match the house
+pattern), and `docs/api-surface.md` updated.
 
-They cannot move individually. `CoreConnection` collaborates with fourteen
-package-private classes in `core` (`PullResultStream`, `SimpleQueryResultStream`,
-`ExtendedQueryResultStream`, `PipelinedExchange`, `PreparedStatementCache`,
-`TypeCache`, `QueryTimeoutController`, `BackgroundListener`, `ParameterEncoder`,
-`SessionBootstrap`, `SessionCommands`, `Cancellation`, `LargeObjects`,
-`SimpleRowMetadata`); `CorePreparedStatement` needs `SimpleRowMetadata`;
-`BufferedResultStream` needs `SimpleRow`. Move one and its collaborators' members
-must become visible across a package boundary, which drags the rest along.
+The connection interface already returns them (`pipeline()`, `copyIn`, `copyOut`,
+`openLargeObject`), so those signatures change from class to interface and nothing
+else moves. Do one type per commit with `ApiSurfaceManifestTest` green at each
+step. Check the pipeline types first -- `PgPipelineBatch` and `PgPipelineStatement`
+are handles whose whole surface may already be contract, making them nearly free.
 
-So the shape of the work is: move the execution engine -- roughly thirty classes
--- into `org.postgresql.client.core.internal` in one commit, making their
-entry points public *within that non-exported package* (public there is not
-surface). What stays in `org.postgresql.client.core` is exactly the manifest:
-interfaces, value types, enums, exceptions, config.
-
-The same move covers the rest of ADR-0020 section 6. `PgPipeline`,
-`PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream` and
-`PgLargeObject` ship concrete on the Stable surface and reach the same
-package-private internals; each needs an interface in `core` with the
-implementation renamed into the internal package, following the
-`PgConnection`/`CoreConnection` and `Row`/`SimpleRow` pattern.
-
-Do it as one commit per layer with `ApiSurfaceManifestTest` green at each step;
-it will name anything left behind. `docs/api-surface.md`'s "Pending relocation"
-table is the live checklist, and empty is the finish line.
+Not urgent: nothing outside the module can add members to these, and the manifest
+test will flag any new public type. It is about what the surface *promises*, not
+about anything currently broken.
 
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
