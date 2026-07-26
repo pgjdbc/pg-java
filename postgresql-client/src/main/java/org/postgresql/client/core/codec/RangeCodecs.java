@@ -3,6 +3,7 @@ package org.postgresql.client.core.codec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.PgMultirange;
 import org.postgresql.client.core.PgRange;
@@ -92,7 +93,7 @@ final class RangeCodecs {
                     + (value.isUpperInclusive() ? "]" : ")");
         }
 
-        private static String renderBound(Codec<Object> element, Object bound, CodecContext context) {
+        private static String renderBound(Codec<Object> element, @Nullable Object bound, CodecContext context) {
             if (bound == null) {
                 return ""; // an unbounded (infinite) side
             }

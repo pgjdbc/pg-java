@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A PostgreSQL range value (C10.10): a contiguous interval over an ordered element type, with
@@ -14,12 +15,12 @@ import java.util.Objects;
 public final class PgRange<T> {
 
     private final boolean empty;
-    private final T lower;
+    private final @Nullable T lower;
     private final boolean lowerInclusive;
-    private final T upper;
+    private final @Nullable T upper;
     private final boolean upperInclusive;
 
-    public PgRange(T lower, boolean lowerInclusive, T upper, boolean upperInclusive) {
+    public PgRange(@Nullable T lower, boolean lowerInclusive, @Nullable T upper, boolean upperInclusive) {
         this.empty = false;
         this.lower = lower;
         this.lowerInclusive = lowerInclusive;
@@ -45,7 +46,7 @@ public final class PgRange<T> {
     }
 
     /** The lower bound, or {@code null} when unbounded below (or empty). */
-    public T lower() {
+    public @Nullable T lower() {
         return lower;
     }
 
@@ -54,7 +55,7 @@ public final class PgRange<T> {
     }
 
     /** The upper bound, or {@code null} when unbounded above (or empty). */
-    public T upper() {
+    public @Nullable T upper() {
         return upper;
     }
 

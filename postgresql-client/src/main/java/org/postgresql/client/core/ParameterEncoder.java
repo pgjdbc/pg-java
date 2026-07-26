@@ -76,7 +76,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         int count = parameters.size();
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
@@ -94,7 +94,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         int count = parameters.length;
         int[] typeOids = new int[count];
         Object[] slots = new Object[count];
@@ -108,7 +108,7 @@ final class ParameterEncoder {
 
     /** Resolves one parameter into {@code typeOids[i]} and {@code slots[i]}/{@code codecs[i]}. */
     private static void resolveOne(
-            Object parameter,
+            @Nullable Object parameter,
             int i,
             int[] typeOids,
             Object[] slots,
@@ -116,7 +116,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         if (parameter == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
         } else if (parameter instanceof TypedNull typedNull) {
@@ -180,7 +180,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         if (parameters.isEmpty()) {
             return DEFERRED_EMPTY;
         }
@@ -198,7 +198,7 @@ final class ParameterEncoder {
             CodecRegistry registry,
             CodecContext context,
             StringType stringType,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         if (parameters.length == 0) {
             return DEFERRED_EMPTY;
         }
@@ -341,7 +341,7 @@ final class ParameterEncoder {
             int[] typeOids,
             Object[] slots,
             Codec<Object>[] codecs,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         Object leaf = arrayLeafElement(list);
         if (leaf == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
@@ -379,7 +379,7 @@ final class ParameterEncoder {
             int[] typeOids,
             Object[] slots,
             Codec<Object>[] codecs,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         Codec<Object> codec =
                 compositeResolver == null ? null : (Codec<Object>) compositeResolver.compositeArray(element.typeName());
         if (codec != null) {
@@ -409,7 +409,7 @@ final class ParameterEncoder {
             int[] typeOids,
             Object[] slots,
             Codec<Object>[] codecs,
-            CompositeResolver compositeResolver) {
+            @Nullable CompositeResolver compositeResolver) {
         Codec<Object> codec =
                 compositeResolver == null ? null : (Codec<Object>) compositeResolver.composite(composite.typeName());
         if (codec != null) {
@@ -454,7 +454,7 @@ final class ParameterEncoder {
      * composite type name) selects the array type. Also used by the batch composite pre-pass to spot
      * arrays of composites in a parameter set.
      */
-    static Object arrayLeafElement(List<?> list) {
+    static @Nullable Object arrayLeafElement(List<?> list) {
         for (Object element : list) {
             if (element == null) {
                 continue;
@@ -529,7 +529,7 @@ final class ParameterEncoder {
     }
 
     /** The runtime class of a range's lower or upper bound, or {@code null} if neither is present. */
-    private static Class<?> boundType(PgRange<?> range) {
+    private static @Nullable Class<?> boundType(PgRange<?> range) {
         if (range.lower() != null) {
             return range.lower().getClass();
         }
