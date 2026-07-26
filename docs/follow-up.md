@@ -234,41 +234,54 @@ CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
     comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
     BEGIN/END envelope, and encrypted-key detection matches the marker line.
 
-## Array text decoding keeps whitespace the server strips (2026-07-26)
+## RESOLVED -- array whitespace: our decoder was already right (2026-07-26)
 
-PostgreSQL's `array_in` drops leading and trailing whitespace from an *unquoted*
-array element; our text array decoder keeps it. pgjdbc's `jdbc2/ArrayTest`
-(`testDirectFieldString`, `testStringEscaping`) catches it, 4 cases, and became
-visible only once the compat `PgArray` landed.
+The previous entry here claimed our text array decoder kept whitespace
+PostgreSQL's `array_in` strips, on the strength of pgjdbc's `jdbc2/ArrayTest`
+failing. Checked against a real PG 16 rather than against the test, which is what
+that entry said to do:
 
-Do not fix this from the test's expectations alone -- they encode pgjdbc's parse,
-not necessarily the server's. Establish the truth empirically first: `SELECT
-'{  a  ,"  b  "}'::text[]` and friends against a real server, including the
-characters that look like whitespace but are not to PostgreSQL's scanner (it
-treats space, tab, newline, carriage return and form feed as whitespace, and
-notably not vertical tab U+000B or the Unicode spaces such as U+2001). A quoted
-element keeps its whitespace exactly; only unquoted ones are trimmed. Then pin
-the rule with an IT that compares our decode against the server's own round trip
-rather than against a literal expectation.
+| character | trimmed from an unquoted element? |
+| --- | --- |
+| space, tab, LF, CR, form feed, **vertical tab** | yes |
+| NBSP (U+00A0), em quad (U+2001), any non-ASCII space | no |
+| anything inside a quoted element | no |
+| interior whitespace | no |
 
-The decoder is the array codec's text path, so the fix lands in core and benefits
-the native API as much as the compat layer.
-Files: `postgresql-client/src/main/java/org/postgresql/client/core/codec/ArrayCodecs.java`.
+That is exactly the set `ArrayCodecs.Parser.isAsciiWhitespace` already trims,
+vertical tab included -- so there was nothing to fix, and the guess in the old
+entry that vertical tab was excluded was wrong.
 
-## java.sql.Array.getResultSet is unimplemented (2026-07-26)
+**pgjdbc is the one that diverges.** For the element `  unquot<VT> <U+2001> <CR>`
+the server yields `unquot<VT> <U+2001>`, which is what we return; pgjdbc's parser
+yields `unquot<U+2001>`, dropping the vertical tab and an interior space. Its own
+test comment claims parity with the server, and it does not have it.
+`testDirectFieldString` and `testStringEscaping` therefore stay red, asserting
+pgjdbc's parse rather than PostgreSQL's, and should not be "fixed" by matching
+them. If a future run makes them pass, something has regressed.
 
-`Array.getResultSet()` and its three overloads throw
-`SQLFeatureNotSupportedException`. It is 10 of the 22 failures in pgjdbc's
-`jdbc2/ArrayTest` and the single largest item in that file.
+## java.sql.Array.getArray fails for an array type with no codec (2026-07-26)
 
-The contract is a two-column result set (index, value) over the array's elements,
-ordered by index, with the index overloads windowing it. The elements are already
-materialized as a `List`, so this needs no server round trip -- it is an
-in-memory `ResultSet` over a known list, the same shape
-`PgDatabaseMetaData` already builds for its synthetic result sets. Reuse that
-rather than inventing a second one.
-Files: `postgresql-client-jdbc/src/main/java/org/postgresql/client/jdbc/internal/JdbcArray.java`,
-and whatever `PgDatabaseMetaData` uses to build a fixed result set.
+`ResultSet.getArray` throws "column N is not an array" when the column's element
+type has no registered codec: the value decodes to its raw literal rather than a
+`List`, and the array wrapper only accepts a `List`. pgjdbc returns an `Array`
+whose elements are the parsed text. Two pgjdbc cases hit it --
+`testUnknownArrayType` (an array of a type the driver does not know) and
+`testNonStandardDelimiter` (`box[]`, whose element delimiter is `;` rather than
+`,`).
+
+The fix is a text-only array: parse the literal into Strings and wrap them,
+keeping the declared element OID for `getBaseType`. Two things it must get right
+that the codec path does not have to: the delimiter comes from
+`pg_type.typdelim` for the element type rather than being assumed to be a comma,
+and the elements stay text because there is nothing to decode them with.
+
+`getResultSet` over such an array then works for free, since it is a list like
+any other.
+Files: `postgresql-client-jdbc/src/main/java/org/postgresql/client/jdbc/PgResultSet.java`
+(the `getArray` branch), `.../internal/JdbcArray.java`,
+`postgresql-client/src/main/java/org/postgresql/client/core/codec/ArrayCodecs.java`
+(the parser, for the delimiter).
 
 ## PGBinaryObject is declared but not honored (2026-07-26)
 
