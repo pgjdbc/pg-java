@@ -43,8 +43,12 @@ compat-suites/hibernate/run-in-container.sh 6.6.4.Final --pg 16
 compat-suites/hibernate/run-in-container.sh main --uber-jar /path/to/uber.jar --update-baseline
 ```
 
-Provisioning publishes Postgres on host port 5432, so stop any server already
-bound there first -- or target an existing one with `--external-db --pg-host <host>`.
+Provisioning publishes Postgres on host port 5432 by default; pass `--pg-port` to
+use another one when that port is taken, or target an existing server with
+`--external-db --pg-host <host>`. A non-default endpoint is passed to the build as
+Hibernate's own `-DdbHost=host:port`, which is interpolated into the profile's JDBC
+url before it is substituted into `hibernate.properties` -- the test JVM reads its
+connection coordinates off the classpath, so a `-Djdbc.url` would be ignored.
 
 ### Requirements
 

@@ -222,15 +222,22 @@ provision_db() {
     die "provisioned Postgres did not become ready in time"
 }
 
-# The JDBC endpoint override the init script forces onto the test tasks -- only
-# needed when the server is not on the profile's default host/port. Echoes the
-# -D flags (empty when the stock endpoint is used).
+# The JDBC endpoint override -- only needed when the server is not on the
+# profile's default host/port. Echoes the -D flags (empty when the stock
+# endpoint is used).
+#
+# This has to be Hibernate's own dbHost property, not a test system property:
+# the pgsql profile's url/user/pass are substituted into hibernate.properties by
+# a ReplaceTokens filter when test resources are processed, so the test JVM reads
+# them off the classpath and never looks at -Djdbc.url. dbHost is interpolated
+# into that url before substitution, and it takes a "host:port" pair. The user,
+# password, and database name are fixed in the profile, which is why the harness
+# provisions the server with exactly those values.
 endpoint_override_props() {
     if [ "$PG_HOST" = "localhost" ] && [ "$PG_PORT" = "5432" ]; then
         return 0
     fi
-    printf -- '-Dcompat.jdbcUrl=jdbc:postgresql://%s:%s/%s -Dcompat.jdbcUser=%s -Dcompat.jdbcPass=%s' \
-        "$PG_HOST" "$PG_PORT" "$DB_NAME" "$DB_USER" "$DB_PASS"
+    printf -- '-DdbHost=%s:%s' "$PG_HOST" "$PG_PORT"
 }
 
 # --- step 4b: preflight database connectivity ---------------------------------

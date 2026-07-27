@@ -14,9 +14,6 @@
  *   compat.repo               path to the local Maven repo holding our shadowed
  *                             org.postgresql:postgresql:<version> (from publish-shadow.py)
  *   compat.postgresqlVersion  the version we published the compat jar under
- *   compat.jdbcUrl   (opt)    JDBC URL to force onto the test tasks
- *   compat.jdbcUser  (opt)    JDBC user to force onto the test tasks
- *   compat.jdbcPass  (opt)    JDBC password to force onto the test tasks
  *
  * The GAV-shadow approach is preferred over a raw classpath swap because
  * Hibernate's dialect auto-detection keys off the driver artifact and its
@@ -31,9 +28,6 @@ fun requiredProp(key: String): String =
 
 val compatRepo = File(requiredProp("compat.repo"))
 val compatVersion = requiredProp("compat.postgresqlVersion")
-val jdbcUrl: String? = System.getProperty("compat.jdbcUrl")
-val jdbcUser: String? = System.getProperty("compat.jdbcUser")
-val jdbcPass: String? = System.getProperty("compat.jdbcPass")
 
 if (!compatRepo.isDirectory)
     throw GradleException("harness.init: compat local Maven repo not found: $compatRepo")
@@ -61,18 +55,6 @@ gradle.allprojects {
         resolutionStrategy.dependencySubstitution {
             substitute(module("org.postgresql:postgresql"))
                 .using(module("org.postgresql:postgresql:$compatVersion"))
-        }
-    }
-
-    // Optional endpoint override. The reliable path is to provision the database to
-    // match the profile's stock endpoint (see run.sh); when it cannot be, force the
-    // connection coordinates onto the test tasks as system properties so the
-    // profile's own url/user/pass are overridden at runtime.
-    if (jdbcUrl != null) {
-        tasks.withType(Test::class.java).configureEach {
-            systemProperty("jdbc.url", jdbcUrl)
-            if (jdbcUser != null) systemProperty("jdbc.user", jdbcUser)
-            if (jdbcPass != null) systemProperty("jdbc.pass", jdbcPass)
         }
     }
 }
