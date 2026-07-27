@@ -3,10 +3,13 @@ package org.postgresql.client.jdbc.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,39 @@ class CallableStatementIT extends AbstractJdbcPostgresIT {
     private static void define(Connection conn, String createFunction) throws Exception {
         try (Statement st = conn.createStatement()) {
             st.execute(createFunction);
+        }
+    }
+    /**
+     * executeUpdate on a call. PostgreSQL returns OUT values as a result row, so the inherited
+     * "you used the wrong method" rule would reject every call made this way -- which is how ported
+     * code that ignores the return value writes it.
+     */
+    @Test
+    void executeUpdateRunsACallAndKeepsItsOutValues() throws SQLException {
+        try (Connection con = connect()) {
+            try (Statement stmt = con.createStatement()) {
+                stmt.execute("CREATE OR REPLACE FUNCTION cs_double(IN a int, OUT b int)"
+                        + " AS 'SELECT $1 * 2' LANGUAGE sql");
+            }
+            try (CallableStatement call = con.prepareCall("{call cs_double(?)}")) {
+                call.setInt(1, 21);
+                call.registerOutParameter(2, Types.INTEGER);
+                assertEquals(0, call.executeUpdate(), "a call updates nothing the caller can count");
+                assertEquals(42, call.getInt(2), "the OUT value survives executeUpdate");
+            } finally {
+                try (Statement stmt = con.createStatement()) {
+                    stmt.execute("DROP FUNCTION IF EXISTS cs_double(int)");
+                }
+            }
+        }
+    }
+
+    /** A plain prepared statement is unaffected: a result set still means the wrong method. */
+    @Test
+    void executeUpdateStillRejectsAQueryOnAPlainStatement() throws SQLException {
+        try (Connection con = connect();
+                PreparedStatement ps = con.prepareStatement("SELECT 1")) {
+            assertThrows(SQLException.class, ps::executeUpdate);
         }
     }
 
