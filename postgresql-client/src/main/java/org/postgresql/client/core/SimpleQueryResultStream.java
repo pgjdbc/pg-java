@@ -10,7 +10,8 @@ import org.postgresql.client.protocol.message.RowDescription;
 /**
  * A pull cursor over the simple-query protocol (ADR-0005): {@code next()} reads exactly enough
  * off the wire to produce the next row; the full result set is never buffered. Exposes the first
- * result of a (possibly multi-statement) simple query; {@link #close()} drains the rest through
+ * results of a (possibly multi-statement) simple query, one at a time: the stream starts on the
+ * first and {@link #nextResult()} moves to each later one. {@link #close()} drains the rest through
  * {@code ReadyForQuery}. The shared cursor mechanics live in {@link PullResultStream}.
  */
 final class SimpleQueryResultStream extends PullResultStream {
@@ -18,6 +19,12 @@ final class SimpleQueryResultStream extends PullResultStream {
     SimpleQueryResultStream(CoreConnection connection, String sql, @Nullable Runnable onCloseHook) {
         super(connection, onCloseHook);
         start();
+    }
+
+    /** One {@code Query} runs every statement in the string, so a cycle can carry several results. */
+    @Override
+    protected boolean multipleResultsPossible() {
+        return true;
     }
 
     @Override

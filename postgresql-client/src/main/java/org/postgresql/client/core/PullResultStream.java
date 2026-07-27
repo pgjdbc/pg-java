@@ -7,12 +7,14 @@ import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.CommandComplete;
 import org.postgresql.client.protocol.message.DataRow;
+import org.postgresql.client.protocol.message.EmptyQueryResponse;
 import org.postgresql.client.protocol.message.ErrorResponse;
 import org.postgresql.client.protocol.message.NoticeResponse;
 import org.postgresql.client.protocol.message.NotificationResponse;
 import org.postgresql.client.protocol.message.ParameterStatus;
 import org.postgresql.client.protocol.message.PortalSuspended;
 import org.postgresql.client.protocol.message.ReadyForQuery;
+import org.postgresql.client.protocol.message.RowDescription;
 import org.postgresql.client.protocol.message.TransactionStatus;
 
 /**
@@ -37,6 +39,9 @@ abstract class PullResultStream implements PgResultStream {
     private boolean readyForQuerySeen;
     private @Nullable TransactionStatus finalStatus;
     private @Nullable PgException drainError;
+    /** The head of the next result, read when the current one ended; null when none is waiting. */
+    private @Nullable Pending pending;
+
     private boolean closed;
     private boolean released;
     private final OneShot onCloseHook;
@@ -66,7 +71,7 @@ abstract class PullResultStream implements PgResultStream {
         if (resultEnded) {
             // A zero-row, command, or empty-query result completes during priming; release the
             // connection now so the caller need not close() a stream that yielded no rows (ADR-0005).
-            completeAndRelease();
+            finishResult();
         }
     }
 
@@ -101,7 +106,7 @@ abstract class PullResultStream implements PgResultStream {
                     summary = SimpleResultSummary.of(complete);
                     resultEnded = true;
                     rowAvailable = false;
-                    completeAndRelease();
+                    finishResult();
                     return false;
                 }
                 case PortalSuspended ignored -> {
@@ -110,7 +115,7 @@ abstract class PullResultStream implements PgResultStream {
                     }
                     resultEnded = true;
                     rowAvailable = false;
-                    completeAndRelease();
+                    finishResult();
                     return false;
                 }
                 case ErrorResponse error -> {
@@ -157,6 +162,98 @@ abstract class PullResultStream implements PgResultStream {
         // If the result was fully consumed it already released the connection (completeAndRelease is
         // idempotent); otherwise this drains the remaining rows and releases here (early termination).
         completeAndRelease();
+    }
+
+    /**
+     * Ends the current result. Reads the one message that follows it, which decides whether the
+     * execution is over: a {@code ReadyForQuery} releases the connection exactly as before, while a
+     * further {@code RowDescription} or {@code CommandComplete} means a multi-statement execution
+     * has another result and the connection stays busy until it is read or the stream is closed.
+     *
+     * <p>The read costs nothing extra. A single-statement execution's next message is the
+     * {@code ReadyForQuery} the drain would have consumed anyway, and the simple-query protocol
+     * sends every result before that, so nothing blocks that would not have.
+     */
+    private void finishResult() {
+        if (released || pending != null) {
+            return;
+        }
+        if (!multipleResultsPossible()) {
+            completeAndRelease();
+            return;
+        }
+        while (true) {
+            BackendMessage message = pull();
+            switch (message) {
+                case ReadyForQuery ready -> {
+                    readyForQuerySeen = true;
+                    finalStatus = ready.status();
+                    completeAndRelease();
+                    return;
+                }
+                case RowDescription description -> {
+                    pending = new Pending(SimpleRowMetadata.of(description), null);
+                    return;
+                }
+                case CommandComplete complete -> {
+                    pending = new Pending(SimpleRowMetadata.EMPTY, SimpleResultSummary.of(complete));
+                    return;
+                }
+                case EmptyQueryResponse ignored -> {
+                    pending = new Pending(SimpleRowMetadata.EMPTY, SimpleResultSummary.emptyQuery());
+                    return;
+                }
+                case ErrorResponse error -> {
+                    // A later statement failed. Keep the first error and drain the rest: the caller
+                    // sees it when the cycle ends, not as a broken connection (analysis-004 F1).
+                    if (drainError == null) {
+                        drainError = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
+                    }
+                }
+                default -> throw unexpected(message);
+            }
+        }
+    }
+
+    /** A result the stream has seen the head of but not yet moved onto. */
+    private record Pending(RowMetadata metadata, @Nullable ResultSummary summary) {}
+
+    /**
+     * Whether this executor's cycle can carry more than one result, which decides whether
+     * {@link #finishResult()} reads ahead. Only the simple query protocol can: one {@code Query}
+     * runs every statement in the string. An extended-protocol {@code Execute} yields exactly one
+     * result, and in fetch-size mode its {@code Sync} is deferred, so reading ahead there would
+     * block for a message the driver has not yet asked the server for.
+     */
+    protected boolean multipleResultsPossible() {
+        return false;
+    }
+
+    @Override
+    public final boolean nextResult() {
+        if (closed || !multipleResultsPossible()) {
+            return false;
+        }
+        while (!resultEnded) {
+            next(); // discard the rest of the current result, as close() would
+        }
+        if (pending == null) {
+            finishResult(); // reached only when the current result ended without one being read yet
+        }
+        Pending next = pending;
+        if (next == null) {
+            return false; // ReadyForQuery: the execution is over and the connection is released
+        }
+        pending = null;
+        metadata = next.metadata();
+        summary = next.summary();
+        resultEnded = next.summary() != null;
+        rowAvailable = false;
+        row = metadata.columnCount() > 0 && !resultEnded ? new SimpleRow(metadata, connection) : null;
+        if (resultEnded) {
+            finishResult(); // a row-less result: look ahead again so a third result is not missed
+        }
+        return true;
     }
 
     /**

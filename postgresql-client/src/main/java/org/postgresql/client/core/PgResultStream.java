@@ -32,6 +32,24 @@ public interface PgResultStream extends AutoCloseable {
     /** Advances to the next row, returning {@code false} when the result is exhausted. */
     boolean next();
 
+    /**
+     * Advances to the next result of a multi-statement execution, returning {@code false} when
+     * there are none left. {@code SELECT 1; SELECT 2} is one execution with two results: the stream
+     * starts on the first, and this moves it to the second, replacing {@link #metadata()},
+     * {@link #summary()} and the row cursor.
+     *
+     * <p>Any rows left unread in the current result are discarded, the way {@link #close()} discards
+     * them. When this returns {@code false} the execution is over and the connection is released,
+     * so a caller looping on it need not also close the stream -- though closing is still correct
+     * and is what a caller who stops early must do.
+     *
+     * <p>Results that carry a single result by construction -- an extended-protocol execute, a
+     * pipelined statement -- always report {@code false}.
+     */
+    default boolean nextResult() {
+        return false;
+    }
+
     /** The current row; valid only until the following {@link #next()} call. */
     Row currentRow();
 
