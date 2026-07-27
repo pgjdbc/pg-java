@@ -129,115 +129,7 @@ public class LargeObject implements AutoCloseable {
 
     /** An {@link InputStream} reading {@code bufferSize}-byte chunks, capped at {@code limit} ({@code -1} for no cap). */
     public InputStream getInputStream(int bufferSize, long limit) throws SQLException {
-        int chunk = Math.max(1, bufferSize);
-        long start = tell64();
-        return new InputStream() {
-            private byte[] buffer = new byte[0];
-            private int pos;
-            private long remaining = limit < 0 ? Long.MAX_VALUE : limit;
-            // The large-object position at the END of `buffer`; the stream's logical position is this minus
-            // the bytes buffered but not yet consumed. mark/reset seek the object, so they are supported.
-            private long objectPos = start;
-            private long markObjectPos = -1;
-            private long markRemaining;
-
-            private long logicalPos() {
-                return objectPos - (buffer.length - pos);
-            }
-
-            @Override
-            public int read() throws IOException {
-                if (!fill()) {
-                    return -1;
-                }
-                remaining--;
-                return buffer[pos++] & 0xFF;
-            }
-
-            @Override
-            public int read(byte[] b, int off, int len) throws IOException {
-                if (len == 0) {
-                    return 0;
-                }
-                if (!fill()) {
-                    return -1;
-                }
-                int n = (int) Math.min(Math.min(len, buffer.length - pos), remaining);
-                System.arraycopy(buffer, pos, b, off, n);
-                pos += n;
-                remaining -= n;
-                return n;
-            }
-
-            @Override
-            public boolean markSupported() {
-                return true;
-            }
-
-            @Override
-            public void mark(int readlimit) {
-                markObjectPos = logicalPos();
-                markRemaining = remaining;
-            }
-
-            @Override
-            public void reset() throws IOException {
-                if (markObjectPos < 0) {
-                    throw new IOException("reset without a preceding mark");
-                }
-                seekTo(markObjectPos);
-                remaining = markRemaining;
-            }
-
-            @Override
-            public long skip(long n) throws IOException {
-                if (n <= 0) {
-                    return 0;
-                }
-                long current = logicalPos();
-                long objectSize;
-                try {
-                    objectSize = LargeObject.this.size64();
-                } catch (SQLException e) {
-                    throw new IOException(e);
-                }
-                long available = Math.min(remaining, objectSize - current);
-                long skipped = Math.min(n, Math.max(0, available));
-                seekTo(current + skipped);
-                remaining -= skipped;
-                return skipped;
-            }
-
-            /** Seeks the object to {@code target} and drops the read-ahead buffer. */
-            private void seekTo(long target) throws IOException {
-                try {
-                    LargeObject.this.seek64(target, SEEK_SET);
-                } catch (SQLException e) {
-                    throw new IOException(e);
-                }
-                buffer = new byte[0];
-                pos = 0;
-                objectPos = target;
-            }
-
-            /** Ensures the buffer has unread data; false at end-of-object or once the cap is hit. */
-            private boolean fill() throws IOException {
-                if (remaining <= 0) {
-                    return false;
-                }
-                if (pos < buffer.length) {
-                    return true;
-                }
-                try {
-                    buffer = LargeObject.this.read(chunk);
-                } catch (SQLException e) {
-                    throw new IOException(e);
-                }
-                objectPos += buffer.length;
-                pos = 0;
-                return buffer.length > 0;
-            }
-        };
+        return new LargeObjectInputStream(this, Math.max(1, bufferSize), limit, tell64());
     }
 
     /** An {@link OutputStream} writing to the object at its current position; buffered, flushed on close. */
@@ -286,5 +178,136 @@ public class LargeObject implements AutoCloseable {
     @Override
     public void close() throws SQLException {
         PSQLExceptions.run(lo::close);
+    }
+}
+
+/**
+ * A buffered {@link InputStream} over a {@link LargeObject}, reading a chunk at a time and stopping
+ * at an optional byte cap. {@code mark}/{@code reset} and {@code skip} seek the object itself rather
+ * than emulating the move by re-reading, which is why they are supported at all.
+ *
+ * <p>Its own class rather than an anonymous one inside {@code getInputStream}: six fields and eight
+ * methods of position arithmetic are worth naming and reading on their own.
+ */
+final class LargeObjectInputStream extends InputStream {
+
+    private final LargeObject object;
+    private final int chunk;
+
+    private byte[] buffer = new byte[0];
+    private int pos;
+    private long remaining;
+
+    /**
+     * The large-object position at the END of {@link #buffer}; the stream's logical position is this
+     * minus the bytes buffered but not yet consumed.
+     */
+    private long objectPos;
+
+    private long markObjectPos = -1;
+    private long markRemaining;
+
+    LargeObjectInputStream(LargeObject object, int chunk, long limit, long start) {
+        this.object = object;
+        this.chunk = chunk;
+        this.remaining = limit < 0 ? Long.MAX_VALUE : limit;
+        this.objectPos = start;
+    }
+
+    private long logicalPos() {
+        return objectPos - (buffer.length - pos);
+    }
+
+    @Override
+    public int read() throws IOException {
+        if (!fill()) {
+            return -1;
+        }
+        remaining--;
+        return buffer[pos++] & 0xFF;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+        if (len == 0) {
+            return 0;
+        }
+        if (!fill()) {
+            return -1;
+        }
+        int n = (int) Math.min(Math.min(len, buffer.length - pos), remaining);
+        System.arraycopy(buffer, pos, b, off, n);
+        pos += n;
+        remaining -= n;
+        return n;
+    }
+
+    @Override
+    public boolean markSupported() {
+        return true;
+    }
+
+    @Override
+    public void mark(int readlimit) {
+        markObjectPos = logicalPos();
+        markRemaining = remaining;
+    }
+
+    @Override
+    public void reset() throws IOException {
+        if (markObjectPos < 0) {
+            throw new IOException("reset without a preceding mark");
+        }
+        seekTo(markObjectPos);
+        remaining = markRemaining;
+    }
+
+    @Override
+    public long skip(long n) throws IOException {
+        if (n <= 0) {
+            return 0;
+        }
+        long current = logicalPos();
+        long objectSize;
+        try {
+            objectSize = object.size64();
+        } catch (SQLException e) {
+            throw new IOException(e);
+        }
+        long available = Math.min(remaining, objectSize - current);
+        long skipped = Math.min(n, Math.max(0, available));
+        seekTo(current + skipped);
+        remaining -= skipped;
+        return skipped;
+    }
+
+    /** Seeks the object to {@code target} and drops the read-ahead buffer. */
+    private void seekTo(long target) throws IOException {
+        try {
+            object.seek64(target, LargeObject.SEEK_SET);
+        } catch (SQLException e) {
+            throw new IOException(e);
+        }
+        buffer = new byte[0];
+        pos = 0;
+        objectPos = target;
+    }
+
+    /** Ensures the buffer has unread data; false at end-of-object or once the cap is hit. */
+    private boolean fill() throws IOException {
+        if (remaining <= 0) {
+            return false;
+        }
+        if (pos < buffer.length) {
+            return true;
+        }
+        try {
+            buffer = object.read(chunk);
+        } catch (SQLException e) {
+            throw new IOException(e);
+        }
+        objectPos += buffer.length;
+        pos = 0;
+        return buffer.length > 0;
     }
 }
