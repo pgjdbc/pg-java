@@ -6,16 +6,10 @@ package org.postgresql.client.core;
  * discarding their rows, the {@link PgResultStream#close()} philosophy), flushes this statement to
  * the server if it has not been written yet, and then serves its result.
  *
- * <p>Single-threaded, like the connection that produced it (ADR-0005).
+ * <p>Single-threaded, like the connection that produced it (ADR-0005). Obtained from
+ * {@link PgPipeline#queue(String)}; the driver supplies the only implementation.
  */
-public final class PgPipelineStatement extends PipelineHandle {
-
-    private final PgPipeline pipeline;
-
-    PgPipelineStatement(PgPipeline pipeline, int section) {
-        super(section);
-        this.pipeline = pipeline;
-    }
+public interface PgPipelineStatement {
 
     /**
      * This statement's result, blocking until it is available; one-shot. Throws the statement's
@@ -24,7 +18,5 @@ public final class PgPipelineStatement extends PipelineHandle {
      * section's Sync, ADR-0019). Rows the pipeline read ahead while later statements were being
      * flushed are served from the handle's buffer first, then live off the wire.
      */
-    public PgResultStream results() {
-        return pipeline.resultsFor(this);
-    }
+    PgResultStream results();
 }

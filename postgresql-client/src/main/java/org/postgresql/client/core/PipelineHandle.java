@@ -10,11 +10,11 @@ import org.postgresql.client.protocol.message.RowDescription;
 /**
  * Internal state shared by the pipeline's queued-unit handles (ADR-0019): the Sync section the
  * unit belongs to, its response lifecycle, and the read-ahead buffer the pipeline's reader fills
- * when it drains flushed responses before the caller asks for them. The public handle types
- * ({@link PgPipelineStatement}) expose only their read method; everything here is driven by
+ * when it drains flushed responses before the caller asks for them. The published handle types
+ * ({@link PgPipelineStatement}, {@link PgPipelineBatch}) expose only their read method; everything here is driven by
  * {@link PgPipeline}'s reader on the connection's single thread (ADR-0005).
  */
-abstract sealed class PipelineHandle permits PgPipelineStatement, PgPipelineBatch, BulkPipelineChunk {
+abstract sealed class PipelineHandle permits CorePipelineStatement, CorePipelineBatch, BulkPipelineChunk {
 
     enum State {
         /** Appended to the outbound buffer; not yet written to the socket. */

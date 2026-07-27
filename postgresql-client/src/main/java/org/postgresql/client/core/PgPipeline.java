@@ -204,14 +204,14 @@ public final class PgPipeline implements AutoCloseable {
         if (failedSection == currentSection) {
             // The section already failed server-side: the server would discard this statement, so
             // resolve it as skipped without encoding or sending anything.
-            PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
+            CorePipelineStatement handle = new CorePipelineStatement(this, currentSection);
             handle.markSkipped(failedSectionError);
             unread.add(handle);
             return handle;
         }
         connection.invalidateCachesForSessionCommand(sql);
         ParameterEncoder.Deferred encoded = connection.encodeDeferred(parameters);
-        PgPipelineStatement handle = new PgPipelineStatement(this, currentSection);
+        CorePipelineStatement handle = new CorePipelineStatement(this, currentSection);
         int mark = channel.pendingBytes();
         if (namedCacheEnabled) {
             appendNamedStatement(sql, encoded, handle, mark);
@@ -265,7 +265,7 @@ public final class PgPipeline implements AutoCloseable {
      * The named statements are Closed at {@link #close()}.
      */
     private void appendNamedStatement(
-            String sql, ParameterEncoder.Deferred encoded, PgPipelineStatement handle, int mark) {
+            String sql, ParameterEncoder.Deferred encoded, CorePipelineStatement handle, int mark) {
         String key = statementKey(sql, encoded.typeOids());
         Prepared cached = statementCache.get(key);
         boolean firstSight = cached == null;
@@ -330,7 +330,7 @@ public final class PgPipeline implements AutoCloseable {
     public PgPipelineBatch queueBatch(String sql, List<Object[]> parameterSets) {
         requireUsable();
         int totalSets = parameterSets.size();
-        PgPipelineBatch handle = new PgPipelineBatch(this, currentSection, totalSets);
+        CorePipelineBatch handle = new CorePipelineBatch(this, currentSection, totalSets);
         if (failedSection == currentSection) {
             handle.markSkipped(failedSectionError);
             unread.add(handle);
@@ -528,7 +528,7 @@ public final class PgPipeline implements AutoCloseable {
     // -- Reading (FIFO). --
 
     /** Resolves a bulk-bind unit's counts: the {@link PgPipelineBatch#counts()} implementation. */
-    long[] countsFor(PgPipelineBatch target) {
+    long[] countsFor(CorePipelineBatch target) {
         beginRead(target, "batch's counts were");
         if (!target.resolved()) {
             flushOutbound();

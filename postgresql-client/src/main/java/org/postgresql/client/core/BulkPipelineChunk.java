@@ -17,12 +17,12 @@ import org.postgresql.client.protocol.message.RowDescription;
  */
 final class BulkPipelineChunk extends PipelineHandle {
 
-    private final PgPipelineBatch parent;
+    private final CorePipelineBatch parent;
     private int expectedSets;
     private int seen;
     private boolean notified;
 
-    BulkPipelineChunk(PgPipelineBatch parent, int section) {
+    BulkPipelineChunk(CorePipelineBatch parent, int section) {
         super(section);
         this.parent = parent;
     }
@@ -32,7 +32,7 @@ final class BulkPipelineChunk extends PipelineHandle {
         expectedSets++;
     }
 
-    PgPipelineBatch parent() {
+    CorePipelineBatch parent() {
         return parent;
     }
 
