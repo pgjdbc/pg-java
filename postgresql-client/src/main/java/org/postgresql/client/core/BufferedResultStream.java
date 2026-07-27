@@ -2,7 +2,7 @@ package org.postgresql.client.core;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
+import org.postgresql.client.core.internal.jdbc.BufferedRows;
 import org.postgresql.client.protocol.message.DataRow;
 
 /**
@@ -27,17 +27,18 @@ import org.postgresql.client.protocol.message.DataRow;
  * default (fetch-size 0) result sets coexist across statements on one connection, the interleaving
  * model the JDBC spec prescribes.
  */
-final class BufferedResultStream implements ScrollableResultStream {
+final class BufferedResultStream extends BufferedRows<DataRow> {
 
-    private final RowMetadata metadata;
-    private final List<DataRow> rows;
     private final SimpleRow row;
-    private int cursor = -1;
 
     private BufferedResultStream(RowMetadata metadata, PgConnection connection, List<DataRow> rows) {
-        this.metadata = metadata;
-        this.rows = rows;
+        super(metadata, rows);
         this.row = new SimpleRow(metadata, connection);
+    }
+
+    @Override
+    protected void moveTo(DataRow next) {
+        row.update(next);
     }
 
     /** Drains a live stream into an in-memory stream. */
@@ -63,110 +64,7 @@ final class BufferedResultStream implements ScrollableResultStream {
     }
 
     @Override
-    public boolean next() {
-        return seek(cursor + 1);
-    }
-
-    @Override
-    public boolean previous() {
-        return seek(cursor - 1);
-    }
-
-    @Override
-    public boolean first() {
-        return seek(0);
-    }
-
-    @Override
-    public boolean last() {
-        return seek(rows.size() - 1);
-    }
-
-    @Override
-    public boolean absolute(int row) {
-        if (row == 0) {
-            cursor = -1;
-            return false;
-        }
-        return seek(row > 0 ? row - 1 : rows.size() + row);
-    }
-
-    @Override
-    public boolean relative(int offset) {
-        return seek(cursor + offset);
-    }
-
-    @Override
-    public void beforeFirst() {
-        cursor = -1;
-    }
-
-    @Override
-    public void afterLast() {
-        cursor = rows.size();
-    }
-
-    @Override
-    public int size() {
-        return rows.size();
-    }
-
-    @Override
-    public int rowNumber() {
-        return cursor >= 0 && cursor < rows.size() ? cursor + 1 : 0;
-    }
-
-    @Override
-    public boolean isBeforeFirst() {
-        return cursor < 0 && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isAfterLast() {
-        return cursor >= rows.size() && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isFirst() {
-        return cursor == 0 && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isLast() {
-        return cursor == rows.size() - 1 && !rows.isEmpty();
-    }
-
-    private boolean seek(int target) {
-        if (target < 0) {
-            cursor = -1;
-            return false;
-        }
-        if (target >= rows.size()) {
-            cursor = rows.size();
-            return false;
-        }
-        cursor = target;
-        row.update(rows.get(cursor));
-        return true;
-    }
-
-    @Override
     public Row currentRow() {
         return row;
-    }
-
-    @Override
-    public RowMetadata metadata() {
-        return metadata;
-    }
-
-    @Override
-    public @Nullable ResultSummary summary() {
-        return null;
-    }
-
-    @Override
-    public void close() {
-        cursor = rows.size();
     }
 }

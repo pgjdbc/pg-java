@@ -3,10 +3,9 @@ package org.postgresql.client.jdbc;
 import java.util.List;
 import org.postgresql.client.core.ColumnMetadata;
 import org.postgresql.client.core.PgException;
-import org.postgresql.client.core.ResultSummary;
 import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
-import org.postgresql.client.core.ScrollableResultStream;
+import org.postgresql.client.core.internal.jdbc.BufferedRows;
 import org.postgresql.client.core.internal.jdbc.PgBooleans;
 
 /**
@@ -18,7 +17,7 @@ import org.postgresql.client.core.internal.jdbc.PgBooleans;
  * Read-only wire results instead use {@link org.postgresql.client.core.ScrollableResultStream#buffering}, which
  * retains raw bytes and decodes lazily (analysis-013 F1/F2/F13).
  */
-final class MaterializedResultStream implements ScrollableResultStream {
+final class MaterializedResultStream extends BufferedRows<Object[]> {
 
     /** A shared empty column descriptor for the no-keys case. */
     static final RowMetadata EMPTY_METADATA = new RowMetadata() {
@@ -43,15 +42,16 @@ final class MaterializedResultStream implements ScrollableResultStream {
         }
     };
 
-    private final RowMetadata metadata;
-    private final List<Object[]> rows;
     private final MaterializedRow row;
-    private int cursor = -1;
 
     MaterializedResultStream(RowMetadata metadata, List<Object[]> rows) {
-        this.metadata = metadata;
-        this.rows = rows;
+        super(metadata, rows);
         this.row = new MaterializedRow(metadata);
+    }
+
+    @Override
+    protected void moveTo(Object[] next) {
+        row.update(next);
     }
 
     /** Drains a live stream into an in-memory, scrollable stream (for scroll-insensitive result sets). */
@@ -81,132 +81,29 @@ final class MaterializedResultStream implements ScrollableResultStream {
         return new MaterializedResultStream(metadata, rows);
     }
 
-    @Override
-    public boolean next() {
-        return seek(cursor + 1);
-    }
-
     // -- Random access for scroll-insensitive result sets (C23.16). --
-
-    @Override
-    public boolean previous() {
-        return seek(cursor - 1);
-    }
-
-    @Override
-    public boolean first() {
-        return seek(0);
-    }
-
-    @Override
-    public boolean last() {
-        return seek(rows.size() - 1);
-    }
-
-    @Override
-    public boolean absolute(int row) {
-        if (row == 0) {
-            cursor = -1;
-            return false;
-        }
-        return seek(row > 0 ? row - 1 : rows.size() + row);
-    }
-
-    @Override
-    public boolean relative(int offset) {
-        return seek(cursor + offset);
-    }
-
-    @Override
-    public void beforeFirst() {
-        cursor = -1;
-    }
-
-    @Override
-    public void afterLast() {
-        cursor = rows.size();
-    }
-
-    @Override
-    public int size() {
-        return rows.size();
-    }
 
     /** The backing row list (live, not a copy), for merging materialized results (batch generated keys). */
     List<Object[]> rows() {
-        return rows;
+        return bufferedRows();
     }
 
     // -- In-place mutation for updatable result sets (C23.16). --
 
     /** The backing value array of the current row, for reading key values and applying local edits. */
     Object[] currentValues() {
-        return rows.get(cursor);
+        return bufferedRows().get(cursorIndex());
     }
 
     /** Removes the current row and steps the cursor back so a following {@code next()} resumes in order. */
     void deleteCurrentRow() {
-        rows.remove(cursor);
-        cursor--;
-    }
-
-    @Override
-    public int rowNumber() {
-        return cursor >= 0 && cursor < rows.size() ? cursor + 1 : 0;
-    }
-
-    @Override
-    public boolean isBeforeFirst() {
-        return cursor < 0 && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isAfterLast() {
-        return cursor >= rows.size() && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isFirst() {
-        return cursor == 0 && !rows.isEmpty();
-    }
-
-    @Override
-    public boolean isLast() {
-        return cursor == rows.size() - 1 && !rows.isEmpty();
-    }
-
-    private boolean seek(int target) {
-        if (target < 0) {
-            cursor = -1;
-            return false;
-        }
-        if (target >= rows.size()) {
-            cursor = rows.size();
-            return false;
-        }
-        cursor = target;
-        row.update(rows.get(cursor));
-        return true;
+        bufferedRows().remove(cursorIndex());
+        retreatCursor();
     }
 
     @Override
     public Row currentRow() {
         return row;
-    }
-
-    @Override
-    public RowMetadata metadata() {
-        return metadata;
-    }
-
-    @Override
-    public ResultSummary summary() {
-        return null;
-    }
-
-    @Override
-    public void close() {
-        cursor = rows.size();
     }
 
     /** A {@link Row} over a pre-decoded {@code Object[]} captured from a live row. */
