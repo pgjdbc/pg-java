@@ -130,6 +130,13 @@ An *improvement* (a previously-failing test now passing) never fails the gate --
 it prints a nudge to refresh the baseline so the win is locked in. See
 [`baselines/README.md`](baselines/README.md).
 
+Tests are matched without their parameter index: JUnit renders a parameterized
+case as `[7] LOAD, lazyOneToOneOwned`, and Hibernate does not number those
+stably, so the same failing cases return under permuted indices from one run to
+the next. Comparing on the index would report an equal number of regressions and
+fixes on every run. Cases whose text is identical once the index is dropped are
+compared by count, so a class that really does gain or lose one still shows up.
+
 ## Options
 
 Run `run.sh` with no arguments for the full list. The common ones:

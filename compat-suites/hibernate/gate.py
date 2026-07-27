@@ -19,9 +19,41 @@
 # exit 0 = no regression, 1 = regression, 2 = no baseline present.
 
 import argparse
+import collections
 import json
 import os
+import re
 import sys
+
+# The parameter index JUnit puts at the head of a parameterized test's display
+# name: "SomeTest.[7] LOAD, lazyOneToOneOwned". A classname cannot contain '[',
+# so the first such group is always the class/name join, never part of the class.
+INDEX_PREFIX = re.compile(r"\.\[\d+\] ")
+
+
+def index_insensitive(names):
+    """Key each test name so the diff ignores its parameter index.
+
+    Hibernate does not assign those indices stably: the same failing cases come
+    back under permuted indices, which a plain name diff reports as an equal
+    number of regressions and fixes at once -- a standing false FAIL that has
+    nothing to do with the driver. What the gate is asking is which cases
+    failed, not what they were numbered.
+
+    Dropping the index can collide, because display text alone is not unique
+    (one class really does have more than one case rendering as "null, null").
+    Identical keys are therefore numbered, which makes the comparison a
+    multiset: two runs with the same number of "null, null" failures cancel
+    out, while a run carrying one more does not. Returns {key: original name},
+    so callers can report the name a run actually produced.
+    """
+    keys = {}
+    seen = collections.Counter()
+    for name in sorted(names):
+        base = INDEX_PREFIX.sub(".", name, count=1)
+        seen[base] += 1
+        keys[base if seen[base] == 1 else f"{base}#{seen[base]}"] = name
+    return keys
 
 
 def baseline_from_report(report):
@@ -60,13 +92,19 @@ def main(argv):
     with open(args.baseline) as f:
         base = json.load(f)
 
-    base_failed, cur_failed = set(base.get("failed", [])), set(current["failed"])
-    base_ki, cur_ki = set(base.get("known_incompatible", [])), set(current["known_incompatible"])
+    base_failed, cur_failed = index_insensitive(base.get("failed", [])), index_insensitive(current["failed"])
+    base_ki, cur_ki = index_insensitive(base.get("known_incompatible", [])), index_insensitive(
+        current["known_incompatible"]
+    )
 
-    new_failures = sorted(cur_failed - base_failed)
-    fixed = sorted(base_failed - cur_failed)
-    newly_ki = sorted(cur_ki - base_ki)
-    dropped_ki = sorted(base_ki - cur_ki)
+    def only_in(left, right):
+        """The names keyed in left but not right, reported as left spelled them."""
+        return sorted(left[k] for k in left.keys() - right.keys())
+
+    new_failures = only_in(cur_failed, base_failed)
+    fixed = only_in(base_failed, cur_failed)
+    newly_ki = only_in(cur_ki, base_ki)
+    dropped_ki = only_in(base_ki, cur_ki)
 
     def show(title, items, limit=40):
         print(f"{title}: {len(items)}", file=sys.stderr)
