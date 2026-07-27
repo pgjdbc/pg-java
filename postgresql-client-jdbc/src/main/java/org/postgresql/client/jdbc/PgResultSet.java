@@ -25,6 +25,7 @@ import java.sql.SQLXML;
 import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.LinkedHashMap;
@@ -406,10 +407,34 @@ final class PgResultSet implements ResultSet {
     @Override
     public String getString(int columnIndex) throws SQLException {
         String value = read(columnIndex, Row::getString);
-        if (maxFieldSize > 0 && value != null && value.length() > maxFieldSize) {
+        if (value != null && truncatesAt(columnIndex) && value.length() > maxFieldSize) {
             return value.substring(0, maxFieldSize);
         }
         return value;
+    }
+
+    /**
+     * Whether {@code setMaxFieldSize} applies to this column. JDBC limits it to the character and
+     * binary types -- an integer read as a String is not a wide value the caller is protecting
+     * itself from, and truncating it would change 12345 into 12, which is a different number rather
+     * than a shorter one.
+     */
+    private boolean truncatesAt(int columnIndex) {
+        if (maxFieldSize <= 0) {
+            return false;
+        }
+        return switch (JdbcTypes.sqlType(metadata.columnTypeOid(columnIndex))) {
+            case Types.CHAR,
+                    Types.VARCHAR,
+                    Types.LONGVARCHAR,
+                    Types.NCHAR,
+                    Types.NVARCHAR,
+                    Types.LONGNVARCHAR,
+                    Types.BINARY,
+                    Types.VARBINARY,
+                    Types.LONGVARBINARY -> true;
+            default -> false;
+        };
     }
 
     @Override
@@ -505,7 +530,7 @@ final class PgResultSet implements ResultSet {
             String text = getString(columnIndex);
             value = text == null ? null : text.getBytes(sessionEncoding());
         }
-        if (maxFieldSize > 0 && value != null && value.length > maxFieldSize) {
+        if (value != null && truncatesAt(columnIndex) && value.length > maxFieldSize) {
             return java.util.Arrays.copyOf(value, maxFieldSize);
         }
         return value;
