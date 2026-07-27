@@ -59,7 +59,7 @@ final class CatalogLookups {
      * @param isArray whether it is an array type ({@code typcategory} A), which {@code typtype} does
      *     not say -- an array of a user-defined element is itself a base type
      */
-    record CatalogType(String name, char typtype, boolean isArray) {}
+    record CatalogType(String name, char typtype, boolean isArray, int elementOid, char delimiter) {}
 
     /**
      * Describes a type OID from {@code pg_type}, or null when the server does not know it.
@@ -70,7 +70,9 @@ final class CatalogLookups {
      * would hand a caller two different values.
      */
     static CatalogType catalogType(Connection connection, int typeOid) throws SQLException {
-        String sql = "SELECT typname, typtype, typcategory FROM pg_catalog.pg_type WHERE oid = ?";
+        String sql = "SELECT t.typname, t.typtype, t.typcategory, t.typelem,"
+                + " COALESCE(e.typdelim, ',') FROM pg_catalog.pg_type t"
+                + " LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE t.oid = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, typeOid);
             try (ResultSet rs = ps.executeQuery()) {
@@ -79,10 +81,13 @@ final class CatalogLookups {
                 }
                 String typtype = rs.getString(2);
                 String category = rs.getString(3);
+                String delimiter = rs.getString(5);
                 return new CatalogType(
                         rs.getString(1),
                         typtype == null || typtype.isEmpty() ? 'b' : typtype.charAt(0),
-                        "A".equals(category));
+                        "A".equals(category),
+                        rs.getInt(4),
+                        delimiter == null || delimiter.isEmpty() ? ',' : delimiter.charAt(0));
             }
         }
     }

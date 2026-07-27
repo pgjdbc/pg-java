@@ -37,6 +37,7 @@ import org.postgresql.client.core.Row;
 import org.postgresql.client.core.RowMetadata;
 import org.postgresql.client.core.ScrollableResultStream;
 import org.postgresql.client.core.internal.jdbc.PgBooleans;
+import org.postgresql.client.core.internal.jdbc.TextArrays;
 import org.postgresql.client.jdbc.internal.JdbcArray;
 import org.postgresql.client.jdbc.internal.JdbcTypes;
 
@@ -1378,7 +1379,48 @@ final class PgResultSet implements ResultSet {
                     JdbcTypes.arrayElementOid(metadata.column(columnIndex).typeOid()),
                     ResultSets::forArray);
         }
+        if (value instanceof String literal) {
+            // An array type the driver has no codec for decodes to its literal. Parsing it as text is
+            // better than reporting the whole array as one opaque value: the caller asked for an
+            // Array and this is one, with String elements because there is nothing to decode them
+            // with. pgjdbc does the same.
+            List<?> parsed = parseArrayLiteral(columnIndex, literal);
+            if (parsed != null) {
+                return new JdbcArray(parsed, Oids.TEXT, ResultSets::forArray);
+            }
+        }
         throw new SQLException("column " + columnIndex + " is not an array");
+    }
+
+    /**
+     * Splits an array literal into text elements, or null when the column is not an array type at
+     * all. The element delimiter comes from the catalog rather than being assumed to be a comma --
+     * {@code box[]} separates with a semicolon, and a user-defined type declares its own.
+     */
+    private List<?> parseArrayLiteral(int columnIndex, String literal) throws SQLException {
+        if (!(statement instanceof PgStatement pg)) {
+            return null;
+        }
+        int typeOid = metadata.columnTypeOid(columnIndex);
+        char delimiter = ',';
+        if (JdbcTypes.arrayElementOid(typeOid) == Oids.UNSPECIFIED) {
+            CatalogLookups.CatalogType type = arrayCatalogType(pg, typeOid);
+            if (type == null) {
+                return null; // not an array type: the value really is not one
+            }
+            delimiter = type.delimiter();
+        }
+        return TextArrays.decodeAsText(pg.core.codecs(), pg.core.codecContext(), literal, delimiter);
+    }
+
+    /** The catalog description of {@code typeOid}, or null when it does not describe an array. */
+    private static CatalogLookups.CatalogType arrayCatalogType(PgStatement pg, int typeOid) throws SQLException {
+        java.sql.Connection connection = pg.getConnection();
+        if (connection == null || connection.isClosed()) {
+            return null;
+        }
+        CatalogLookups.CatalogType type = CatalogLookups.catalogType(connection, typeOid);
+        return type != null && type.isArray() ? type : null;
     }
 
     @Override
