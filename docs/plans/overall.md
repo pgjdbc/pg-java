@@ -1104,14 +1104,15 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 - [ ] **N4.7** pgjdbc-suite burn-down (`compat-suites/pgjdbc`, the real parity
   metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
   5770 passed / 1269 failed / 54 skipped. As re-measured **2026-07-26**, after
-  the excluded-class burn-down and the metadata/array fixes it exposed:
-  **7331 testcases -> 6764 passed / 511 failed / 56 skipped**, across 164
+  the excluded-class burn-down and the fixes it exposed:
+  **7331 testcases -> 6808 passed / 467 failed / 56 skipped**, across 164
   runnable files with 84 excluded (never compile against the compat surface).
   The intermediate 574 was the burn-down alone: 18 files and 235 testcases moved
   from invisible to measured, every new failure inside them and nothing
-  previously measured regressed. Fixing what that exposed then took 574 to 511.
-  511 failures over 82 classes; the ranking below is recomputed from that run
-  and supersedes the original cluster list,
+  previously measured regressed. Fixing what that exposed took 574 to 511, and
+  the schema and large-object work took it to 467. 467 failures over 80 classes;
+  the ranking below is recomputed from that run and supersedes the original
+  cluster list,
   whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
   PGobject 78) have since been burned down.
 
@@ -1136,9 +1137,16 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
     codec, including a non-comma delimiter (follow-up recorded); one is the
     `timestamptz` base type, where we report JDBC 4.2's
     `TIMESTAMP_WITH_TIMEZONE` and pgjdbc reports `TIMESTAMP`.
-  - [ ] Not yet triaged from the same burn-down: `jdbc4/jdbc41/SchemaTest` (22),
-    `jdbc4/ArrayTest` (14), `ColumnSanitiserDisabledTest` (9 -- expected, we
-    always sanitise; confirm and annotate rather than fix).
+  - [x] `jdbc4/jdbc41/SchemaTest` (22) -- **all fixed 2026-07-27.** Every test in
+    the class failed in its teardown, on `setSchema(null)` throwing NPE; and a
+    schema name was spliced into search_path unquoted, so one with a space was
+    rejected and a mixed-case one silently pointed elsewhere.
+  - [ ] `jdbc4/ArrayTest` (6 of 12 left): the codec-less array read is fixed, so
+    what remains is the compat layer wrapping those text elements as `PGobject`,
+    plus `box[]` encoding (both in `docs/follow-up.md`) and one case where we
+    accept a Java array for `Types.ARRAY` that pgjdbc rejects.
+  - [ ] `ColumnSanitiserDisabledTest` (9 -- expected, we always sanitise; confirm
+    and annotate rather than fix).
 
   **Still moving -- mixed triage, one by one.** These shrink whenever attention
   lands on them:
@@ -1151,8 +1159,13 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 
   **Feature-gated -- these have not moved at all since 2026-07-22, because each
   needs a milestone, not triage.** Do not spend triage time here:
-  - [ ] Large-object-backed `Blob`/`Clob` (37: pgjdbc's are LO/oid-backed; ours
-    wrap bytea/text in memory -- silently wrong data for ported LO apps).
+  - [x] Large-object-backed `Blob`/`Clob` -- **done 2026-07-27.** An `oid` column
+    now yields a Blob/Clob that reads `pg_largeobject` on demand; bytea and text
+    keep the in-memory form, so the two coexist and nothing that worked changes.
+    `Jdbc3BlobTest` went to zero and `BlobTest` dropped 6; the 14 `BlobTest`
+    cases left are a null/createBlob gap, an unbounded-stream length, and the
+    compat `LargeObject` stream wrapper (`docs/follow-up.md`), none of them the
+    Blob mapping.
   - [ ] `Jdbc3CallableStatementTest` (23) -- gated on N3.9 (CALL + INOUT).
   - [ ] `PreparedStatement64KBindsTest` (18) -- >64K parameter binds.
   - [ ] `UpdateableResultTest` (16) -- gated on N8.2 (updatable result sets).
