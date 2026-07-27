@@ -16,11 +16,12 @@ import org.postgresql.client.protocol.buffer.ByteSlice;
  * OID, so a caller that holds a literal rather than a live result column can still get the elements.
  *
  * <p>This exists because the codecs decode from a {@link ByteSlice}, which lives in the protocol
- * module that the jdbc and compat layers must not reach directly (ADR-0002). Every ordinary read
- * arrives already decoded through {@code Row}; the one caller that does not is the pgjdbc-compat
- * {@code PgArray(BaseConnection, int, String)} constructor, which ported code builds from a literal
- * it has in hand. Rather than a second array-literal parser in the compat layer, the same codec that
- * decodes the wire form decodes the literal.
+ * module the jdbc and compat layers must not reach directly (ADR-0002). Every ordinary read arrives
+ * already decoded through {@code Row}; the callers here are the two that do not. The compat
+ * {@code PgArray(BaseConnection, int, String)} constructor is handed a literal by ported code, and
+ * {@code ResultSet.getArray} falls back to a literal when the array's element type has no codec.
+ * Both go through the parser that decodes the wire form rather than a second one written alongside
+ * it, which would be the same rules maintained twice.
  */
 public final class TextArrays {
 

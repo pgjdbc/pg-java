@@ -438,11 +438,11 @@ final class ArrayCodecs {
      * A small recursive-descent parser for the array text format, operating over the value's
      * <em>bytes</em> (N5.7): the structural characters ({@code { } " \ ,} and whitespace) are all
      * ASCII single-byte and never collide with a UTF-8 continuation byte, so a leaf element is a
-     * byte range sliced straight out of the value with a reused {@link ByteSlice} -- no per-element
-     * {@code substring}/{@code getBytes}/{@code ByteSlice} allocation the old char-based parser paid
-     * (~5 objects per element). An escaped quoted element is unescaped into a per-element scratch
-     * array (the rare path). The value is trimmed at the String level first (so any Unicode
-     * whitespace at the ends is removed), then encoded once to bytes.
+     * byte range sliced straight out of the value with a reused {@link ByteSlice}, so decoding an
+     * element allocates nothing (a char-based parser costs roughly five objects per element in
+     * {@code substring}/{@code getBytes}/{@code ByteSlice}). An escaped quoted element is unescaped
+     * into a per-element scratch array, which is the rare path. The value is trimmed at the String
+     * level first, so Unicode whitespace around the whole literal goes too, then encoded once.
      */
     private static final class Parser {
         private static final byte[] EMPTY = new byte[0];
@@ -452,10 +452,11 @@ final class ArrayCodecs {
         private final Codec<?> element;
         private final CodecContext context;
         private final ByteSlice slice = new ByteSlice(EMPTY, 0, 0);
-        private int i;
 
         /** The element delimiter, ',' for every built-in type except box, which uses ';'. */
         private final byte delimiter;
+
+        private int i;
 
         Parser(String text, Codec<?> element, CodecContext context) {
             this(text, element, context, (byte) ',');
@@ -529,7 +530,8 @@ final class ArrayCodecs {
             while (i < end && b[i] != delimiter && b[i] != '}') {
                 i++;
             }
-            // Trim surrounding ASCII whitespace from the raw token, as the old parser's trim() did.
+            // An unquoted element is trimmed at both ends and nowhere else, which is what array_in
+            // does; a quoted one keeps its whitespace exactly, which is why this is not done there.
             int from = start;
             int to = i;
             while (from < to && isAsciiWhitespace(b[from])) {
@@ -597,6 +599,12 @@ final class ArrayCodecs {
             }
         }
 
+        /**
+         * PostgreSQL's own {@code array_isspace}: space, tab, newline, carriage return, form feed and
+         * vertical tab, and nothing else. Notably not the Unicode spaces -- {@code array_in} keeps a
+         * U+00A0 or U+2001 at the edge of an unquoted element, so trimming one here would drop a
+         * character the server considers part of the value.
+         */
         private static boolean isAsciiWhitespace(byte c) {
             return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
         }

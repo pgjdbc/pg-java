@@ -1388,6 +1388,11 @@ final class CoreConnection implements PgConnection {
         }
     }
 
+    /**
+     * Double-quotes an identifier, doubling any embedded quote. Savepoint names come from the
+     * caller, so one that is mixed case, contains a space, or collides with a keyword has to survive
+     * as itself -- and must not be able to end the statement and start another.
+     */
     private static String quoteIdentifier(String identifier) {
         return '"' + identifier.replace("\"", "\"\"") + '"';
     }
