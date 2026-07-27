@@ -170,19 +170,30 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         } else if (catalogTypes.containsKey(oid)) {
             return catalogTypes.get(oid);
         }
-        CatalogLookups.CatalogType resolved = null;
-        try {
-            Connection connection = statement.getConnection();
-            if (connection != null && !connection.isClosed()) {
-                resolved = CatalogLookups.catalogType(connection, oid);
-            }
-        } catch (SQLException e) {
-            // Best effort: an unreachable catalog leaves the type undescribed, which the callers
-            // report as the generic shape rather than turning a metadata read into a failure.
-            resolved = null;
-        }
+        CatalogLookups.CatalogType resolved = fromCatalog(connection -> CatalogLookups.catalogType(connection, oid));
         catalogTypes.put(oid, resolved);
         return resolved;
+    }
+
+    /** A catalog query against the statement's connection. */
+    private interface CatalogQuery<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
+    /**
+     * Runs {@code query} against the statement's connection, or reports absent when it cannot be
+     * reached. Every catalog fact metadata reports is best-effort in the same way: a closed or
+     * broken connection, or a transaction already in an aborted state, leaves that fact unknown, and
+     * the callers report the shape they use for "unknown" rather than turning a metadata read --
+     * which the JDBC contract lets a caller make at any time -- into a failure.
+     */
+    private <T> T fromCatalog(CatalogQuery<T> query) {
+        try {
+            Connection connection = statement.getConnection();
+            return connection == null || connection.isClosed() ? null : query.run(connection);
+        } catch (SQLException unreachable) {
+            return null;
+        }
     }
 
     /** The connection-registered codec for an OID, or null (no statement, or only the fallback). */
@@ -238,26 +249,16 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         } else if (sourceColumns.containsKey(key)) {
             return sourceColumns.get(key);
         }
-        CatalogLookups.SourceColumn resolved = lookupSourceColumn(c);
+        CatalogLookups.SourceColumn resolved = fromCatalog(connection -> CatalogLookups.sourceColumn(
+                connection, c.tableOid(), c.columnAttributeNumber(), hasIdentityColumns(connection)));
         sourceColumns.put(key, resolved);
         return resolved;
     }
 
-    private CatalogLookups.SourceColumn lookupSourceColumn(ColumnMetadata c) {
-        try {
-            Connection connection = statement.getConnection();
-            if (connection == null || connection.isClosed()) {
-                return null;
-            }
-            boolean supportsIdentity = !(connection instanceof PgConnection pg)
-                    || pg.core().capabilities().serverVersion().atLeastMajor(10);
-            return CatalogLookups.sourceColumn(connection, c.tableOid(), c.columnAttributeNumber(), supportsIdentity);
-        } catch (SQLException e) {
-            // Best effort, exactly as the table-name lookup: a closed or aborted connection leaves
-            // the column's declaration unread, which the callers report as "unknown" rather than
-            // asserting anything about it.
-            return null;
-        }
+    /** Whether the server has {@code pg_attribute.attidentity}; naming it on an older one is an error. */
+    private static boolean hasIdentityColumns(Connection connection) {
+        return !(connection instanceof PgConnection pg)
+                || pg.core().capabilities().serverVersion().atLeastMajor(10);
     }
 
     private boolean isSequenceBacked(ColumnMetadata c) {
@@ -329,9 +330,8 @@ final class PgResultSetMetaData implements ResultSetMetaData {
     }
 
     /**
-     * Resolve a table OID to its {@code {schema, table}} names via {@code pg_catalog}, caching the
-     * result (including misses). Returns null when the OID is 0 (no table), when no connection is
-     * available, or when the lookup fails.
+     * A table OID's {@code {schema, table}} names, cached per metadata instance including misses.
+     * Null when the OID is 0 (the column is not a table reference) or the catalog cannot be reached.
      */
     private String[] resolveTable(int tableOid) {
         if (tableOid == 0 || statement == null) {
@@ -342,23 +342,9 @@ final class PgResultSetMetaData implements ResultSetMetaData {
         } else if (tableNames.containsKey(tableOid)) {
             return tableNames.get(tableOid);
         }
-        String[] names = lookupTable(tableOid);
+        String[] names = fromCatalog(connection -> CatalogLookups.tableName(connection, tableOid));
         tableNames.put(tableOid, names);
         return names;
-    }
-
-    private String[] lookupTable(int tableOid) {
-        try {
-            Connection connection = statement.getConnection();
-            if (connection == null || connection.isClosed()) {
-                return null;
-            }
-            return CatalogLookups.tableName(connection, tableOid);
-        } catch (SQLException e) {
-            // Best effort: a closed/broken connection or a transaction in an aborted state simply
-            // leaves the table identity unresolved.
-            return null;
-        }
     }
 
     @Override
