@@ -164,12 +164,37 @@ Observed on the 2026-07-25 run (after ADR-0022): 13712 -> 13713 passed,
 The signature is unmistakable -- an equal number of "new failures" and "newly
 passing" within one class, differing only in the bracketed index.
 
+Confirmed again on 2026-07-27 (after N3.8), on the cleanest possible evidence:
+the run reproduced the baseline exactly -- 16030 total, 13712 passed, 112
+failed, 256 known-incompatible, and an identical known-incompatible set -- yet
+the gate still FAILed on four regressions plus four newly-passing tests in that
+one class. Dropping the `[N]` index from both name sets makes them identical.
+
 Fix by normalizing the `[N]` prefix out of the key before diffing, or by holding
 that class out of the gated set the way the pgjdbc suite holds its flaky tests
-out. Do not paper over it by refreshing the baseline: that bakes in one
-arbitrary permutation and it flips again on the next run.
+out. Normalizing needs care: display text alone is not unique (the baseline has
+`[13] null, null`), so drop the index only when the remaining text is unique
+within the class, or compare as a multiset. Do not paper over it by refreshing
+the baseline: that bakes in one arbitrary permutation and it flips again on the
+next run.
 Files: `compat-suites/hibernate/run.sh` (step 7, the gate), and whichever
 reporter builds `report.json`'s `failed` list.
+
+## Hibernate suite: a reused checkout can serve stale bundles (2026-07-27)
+
+`run.sh` reuses `target/hibernate-suite/hibernate-orm` across runs. The tests
+that load a packaged PAR read a *generated* bundle
+(`hibernate-core/target/bundles/<par>/*.properties`), which Gradle does not
+regenerate when only a `-D` changes: after a run against a different endpoint,
+`PackagedEntityManagerTest.testOverriddenPar` connects to the old host:port and
+fails with `AssertionError: JdbcEnvironment was not found` (the real
+SQLException is swallowed -- Hibernate cannot build the converter that early).
+
+Seen when the endpoint changed between two runs of the same checkout. `rm -rf
+hibernate-core/target/bundles` before the run fixes it; the class then passes
+14/14. Worth making step 5 delete the bundle output, or gate the reuse on the
+endpoint being unchanged.
+Files: `compat-suites/hibernate/run.sh` (step 2 checkout reuse, step 5 test run).
 
 ## Single-character prepared-statement names (2026-07-25)
 
