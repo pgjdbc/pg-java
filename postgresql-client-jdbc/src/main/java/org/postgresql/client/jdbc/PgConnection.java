@@ -499,14 +499,28 @@ public final class PgConnection implements Connection {
         // PostgreSQL cannot switch database on an open connection; ignore per the JDBC contract.
     }
 
+    /**
+     * Points the session at one schema, or resets the search path to its defaults when
+     * {@code schema} is null (JDBC leaves null undefined; that is what pgjdbc does with it, and the
+     * defaults are the only thing "no schema" can mean).
+     *
+     * <p>The name is passed as a quoted identifier, so a schema whose name has a space or an upper
+     * case letter -- both legal, and both destroyed by an unquoted search_path element -- reaches
+     * the server as the caller wrote it.
+     */
     @Override
     public void setSchema(String schema) throws SQLException {
         checkOpen();
         try {
-            core.setSearchPath(schema);
+            core.setSearchPath(schema == null ? null : quoteIdentifier(schema));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
+    }
+
+    /** Quotes an identifier for a search_path element, doubling any embedded quote. */
+    private static String quoteIdentifier(String name) {
+        return '"' + name.replace("\"", "\"\"") + '"';
     }
 
     @Override
