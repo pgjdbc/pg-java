@@ -1360,7 +1360,16 @@ final class CoreConnection implements PgConnection {
      * {@code search_path} via {@code ParameterStatus}, so the driver tracks it at the points it
      * can observe (this API, and top-level SET/RESET/DISCARD via {@code SessionCommands}).
      */
-    public void setSearchPath(String searchPath) {
+    public void setSearchPath(@Nullable String searchPath) {
+        if (searchPath == null) {
+            // Back to whatever the role and database defaults say, which is not a value the client
+            // can name -- so it is reset, not set, and the tracked copy is dropped rather than
+            // guessed at. The server does not report search_path via ParameterStatus, so nothing
+            // else would correct a stale one (see reset()).
+            runCommand("SET search_path TO DEFAULT");
+            runtimeParameters.remove("search_path");
+            return;
+        }
         setConfig("search_path", searchPath);
         runtimeParameters.put("search_path", searchPath);
     }

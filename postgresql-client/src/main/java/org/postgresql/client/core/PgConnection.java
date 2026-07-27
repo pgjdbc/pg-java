@@ -141,7 +141,12 @@ public interface PgConnection extends AutoCloseable {
     Map<String, String> parameters();
 
     /** Sets the session {@code search_path} (injection-safe) and tracks it for the statement cache. */
-    void setSearchPath(String searchPath);
+    /**
+     * Sets the session {@code search_path} to a schema list, or resets it to the role and database
+     * defaults when {@code searchPath} is null -- the default is not a value a client can name, so
+     * there is nothing else null could mean.
+     */
+    void setSearchPath(@Nullable String searchPath);
 
     /** Sets the session {@code application_name} (injection-safe). */
     void setApplicationName(String applicationName);
