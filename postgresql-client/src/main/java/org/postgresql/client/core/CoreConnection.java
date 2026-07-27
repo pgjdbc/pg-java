@@ -1427,7 +1427,7 @@ final class CoreConnection implements PgConnection {
 
     /** Creates a new large object (read/write) and returns its OID. */
     public long createLargeObject() {
-        byte[] result = requireFastpathResult(
+        byte[] result = LargeObjects.required(
                 fastpathCall(
                         LargeObjects.LO_CREAT,
                         new byte[][] {LargeObjects.int4(LargeObjects.INV_READ | LargeObjects.INV_WRITE)}),
@@ -1437,7 +1437,7 @@ final class CoreConnection implements PgConnection {
 
     /** Opens an existing large object, returning a handle valid within the current transaction. */
     public PgLargeObject openLargeObject(long oid, int mode) {
-        byte[] result = requireFastpathResult(
+        byte[] result = LargeObjects.required(
                 fastpathCall(
                         LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)}),
                 "lo_open");
@@ -1447,18 +1447,6 @@ final class CoreConnection implements PgConnection {
     /** Deletes a large object by OID. */
     public void unlinkLargeObject(long oid) {
         fastpathCall(LargeObjects.LO_UNLINK, new byte[][] {LargeObjects.int4((int) oid)});
-    }
-
-    /**
-     * The result of a fastpath call that must produce one. The protocol can answer SQL NULL, but
-     * the {@code lo_*} functions used here never do, so a null is a protocol violation rather
-     * than something a caller should have to handle.
-     */
-    private static byte[] requireFastpathResult(byte @Nullable [] result, String function) {
-        if (result == null) {
-            throw new PgConnectionException(function + " returned no result");
-        }
-        return result;
     }
 
     /** Invokes a function via the legacy fastpath protocol (binary args and result). */
