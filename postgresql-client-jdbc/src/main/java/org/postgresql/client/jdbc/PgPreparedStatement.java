@@ -473,17 +473,42 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         setObject(parameterIndex, x, targetSqlType);
     }
 
+    /**
+     * A value as a number, for the numeric {@link Types} codes. JDBC's setObject conversion table
+     * allows any numeric type, a boolean, and a numeric string as the source for any of them, so a
+     * boolean is its 1/0 and everything else goes through {@link BigDecimal} -- which is what makes
+     * {@code setObject(i, 32767F, Types.SMALLINT)} work, where parsing "32767.0" as an int does not.
+     */
+    private static BigDecimal toNumber(Object x) {
+        if (x instanceof Boolean b) {
+            return b ? BigDecimal.ONE : BigDecimal.ZERO;
+        }
+        if (x instanceof BigDecimal decimal) {
+            return decimal;
+        }
+        if (x instanceof java.math.BigInteger integer) {
+            return new BigDecimal(integer);
+        }
+        if (x instanceof Number n) {
+            // valueOf for the integral types keeps them exact; the floating ones go through their
+            // shortest round-tripping text, so 0.1f is 0.1 rather than its binary expansion.
+            return n instanceof Double || n instanceof Float
+                    ? new BigDecimal(n.toString())
+                    : BigDecimal.valueOf(n.longValue());
+        }
+        return new BigDecimal(x.toString().trim());
+    }
+
     /** Coerces a non-null value to the Java type implied by a JDBC {@link Types} code (F18). */
     private static Object coerce(Object x, int targetSqlType) throws SQLException {
         try {
             return switch (targetSqlType) {
                 case Types.BIT, Types.BOOLEAN -> toBoolean(x);
-                case Types.TINYINT, Types.SMALLINT, Types.INTEGER ->
-                    Integer.valueOf(x.toString().trim());
-                case Types.BIGINT -> Long.valueOf(x.toString().trim());
-                case Types.REAL -> Float.valueOf(x.toString().trim());
-                case Types.FLOAT, Types.DOUBLE -> Double.valueOf(x.toString().trim());
-                case Types.NUMERIC, Types.DECIMAL -> new BigDecimal(x.toString().trim());
+                case Types.TINYINT, Types.SMALLINT, Types.INTEGER -> toNumber(x).intValueExact();
+                case Types.BIGINT -> toNumber(x).longValueExact();
+                case Types.REAL -> toNumber(x).floatValue();
+                case Types.FLOAT, Types.DOUBLE -> toNumber(x).doubleValue();
+                case Types.NUMERIC, Types.DECIMAL -> toNumber(x);
                 case Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR -> x.toString();
                 // Coerce to the java.time type the temporal codecs expect so the parameter is
                 // bound with the matching PG OID (date/time/timestamp/...) rather than as varchar;
@@ -496,7 +521,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 // BINARY/etc. are already handled by convert(); unknown -> pass through.
                 default -> x;
             };
-        } catch (IllegalArgumentException | DateTimeException e) {
+        } catch (ArithmeticException | IllegalArgumentException | DateTimeException e) {
             throw new SQLException(
                     "cannot convert " + x.getClass().getName() + " value to SQL type " + targetSqlType, e);
         }
