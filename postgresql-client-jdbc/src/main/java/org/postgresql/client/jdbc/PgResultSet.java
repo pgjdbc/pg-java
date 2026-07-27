@@ -1305,10 +1305,32 @@ final class PgResultSet implements ResultSet {
         throw notSupported("getRef");
     }
 
+    /**
+     * A {@code Blob} over the column, whose form follows the column's type. An {@code oid} column
+     * holds the identity of a large object, so it yields a {@link LargeObjectBlob} that reads
+     * {@code pg_largeobject} on demand; a {@code bytea} column holds the bytes themselves, so it
+     * yields the in-memory {@link PgBlob}. Neither kind of application has to know about the other.
+     */
     @Override
     public Blob getBlob(int columnIndex) throws SQLException {
+        LargeObjectContent large = largeObjectAt(columnIndex);
+        if (large != null) {
+            return new LargeObjectBlob(large);
+        }
         byte[] bytes = getBytes(columnIndex);
         return bytes == null ? null : new PgBlob(bytes);
+    }
+
+    /**
+     * The large object a column refers to, or null when the column is not an {@code oid} (so it
+     * carries the value rather than a reference to one) or is SQL NULL.
+     */
+    private LargeObjectContent largeObjectAt(int columnIndex) throws SQLException {
+        if (metadata.columnTypeOid(columnIndex) != Oids.OID || !(statement instanceof PgStatement pg)) {
+            return null;
+        }
+        long oid = getLong(columnIndex);
+        return wasNull() ? null : new LargeObjectContent(pg.core, oid);
     }
 
     @Override
@@ -1316,10 +1338,10 @@ final class PgResultSet implements ResultSet {
         return getBlob(findColumn(columnLabel));
     }
 
+    /** As {@link #getBlob(int)}: an {@code oid} column names a large object, text carries the value. */
     @Override
     public Clob getClob(int columnIndex) throws SQLException {
-        String value = getString(columnIndex);
-        return value == null ? null : new PgClob(value);
+        return getNClob(columnIndex);
     }
 
     @Override
@@ -1329,6 +1351,10 @@ final class PgResultSet implements ResultSet {
 
     @Override
     public NClob getNClob(int columnIndex) throws SQLException {
+        LargeObjectContent large = largeObjectAt(columnIndex);
+        if (large != null) {
+            return new LargeObjectClob(large, sessionEncoding());
+        }
         String value = getString(columnIndex);
         return value == null ? null : new PgClob(value);
     }

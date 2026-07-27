@@ -749,8 +749,18 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         throw new SQLFeatureNotSupportedException("setRef is not supported");
     }
 
+    /**
+     * Binds a {@code Blob}. A large-object blob binds as its OID, which is what an {@code oid}
+     * column stores and what makes the value round-trip: reading its bytes here and writing them
+     * into an integer column would fail, and into a bytea column would silently copy a value the
+     * caller asked to reference.
+     */
     @Override
     public void setBlob(int parameterIndex, Blob x) throws SQLException {
+        if (x instanceof LargeObjectBlob large) {
+            bind(parameterIndex, large.oid());
+            return;
+        }
         bind(parameterIndex, x == null ? null : x.getBytes(1, checkedLength(x.length())));
     }
 
@@ -764,8 +774,13 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
         setBinaryStream(parameterIndex, inputStream);
     }
 
+    /** As {@link #setBlob(int, Blob)}: a large-object clob binds as its OID. */
     @Override
     public void setClob(int parameterIndex, Clob x) throws SQLException {
+        if (x instanceof LargeObjectClob large) {
+            bind(parameterIndex, large.oid());
+            return;
+        }
         bind(parameterIndex, x == null ? null : x.getSubString(1, checkedLength(x.length())));
     }
 
