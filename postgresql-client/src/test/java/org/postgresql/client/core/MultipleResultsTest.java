@@ -216,6 +216,29 @@ class MultipleResultsTest {
     }
 
     /**
+     * A message that is not the head of a walkable result -- a COPY from a later statement of the
+     * string -- ends the cycle by draining, not by declaring the connection broken.
+     */
+    @Test
+    void aTrailingCopyEndsTheCycleCleanly() {
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.rowDescription("a"),
+                        BackendWire.dataRow("1"),
+                        BackendWire.commandComplete("SELECT 1"),
+                        BackendWire.copyInResponse(1),
+                        BackendWire.readyForQuery('I')));
+        CoreConnection connection = connect(server);
+
+        try (PgResultStream rs = connection.execute("select 1 as a; copy t from stdin")) {
+            assertTrue(rs.next());
+            assertFalse(rs.next());
+            assertFalse(rs.nextResult());
+        }
+        assertFalse(connection.isBroken());
+    }
+
+    /**
      * Closing part-way through drains every remaining result, so the connection is idle and usable;
      * a closed stream then reports no further results rather than reading off a released connection.
      */

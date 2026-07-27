@@ -210,7 +210,14 @@ abstract class PullResultStream implements PgResultStream {
                         drainError = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
                     }
                 }
-                default -> throw unexpected(message);
+                default -> {
+                    // Not the head of a result this stream can walk onto: a COPY response from a
+                    // later statement of the string is the realistic case. Finish the cycle the way
+                    // it was always finished -- drain and release -- rather than call the connection
+                    // broken over a message that is legal here.
+                    completeAndRelease();
+                    return;
+                }
             }
         }
     }
