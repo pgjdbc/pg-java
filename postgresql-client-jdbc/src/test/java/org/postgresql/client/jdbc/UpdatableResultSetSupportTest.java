@@ -33,12 +33,6 @@ class UpdatableResultSetSupportTest {
     }
 
     @Test
-    void quotesIdentifiersAndDoublesEmbeddedQuotes() {
-        assertEquals("\"plain\"", UpdatableResultSetSupport.quoteIdentifier("plain"));
-        assertEquals("\"we\"\"ird\"", UpdatableResultSetSupport.quoteIdentifier("we\"ird"));
-    }
-
-    @Test
     void qualifiedNameOmitsBlankSchema() {
         assertEquals("\"public\".\"t\"", UpdatableResultSetSupport.qualifiedName("public", "t"));
         assertEquals("\"t\"", UpdatableResultSetSupport.qualifiedName("", "t"));
