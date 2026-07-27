@@ -1105,14 +1105,14 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   metric). Honest baseline (REL42.7.13 vs PG16): originally 7093 testcases ->
   5770 passed / 1269 failed / 54 skipped. As re-measured **2026-07-26**, after
   the excluded-class burn-down and the fixes it exposed:
-  **7331 testcases -> 6808 passed / 467 failed / 56 skipped**, across 164
+  **7331 testcases -> 6841 passed / 434 failed / 56 skipped**, across 164
   runnable files with 84 excluded (never compile against the compat surface).
   The intermediate 574 was the burn-down alone: 18 files and 235 testcases moved
   from invisible to measured, every new failure inside them and nothing
-  previously measured regressed. Fixing what that exposed took 574 to 511, and
-  the schema and large-object work took it to 467. 467 failures over 80 classes;
-  the ranking below is recomputed from that run and supersedes the original
-  cluster list,
+  previously measured regressed. Fixing what that exposed took 574 to 511, the
+  schema and large-object work took it to 467, and the statement/result-set work
+  to 434. 434 failures over 78 classes; the ranking below is recomputed from that
+  run and supersedes the original cluster list,
   whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
   PGobject 78) have since been burned down.
 
@@ -1150,8 +1150,16 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
 
   **Still moving -- mixed triage, one by one.** These shrink whenever attention
   lands on them:
-  - [ ] `PreparedStatementTest` (42; was 47, then 59 on 2026-07-22).
-  - [ ] `ResultSetTest` (20; was 21, then 57).
+  - [ ] `PreparedStatementTest` (35; was 42, then 59 on 2026-07-22). The numeric
+    `setObject` conversions are done; what is left includes multi-statement
+    prepared SQL (6), Infinity/NaN as BigDecimal (8), and singletons.
+  - [ ] `ResultSetTest` (19; was 20, then 57). Six of those reflect into a
+    pgjdbc private field (`columnNameIndexMap`) and are bucket A, not a gap --
+    reclassify rather than chase. The rest: a closed result set must throw (2),
+    `getByte` range state (2), fetch size after execution (2).
+  - [ ] `Jdbc3CallableStatementTest` (5; was 23). The executeUpdate cluster is
+    done; what remains needs N3.9 (CALL on a procedure) and two
+    parameter-count validations.
   - [ ] Batch residue (18: `BatchExecuteTest` 10, `BatchDeadlockTest` 8) -- the
     tail of a cluster that was 194.
   - [ ] `DatabaseMetaData` residue. Overlaps N3.11.
@@ -1166,7 +1174,8 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
     cases left are a null/createBlob gap, an unbounded-stream length, and the
     compat `LargeObject` stream wrapper (`docs/follow-up.md`), none of them the
     Blob mapping.
-  - [ ] `Jdbc3CallableStatementTest` (23) -- gated on N3.9 (CALL + INOUT).
+  - [ ] `Jdbc3CallableStatementTest` (5; was 23) -- the rest is gated on N3.9
+    (CALL on a procedure, which is not a function call).
   - [ ] `PreparedStatement64KBindsTest` (18) -- >64K parameter binds.
   - [ ] `UpdateableResultTest` (16) -- gated on N8.2 (updatable result sets).
   - [ ] `XADataSourceTest` (15) -- XA/pool lifecycle semantics.

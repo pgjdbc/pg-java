@@ -329,6 +329,28 @@ things, none of them the Blob mapping:
   (mark/reset, skip past the end, a size limit), which is the compat layer's
   stream wrapper rather than the JDBC Blob.
 
+## ResultSetTest's column-mapping cache tests are bucket A (2026-07-27)
+
+Three of pgjdbc's `jdbc2/ResultSetTest` methods -- `testStatementResultSetColumnMappingCache`,
+`testPreparedStatementResultSetColumnMappingCache` and the named-statement variant,
+6 testcases between them -- assert on a **private field of pgjdbc's PgResultSet**,
+read reflectively by name:
+
+```java
+Field f = rs.getClass().getDeclaredField("columnNameIndexMap");
+```
+
+They check that the label-to-index map is null until the first lookup by name and
+cached afterwards. We do exactly that optimization (`SimpleRowMetadata`'s
+`exactNameIndex`/`lowerNameIndex`, built lazily in `indexOf`), but under our own
+names and on the metadata rather than the result set. Satisfying the test would
+mean adding a differently-named private field to a different class purely so a
+reflective lookup finds it.
+
+They belong in `compat-suites/pgjdbc/EXCLUDED-CLASSES.md` bucket A alongside the
+other white-box tests. They are not counted as a parity gap; fold them in at the
+next recount rather than chasing them.
+
 ## PGBinaryObject is declared but not honored (2026-07-26)
 
 `org.postgresql.util.PGBinaryObject` exists on the compat surface so ported code
