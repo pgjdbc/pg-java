@@ -66,6 +66,16 @@ final class MaterializedResultStream extends BufferedRows<Object[]> {
      * statements on one connection, the interleaving model the JDBC spec prescribes.
      */
     static MaterializedResultStream drain(org.postgresql.client.core.PgResultStream live, int maxRows) {
+        MaterializedResultStream buffered = drainResult(live, maxRows);
+        live.close();
+        return buffered;
+    }
+
+    /**
+     * Buffers the live stream's <em>current</em> result and leaves the stream open, so the caller can
+     * move to a further result of a multi-statement execution.
+     */
+    static MaterializedResultStream drainResult(org.postgresql.client.core.PgResultStream live, int maxRows) {
         RowMetadata metadata = live.metadata();
         int columns = metadata.columnCount();
         List<Object[]> rows = new java.util.ArrayList<>();
@@ -77,7 +87,6 @@ final class MaterializedResultStream extends BufferedRows<Object[]> {
             }
             rows.add(values);
         }
-        live.close();
         return new MaterializedResultStream(metadata, rows);
     }
 

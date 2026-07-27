@@ -25,6 +25,16 @@ public interface ScrollableResultStream extends PgResultStream {
         return BufferedResultStream.drain(live, connection, maxRows);
     }
 
+    /**
+     * Like {@link #buffering}, but buffers only the stream's current result and leaves the stream
+     * open, for a caller walking the several results of a multi-statement execution
+     * ({@link PgResultStream#nextResult()}). The connection stays busy until the caller moves off
+     * the last result or closes the stream.
+     */
+    static ScrollableResultStream bufferingResult(PgResultStream live, PgConnection connection, int maxRows) {
+        return BufferedResultStream.drainResult(live, connection, maxRows);
+    }
+
     /** Moves to the previous row; {@code false} (and before-first) when already at the first row. */
     boolean previous();
 

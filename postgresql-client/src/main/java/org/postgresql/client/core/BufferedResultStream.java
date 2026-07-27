@@ -52,6 +52,17 @@ final class BufferedResultStream extends BufferedRows<DataRow> {
      * the connection to idle.
      */
     public static BufferedResultStream drain(PgResultStream live, PgConnection connection, int maxRows) {
+        BufferedResultStream buffered = drainResult(live, connection, maxRows);
+        live.close();
+        return buffered;
+    }
+
+    /**
+     * Buffers the live stream's <em>current</em> result and leaves the stream open, so the caller can
+     * move to a further result of a multi-statement execution ({@link PgResultStream#nextResult()}).
+     * The connection stays busy until the caller does that or closes the stream.
+     */
+    public static BufferedResultStream drainResult(PgResultStream live, PgConnection connection, int maxRows) {
         RowMetadata metadata = live.metadata();
         List<DataRow> rows = new ArrayList<>();
         while ((maxRows <= 0 || rows.size() < maxRows) && live.next()) {
@@ -59,7 +70,6 @@ final class BufferedResultStream extends BufferedRows<DataRow> {
             // buffered row survives past the next read and past the live stream's close.
             rows.add(((SimpleRow) live.currentRow()).dataRow().detach());
         }
-        live.close();
         return new BufferedResultStream(metadata, connection, rows);
     }
 

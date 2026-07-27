@@ -50,6 +50,17 @@ public class PgStatement implements Statement {
     PgResultSet currentResultSet;
     long updateCount = -1;
 
+    /**
+     * The results after the current one, for a multi-statement {@code execute} (N3.8). A simple
+     * query runs every statement in the string, so one execute can produce several results; they are
+     * buffered up front, as pgjdbc does, so the connection returns to idle and {@code getMoreResults}
+     * walks them without holding the protocol cycle open (the ADR-0005 JDBC amendment).
+     */
+    private final java.util.Deque<LaterResult> laterResults = new java.util.ArrayDeque<>();
+
+    /** A buffered result waiting behind the current one: rows, or an update count when {@code null}. */
+    private record LaterResult(PgResultSet resultSet, long updateCount) {}
+
     PgResultSet generatedKeys;
     boolean keysCaptureActive;
 
@@ -161,33 +172,52 @@ public class PgStatement implements Statement {
             generatedKeys = bufferKeys(stream);
             return false; // an INSERT ... RETURNING is reported as an update with keys on the side
         }
-        if (stream.metadata().columnCount() > 0) {
-            if (shouldMaterialize()) {
-                // An updatable result set edits a decoded in-memory copy, so it buffers decoded
-                // Object[] rows; every read-only result buffers raw column bytes and decodes lazily
-                // through the core codec path, matching the streaming path's value fidelity and
-                // never decoding a column the caller does not read (analysis-013 F1/F2/F13).
-                PgResultStream buffered = resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
-                        ? MaterializedResultStream.drain(stream, maxRows)
-                        : ScrollableResultStream.buffering(stream, core, maxRows);
-                currentResultSet = new PgResultSet(this, buffered, resultSetType, resultSetConcurrency);
-            } else {
-                currentResultSet = new PgResultSet(this, stream);
-                currentResultSet.setMaxRows(maxRows);
-                currentResultSet.setFetchSize(fetchSize);
-                // A live stream keeps the connection busy; the connection closes it at a
-                // transaction boundary (commit/rollback/autocommit change), per JDBC cursor rules.
-                connection.trackStreamingResult(currentResultSet);
-            }
+        if (stream.metadata().columnCount() > 0 && !shouldMaterialize()) {
+            currentResultSet = new PgResultSet(this, stream);
+            currentResultSet.setMaxRows(maxRows);
+            currentResultSet.setFetchSize(fetchSize);
             currentResultSet.setMaxFieldSize(maxFieldSize);
+            // A live stream keeps the connection busy; the connection closes it at a transaction
+            // boundary (commit/rollback/autocommit change), per JDBC cursor rules. Streaming exposes
+            // one result: it is opt-in (fetchSize > 0, forward-only, autocommit off) and cursor mode
+            // in pgjdbc is likewise single-result, so a multi-statement query there yields the first.
+            connection.trackStreamingResult(currentResultSet);
             updateCount = -1;
             return true;
         }
-        ResultSummary summary = stream.summary();
-        updateCount = summary != null ? summary.affectedRowsOrElse(0L) : 0L;
+        boolean hasRows = adopt(bufferResult(stream));
+        // A simple query runs every statement in the string, so one execute can produce several
+        // results; buffering the rest now closes the protocol cycle and leaves the connection idle.
+        while (stream.nextResult()) {
+            laterResults.add(bufferResult(stream));
+        }
         stream.close();
-        currentResultSet = null;
-        return false;
+        return hasRows;
+    }
+
+    /** Buffers the stream's current result, leaving the stream open for any that follow. */
+    private LaterResult bufferResult(PgResultStream stream) throws SQLException {
+        if (stream.metadata().columnCount() == 0) {
+            ResultSummary summary = stream.summary();
+            return new LaterResult(null, summary != null ? summary.affectedRowsOrElse(0L) : 0L);
+        }
+        // An updatable result set edits a decoded in-memory copy, so it buffers decoded Object[]
+        // rows; every read-only result buffers raw column bytes and decodes lazily through the core
+        // codec path, matching the streaming path's value fidelity and never decoding a column the
+        // caller does not read (analysis-013 F1/F2/F13).
+        PgResultStream buffered = resultSetConcurrency == ResultSet.CONCUR_UPDATABLE
+                ? MaterializedResultStream.drainResult(stream, maxRows)
+                : ScrollableResultStream.bufferingResult(stream, core, maxRows);
+        PgResultSet resultSet = new PgResultSet(this, buffered, resultSetType, resultSetConcurrency);
+        resultSet.setMaxFieldSize(maxFieldSize);
+        return new LaterResult(resultSet, -1);
+    }
+
+    /** Makes a buffered result the current one, reporting whether it has rows. */
+    private boolean adopt(LaterResult result) {
+        currentResultSet = result.resultSet();
+        updateCount = result.updateCount();
+        return currentResultSet != null;
     }
 
     /**
@@ -362,19 +392,24 @@ public class PgStatement implements Statement {
     @Override
     public boolean getMoreResults(int current) throws SQLException {
         checkOpen();
-        if (current != KEEP_CURRENT_RESULT) {
-            closeCurrentResult();
-        } else {
-            currentResultSet = null;
+        if (current != KEEP_CURRENT_RESULT && currentResultSet != null) {
+            currentResultSet.close();
         }
+        currentResultSet = null;
         updateCount = -1;
-        return false; // only one result is exposed in the first cut
+        LaterResult next = laterResults.poll();
+        return next != null && adopt(next);
     }
 
     void closeCurrentResult() throws SQLException {
         if (currentResultSet != null) {
             currentResultSet.close();
             currentResultSet = null;
+        }
+        for (LaterResult later = laterResults.poll(); later != null; later = laterResults.poll()) {
+            if (later.resultSet() != null) {
+                later.resultSet().close();
+            }
         }
         // The generated-keys result set is owned by the statement too, so closing the statement (or
         // starting the next execution) closes it -- a held getGeneratedKeys() result set then reports
