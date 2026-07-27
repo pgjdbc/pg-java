@@ -59,6 +59,19 @@ rs.close();   // or auto-closed when fully drained
   cursor-mode rule), and transaction boundaries close open streaming cursors.
   Memory for a default JDBC result set is bounded by result-set size, not row
   size; the core API keeps the streaming bound.
+- **A cycle can carry several results (N3.8, 2026-07-27).** A simple query runs
+  every statement in the string, so one execution can produce more than one
+  result. A result now ends by reading the message that follows it: a
+  `ReadyForQuery` releases the connection exactly as before -- including the
+  zero-row auto-release above -- while a further result head is held for
+  `PgResultStream.nextResult()`, and the connection stays busy until the caller
+  moves past the last result or closes the stream. The read costs no extra round
+  trip, since the server sends every result before the `ReadyForQuery` the drain
+  would have consumed anyway. Only the simple protocol reads ahead: an
+  extended-protocol `Execute` yields one result, and in fetch-size mode its
+  `Sync` is deferred. JDBC buffers the whole execution at execute time (the
+  materialize amendment above), so `getMoreResults` walks the results with the
+  connection already idle.
 - **`close()` surfaces a trailing error (analysis-004 F1).** A mid-stream
   server error surfaces on `next()` while the consumer is still reading; a
   pending error captured while `close()` drains is thrown by `close()` after
