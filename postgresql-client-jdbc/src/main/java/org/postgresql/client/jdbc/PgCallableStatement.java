@@ -104,6 +104,27 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         return name.isEmpty() ? null : name;
     }
 
+    /**
+     * Executes a routine call for its effects. A call always comes back as a result row -- that is
+     * how PostgreSQL returns OUT values -- so the inherited rule that a result set means the caller
+     * used the wrong method does not hold here, and would reject every {@code executeUpdate} on a
+     * CallableStatement. The row is kept for the {@code getXxx} accessors; the update count is 0,
+     * as pgjdbc reports, because a function call updates nothing the caller can count.
+     */
+    @Override
+    public long executeLargeUpdate() throws SQLException {
+        if (routineName == null) {
+            return super.executeLargeUpdate(); // passthrough: not a call, so the ordinary rule applies
+        }
+        execute();
+        return 0;
+    }
+
+    @Override
+    public int executeUpdate() throws SQLException {
+        return (int) executeLargeUpdate();
+    }
+
     @Override
     public boolean execute() throws SQLException {
         checkOpen();
