@@ -512,15 +512,10 @@ public final class PgConnection implements Connection {
     public void setSchema(String schema) throws SQLException {
         checkOpen();
         try {
-            core.setSearchPath(schema == null ? null : quoteIdentifier(schema));
+            core.setSearchPath(schema == null ? null : SqlIdentifiers.quote(schema));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
-    }
-
-    /** Quotes an identifier for a search_path element, doubling any embedded quote. */
-    private static String quoteIdentifier(String name) {
-        return '"' + name.replace("\"", "\"\"") + '"';
     }
 
     @Override

@@ -158,15 +158,10 @@ final class UpdatableResultSetSupport {
         return found == 0 ? OptionalInt.empty() : OptionalInt.of(found);
     }
 
-    /** Double-quote an identifier, doubling any embedded quote. */
-    static String quoteIdentifier(String identifier) {
-        return "\"" + identifier.replace("\"", "\"\"") + "\"";
-    }
-
     /** A schema-qualified, quoted table name; the schema is omitted when blank. */
     static String qualifiedName(String schema, String table) {
-        String quotedTable = quoteIdentifier(table);
-        return schema == null || schema.isEmpty() ? quotedTable : quoteIdentifier(schema) + "." + quotedTable;
+        String quotedTable = SqlIdentifiers.quote(table);
+        return schema == null || schema.isEmpty() ? quotedTable : SqlIdentifiers.quote(schema) + "." + quotedTable;
     }
 
     /** {@code UPDATE <table> SET <c>=? ... WHERE <pk>=? AND ...}; set columns then key columns bind. */
@@ -186,7 +181,7 @@ final class UpdatableResultSetSupport {
             if (i > 0) {
                 sql.append(", ");
             }
-            sql.append(quoteIdentifier(columns.get(i)));
+            sql.append(SqlIdentifiers.quote(columns.get(i)));
         }
         sql.append(") VALUES (");
         for (int i = 0; i < columns.size(); i++) {
@@ -208,7 +203,7 @@ final class UpdatableResultSetSupport {
             if (i > 0) {
                 sql.append(separator);
             }
-            sql.append(quoteIdentifier(columns.get(i))).append(" = ?");
+            sql.append(SqlIdentifiers.quote(columns.get(i))).append(" = ?");
         }
     }
 }

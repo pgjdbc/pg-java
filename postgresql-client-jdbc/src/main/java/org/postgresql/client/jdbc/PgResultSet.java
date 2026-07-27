@@ -598,7 +598,7 @@ final class PgResultSet implements ResultSet {
      */
     private ResultSet openRefCursor(org.postgresql.client.core.PgConnection core, String cursorName)
             throws SQLException {
-        String quoted = UpdatableResultSetSupport.quoteIdentifier(cursorName);
+        String quoted = SqlIdentifiers.quote(cursorName);
         try {
             PgResultStream fetched = core.execute("FETCH ALL IN " + quoted);
             ResultSet rs = new PgResultSet(
