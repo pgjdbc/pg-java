@@ -302,7 +302,7 @@ final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        PgPipeline pipeline = new PgPipeline(this);
+        PgPipeline pipeline = new CorePipeline(this);
         busy = true;
         return pipeline;
     }
@@ -1441,7 +1441,7 @@ final class CoreConnection implements PgConnection {
                 fastpathCall(
                         LargeObjects.LO_OPEN, new byte[][] {LargeObjects.int4((int) oid), LargeObjects.int4(mode)}),
                 "lo_open");
-        return new PgLargeObject(this, LargeObjects.toInt4(result));
+        return new CoreLargeObject(this, LargeObjects.toInt4(result));
     }
 
     /** Deletes a large object by OID. */
@@ -1487,7 +1487,7 @@ final class CoreConnection implements PgConnection {
         channel.send(new Query(sql));
         busy = true;
         try {
-            return new PgCopyOutStream(this);
+            return new CoreCopyOutStream(this);
         } catch (RuntimeException e) {
             busy = false;
             throw e;
@@ -1506,7 +1506,7 @@ final class CoreConnection implements PgConnection {
         channel.send(new Query(sql));
         busy = true;
         try {
-            return new PgCopyInStream(this);
+            return new CoreCopyInStream(this);
         } catch (RuntimeException e) {
             busy = false;
             throw e;
