@@ -279,28 +279,55 @@ element, asserting pgjdbc's parse rather than PostgreSQL's, and must not be
 "fixed" by matching them. If a future run makes them pass, something has
 regressed.
 
-## java.sql.Array.getArray fails for an array type with no codec (2026-07-26)
+## RESOLVED -- getArray for a codec-less array type (2026-07-27)
 
-`ResultSet.getArray` throws "column N is not an array" when the column's element
-type has no registered codec: the value decodes to its raw literal rather than a
-`List`, and the array wrapper only accepts a `List`. pgjdbc returns an `Array`
-whose elements are the parsed text. Two pgjdbc cases hit it --
-`testUnknownArrayType` (an array of a type the driver does not know) and
-`testNonStandardDelimiter` (`box[]`, whose element delimiter is `;` rather than
-`,`).
+`getArray` no longer throws "column N is not an array" for an array whose element
+type has no codec: the literal is split into text elements, with the delimiter
+read from `pg_type.typdelim` rather than assumed to be a comma. Covered by
+`ArrayWithoutCodecIT`, including `box[]`, whose semicolon delimiter would
+otherwise cut each box in half.
 
-The fix is a text-only array: parse the literal into Strings and wrap them,
-keeping the declared element OID for `getBaseType`. Two things it must get right
-that the codec path does not have to: the delimiter comes from
-`pg_type.typdelim` for the element type rather than being assumed to be a comma,
-and the elements stay text because there is nothing to decode them with.
+What is left of that cluster is a *compat* concern, not a core one: the elements
+come back as `String`, and pgjdbc gives a `PGobject` carrying the type name.
+pgjdbc's `jdbc4/ArrayTest` (`testEvilCasing`, `testCasingComposite`,
+`testCreateArrayOfMultiJson`) asserts the latter. Wrapping them belongs in
+`PgResultSets`, which already knows how to decide a value's pgjdbc read shape by
+OID -- the array case just has to apply that per element.
+Files: `postgresql-client-pgjdbc-compat/src/main/java/org/postgresql/PgResultSets.java`.
 
-`getResultSet` over such an array then works for free, since it is a list like
-any other.
-Files: `postgresql-client-jdbc/src/main/java/org/postgresql/client/jdbc/PgResultSet.java`
-(the `getArray` branch), `.../internal/JdbcArray.java`,
-`postgresql-client/src/main/java/org/postgresql/client/core/codec/ArrayCodecs.java`
-(the parser, for the delimiter).
+## box[] still encodes with a comma (2026-07-27)
+
+The array *parser* takes a delimiter now; the *encoder* still writes a comma
+unconditionally, so binding a `List<PGbox>` would produce a literal the server
+rejects. That is why `CompatTypes` registers array codecs for every geometric
+type except box, and why pgjdbc's `testCreateArrayWithNonStandardDelimiter`
+stays red.
+
+The encoder is `ArrayCodecs.ArrayCodec.encodeAsText`/`encodeTextTo`. The
+delimiter belongs on the codec rather than being passed per call, since an array
+codec is built for one array type and that type's delimiter never changes; the
+registration sites in `ArrayCodecs.register` and `UserTypeCodecs.arrayCodec` are
+where it would be supplied.
+Files: `postgresql-client/src/main/java/org/postgresql/client/core/codec/ArrayCodecs.java`,
+`postgresql-client-pgjdbc-compat/src/main/java/org/postgresql/client/compat/internal/CompatTypes.java`.
+
+## Blob/Clob: the remaining pgjdbc BlobTest cases (2026-07-27)
+
+`Blob`/`Clob` over an `oid` column are large-object-backed now, which closed
+`Jdbc3BlobTest` entirely and most of `BlobTest`. The rest are three separate
+things, none of them the Blob mapping:
+
+- `setBlob(i, (Blob) null)` and an in-memory `Blob` bound to an `oid` column send
+  a bytea, which the column rejects. A null Blob should bind as an `oid` NULL,
+  and `createBlob()` should create a real large object (pgjdbc's does) so that
+  what it returns can be stored in the column it came from.
+- `setBlob(i, InputStream)` and the length-parameterized cases fail on
+  "parameter length -1 is out of the supported range": the unbounded-length
+  overload passes -1 through instead of reading to the end.
+- `largeObjectRead1`, `skipPastEnd`, `skipPastMax`, `markResetWithInitialOffset`
+  are about `org.postgresql.largeobject.LargeObject`'s own `InputStream`
+  (mark/reset, skip past the end, a size limit), which is the compat layer's
+  stream wrapper rather than the JDBC Blob.
 
 ## PGBinaryObject is declared but not honored (2026-07-26)
 
