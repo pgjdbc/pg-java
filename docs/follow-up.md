@@ -252,13 +252,32 @@ That is exactly the set `ArrayCodecs.Parser.isAsciiWhitespace` already trims,
 vertical tab included -- so there was nothing to fix, and the guess in the old
 entry that vertical tab was excluded was wrong.
 
-**pgjdbc is the one that diverges.** For the element `  unquot<VT> <U+2001> <CR>`
-the server yields `unquot<VT> <U+2001>`, which is what we return; pgjdbc's parser
-yields `unquot<U+2001>`, dropping the vertical tab and an interior space. Its own
-test comment claims parity with the server, and it does not have it.
-`testDirectFieldString` and `testStringEscaping` therefore stay red, asserting
-pgjdbc's parse rather than PostgreSQL's, and should not be "fixed" by matching
-them. If a future run makes them pass, something has regressed.
+**pgjdbc diverges here, knowingly.** Its parser
+(`ArrayDecoding.buildArrayList`) skips any ASCII whitespace character *anywhere*
+in an unquoted token, not just at the ends: the loop's whitespace branch is a
+bare `continue`. So for the element `  unquot<VT> <U+2001> <CR>` the server yields
+`unquot<VT> <U+2001>`, which is what we return, and pgjdbc yields
+`unquot<U+2001>`, having dropped the interior vertical tab and space as well as
+the outer ones.
+
+That is a deliberate simplification, not an oversight -- `testStringEscaping`
+says so in a comment, and the same test asserts *both* values: the server
+round-trip yields `un  quot<VT> <U+2001>` and the client-side parse of the same
+literal yields `unquot<U+2001>`. Its stated justification also checks out
+against PG 16: `array_out` quotes an element containing any ASCII whitespace,
+interior included (`ARRAY['a b']` prints as `{"a b"}`), so a value the server
+produced is always quoted before pgjdbc's stripping could reach it. The
+divergence is unreachable for server data and only shows up for a literal the
+client wrote by hand, which is exactly what `testDirectFieldString` does. The
+misleading part is only that test's own comment, "PostgreSQL drops leading and
+trailing whitespace, so does the driver".
+
+We match the server instead, because it costs nothing to and because a decoder
+that agrees with the thing that produced the data is the one worth having.
+`testDirectFieldString` and `testStringEscaping` therefore stay red on that one
+element, asserting pgjdbc's parse rather than PostgreSQL's, and must not be
+"fixed" by matching them. If a future run makes them pass, something has
+regressed.
 
 ## java.sql.Array.getArray fails for an array type with no codec (2026-07-26)
 
