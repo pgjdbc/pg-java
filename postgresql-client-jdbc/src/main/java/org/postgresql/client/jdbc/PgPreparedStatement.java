@@ -1363,14 +1363,4 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                 rowCount, rows -> SqlParser.parse(BatchMultiValuesExecution.chunkSql(template, rows), false, true)
                         .nativeSql());
     }
-
-    @Override
-    public int[] executeBatch() throws SQLException {
-        long[] counts = executeLargeBatch();
-        int[] result = new int[counts.length];
-        for (int i = 0; i < counts.length; i++) {
-            result[i] = (int) counts[i];
-        }
-        return result;
-    }
 }
