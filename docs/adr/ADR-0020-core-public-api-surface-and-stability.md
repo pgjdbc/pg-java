@@ -228,12 +228,21 @@ outside the module.
   Relocating the engine remains available as organisational tidying. It is no
   longer a compatibility question.
 
+- The rest of section 6, completed 2026-07-27. `PgPipeline`, `PgPipelineBatch`,
+  `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject`
+  are interfaces; `CorePipeline`, `CorePipelineStatement`, `CorePipelineBatch`,
+  `CoreCopyInStream`, `CoreCopyOutStream` and `CoreLargeObject` implement them and
+  are package-private. Unlike the relocation this one could not be solved with a
+  modifier -- callers must name these types -- so each got the treatment
+  `PgConnection` and `PgPreparedStatement` had.
+
+  Nothing outside core changed: callers named these types only for locals, fields
+  and one array. Writing the contracts down settled two things that had only been
+  behavior: neither COPY stream's `close()` throws, and a `PgLargeObject` handle is
+  valid only inside the transaction that opened it.
+
 **Still open**
 
-- The rest of section 6: `PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`,
-  `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject` are Stable concrete
-  classes rather than interfaces, so they expose every public member they have
-  and every one they gain. Unlike the relocation, this one cannot be solved with
-  a modifier -- callers must name these types -- so each needs an interface with
-  the implementation made package-private, exactly as `PgConnection` and
-  `PgPreparedStatement` were done. Tracked in `docs/follow-up.md`.
+- Nothing in this ADR. The binary-compatibility gate of section 4 waits on a first
+  published artifact (N7.1/N7.3), which is the one piece no pre-1.0 mechanism can
+  stand in for.

@@ -1353,6 +1353,12 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
     does the same for `CorePreparedStatement`, and both implementations are
     package-private. `docs/api-surface.md` is the enumerated surface and
     `ApiSurfaceManifestTest` enforces it.
+  - [x] Interface-back the remaining behavioral types (ADR-0020 section 6). Done
+    2026-07-27: `PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`,
+    `PgCopyInStream`, `PgCopyOutStream` and `PgLargeObject` are interfaces with
+    package-private `Core*` implementations. This was the item with a deadline --
+    narrowing a concrete class after publishing is a breaking change -- so it is
+    done before N7.1 ships anything.
   - [ ] Decide the protocol-types-on-the-public-surface question. Settled for the
     *core API*: the protocol-typed accessors (`backendKeyData`, `transactionStatus`,
     `channelBindingData`) are deliberately off `PgConnection`, since putting them on
