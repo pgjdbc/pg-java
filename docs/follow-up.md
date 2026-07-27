@@ -31,23 +31,33 @@ Files: `postgresql-client/src/test/java/org/postgresql/client/core/it/Cancellati
 
 ## pgjdbc NotifyTest's async cases are flaky in our runs (2026-07-27)
 
-`jdbc2/NotifyTest.asyncNotifyWithEndlessTimeoutAndMessagesAvailableWhenStartingListening`
-has failed in two suite runs out of about ten, both times with
-`expected: <1> but was: <2>` -- one notification too many -- and passed on the
-immediately following run with no change in between. It is not in the baseline.
+`jdbc2/NotifyTest`'s async family fails intermittently, and it is the class rather
+than any one method. Four consecutive runs of identical code, during a cleanup
+round that changed no behavior:
 
-Three of the four async cases in that class *are* in the baseline as permanent
-failures, so the family is already known-bad; this is the one that flips. The
-plausible cause is a leak between tests rather than a driver bug: several methods
-in the class LISTEN on the same channel name (`mynotification`) and a notification
-delivered late from a sibling shows up as an extra one here. That is a guess.
+| run | outcome |
+| --- | --- |
+| 1 | `asyncNotifyWithEndlessTimeoutAndMessagesAvailableWhenStartingListening` failed |
+| 2 | clean, gate PASS |
+| 3 | `asyncNotify` failed |
+| 4 | clean, gate PASS |
 
-Worth pinning down before it is mistaken for a regression, because that is exactly
-what it looked like: a cleanup round with no functional change tripped the gate on
-this one testcase, and only a second run showed it clear. If it recurs, the check
-is whether the driver delivered two notifications or the test collected one from a
-previous method -- our own `NotificationListenerTest` and the LISTEN/NOTIFY ITs
-cover the driver side and are stable.
+Both failures were `expected: <1> but was: <2>` -- one notification too many --
+and neither method is in the baseline. Three of the four *other* async cases in
+the class are permanent baseline failures, so the family is already known-bad;
+these two are the ones that flip.
+
+The plausible cause is a leak between methods rather than a driver bug: several
+of them LISTEN on the same channel name (`mynotification`), so a notification
+delivered late from a sibling arrives as an extra one here. That is a guess. What
+is measured is that the failing method varies run to run while the code does not.
+
+Worth pinning down because it has already cost two false regression signals: the
+gate failed twice on a change set with no behavioral content, and only a re-run
+distinguished it. If it recurs, the question is whether the driver delivered two
+notifications or the test collected one from a previous method -- our own
+`NotificationListenerTest` and the LISTEN/NOTIFY ITs cover the driver side and are
+stable across every run.
 
 ## ADR-0020: interfaces for the remaining behavioral types (2026-07-26)
 
