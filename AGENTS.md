@@ -131,10 +131,13 @@ Run `./mvnw verify` before declaring a change done. The gates are:
 - `*Test` = unit, no server, runs in `mvn test`. `*IT` = integration, needs the
   profile. Prefer unit tests; `postgresql-client`'s `MockServer` lets you drive real
   protocol sequences with no Docker, and most protocol behavior is testable that way.
-- Test **classes** run in parallel (`src/test/resources/junit-platform.properties`);
-  methods within a class do not. Integration tests share one container
-  (`AbstractPostgresIT`) and are isolation-safe across classes, so a new `*IT`
-  needs no special handling.
+- Tests run **serially** (`src/test/resources/junit-platform.properties`). Class-level
+  parallelism is off on purpose: surefire and failsafe mis-file their XML under it,
+  putting testcases in another class's report and printing per-class counts that are
+  wrong (a class with 22 tests reported 0). Every test still ran, but a build that
+  misreports itself is worse than a slower one; the file records the measurements and
+  how to trade back. Integration tests share one container (`AbstractPostgresIT`), so a
+  new `*IT` needs no special handling either way.
 - Any test that mutates process-global JVM state (`DriverManager`, default
   `Locale`/`TimeZone`, system properties) must be `@Isolated`. Better: design the
   test not to mutate global state.
