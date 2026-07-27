@@ -1,8 +1,6 @@
 package org.postgresql.client.core.transport;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -28,21 +26,16 @@ import org.postgresql.client.core.PgTimeoutException;
  * a separate side connection and does not close this transport (ADR-0004).
  */
 @Experimental
-public final class SocketTransport implements Transport {
+public final class SocketTransport extends StreamTransport {
 
     private final Socket socket;
-    private final InputStream in;
-    private final OutputStream out;
-    private final ReentrantLock writeLock = new ReentrantLock();
-    private volatile boolean closed;
 
+    // The driver batches frontend messages into its own reusable buffer and drains a whole batch per
+    // flush, so wrapping the output in a BufferedOutputStream only adds a copy and a synchronized
+    // (pinning) write/flush; write straight to the raw socket stream under the write lock instead.
     private SocketTransport(Socket socket) throws IOException {
+        super(socket.getInputStream(), socket.getOutputStream());
         this.socket = socket;
-        this.in = socket.getInputStream();
-        // The driver batches frontend messages into its own reusable buffer and drains a whole batch per
-        // flush, so wrapping in a BufferedOutputStream only adds a copy and a synchronized (pinning)
-        // write/flush; write straight to the raw socket stream under the write lock instead.
-        this.out = socket.getOutputStream();
     }
 
     /** Connects to {@code hostAndPort}, applying timeouts and TCP options. */
@@ -93,64 +86,6 @@ public final class SocketTransport implements Transport {
         }
     }
 
-    @Override
-    public int read(byte[] buffer, int offset, int length) {
-        try {
-            return in.read(buffer, offset, length);
-        } catch (SocketTimeoutException e) {
-            throw new PgTimeoutException("socket read timed out", e);
-        } catch (IOException e) {
-            throw new PgConnectionException("socket read failed", e);
-        }
-    }
-
-    @Override
-    public void write(byte[] data, int offset, int length) {
-        writeLock.lock();
-        try {
-            out.write(data, offset, length);
-        } catch (IOException e) {
-            // A failed write breaks the connection: close the socket so isOpen() reports it and the
-            // owning CoreConnection registers as broken (not silently reusable by a pool).
-            closeOnFailure();
-            throw new PgConnectionException("socket write failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    @Override
-    public void flush() {
-        writeLock.lock();
-        try {
-            out.flush();
-        } catch (IOException e) {
-            closeOnFailure();
-            throw new PgConnectionException("socket flush failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    @Override
-    public void writeAndFlush(byte[] data, int offset, int length) {
-        writeLock.lock();
-        try {
-            out.write(data, offset, length);
-            out.flush();
-        } catch (IOException e) {
-            closeOnFailure();
-            throw new PgConnectionException("socket write failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    private void closeOnFailure() {
-        closed = true;
-        closeQuietly(socket);
-    }
-
     /**
      * Layers TLS over this connected socket and returns the encrypted transport, after the
      * {@code SSLRequest} exchange has agreed to TLS (ADR-0009). The plaintext output buffer
@@ -179,10 +114,6 @@ public final class SocketTransport implements Transport {
         } catch (IOException e) {
             throw new PgConnectionException("failed to set socket read timeout", e);
         }
-    }
-
-    private static int toMillis(Duration duration) {
-        return (int) Math.min(duration.toMillis(), Integer.MAX_VALUE);
     }
 
     private static void closeQuietly(Socket socket) {

@@ -1,12 +1,10 @@
 package org.postgresql.client.core.transport;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -30,21 +28,16 @@ import org.postgresql.client.core.PgTlsException;
  * {@link ReentrantLock} so a virtual thread is never pinned across I/O (ADR-0001).
  */
 @Experimental
-public final class TlsTransport implements Transport {
+public final class TlsTransport extends StreamTransport {
 
     private final SSLSocket socket;
-    private final InputStream in;
-    private final OutputStream out;
-    private final ReentrantLock writeLock = new ReentrantLock();
-    private volatile boolean closed;
 
+    // The driver batches a whole frame batch per flush, so a BufferedOutputStream only adds a copy and
+    // a synchronized (pinning) write/flush; write straight to the SSLSocket stream (which frames TLS
+    // records itself) under the write lock instead.
     private TlsTransport(SSLSocket socket) throws IOException {
+        super(socket.getInputStream(), socket.getOutputStream());
         this.socket = socket;
-        this.in = socket.getInputStream();
-        // The driver batches a whole frame batch per flush, so a BufferedOutputStream only adds a copy
-        // and a synchronized (pinning) write/flush; write straight to the SSLSocket stream (which frames
-        // TLS records itself) under the write lock instead.
-        this.out = socket.getOutputStream();
     }
 
     /**
@@ -97,62 +90,9 @@ public final class TlsTransport implements Transport {
     }
 
     @Override
-    public int read(byte[] buffer, int offset, int length) {
+    public void setReadTimeout(@Nullable Duration timeout) {
         try {
-            return in.read(buffer, offset, length);
-        } catch (SocketTimeoutException e) {
-            throw new PgTimeoutException("socket read timed out", e);
-        } catch (IOException e) {
-            throw new PgConnectionException("socket read failed", e);
-        }
-    }
-
-    @Override
-    public void write(byte[] data, int offset, int length) {
-        writeLock.lock();
-        try {
-            out.write(data, offset, length);
-        } catch (IOException e) {
-            // A failed write breaks the connection: close the socket so isOpen() reports it and the
-            // owning CoreConnection registers as broken (not silently reusable by a pool).
-            closeOnFailure();
-            throw new PgConnectionException("socket write failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    @Override
-    public void flush() {
-        writeLock.lock();
-        try {
-            out.flush();
-        } catch (IOException e) {
-            closeOnFailure();
-            throw new PgConnectionException("socket flush failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    @Override
-    public void writeAndFlush(byte[] data, int offset, int length) {
-        writeLock.lock();
-        try {
-            out.write(data, offset, length);
-            out.flush();
-        } catch (IOException e) {
-            closeOnFailure();
-            throw new PgConnectionException("socket write failed", e);
-        } finally {
-            writeLock.unlock();
-        }
-    }
-
-    @Override
-    public void setReadTimeout(java.time.@Nullable Duration timeout) {
-        try {
-            socket.setSoTimeout(timeout == null ? 0 : (int) Math.min(timeout.toMillis(), Integer.MAX_VALUE));
+            socket.setSoTimeout(timeout == null ? 0 : toMillis(timeout));
         } catch (IOException e) {
             throw new PgConnectionException("failed to set socket read timeout", e);
         }
@@ -161,10 +101,6 @@ public final class TlsTransport implements Transport {
     @Override
     public boolean isOpen() {
         return !closed && !socket.isClosed();
-    }
-
-    private void closeOnFailure() {
-        close();
     }
 
     @Override
