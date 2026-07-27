@@ -59,29 +59,44 @@ notifications or the test collected one from a previous method -- our own
 `NotificationListenerTest` and the LISTEN/NOTIFY ITs cover the driver side and are
 stable across every run.
 
-## ADR-0020: interfaces for the remaining behavioral types (2026-07-26)
+## RESOLVED -- ADR-0020 section 6: all six types are interfaces (2026-07-27)
 
-Everything else in ADR-0020 is done. What is left is section 6 for six types that
-are still Stable *concrete classes*: `PgPipeline`, `PgPipelineBatch`,
-`PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`, `PgLargeObject`.
+`PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`,
+`PgCopyOutStream` and `PgLargeObject` are interfaces; the implementations are
+`Core*` and package-private. `docs/api-surface.md` carries the mapping.
 
-A concrete class on the surface exposes every public member it has and every one
-it later gains; an interface exposes the contract. This cannot be fixed the way
-`CoreConnection` was -- callers genuinely name these types, so they cannot simply
-stop being public. Each needs the `PgConnection`/`CoreConnection` treatment: an
-interface in `org.postgresql.client.core` carrying the contract, the
-implementation made package-private (renamed `Core*`/`Simple*` to match the house
-pattern), and `docs/api-surface.md` updated.
+Nothing outside core changed: every caller named these types only for locals,
+fields and one array, and the bench module's reflective lookup resolves an
+interface exactly as it did a class. Two contracts were tightened while writing
+them down rather than left to be inferred -- neither COPY stream's `close()`
+throws, and `PgLargeObject`'s handle is only valid inside the transaction that
+opened it, with the pre-9.3 fallback for 64-bit offsets stated.
 
-The connection interface already returns them (`pipeline()`, `copyIn`, `copyOut`,
-`openLargeObject`), so those signatures change from class to interface and nothing
-else moves. Do one type per commit with `ApiSurfaceManifestTest` green at each
-step. Check the pipeline types first -- `PgPipelineBatch` and `PgPipelineStatement`
-are handles whose whole surface may already be contract, making them nearly free.
+This was the one item with a deadline: after a first artifact ships, narrowing a
+concrete class to an interface is a breaking change. It is done before N7.1
+publishes anything.
 
-Not urgent: nothing outside the module can add members to these, and the manifest
-test will flag any new public type. It is about what the surface *promises*, not
-about anything currently broken.
+## Some unit tests do not run in a full build (2026-07-27)
+
+`PgPipelineTest` declares 22 `@Test` methods. Run alone
+(`-Dtest=PgPipelineTest`) surefire reports 22. In a full `mvn test` on the core
+module its report says 16, and under `clean verify -Pintegration-tests` it says
+**0** -- and the per-class numbers sum exactly to the module aggregate, so the
+missing ones are not being counted somewhere else. Four other classes report 0 in
+the integration-profile run: `SslMaterialsClientKeyTest`, `StrictTextDecodeTest`,
+`ApiSkeletonTest`, `PgPassAndServiceFileTest`.
+
+Not diagnosed. It predates the ADR-0020 work (reproduced on the tree before it),
+so it is not a symptom of that. The suspects are the parallel execution config
+(`junit-platform.properties`: concurrent classes, `same_thread` methods) and the
+surefire/failsafe report directory being shared under the integration profile --
+one may be overwriting the other's XML.
+
+Worth chasing because it is the failure mode the project's own docs warn about: a
+green build that looks like more coverage than it has. The check is whether those
+methods *execute* (instrument one and watch for the side effect) or merely go
+unreported -- those are very different problems, and the numbers so far cannot
+tell them apart.
 
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
