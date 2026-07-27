@@ -29,6 +29,26 @@ Files: `postgresql-client/src/test/java/org/postgresql/client/core/it/Cancellati
 `postgresql-client/src/main/java/org/postgresql/client/core/QueryTimeoutController.java`,
 `CoreConnection.cancel`.
 
+## pgjdbc NotifyTest's async cases are flaky in our runs (2026-07-27)
+
+`jdbc2/NotifyTest.asyncNotifyWithEndlessTimeoutAndMessagesAvailableWhenStartingListening`
+has failed in two suite runs out of about ten, both times with
+`expected: <1> but was: <2>` -- one notification too many -- and passed on the
+immediately following run with no change in between. It is not in the baseline.
+
+Three of the four async cases in that class *are* in the baseline as permanent
+failures, so the family is already known-bad; this is the one that flips. The
+plausible cause is a leak between tests rather than a driver bug: several methods
+in the class LISTEN on the same channel name (`mynotification`) and a notification
+delivered late from a sibling shows up as an extra one here. That is a guess.
+
+Worth pinning down before it is mistaken for a regression, because that is exactly
+what it looked like: a cleanup round with no functional change tripped the gate on
+this one testcase, and only a second run showed it clear. If it recurs, the check
+is whether the driver delivered two notifications or the test collected one from a
+previous method -- our own `NotificationListenerTest` and the LISTEN/NOTIFY ITs
+cover the driver side and are stable.
+
 ## ADR-0020: interfaces for the remaining behavioral types (2026-07-26)
 
 Everything else in ADR-0020 is done. What is left is section 6 for six types that
