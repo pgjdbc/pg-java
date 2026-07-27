@@ -66,6 +66,15 @@ public final class UserTypeCodecs {
         return new ArrayCodecs.ArrayCodec(oid, element);
     }
 
+    /**
+     * Decodes an array literal through {@code arrayCodec} with an explicit element delimiter. Every
+     * built-in type separates elements with a comma; {@code box} uses a semicolon, and a
+     * user-defined type declares its own in {@code pg_type.typdelim}.
+     */
+    public static List<?> decodeArrayText(Codec<?> arrayCodec, String literal, CodecContext context, char delimiter) {
+        return ((ArrayCodecs.ArrayCodec) arrayCodec).decodeText(literal, context, delimiter);
+    }
+
     static final class EnumCodec extends AbstractCodec<String> {
         private final String typeName;
 

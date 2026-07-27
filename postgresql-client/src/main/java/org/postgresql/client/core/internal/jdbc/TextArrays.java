@@ -1,10 +1,13 @@
 package org.postgresql.client.core.internal.jdbc;
 
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.postgresql.client.core.Oids;
 import org.postgresql.client.core.codec.Codec;
 import org.postgresql.client.core.codec.CodecContext;
 import org.postgresql.client.core.codec.CodecRegistry;
+import org.postgresql.client.core.codec.UserTypeCodecs;
 import org.postgresql.client.protocol.ProtocolConstants;
 import org.postgresql.client.protocol.buffer.ByteSlice;
 
@@ -30,6 +33,21 @@ public final class TextArrays {
      *
      * @param literal the array's text form, exactly as the server would have sent it
      */
+    /**
+     * The elements of {@code literal} as text, for an array type the driver has no codec for: a
+     * user-defined element type, or one whose codec was never registered. The elements come back as
+     * Strings because there is nothing to decode them with, which is still better than reporting the
+     * whole array as a single opaque value.
+     *
+     * @param delimiter the element separator from {@code pg_type.typdelim}; ',' for every built-in
+     *     type except {@code box}, which uses ';'
+     */
+    public static List<?> decodeAsText(CodecRegistry codecs, CodecContext context, String literal, char delimiter) {
+        Codec<?> text = Objects.requireNonNull(codecs.forOid(Oids.TEXT), "the text codec is always registered");
+        Codec<?> array = UserTypeCodecs.arrayCodec(Oids.TEXT_ARRAY, text);
+        return UserTypeCodecs.decodeArrayText(array, literal, context, delimiter);
+    }
+
     public static @Nullable List<?> decode(CodecRegistry codecs, CodecContext context, int arrayOid, String literal) {
         Codec<?> codec = codecs.forOid(arrayOid);
         if (codec == null) {

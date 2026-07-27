@@ -98,6 +98,11 @@ final class ArrayCodecs {
             return new Parser(text, element, context).parse();
         }
 
+        /** Parses {@code text} with an explicit element delimiter (box arrays use ';'). */
+        List decodeText(String text, CodecContext context, char delimiter) {
+            return new Parser(text, element, context, (byte) delimiter).parse();
+        }
+
         /**
          * Decodes the PostgreSQL binary array form (N5.5): {@code int32 ndim, int32 hasnull,
          * int32 elemtype}, then per dimension {@code int32 length, int32 lowerbound}, then the
@@ -449,7 +454,15 @@ final class ArrayCodecs {
         private final ByteSlice slice = new ByteSlice(EMPTY, 0, 0);
         private int i;
 
+        /** The element delimiter, ',' for every built-in type except box, which uses ';'. */
+        private final byte delimiter;
+
         Parser(String text, Codec<?> element, CodecContext context) {
+            this(text, element, context, (byte) ',');
+        }
+
+        Parser(String text, Codec<?> element, CodecContext context, byte delimiter) {
+            this.delimiter = delimiter;
             this.b = text.trim().getBytes(context.encoding());
             this.end = b.length;
             this.element = element;
@@ -497,7 +510,7 @@ final class ArrayCodecs {
                     throw new PgException("unterminated array value: " + text());
                 }
                 byte c = b[i++];
-                if (c == ',') {
+                if (c == delimiter) {
                     continue;
                 }
                 if (c == '}') {
@@ -513,7 +526,7 @@ final class ArrayCodecs {
                 return decodeQuoted();
             }
             int start = i;
-            while (i < end && b[i] != ',' && b[i] != '}') {
+            while (i < end && b[i] != delimiter && b[i] != '}') {
                 i++;
             }
             // Trim surrounding ASCII whitespace from the raw token, as the old parser's trim() did.
