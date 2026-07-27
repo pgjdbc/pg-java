@@ -198,7 +198,6 @@
     "org.postgresql.test.jdbc2.StatementTest.dollarInCommentTwoComments()",
     "org.postgresql.test.jdbc2.StatementTest.escapeProcessing()",
     "org.postgresql.test.jdbc2.StatementTest.fastCloses()",
-    "org.postgresql.test.jdbc2.StatementTest.multiExecute()",
     "org.postgresql.test.jdbc2.StatementTest.numericFunctions()",
     "org.postgresql.test.jdbc2.StatementTest.stringFunctions()",
     "org.postgresql.test.jdbc2.TimeTest.getTimeZone()",
@@ -537,8 +536,8 @@
   },
   "testcase_counts": {
     "total": 7331,
-    "passed": 6841,
-    "failed": 434,
+    "passed": 6842,
+    "failed": 433,
     "skipped": 56
   }
 }
