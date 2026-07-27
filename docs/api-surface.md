@@ -104,13 +104,22 @@ already inert.
 `PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`, `PgCopyOutStream`,
 `PgLargeObject`.
 
-ADR-0020 section 6 requires these to be **interfaces** with the implementation Internal, since a
-consumer calls behavior on them and a concrete class leaks every public member it will ever have.
+All six are **interfaces**, as ADR-0020 section 6 requires: a consumer calls behavior on them, and a
+concrete class would promise every public member it will ever have. Each implementation is
+package-private in the same package and named for it:
 
-`PgPipelineStatement` and `PgPipelineBatch` are interfaces (implementations `CorePipelineStatement`
-and `CorePipelineBatch`, package-private). The rest ship concrete; extracting them is outstanding
-work, tracked in `docs/follow-up.md`. They are listed Stable because the *contract* is committed --
-the class-versus-interface shape is the part still moving.
+| interface | implementation |
+| --- | --- |
+| `PgPipeline` | `CorePipeline` |
+| `PgPipelineStatement` | `CorePipelineStatement` |
+| `PgPipelineBatch` | `CorePipelineBatch` |
+| `PgCopyInStream` | `CoreCopyInStream` |
+| `PgCopyOutStream` | `CoreCopyOutStream` |
+| `PgLargeObject` | `CoreLargeObject` |
+
+Obtained from `PgConnection` (`pipeline()`, `copyIn`, `copyOut`, `openLargeObject`) and from
+`PgPipeline` (`queue`, `queueBatch`); the driver supplies the only implementations, and none is
+constructible from outside. This closes ADR-0020 section 6.
 
 ## Experimental
 
