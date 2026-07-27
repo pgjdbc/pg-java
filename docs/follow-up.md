@@ -76,27 +76,29 @@ This was the one item with a deadline: after a first artifact ships, narrowing a
 concrete class to an interface is a breaking change. It is done before N7.1
 publishes anything.
 
-## Some unit tests do not run in a full build (2026-07-27)
+## RESOLVED -- the build was mis-reporting its own tests (2026-07-27)
 
-`PgPipelineTest` declares 22 `@Test` methods. Run alone
-(`-Dtest=PgPipelineTest`) surefire reports 22. In a full `mvn test` on the core
-module its report says 16, and under `clean verify -Pintegration-tests` it says
-**0** -- and the per-class numbers sum exactly to the module aggregate, so the
-missing ones are not being counted somewhere else. Four other classes report 0 in
-the integration-profile run: `SslMaterialsClientKeyTest`, `StrictTextDecodeTest`,
-`ApiSkeletonTest`, `PgPassAndServiceFileTest`.
+The previous entry here suspected that some unit tests were not running:
+`PgPipelineTest` declares 22 `@Test` methods and reported 22 alone, 16 in a full
+module build and 0 under the integration profile, with per-class numbers summing
+exactly to the module aggregate.
 
-Not diagnosed. It predates the ADR-0020 work (reproduced on the tree before it),
-so it is not a symptom of that. The suspects are the parallel execution config
-(`junit-platform.properties`: concurrent classes, `same_thread` methods) and the
-surefire/failsafe report directory being shared under the integration profile --
-one may be overwriting the other's XML.
+**They were all running.** Under class-level parallelism surefire and failsafe key
+each test event to whichever test set is currently open; concurrent classes
+interleave, so testcases are written into another class's report file and the
+per-class `tests` attribute is whatever the reporter happened to see.
+`PgPipelineTest`'s 22 cases were spread across three files -- 13 in its own, 6 in
+`NoSynchronizedSourcePolicyTest.xml`, 3 in `TransientRowCopyOutTest.xml` -- while
+its own file claimed 16.
 
-Worth chasing because it is the failure mode the project's own docs warn about: a
-green build that looks like more coverage than it has. The check is whether those
-methods *execute* (instrument one and watch for the side effect) or merely go
-unreported -- those are very different problems, and the numbers so far cannot
-tell them apart.
+Confirmed by comparing the complete set of (class, method) pairs across both
+modes, not just the totals: 1964 testcases either way, identical sets, nothing
+missing. That distinction mattered -- "not running" and "not reported" are very
+different problems and the counts alone could not tell them apart.
+
+Fixed by turning class-level parallelism off (`junit-platform.properties`), which
+costs 40s on a 169s build and takes mis-filed reports from 197 of 301 to zero.
+The file records the measurements and the flag to trade back.
 
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
