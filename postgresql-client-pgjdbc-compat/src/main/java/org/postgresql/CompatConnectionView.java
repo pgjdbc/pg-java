@@ -28,8 +28,6 @@ import org.postgresql.util.PSQLState;
  */
 final class CompatConnectionView implements PGConnection {
 
-    private static final String UNSUPPORTED_SUFFIX = " is not supported by the pg-java pgjdbc compat layer";
-
     private final Connection delegate;
     private final VendorSettings settings;
 
@@ -101,8 +99,8 @@ final class CompatConnectionView implements PGConnection {
         if (autoSave == getAutosave()) {
             return; // already in that mode; ported code often re-sets the current value
         }
-        throw new UnsupportedOperationException("setAutosave" + UNSUPPORTED_SUFFIX
-                + ": the autosave mode is fixed at connect time (set the autosave connection property)");
+        throw CompatProxies.unsupported(
+                "setAutosave", "the autosave mode is fixed at connect time (set the autosave connection property)");
     }
 
     @Override
@@ -211,12 +209,12 @@ final class CompatConnectionView implements PGConnection {
     @Override
     @Deprecated
     public void addDataType(String type, String className) {
-        throw new UnsupportedOperationException("addDataType" + UNSUPPORTED_SUFFIX);
+        throw CompatProxies.unsupported("addDataType");
     }
 
     @Override
     public void addDataType(String type, Class<? extends PGobject> klass) {
-        throw new UnsupportedOperationException("addDataType" + UNSUPPORTED_SUFFIX);
+        throw CompatProxies.unsupported("addDataType");
     }
 
     @Override
@@ -252,7 +250,7 @@ final class CompatConnectionView implements PGConnection {
 
     @Override
     public void setAdaptiveFetch(boolean adaptiveFetch) {
-        throw new UnsupportedOperationException("setAdaptiveFetch" + UNSUPPORTED_SUFFIX);
+        throw CompatProxies.unsupported("setAdaptiveFetch");
     }
 
     @Override

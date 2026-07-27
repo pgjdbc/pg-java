@@ -34,6 +34,19 @@ final class CompatProxies {
         };
     }
 
+    /** The wording every refusal shares, so a method name reads the same wherever it is refused. */
+    private static final String UNSUPPORTED = " is not supported by the pg-java pgjdbc compat layer";
+
+    /** Refuses a pgjdbc method the compat layer does not implement. */
+    static UnsupportedOperationException unsupported(String method) {
+        return new UnsupportedOperationException(method + UNSUPPORTED);
+    }
+
+    /** Refuses a pgjdbc method, saying what the driver does instead. */
+    static UnsupportedOperationException unsupported(String method, String because) {
+        return new UnsupportedOperationException(method + UNSUPPORTED + ": " + because);
+    }
+
     /** Invokes {@code method} on {@code target}, unwrapping the reflective exception wrapper. */
     static Object invokeOn(Object target, Method method, Object[] args) throws Throwable {
         try {

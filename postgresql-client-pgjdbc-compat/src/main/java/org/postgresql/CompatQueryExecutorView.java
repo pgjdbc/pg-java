@@ -12,8 +12,6 @@ import org.postgresql.jdbc.AutoSave;
  */
 final class CompatQueryExecutorView implements QueryExecutor {
 
-    private static final String UNSUPPORTED_SUFFIX = " is not supported by the pg-java pgjdbc compat layer";
-
     private final CompatConnectionView connection;
 
     CompatQueryExecutorView(CompatConnectionView connection) {
@@ -49,9 +47,10 @@ final class CompatQueryExecutorView implements QueryExecutor {
         if (requested) {
             return; // already what the driver does
         }
-        throw new UnsupportedOperationException(method + "(false)" + UNSUPPORTED_SUFFIX
-                + ": the prepared-statement cache is always invalidated, because a stale server-side"
-                + " plan is a wrong answer rather than a slow one");
+        throw CompatProxies.unsupported(
+                method + "(false)",
+                "the prepared-statement cache is always invalidated, because a stale server-side plan"
+                        + " is a wrong answer rather than a slow one");
     }
 
     @Override
@@ -65,9 +64,10 @@ final class CompatQueryExecutorView implements QueryExecutor {
     }
 
     private static UnsupportedOperationException binaryFormatIsPerCodec(String method, int oid) {
-        return new UnsupportedOperationException(method + "(" + oid + ")" + UNSUPPORTED_SUFFIX
-                + ": the wire format is chosen by the registered codec for the type, not from a"
-                + " per-OID list; register a codec to change it");
+        return CompatProxies.unsupported(
+                method + "(" + oid + ")",
+                "the wire format is chosen by the registered codec for the type, not from a per-OID"
+                        + " list; register a codec to change it");
     }
 
     @Override
