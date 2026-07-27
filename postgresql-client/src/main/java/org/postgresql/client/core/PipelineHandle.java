@@ -12,7 +12,7 @@ import org.postgresql.client.protocol.message.RowDescription;
  * unit belongs to, its response lifecycle, and the read-ahead buffer the pipeline's reader fills
  * when it drains flushed responses before the caller asks for them. The published handle types
  * ({@link PgPipelineStatement}, {@link PgPipelineBatch}) expose only their read method; everything here is driven by
- * {@link PgPipeline}'s reader on the connection's single thread (ADR-0005).
+ * the pipeline's reader on the connection's single thread (ADR-0005).
  */
 abstract sealed class PipelineHandle permits CorePipelineStatement, CorePipelineBatch, BulkPipelineChunk {
 
@@ -59,7 +59,7 @@ abstract sealed class PipelineHandle permits CorePipelineStatement, CorePipeline
      * invalidation (0A000/26000, or a Parse that never confirmed) evicts it (ADR-0019 statement
      * cache).
      */
-    PgPipeline.@Nullable Prepared prepared;
+    CorePipeline.@Nullable Prepared prepared;
 
     PipelineHandle(int section) {
         this.section = section;

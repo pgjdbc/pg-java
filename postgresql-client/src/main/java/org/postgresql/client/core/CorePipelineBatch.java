@@ -13,7 +13,7 @@ import org.postgresql.client.core.internal.ServerErrors;
  */
 final class CorePipelineBatch extends PipelineHandle implements PgPipelineBatch {
 
-    private final PgPipeline pipeline;
+    private final CorePipeline pipeline;
     private final long[] counts;
     private final List<BulkPipelineChunk> chunks = new ArrayList<>();
     /** Chunks queued but not yet resolved; the read loop polls {@link #resolved()} per message. */
@@ -24,7 +24,7 @@ final class CorePipelineBatch extends PipelineHandle implements PgPipelineBatch 
     private @Nullable PgServerMessage chunkSkipCause;
     private boolean rowErrorRecorded;
 
-    CorePipelineBatch(PgPipeline pipeline, int section, int totalSets) {
+    CorePipelineBatch(CorePipeline pipeline, int section, int totalSets) {
         super(section);
         this.pipeline = pipeline;
         this.counts = new long[totalSets];

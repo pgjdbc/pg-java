@@ -18,7 +18,7 @@ import org.postgresql.client.protocol.message.DataRow;
  */
 final class PipelineResultStream implements PgResultStream {
 
-    private final PgPipeline pipeline;
+    private final CorePipeline pipeline;
     private final PipelineHandle handle;
     private final SizeLimits sizeLimits;
     private @Nullable SimpleRow row;
@@ -28,7 +28,7 @@ final class PipelineResultStream implements PgResultStream {
     private final OneShot onCloseHook;
 
     PipelineResultStream(
-            CoreConnection connection, PgPipeline pipeline, PipelineHandle handle, @Nullable Runnable onCloseHook) {
+            CoreConnection connection, CorePipeline pipeline, PipelineHandle handle, @Nullable Runnable onCloseHook) {
         this.pipeline = pipeline;
         this.handle = handle;
         this.sizeLimits = connection.config().sizeLimits();

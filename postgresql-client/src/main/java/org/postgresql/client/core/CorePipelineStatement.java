@@ -7,9 +7,9 @@ package org.postgresql.client.core;
  */
 final class CorePipelineStatement extends PipelineHandle implements PgPipelineStatement {
 
-    private final PgPipeline pipeline;
+    private final CorePipeline pipeline;
 
-    CorePipelineStatement(PgPipeline pipeline, int section) {
+    CorePipelineStatement(CorePipeline pipeline, int section) {
         super(section);
         this.pipeline = pipeline;
     }
