@@ -2,9 +2,10 @@ package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -71,13 +72,14 @@ class LoginDeadlineTest {
             }
         });
 
-        AtomicBoolean failed = new AtomicBoolean(false);
-        worker.setUncaughtExceptionHandler((t, e) -> {
-            failed.set(true);
-            e.printStackTrace();
-        });
+        // Keep what the worker threw: the assertion below is the only place it can be reported, and
+        // "something failed" without the cause makes a stress failure much harder to chase.
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        worker.setUncaughtExceptionHandler((t, e) -> failure.set(e));
         worker.start();
         worker.join();
-        assertFalse(failed.get(), "the stress worker observed a leaked interrupt or a mismatched outcome");
+        assertNull(
+                failure.get(),
+                () -> "the stress worker observed a leaked interrupt or a mismatched outcome: " + failure.get());
     }
 }
