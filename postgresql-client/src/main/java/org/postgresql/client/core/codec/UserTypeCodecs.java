@@ -167,35 +167,8 @@ public final class UserTypeCodecs {
 
         private List<Object> parseFields(String inner, CodecContext context) {
             List<Object> values = new ArrayList<>(fieldCodecs.size());
-            StringBuilder current = new StringBuilder();
-            boolean quoted = false;
-            boolean fieldQuoted = false;
-            int field = 0;
-            for (int i = 0; i < inner.length(); i++) {
-                char c = inner.charAt(i);
-                if (quoted) {
-                    if (c == '\\' && i + 1 < inner.length()) {
-                        current.append(inner.charAt(++i));
-                    } else if (c == '"' && i + 1 < inner.length() && inner.charAt(i + 1) == '"') {
-                        current.append('"');
-                        i++;
-                    } else if (c == '"') {
-                        quoted = false;
-                    } else {
-                        current.append(c);
-                    }
-                } else if (c == '"') {
-                    quoted = true;
-                    fieldQuoted = true;
-                } else if (c == ',') {
-                    values.add(decodeField(field++, current.toString(), fieldQuoted, context));
-                    current.setLength(0);
-                    fieldQuoted = false;
-                } else {
-                    current.append(c);
-                }
-            }
-            values.add(decodeField(field, current.toString(), fieldQuoted, context));
+            QuotedTokens.split(
+                    inner, (value, quoted) -> values.add(decodeField(values.size(), value, quoted, context)));
             return values;
         }
 

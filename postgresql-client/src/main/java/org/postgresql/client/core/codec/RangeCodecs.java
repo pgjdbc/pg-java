@@ -148,32 +148,8 @@ final class RangeCodecs {
 
         /** Splits the two bounds at the top-level comma, unquoting each quoted bound. */
         private static String[] splitBounds(String inner) {
-            StringBuilder current = new StringBuilder();
             List<String> parts = new ArrayList<>(2);
-            boolean quoted = false;
-            for (int i = 0; i < inner.length(); i++) {
-                char c = inner.charAt(i);
-                if (quoted) {
-                    if (c == '\\' && i + 1 < inner.length()) {
-                        current.append(inner.charAt(++i));
-                    } else if (c == '"' && i + 1 < inner.length() && inner.charAt(i + 1) == '"') {
-                        current.append('"');
-                        i++;
-                    } else if (c == '"') {
-                        quoted = false;
-                    } else {
-                        current.append(c);
-                    }
-                } else if (c == '"') {
-                    quoted = true;
-                } else if (c == ',') {
-                    parts.add(current.toString());
-                    current.setLength(0);
-                } else {
-                    current.append(c);
-                }
-            }
-            parts.add(current.toString());
+            QuotedTokens.split(inner, (value, quoted) -> parts.add(value));
             if (parts.size() != 2) {
                 throw new PgException("range must have exactly two bounds: " + inner);
             }
