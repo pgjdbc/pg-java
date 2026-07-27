@@ -22,10 +22,7 @@ import org.postgresql.client.core.PgLargeObject;
  */
 final class LargeObjectContent {
 
-    /** {@code INV_READ}, the {@code lo_open} mode flag. */
-    private static final int READ = 0x00040000;
-
-    /** {@code INV_READ | INV_WRITE}. */
+    /** {@code INV_READ | INV_WRITE}, the {@code lo_open} mode flags. */
     private static final int READ_WRITE = 0x00060000;
 
     /** {@code SEEK_SET} / {@code SEEK_END} for {@code lo_lseek64}. */
@@ -168,6 +165,13 @@ final class LargeObjectContent {
         return -1;
     }
 
+    /** Rejects a position that is not 1-based, which every Blob and Clob entry point checks. */
+    static void requirePosition(long position) throws SQLException {
+        if (position < 1) {
+            throw new SQLException("position must be 1 or greater, got " + position);
+        }
+    }
+
     private interface Action<T> {
         T run(PgLargeObject lo) throws SQLException;
     }
@@ -183,19 +187,5 @@ final class LargeObjectContent {
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
         }
-    }
-
-    /** Reads the whole object, for the callers that need it materialized. */
-    byte[] readAll() throws SQLException {
-        long size = length();
-        if (size > Integer.MAX_VALUE) {
-            throw new SQLException("large object " + oid + " is " + size + " bytes, too large to materialize");
-        }
-        return getBytes(1, (int) size);
-    }
-
-    /** Read-only open mode, for callers that must not imply write access. */
-    static int readMode() {
-        return READ;
     }
 }

@@ -39,7 +39,7 @@ final class LargeObjectBlob implements Blob {
     @Override
     public byte[] getBytes(long pos, int length) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         if (length < 0) {
             throw new SQLException("length must not be negative: " + length);
         }
@@ -55,14 +55,14 @@ final class LargeObjectBlob implements Blob {
     @Override
     public InputStream getBinaryStream(long pos, long length) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         return content.inputStream(pos, length);
     }
 
     @Override
     public long position(byte[] pattern, long start) throws SQLException {
         requireUsable();
-        requirePosition(start);
+        LargeObjectContent.requirePosition(start);
         return content.position(pattern, start);
     }
 
@@ -79,7 +79,7 @@ final class LargeObjectBlob implements Blob {
     @Override
     public int setBytes(long pos, byte[] bytes, int offset, int len) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         if (offset < 0 || len < 0 || offset + len > bytes.length) {
             throw new SQLException("offset/len out of range for a " + bytes.length + "-byte array");
         }
@@ -89,7 +89,7 @@ final class LargeObjectBlob implements Blob {
     @Override
     public OutputStream setBinaryStream(long pos) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         return content.outputStream(pos);
     }
 
@@ -114,12 +114,6 @@ final class LargeObjectBlob implements Blob {
     private void requireUsable() throws SQLException {
         if (freed) {
             throw new SQLException("this Blob has been freed");
-        }
-    }
-
-    private static void requirePosition(long pos) throws SQLException {
-        if (pos < 1) {
-            throw new SQLException("position must be 1 or greater, got " + pos);
         }
     }
 }

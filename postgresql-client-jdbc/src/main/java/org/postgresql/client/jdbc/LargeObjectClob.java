@@ -44,7 +44,7 @@ final class LargeObjectClob implements NClob {
     @Override
     public String getSubString(long pos, int length) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         if (length < 0) {
             throw new SQLException("length must not be negative: " + length);
         }
@@ -60,7 +60,7 @@ final class LargeObjectClob implements NClob {
     @Override
     public Reader getCharacterStream(long pos, long length) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         return new StringReader(getSubString(pos, (int) Math.min(length, Integer.MAX_VALUE)));
     }
 
@@ -73,7 +73,7 @@ final class LargeObjectClob implements NClob {
     @Override
     public long position(String searchstr, long start) throws SQLException {
         requireUsable();
-        requirePosition(start);
+        LargeObjectContent.requirePosition(start);
         return content.position(searchstr.getBytes(charset), start);
     }
 
@@ -85,7 +85,7 @@ final class LargeObjectClob implements NClob {
     @Override
     public int setString(long pos, String str) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         byte[] bytes = str.getBytes(charset);
         content.setBytes(pos, bytes, 0, bytes.length);
         return str.length();
@@ -99,14 +99,14 @@ final class LargeObjectClob implements NClob {
     @Override
     public OutputStream setAsciiStream(long pos) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         return content.outputStream(pos);
     }
 
     @Override
     public Writer setCharacterStream(long pos) throws SQLException {
         requireUsable();
-        requirePosition(pos);
+        LargeObjectContent.requirePosition(pos);
         return new java.io.OutputStreamWriter(content.outputStream(pos), charset);
     }
 
@@ -128,12 +128,6 @@ final class LargeObjectClob implements NClob {
     private void requireUsable() throws SQLException {
         if (freed) {
             throw new SQLException("this Clob has been freed");
-        }
-    }
-
-    private static void requirePosition(long pos) throws SQLException {
-        if (pos < 1) {
-            throw new SQLException("position must be 1 or greater, got " + pos);
         }
     }
 }
