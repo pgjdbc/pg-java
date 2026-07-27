@@ -118,7 +118,7 @@ class ConnectionSchemaIT extends AbstractJdbcPostgresIT {
                 try (Statement stmt = con.createStatement();
                         ResultSet rs = stmt.executeQuery("SHOW search_path")) {
                     assertTrue(rs.next());
-                    assertTrue(rs.getString(1).contains("public"), () -> "search_path is " + rs0(rs));
+                    assertTrue(rs.getString(1).contains("public"), () -> "search_path is " + firstColumn(rs));
                 }
             } finally {
                 dropSchemas(con, "cs_reset");
@@ -126,7 +126,8 @@ class ConnectionSchemaIT extends AbstractJdbcPostgresIT {
         }
     }
 
-    private static String rs0(ResultSet rs) {
+    /** The current row's first column, for an assertion message that can afford to fail softly. */
+    private static String firstColumn(ResultSet rs) {
         try {
             return rs.getString(1);
         } catch (SQLException e) {

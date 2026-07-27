@@ -42,13 +42,14 @@ class ResultSetMetaDataClassNameIT extends AbstractJdbcPostgresIT {
                     assertEquals(
                             value.getClass().getName(),
                             md.getColumnClassName(i),
-                            () -> "column " + column + " (" + md0(md, column) + ")");
+                            () -> "column " + column + " (" + describe(md, column) + ")");
                 }
             }
         }
     }
 
-    private static String md0(ResultSetMetaData md, int column) {
+    /** A column's name and type, for the assertion message; never the reason a test fails. */
+    private static String describe(ResultSetMetaData md, int column) {
         try {
             return md.getColumnName(column) + " " + md.getColumnTypeName(column);
         } catch (SQLException e) {
