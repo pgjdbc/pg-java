@@ -150,7 +150,17 @@ not to do, preferring to shade. Any of these is a structural decision and wants
 an ADR, not a silent change. Interacts with N7.1 (release engineering) and the
 GraalVM metadata in `postgresql-client-native-smoke`.
 
-## Hibernate gate: parameterized display names are not stable (2026-07-25)
+## RESOLVED -- Hibernate gate: parameterized display names are not stable (2026-07-25)
+
+Fixed 2026-07-27 in `compat-suites/hibernate/gate.py`: both sides of the diff are
+now keyed without the `[N]` index, and keys that collide once it is dropped are
+numbered so the comparison is a multiset. The baseline format is unchanged, so
+committed baselines still work. Verified against the real run4 report (PASS, no
+change, where it previously FAILed on 4 + 4) and against synthetic cases covering
+a rotation, a genuine new failure inside and outside the flaky class, a genuine
+fix, both directions of the duplicate-text collision, and the known-incompatible
+bucket. The original analysis follows.
+
 
 `compat-suites/hibernate` gates by comparing full JUnit display names against
 the baseline, and those names embed the parameter index (`[7] LOAD, ...`). In
