@@ -61,7 +61,7 @@ throwing would break them.
 | `setRowId` | N/A | PostgreSQL has no ROWID (`PgPreparedStatement.java:558`) |
 | `setSQLXML` / stream setters | LIMITED | supported; large values bounded (> 2GB rejected, N3.7) |
 | `setQueryTimeout` / `setMaxFieldSize` enforcement | FULL | query timeout applied to core before execute (`PgStatement.java:122`); max field size truncates `String` / `byte[]` columns (`PgStatement.java:144`, `PgResultSet.java:254,332`) |
-| multiple result sets (`getMoreResults`) | DEFERRED (N3.6) | only the first result is surfaced; see `docs/follow-up.md` |
+| multiple result sets (`getMoreResults`) | YES | a multi-statement `execute` buffers every result up front, so the connection is idle when it returns; the streaming path (`fetchSize > 0`, forward-only, autocommit off) surfaces the first, as pgjdbc's cursor mode does |
 | named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.java:480` |
 | batch execution | FULL (pipelined) | C23.13; prepared batches pipeline via N5.2, plain statement batches via `PgPipeline` in 128-entry window-atomic sections (ADR-0019); multi-statement entries fall back to the per-entry loop |
 

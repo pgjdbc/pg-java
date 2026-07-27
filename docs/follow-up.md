@@ -208,18 +208,9 @@ server-observable behaviour can actually be verified.
 ## N3.4 -- JDBC type cluster (remaining parts)
 
 Done already: type propagation on `setNull`/`setObject(targetSqlType)` (core `TypedNull`),
-and `RETURNING` for a data-modifying `WITH` (N3.7). The rest is deferred:
+`RETURNING` for a data-modifying `WITH` (N3.7), and multiple result sets (N3.8). The rest
+is deferred:
 
-- **Multiple result sets** (`getMoreResults`/`getResultSet` across a multi-statement
-  execution). Requires a core change to the pull-stream contract: `PullResultStream`
-  currently drains to `ReadyForQuery` and auto-releases the connection on the first
-  result's terminal `CommandComplete` (ADR-0005). Surfacing later results needs an
-  opt-in `nextResult()` that defers release until `ReadyForQuery`, plus JDBC wiring in
-  `PgStatement.getMoreResults`/`consume`. Core `nextResult()` is MockServer-verifiable,
-  but the contract change is higher-risk and was left out of the unsupervised loop.
-  Files: `postgresql-client/.../PullResultStream.java`, `SimpleQueryResultStream.java`,
-  `PgResultStream.java`; `postgresql-client-jdbc/.../PgStatement.java` (`getMoreResults` :306,
-  `consume` :127).
 - **CALL procedures + INOUT** (`escapeSyntaxCallMode=call`). `PgCallableStatement.execute`
   always rewrites `{call f(...)}` to `SELECT * FROM f(...)` and skips OUT indices when
   binding. Needs an `escapeSyntaxCallMode` connection property (config plumbing) and, for

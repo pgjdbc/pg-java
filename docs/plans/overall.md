@@ -533,9 +533,8 @@ phase annotation disagree, this section is newer.
 4. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
    semantics next, then quoting, dates, metadata, PGobject); N4.3 remainder
    (addDataType, getObject->PGobject); N1.20 doc/metadata honesty.
-5. **P2 -- JDBC breadth residuals (N3).** Multiple result sets (N3.8), CALL +
-   INOUT (N3.9), generated-keys-by-index (N3.10), secondary metadata methods
-   (N3.11).
+5. **P2 -- JDBC breadth residuals (N3).** CALL + INOUT (N3.9),
+   generated-keys-by-index (N3.10), secondary metadata methods (N3.11).
 6. **P3 -- performance (N5).** JMH micro-harness (N5.1), write-side allocation
    (N5.7), batch statement reuse (N5.9), then quantification (N5.5) and the
    differential harness (N5.6).
@@ -802,8 +801,8 @@ phase annotation disagree, this section is newer.
 - [x] **C23.5** Simple `DataSource`. Functional (connection-obtaining) test is
   tracked in N1.18. (unit + it)
 - [x] **C23.6** `Statement`: execute/Query/Update/LargeUpdate, update counts,
-  fetch size, max rows, escape processing. Multiple result sets remain
-  unimplemented (`getMoreResults` hardcodes false) -- tracked as N3.8. (unit + it)
+  fetch size, max rows, escape processing, and multiple result sets (N3.8).
+  (unit + it)
 - [x] **C23.7** Forward-only `ResultSet` + `ResultSetMetaData`. **Result-set
   model:** the default (fetchSize=0) result set materializes raw row bytes at
   execute time with lazy per-getter decode (pgjdbc parity; results survive the
@@ -1054,10 +1053,11 @@ malicious-server matrix run in CI (rides N1.6).
 - [x] **N3.7** JDBC contract correctness cluster (maxRows drain, range-checked
   narrowing getters, lexer-based generated-keys rewrite, `{fn}` escape fixes,
   bounded stream setters).
-- [ ] **N3.8** Multiple result sets: an opt-in core `nextResult()` that defers
-  connection release until `ReadyForQuery`, plus `PgStatement.getMoreResults`
-  wiring (`execute("select 1; select 2")` currently exposes only the first
-  result). Details: `docs/follow-up.md` (N3.4 section). (unit + it)
+- [x] **N3.8** Multiple result sets: a core `nextResult()` that ends a result by
+  reading what follows it (a `ReadyForQuery` releases as before; a further
+  result head defers release), plus `PgStatement.getMoreResults` wiring that
+  buffers the whole execution up front so the connection is idle when
+  `execute("select 1; select 2")` returns.
 - [ ] **N3.9** CALL procedures + INOUT: an `escapeSyntaxCallMode` connection
   property; in `call` mode rewrite `{call f(...)}` to `CALL f($1,$2)`, bind all
   parameters (INOUT as input), map OUT/INOUT results in parameter order. Needs
