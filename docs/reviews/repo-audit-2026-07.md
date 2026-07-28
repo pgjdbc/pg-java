@@ -238,17 +238,22 @@ summary sections rot in proportion to their distance from the code that changes.
    and `pgjava.jdbc.autoRegister`. Either rename in code (and update
    `ADR-0015:95,116`) or amend ADR-0022 to record the deferral and drop
    `Built: yes`.
-3. **ADR-0020 status trifecta.** `docs/adr/README.md`, `ADR-0020:3`, its
+3. DONE (0d66fa4, 94dd489). **ADR-0020 status trifecta.** `docs/adr/README.md`, `ADR-0020:3`, its
    section-187 date, plus `overall.md:362` `(Proposed)` and `:366-368` all lag the
    "fully implemented" reality.
-4. **Stale snapshots contradict their own detail sections.**
+4. DONE (94dd489, bcf0ada), by pointing the summaries at the one current
+   measurement instead of restating it. **Stale snapshots contradict their own
+   detail sections.**
    `compat-suites/pgjdbc/KNOWN-FAILURES.md` and `overall.md:485` show
    7096 -> 6599/443/54 against the real 7331 baseline at `overall.md:1113`; a
    third, newer figure (424 failures on 2026-07-28) at `overall.md:1120` now
    contradicts both, so the drift widened rather than closed.
    `overall.md:510-512` still says three CI jobs / pg14-18 where reality is 5 jobs
    / 9.1-18.
-5. **Side plans almost fully unticked though shipped:** `jdbc-bench-module.md`
+5. DONE (97ace11), by the "kept as record" route: the boxes were never
+   maintained item by item, so each plan now states what happened and points at
+   `overall.md` rather than being ticked wholesale from guesswork.
+   **Side plans almost fully unticked though shipped:** `jdbc-bench-module.md`
    (38 open / 0 done while the module ships), `pgjdbc-wrapper.md` (84 / 8),
    `performance.md`. Tick them or mark "superseded, kept as record" (a pattern the
    repo already uses in `package-migration.md`).
@@ -257,7 +262,11 @@ summary sections rot in proportion to their distance from the code that changes.
    ADR-0022); add `docs/api-surface.md` and the `ApiSurfaceManifestTest` rule to
    AGENTS.md's table and Definition of Done; the README has no JDBC URL example at
    all.
-7. **Unresolvable citations.** 19 source files and 6 docs cite
+7. DONE (a320850). The scratch documents no longer exist to commit, so
+   `docs/reviews/README.md` now carries a legend saying which tags resolve and
+   which were unretained working notes; the tags stay in the source because each
+   sits beside a comment that already gives the reasoning.
+   **Unresolvable citations.** 19 source files and 6 docs cite
    `analysis-004/005/006` and `finding-2026-07-15`, which live only in gitignored
    `scratch/`. Commit them under `docs/reviews/` or excise the references; move
    `docs/cleanup-001.md` under `docs/reviews/`.
