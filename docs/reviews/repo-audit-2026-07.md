@@ -116,9 +116,11 @@ closer. Line numbers below reflect the current tree.
 - TLS 1.2 version floor by default, `SslMaterials.java:100-122`.
 - Strict decoder for protocol strings (column names, error text, NOTIFY payloads
   currently decode leniently to U+FFFD), `PgReadBuffer.java:170`.
-- Cap startup `ParameterStatus` accumulation and the notification queue
-  (`StartupOrchestrator.java:120`, `CoreConnection.java:121`) -- the only
-  unbounded server-driven allocations left.
+- Cap startup `ParameterStatus` accumulation, the notification queue and the
+  notice/warning queue (`StartupOrchestrator.java:120`, `CoreConnection.java`)
+  -- the only unbounded server-driven allocations left. The warning queue needs
+  a dropped-notice count as well as a cap, or the JDBC per-statement warning
+  base (`PgStatement.warningsBase`) over-skips a truncated chain (from R7).
 - `PgPassFile` / `PgServiceFile` are fully implemented but have zero call sites;
   migrants from libpq fall back to less-safe `PGPASSWORD`. Wire up or delete.
 - `SocketFactories.java:25` initializes a named class before the assignability
@@ -137,7 +139,12 @@ closer. Line numbers below reflect the current tree.
   silent wire corruption instead of a clean exception. Fix:
   `AtomicBoolean.compareAndSet` plus an owner-`Thread` field asserted on entry.
   Verified against source.
-- **R7 O(N*M) warning-queue copy on every JDBC execute.**
+- **R7 O(N*M) warning-queue copy on every JDBC execute.** DONE (733b978,
+  test 914dea7) for the per-execute copy: `PgConnection.warningCount()` is an
+  O(1) counter maintained on append. The queue cap is not done; it needs drop
+  accounting so the JDBC per-statement warning base stays correct, so it is
+  folded into the Low hardening item below that caps the other server-driven
+  queues rather than done piecemeal here.
   `PgStatement.markExecutionStart()` (`PgStatement.java:91`) calls
   `core.warnings().size()`, and
   `warnings()` is `List.copyOf` over a `ConcurrentLinkedQueue`
