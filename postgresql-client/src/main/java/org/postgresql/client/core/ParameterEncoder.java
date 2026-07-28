@@ -64,10 +64,11 @@ final class ParameterEncoder {
 
     /**
      * Resolves every parameter into the write-through {@link Deferred}: the declared type OIDs, and
-     * for each parameter either a resolved codec + raw value (encoded on demand) or a pre-encoded
-     * {@code byte[]} (or {@code null} for SQL NULL) in {@code slots}. When {@code codecs[i]} is
-     * non-null the value is {@code slots[i]} encoded via that codec; otherwise {@code slots[i]} is
-     * already a {@code byte[]}.
+     * for each parameter either a resolved codec + raw value (encoded on demand) or, for the values
+     * that go out as text with no codec, the {@code String} itself (or {@code null} for SQL NULL) in
+     * {@code slots}. When {@code codecs[i]} is non-null the value is {@code slots[i]} encoded via
+     * that codec; otherwise {@code slots[i]} is a {@code String} written straight into the wire
+     * buffer at Bind time, so a text parameter costs no intermediate {@code byte[]}.
      *
      * <p>The two overloads build the result directly rather than through a shared intermediate
      * record, which was only ever unpacked one line later. The JIT scalar-replaces that record when
@@ -129,10 +130,10 @@ final class ParameterEncoder {
         } else if (parameter instanceof TypedText typedText) {
             // A dynamically-typed text value: declare its OID and send the text as-is.
             typeOids[i] = typedText.typeOid();
-            slots[i] = typedText.text().getBytes(context.encoding());
+            slots[i] = typedText.text();
         } else if (parameter instanceof String string) {
             typeOids[i] = ParameterTyping.stringParameterOid(stringType);
-            slots[i] = string.getBytes(context.encoding());
+            slots[i] = string;
         } else if (parameter instanceof PgRange<?> range) {
             resolveRange(registry, context, range, i, typeOids, slots, codecs);
         } else if (parameter instanceof PgMultirange<?> multirange) {
@@ -241,13 +242,16 @@ final class ParameterEncoder {
                 buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
                 return;
             }
-            byte[] bytes = (byte[]) slots[index];
-            if (bytes == null) {
+            String text = (String) slots[index];
+            if (text == null) {
                 buf.writeInt(-1);
-            } else {
-                buf.writeInt(bytes.length);
-                buf.writeBytes(bytes);
+                return;
             }
+            // Write-through: the encoded length is not known until the bytes are in the buffer, so
+            // reserve the prefix and back-fill it, exactly as the codec branch above does.
+            int lengthSlot = buf.reserveInt();
+            buf.writeString(text, context.encoding());
+            buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
         }
     }
 
@@ -268,7 +272,7 @@ final class ParameterEncoder {
         } else {
             // No codec: send the value's text form and let the server infer the type.
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = parameter.toString().getBytes(context.encoding());
+            slots[i] = parameter.toString();
         }
     }
 
@@ -295,7 +299,7 @@ final class ParameterEncoder {
             codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = range.toString().getBytes(context.encoding());
+            slots[i] = range.toString();
         }
     }
 
@@ -323,7 +327,7 @@ final class ParameterEncoder {
             codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = multirangeText(multirange).getBytes(context.encoding());
+            slots[i] = multirangeText(multirange);
         }
     }
 
@@ -350,7 +354,7 @@ final class ParameterEncoder {
         Object leaf = arrayLeafElement(list);
         if (leaf == null) {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = nullArrayText(list).getBytes(context.encoding());
+            slots[i] = nullArrayText(list);
             return;
         }
         if (leaf instanceof PgComposite composite) {
@@ -393,7 +397,7 @@ final class ParameterEncoder {
             codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = renderCompositeArrayLiteral(list, registry, context).getBytes(context.encoding());
+            slots[i] = renderCompositeArrayLiteral(list, registry, context);
         }
     }
 
@@ -423,8 +427,7 @@ final class ParameterEncoder {
             codecs[i] = codec;
         } else {
             typeOids[i] = ParameterTyping.UNTYPED_NULL_OID;
-            slots[i] = renderCompositeLiteral(composite.attributes(), registry, context)
-                    .getBytes(context.encoding());
+            slots[i] = renderCompositeLiteral(composite.attributes(), registry, context);
         }
     }
 

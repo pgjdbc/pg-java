@@ -1,5 +1,6 @@
 package org.postgresql.client.protocol.buffer;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -132,7 +133,38 @@ public final class PgWriteBuffer {
 
     /** Writes raw bytes with no terminator (a non-null-terminated string body). */
     public PgWriteBuffer writeString(String s) {
-        return writeBytes(s.getBytes(StandardCharsets.UTF_8));
+        return writeString(s, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes {@code s} encoded in {@code charset}, with no length prefix and no terminator: the form
+     * a {@code Bind} parameter value takes, where the length is back-filled into a reserved slot.
+     *
+     * <p>ASCII strings under an ASCII-compatible charset are copied char-by-char straight into the
+     * buffer, so a text parameter costs no intermediate {@code byte[]} (the same trick
+     * {@link #writeCString(String)} uses). Anything else rewinds and encodes through
+     * {@code getBytes}.
+     */
+    public PgWriteBuffer writeString(String s, Charset charset) {
+        if (charset != StandardCharsets.UTF_8 && charset != StandardCharsets.ISO_8859_1) {
+            // A charset that need not agree with ASCII on the low 128 code points: encode wholesale.
+            return writeBytes(s.getBytes(charset));
+        }
+        int len = s.length();
+        ensureCapacity(len);
+        int start = length;
+        int mask = 0;
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            mask |= c;
+            array[start + i] = (byte) c;
+        }
+        if (mask >= 0x80) {
+            // Non-ASCII somewhere: the bytes written above are wrong, so re-encode the whole string.
+            return writeBytes(s.getBytes(charset));
+        }
+        length = start + len;
+        return this;
     }
 
     /**
