@@ -114,6 +114,24 @@ run_cell() {
     log "   -> ${out}"
 }
 
+# The module's own jar, excluding the classifier artifacts that share its prefix.
+#
+# -uber matters and is not hypothetical: the compat suites build an uber jar into the same
+# target/, it sorts BEFORE the plain jar ('-' < '.'), and a plain `ls | head -1` therefore picked
+# it -- silently benchmarking whatever code that jar was built from. Benchmark run 014 measured a
+# stale compat driver that way. Fail loudly rather than guess when the jar is missing.
+module_jar() {
+    local module="${1}"
+    local jar
+    jar="$(ls "${module}"/target/"${module}"-*.jar 2>/dev/null \
+        | grep -v -- '-sources' | grep -v -- '-javadoc' | grep -v -- '-uber' | head -1)"
+    if [ -z "${jar}" ]; then
+        echo "no ${module} jar in ${module}/target -- run the build first" >&2
+        exit 1
+    fi
+    echo "${jar}"
+}
+
 main() {
     cd "${ROOT}"
 
@@ -150,13 +168,13 @@ main() {
 
     # Native driver classpath: the jdbc module jar + its runtime dependency tree.
     local native_jar
-    native_jar="$(ls postgresql-client-jdbc/target/postgresql-client-jdbc-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    native_jar="$(module_jar postgresql-client-jdbc)"
     local NATIVE_CP="${native_jar}:$(cat postgresql-client-jdbc/target/bench-cp.txt)"
 
     # Compat driver classpath: the compat module jar + its runtime dependency tree (which
     # already pulls in jdbc/core/protocol).
     local compat_jar
-    compat_jar="$(ls postgresql-client-pgjdbc-compat/target/postgresql-client-pgjdbc-compat-*.jar | grep -v sources | grep -v javadoc | head -1)"
+    compat_jar="$(module_jar postgresql-client-pgjdbc-compat)"
     local COMPAT_CP="${compat_jar}:$(cat postgresql-client-pgjdbc-compat/target/bench-cp.txt)"
 
     # Per-driver batch-rewrite props and the label suffix, keyed off REWRITE. The
