@@ -65,6 +65,10 @@ final class SessionBootstrap {
 
         String encoding = currentValue(connection, parameters, "client_encoding");
         Charset charset = PgEncodings.toCharset(encoding);
+        String encodingWarning = nonAsciiEncodingWarning(encoding, charset);
+        if (encodingWarning != null) {
+            LOG.warn(encodingWarning);
+        }
         boolean integerDatetimes = !"off".equalsIgnoreCase(parameters.getOrDefault("integer_datetimes", "on"));
         String timeZone = parameters.get("TimeZone");
         String dateStyle = parameters.get("DateStyle");
@@ -72,6 +76,48 @@ final class SessionBootstrap {
                 !"off".equalsIgnoreCase(parameters.getOrDefault("standard_conforming_strings", "on"));
         return new SessionState(
                 connection.capabilities(), charset, integerDatetimes, timeZone, dateStyle, standardConformingStrings);
+    }
+
+    /**
+     * The warning for a session encoding the protocol layer does not speak. Values are decoded
+     * and encoded with the session {@link Charset}, but the wire strings around them -- SQL text,
+     * identifiers, statement and portal names, and inbound column names and error fields -- are
+     * UTF-8 by construction in {@code postgresql-client-protocol}. That is invisible under any
+     * ASCII-compatible encoding, and under UTF-8 it is exactly right; only an encoding that does
+     * not agree with ASCII on the low 128 code points can silently mangle them. Reachable only via
+     * {@code forceSessionDefaults(false)}, which is what turns the UTF-8 request off (ADR-0011).
+     * Returns the warning, or {@code null} when the encoding is compatible; package-private for
+     * direct unit testing.
+     */
+    static @Nullable String nonAsciiEncodingWarning(@Nullable String encoding, Charset charset) {
+        if (isAsciiCompatible(charset)) {
+            return null;
+        }
+        return "client_encoding is " + encoding + ", which does not agree with ASCII: this driver encodes SQL"
+                + " text, identifiers and statement names, and decodes column names and error message fields,"
+                + " as UTF-8 regardless of the session encoding (ADR-0011). Values themselves use "
+                + charset.name() + " and are unaffected. Use an ASCII-compatible client_encoding (UTF8 is the"
+                + " driver default) if any of those carry non-ASCII text.";
+    }
+
+    /** Whether {@code charset} encodes every ASCII character as itself, one byte per character. */
+    private static boolean isAsciiCompatible(Charset charset) {
+        // Encode the printable ASCII range and check it comes back byte-for-byte. Cheap (once per
+        // connection, and only for a session that opted out of the forced UTF-8) and exact, where a
+        // name-based allowlist would have to track every charset the JDK might return.
+        byte[] probe = ASCII_PROBE.getBytes(charset);
+        return java.util.Arrays.equals(probe, ASCII_PROBE.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    }
+
+    /** The printable ASCII range, used to test an encoding for ASCII compatibility. */
+    private static final String ASCII_PROBE = asciiProbe();
+
+    private static String asciiProbe() {
+        StringBuilder ascii = new StringBuilder(0x60);
+        for (char c = 0x20; c < 0x7F; c++) {
+            ascii.append(c);
+        }
+        return ascii.toString();
     }
 
     /** Verifies a forced session default, re-asserting it with SET (and re-checking) if needed. */
