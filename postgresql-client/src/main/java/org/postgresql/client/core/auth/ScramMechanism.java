@@ -1,5 +1,6 @@
 package org.postgresql.client.core.auth;
 
+import com.ongres.scram.client.ChannelBindingPolicy;
 import com.ongres.scram.client.ScramClient;
 import com.ongres.scram.common.StringPreparation;
 import com.ongres.scram.common.exception.ScramException;
@@ -47,16 +48,29 @@ final class ScramMechanism {
             List<String> advertised = request.mechanisms();
             boolean serverOffersPlus = advertised.stream().anyMatch(name -> name.endsWith("-PLUS"));
             byte[] channelBinding = exchange.isTls() ? exchange.channelBindingData() : null;
-            boolean useChannelBinding = decideChannelBinding(
-                    exchange.config().channelBinding(), exchange.isTls(), serverOffersPlus, channelBinding);
+            ChannelBindingMode mode = exchange.config().channelBinding();
+            boolean bindingAvailable =
+                    channelBindingAvailable(mode, exchange.isTls(), serverOffersPlus, channelBinding);
+            if (!bindingAvailable) {
+                requireNonPlusOffer(advertised);
+            }
 
             ScramClient.FinalBuildStage builder = ScramClient.builder()
-                    .advertisedMechanisms(useChannelBinding ? advertised : nonPlus(advertised))
+                    .advertisedMechanisms(advertised)
                     .username("*")
                     .password(password.chars())
                     .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION);
-            if (useChannelBinding) {
+            if (bindingAvailable) {
+                // Hand over the binding data even when the server advertised no -PLUS mechanism.
+                // The client-first gs2 header then reads "y" ("I support channel binding, you did
+                // not offer it") rather than "n" ("I do not support it"), and a genuine server that
+                // did advertise -PLUS rejects the exchange -- which is how a man in the middle that
+                // stripped the offer gets caught (RFC 5802 section 6). Passing "n" here would make
+                // the strip undetectable.
                 builder = builder.channelBinding(TLS_SERVER_END_POINT, channelBinding);
+                if (mode == ChannelBindingMode.REQUIRE) {
+                    builder = builder.channelBindingPolicy(ChannelBindingPolicy.REQUIRE);
+                }
             }
             ScramClient client = builder.build();
 
@@ -100,16 +114,18 @@ final class ScramMechanism {
     }
 
     /**
-     * Decides whether to use SCRAM channel binding under the policy, with downgrade
-     * protection: {@code require} demands TLS, channel-binding data, and a server-offered
-     * PLUS mechanism (a missing PLUS offer is treated as a possible downgrade); {@code prefer}
-     * uses it when all three are available; {@code disable} never does.
+     * Whether this connection can do channel binding at all, under the policy, with downgrade
+     * protection: {@code require} demands TLS, channel-binding data, and a server-offered PLUS
+     * mechanism (a missing PLUS offer is treated as a possible downgrade); {@code prefer} needs
+     * only TLS and binding data, and leaves the mechanism choice to the SCRAM client (PLUS when
+     * the server offers it, otherwise plain SCRAM under the gs2 {@code y} flag); {@code disable}
+     * never does.
      */
-    private static boolean decideChannelBinding(
+    private static boolean channelBindingAvailable(
             ChannelBindingMode mode, boolean isTls, boolean serverOffersPlus, byte @Nullable [] channelBinding) {
         return switch (mode) {
             case DISABLE -> false;
-            case PREFER -> isTls && channelBinding != null && serverOffersPlus;
+            case PREFER -> isTls && channelBinding != null;
             case REQUIRE -> {
                 if (!isTls) {
                     throw new PgAuthenticationException("channelBinding=require needs a TLS connection");
@@ -128,15 +144,15 @@ final class ScramMechanism {
         };
     }
 
-    /** The advertised mechanisms with the channel-binding (PLUS) variants removed. */
-    private static List<String> nonPlus(List<String> advertised) {
-        List<String> plain =
-                advertised.stream().filter(name -> !name.endsWith("-PLUS")).toList();
-        if (plain.isEmpty()) {
+    /**
+     * Refuses a mechanism list with no plain variant when channel binding is not available:
+     * negotiating a PLUS mechanism whose binding is not actually in effect is not an option.
+     */
+    private static void requireNonPlusOffer(List<String> advertised) {
+        if (advertised.stream().noneMatch(name -> !name.endsWith("-PLUS"))) {
             throw new PgAuthenticationException(
                     "server offered only channel-binding SCRAM mechanisms but channel binding is not in use: "
                             + advertised);
         }
-        return plain;
     }
 }
