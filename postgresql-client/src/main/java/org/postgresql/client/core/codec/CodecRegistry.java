@@ -19,7 +19,9 @@ public final class CodecRegistry {
     /** Creates an empty instance; Codecs.defaultRegistry() builds one, and callers may build their own. */
     public CodecRegistry() {}
 
-    private final Map<Integer, Codec<?>> byOid = new HashMap<>();
+    // int-keyed: a HashMap<Integer, ...> allocates a box per lookup for any OID above the
+    // Integer cache, and a column read resolves its codec by OID on every row.
+    private final OidCodecTable byOid = new OidCodecTable();
     private final Map<Class<?>, Codec<?>> byType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> rangeByElementType = new HashMap<>();
     private final Map<Class<?>, Codec<?>> multirangeByElementType = new HashMap<>();
