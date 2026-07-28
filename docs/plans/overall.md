@@ -68,8 +68,9 @@ full-featured, PostgreSQL-specific driver with a JDBC layer on top.
    and downgrade protection are first-class and safe when selected. The shipped
    *default* remains libpq-compatible opportunistic TLS (`sslmode=prefer`, no
    validation, silent plaintext fallback) unless the caller opts into a verify
-   mode; "secure by default" is a deliberate product choice not yet made (see
-   ADR-0009 and N2.13).
+   mode, but a cleartext or MD5 credential is refused over an unencrypted
+   channel unless explicitly allowed (the ADR-0009 credential gate); the opt-in
+   strict profile is N2.13.
 10. **Plaintext ASCII only** in all source, docs, comments, and commit messages.
 
 ## Architectural decisions (ADRs)
@@ -251,13 +252,13 @@ rs.close();   // or auto-closed when fully drained
   `tls-server-end-point`.
 - **`require_auth`-style policy:** require or reject specific authentication
   methods (e.g. forbid cleartext/MD5).
-- **Shipped default posture (deliberate, still open as a product choice):**
+- **Shipped default posture (decided; 2026-07-28 amendment):**
   `sslmode=prefer` with a non-validating trust manager and silent plaintext
   fallback; `require` encrypts but does NOT authenticate the server. WARNs fire
-  when a session ends up unauthenticated and when a password/MD5 digest is
-  about to cross a plaintext channel. A hard TLS gate for cleartext/bearer-token
-  auth stays opt-in (`docs/follow-up.md`, N2.9 section); an opt-in strict
-  `secure` profile is N2.13.
+  when a session ends up unauthenticated. The credential is gated instead of
+  the transport: cleartext/MD5 auth over an unencrypted channel is refused
+  unless `allowUnencryptedPasswordAuth=true` (the compat layer sets it to keep
+  pgjdbc's posture); an opt-in strict `secure` profile is N2.13.
 
 ### ADR-0010: Secret-handling boundary
 
@@ -1026,9 +1027,10 @@ surfaces closed (N1.18); coverage and ASCII gates enforced.
 - [x] **N2.8** Credential-provider secret-zeroing regression fixed
   (`Authenticator.cleanup()` in a `finally` around the handshake).
 - [x] **N2.9** Reflective `authenticationPluginClassName` loader hardened
-  (never from the URL; type-check before class init). Hard TLS gate for
-  cleartext/bearer-token credentials stays deferred (`docs/follow-up.md`, N2.9
-  section).
+  (never from the URL; type-check before class init). The hard TLS gate for
+  cleartext/MD5 credentials landed with the ADR-0009 amendment
+  (`StandardAuthenticator.guardPlaintextDisclosure`, opt-out
+  `allowUnencryptedPasswordAuth`; `docs/follow-up.md`, N2.9 section).
 - [x] **N2.10** `FrameReader` length-overflow fix (long arithmetic).
 - [x] **N2.11** Opt-in per-value cap wired into the DataRow path (fail-fast
   policy check; connection stays usable).
@@ -1577,8 +1579,9 @@ still actionable is a numbered item above. The durable non-task knowledge:
    (Needs a library-source read or a heap test; affects the ADR-0010 story.)
 6. Does the server accept 5-digit-year date text (`10000-01-01`) as we emit it
    on encode? (Needs an IT; pairs with the N1.21 BC-encode fix.)
-7. The default security posture (ADR-0009 / N2.13): whether and when to ship a
-   stronger default `sslmode`.
+7. RESOLVED (ADR-0009 amendment, 2026-07-28): the default `sslmode` stays at
+   libpq parity and the plaintext credential is gated instead; the opt-in
+   strict profile remains N2.13.
 
 ## Out of scope (for now)
 
