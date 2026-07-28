@@ -40,3 +40,28 @@ user types per-database with invalidation.
 - Binary is used where it is safe and stable; text covers the rest portably.
 - User-defined types are resolved correctly per-database and re-resolved after
   DDL/`search_path` changes.
+
+## Amendments
+
+- **The opt-out relaxes value decoding only; wire strings stay UTF-8
+  (2026-07-28, audit R10).** "Honors the user value and relaxes the
+  corresponding decoding guarantee" above scopes the relaxation too widely.
+  What follows the session `client_encoding` is the encoding and decoding of
+  *values*. Everything the protocol module writes and reads around them --
+  SQL text, identifiers, statement and portal names on the way out; column
+  names, `ParameterStatus`, and error and notice fields on the way in -- is
+  UTF-8 by construction (`PgWriteBuffer.writeCString`, `PgReadBuffer.
+  readCString`), whatever the session says. This ADR never stated that, and
+  the code has always worked this way.
+
+  It is invisible under every `client_encoding` PostgreSQL actually offers,
+  because they all agree with ASCII on the low 128 code points, so it can
+  only bite a session that both sets `forceSessionDefaults(false)` and carries
+  non-ASCII text in an identifier, in SQL, or in a diagnostic field under an
+  encoding that re-encodes ASCII. `SessionBootstrap.nonAsciiEncodingWarning`
+  now says so at connect time instead of leaving it silent.
+
+  Threading a `Charset` through the protocol buffers is the fix that would
+  remove the caveat rather than document it. It is deferred, not rejected: it
+  reaches the startup and SASL exchanges too, which run before the session
+  encoding is known. `docs/follow-up.md` records the scope.

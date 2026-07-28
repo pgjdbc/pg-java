@@ -679,3 +679,37 @@ worthwhile for repeated large results). It is MockServer-verifiable but is a fas
 not a minimal local change; track here. Interacts with the "more binary decoders" work (a wider set of
 binary-preferring codecs widens the columns that benefit) and is orthogonal to `fetchSize` (result
 formats are chosen once at Bind, unaffected by the bounded-Execute resume loop).
+
+## Thread the session Charset through the protocol buffers (audit R10, 2026-07-28)
+
+`postgresql-client-protocol` encodes and decodes every wire *string* as UTF-8,
+independent of the session `client_encoding`: `PgWriteBuffer.writeCString(String)`
+and `writeString(String)` on the way out (SQL text, identifiers, statement and
+portal names, startup and SASL fields), `PgReadBuffer.readCString()` on the way in
+(column names in `RowDescription`, `ParameterStatus`, error and notice fields,
+`NOTIFY` channel and payload). Parameter *values* already follow the session
+charset -- `ParameterEncoder` passes `CodecContext.encoding()` to
+`PgWriteBuffer.writeString(String, Charset)`, and the codecs decode with it.
+
+Harmless in practice: every `client_encoding` PostgreSQL supports agrees with
+ASCII on the low 128 code points, and the driver forces `client_encoding=UTF8`
+unless `forceSessionDefaults(false)` turns that off. ADR-0011's amendment records
+the caveat and `SessionBootstrap.nonAsciiEncodingWarning` warns at connect time
+when the negotiated encoding is not ASCII-compatible.
+
+To remove the caveat rather than document it:
+
+- `PgWriteBuffer`: a per-buffer `Charset` (the buffer is per connection and
+  reused), defaulting to UTF-8, used by `writeCString(String)`/`writeString(String)`.
+- `PgReadBuffer`: the same, threaded from `FrameReader` through `Frame`
+  (`Frame.java:96` is the only construction site).
+- `WireChannel`: set both from `SessionState.encoding()` after bootstrap and on
+  every live `client_encoding` `ParameterStatus`.
+- The hard part is the pre-bootstrap window: `StartupMessage` (user, database,
+  options), the SASL exchange, and `CancelRequest` are all written before the
+  session encoding is known. libpq sends the startup packet in the encoding it is
+  about to ask for, so the driver would have to derive the charset from
+  `config` (an explicit `client_encoding` parameter) and default to UTF-8.
+
+Only worth doing if a non-ASCII-compatible `client_encoding` becomes a real
+requirement; nothing in the supported set (ADR-0004) is one.
