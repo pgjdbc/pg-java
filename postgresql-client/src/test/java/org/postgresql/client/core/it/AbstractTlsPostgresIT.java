@@ -171,6 +171,12 @@ public abstract class AbstractTlsPostgresIT {
                 .user(POSTGRES.getUsername())
                 .password(POSTGRES.getPassword())
                 .database(POSTGRES.getDatabaseName())
+                // Pre-10 servers have no SCRAM, so the harness keeps the image's md5 host auth
+                // (see startSharedContainer) and the suite's deliberate sslmode=disable cases
+                // would be refused by the plaintext-credential gate (N2.9). Opting in here is
+                // what a deployment on such a server does; the gate itself is covered by
+                // Md5AuthIT and PlaintextCredentialGateTest.
+                .allowUnencryptedPasswordAuth(true)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
     }
