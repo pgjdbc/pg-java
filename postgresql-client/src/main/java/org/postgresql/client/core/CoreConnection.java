@@ -14,6 +14,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -126,6 +127,9 @@ final class CoreConnection implements PgConnection {
     // warnings are a linked queue, not a copy-on-write array, so a NOTICE storm appends in O(1)
     // instead of copying the whole chain per notice (finding-2026-07-15 F8).
     private final Queue<PgNotice> warnings = new ConcurrentLinkedQueue<>();
+    // The queue's length, maintained alongside it: the listener thread can append while the owner
+    // thread reads, and ConcurrentLinkedQueue.size() is a walk, not a field.
+    private final AtomicInteger warningCount = new AtomicInteger();
     private final Queue<PgNotification> notifications = new ArrayDeque<>();
     // Names of server statements a deallocate could not send because the connection was busy or
     // listening; drained when it next returns to idle so they do not leak until reset/close (F2).
@@ -1783,6 +1787,7 @@ final class CoreConnection implements PgConnection {
     /** Routes a server notice to the listener and appends it to the connection warning chain. */
     void onNotice(PgNotice notice) {
         warnings.add(notice);
+        warningCount.incrementAndGet();
         guardedCallback("PgConnectionListener.onNotice", () -> listener.onNotice(notice));
     }
 
@@ -1808,9 +1813,17 @@ final class CoreConnection implements PgConnection {
         return List.copyOf(warnings);
     }
 
+    @Override
+    public int warningCount() {
+        // Counted rather than measured: ConcurrentLinkedQueue.size() walks the chain, and this is
+        // read once per JDBC execute to mark where a statement's own notices begin (R7).
+        return warningCount.get();
+    }
+
     /** Clears the accumulated warning chain. */
     public void clearWarnings() {
         warnings.clear();
+        warningCount.set(0);
     }
 
     /** Routes a notification to the event listener and to the background handler or the poll queue. */

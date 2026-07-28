@@ -88,7 +88,7 @@ public class PgStatement implements Statement {
     /** Marks an execution start: notices raised before it are no longer this statement's (N1.21). */
     final void markExecutionStart() {
         if (!batchExecuting) {
-            warningsBase = core.warnings().size();
+            warningsBase = core.warningCount();
         }
     }
 
@@ -884,7 +884,7 @@ public class PgStatement implements Statement {
     public void clearWarnings() throws SQLException {
         checkOpen();
         // Statement-local: hide the chain so far without clearing the connection-level warnings.
-        warningsBase = core.warnings().size();
+        warningsBase = core.warningCount();
     }
 
     // -- Wrapping. --

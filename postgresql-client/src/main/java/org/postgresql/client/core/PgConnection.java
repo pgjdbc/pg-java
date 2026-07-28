@@ -175,6 +175,13 @@ public interface PgConnection extends AutoCloseable {
     /** The notices accumulated since the last {@link #clearWarnings()}. */
     List<PgNotice> warnings();
 
+    /**
+     * How many notices {@link #warnings()} would return, without building the list. Callers that
+     * only need to mark a position in the chain (the JDBC per-statement warning scope) use this:
+     * it is O(1), where copying the chain to read its size is O(notices) on every execute.
+     */
+    int warningCount();
+
     void clearWarnings();
 
     /** Returns and clears the notifications received so far as a side effect of ordinary queries. */
