@@ -1365,7 +1365,11 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
 - [ ] **N7.2** Javadoc, user guide, docs site (C24.6); migration-from-pgjdbc
   guide.
 - [ ] **N7.3** Pre-1.0 API lockdown; finalize `module-info` surfaces; expanded
-  fuzzing (C24.5).
+  fuzzing (C24.5). **The API lockdown itself is done** (2026-07-28): the surface
+  is enumerated and enforced, the behavioral types are interfaces, the
+  protocol-type seam is decided and pinned, and the transient-row contract has a
+  runtime check. What remains under this item is expanded fuzzing (C24.5) and the
+  binary-compatibility gate, which needs a first published artifact (N7.1).
   - [x] Promote a real interface over `CoreConnection` (or bless the class and
     split it internally) -- the concrete class is the de facto public API. Done
     2026-07-26 (ADR-0020): `PgConnection` carries the native API, `PgPreparedStatement`
@@ -1395,8 +1399,13 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
     silently returning another row's values; off by default, so the hot path is
     unchanged. The whole core suite passes with it on -- and turning it on found a
     real internal cast that had to be fixed.
-  - [ ] Grow the wire corpus with real libpq/Wireshark captures and the
-    missing extended-query/COPY/SASL/proxy fixture categories (C2.13/C2.14).
+  - [x] Grow the wire corpus with the missing extended-query/COPY/SASL fixture
+    categories (C2.13/C2.14), captured 2026-07-28 from a real PostgreSQL 17
+    through a byte-tee proxy -- the server's own bytes, so the corpus keeps its
+    founding property of being independent of our encoder. Backend direction
+    only, and valid backend fixtures are now decoded rather than merely framed.
+    Still absent, for want of a source: `ParameterDescription` (needs a
+    Describe-statement round trip) and PgBouncer/proxy paths.
 
 Exit: signed, reproducible 1.0 artifacts on Maven Central with complete docs
 and a stable public API.
