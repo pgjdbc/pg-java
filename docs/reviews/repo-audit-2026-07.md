@@ -279,16 +279,20 @@ summary sections rot in proportion to their distance from the code that changes.
 ## ADR-vs-code mismatches (net)
 
 1. ADR-0012 promises a byte-budget statement cache; the code is count-only LRU.
+   RESOLVED by amendment (ADR-0012), recording the gap and why it stays open.
 2. ADR-0008 says defaults are unlimited; the code defaults to a 1 GiB message cap
-   (code is safer; the ADR was not amended).
-3. ADR-0003 overstates jdbc/compat MockServer coverage (see R19).
+   (code is safer; the ADR was not amended). RESOLVED by amendment (ADR-0008),
+   which also records the outbound ceiling added for R4.
+3. ADR-0003 overstates jdbc/compat MockServer coverage (see R19). Open, with
+   R19: the honest fix is the testkit module, not softer ADR wording.
 4. ADR-0011's `forceSessionDefaults(false)` opt-out relaxes value decoding, but
    silently also relaxes identifier/diagnostic encoding, which no ADR mentions
    (see R10). RESOLVED by the ADR-0011 amendment (a63bd72).
 5. ADR-0019's `PipelineResultStream` consolidation follow-up is still open
-   (self-declared).
+   (self-declared). Left open: it is the ADR's own tracked item, and R13 is the
+   same thing.
 6. ADR-0009's "AT RISK" default was resolved by amending the ADR, not the code
-   (see H-1).
+   (see H-1). Still a maintainer decision; see H-1.
 
 ## Suggested remediation order
 
