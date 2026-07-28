@@ -35,11 +35,22 @@ import org.postgresql.client.core.Oids;
  * of the call signature), and OUT/INOUT values are read from the single result row via the
  * {@code getXxx} accessors (the j-th registered OUT parameter maps to the j-th result column). Output accessors are read by column label too. Name-bound parameters and
  * registrations are not supported (PostgreSQL resolves call arguments positionally).
+ *
+ * <p>A PostgreSQL <em>procedure</em> (PG11+) cannot be selected from; it is invoked with
+ * {@code CALL}. Nothing in the escape syntax says which kind of routine is being called, so the
+ * {@code escapeSyntaxCallMode} connection property chooses (N3.9,
+ * {@link org.postgresql.client.core.EscapeSyntaxCallMode}). Under {@code CALL} every parameter is
+ * an argument, including the OUT-only ones -- the server does not evaluate those, so they are sent
+ * as NULL -- and the OUT/INOUT values come back as the same single result row, in the same order,
+ * so the accessors are unchanged.
  */
 public final class PgCallableStatement extends PgPreparedStatement implements CallableStatement {
 
     private final String routineName;
     private final boolean returnForm;
+    /** Whether this call is translated to {@code CALL} rather than {@code SELECT} (N3.9). */
+    private final boolean useCall;
+
     private final TreeSet<Integer> outParameters = new TreeSet<>();
     private boolean outRowLoaded;
     private boolean outRowPresent;
@@ -52,6 +63,8 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
         this.routineName = parseRoutineName(sql);
         this.returnForm = routineName != null && isReturnForm(sql);
+        this.useCall = routineName != null
+                && connection.config().escapeSyntaxCallMode().usesCall(returnForm);
     }
 
     /** Whether the SQL is the {@code {? = call name(...)}} form, whose leading {@code ?} is the return. */
@@ -136,8 +149,10 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         if (routineName == null) {
             return super.execute(); // passthrough: all placeholders are IN
         }
-        List<Object> args = inArguments();
-        String sql = "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
+        List<Object> args = useCall ? callProcedureArguments() : inArguments();
+        String sql = useCall
+                ? "CALL " + routineName + "(" + placeholders(args.size()) + ")"
+                : "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
         applyQueryTimeout();
         int callerFetchSize = getFetchSize();
         try {
@@ -178,6 +193,28 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
     /** The call argument values in order: IN and INOUT parameters; OUT-only parameters skipped. */
     private List<Object> inArguments() throws SQLException {
         return callArguments(parameterCount, placeholderOutParameters(), bound, parameters);
+    }
+
+    /**
+     * The {@code CALL} argument values: every parameter in order, an unbound OUT parameter as NULL.
+     * {@code CALL} requires an argument for each of the procedure's parameters, OUT ones included,
+     * but does not evaluate the OUT arguments -- so NULL is the conventional filler, and it is what
+     * lets the server resolve the procedure by arity. An OUT parameter that was also bound is INOUT
+     * and sends its input value.
+     */
+    private List<Object> callProcedureArguments() throws SQLException {
+        Set<Integer> outs = placeholderOutParameters();
+        List<Object> args = new ArrayList<>(parameterCount);
+        for (int i = 1; i <= parameterCount; i++) {
+            if (bound[i - 1]) {
+                args.add(parameters[i - 1]);
+            } else if (outs.contains(i)) {
+                args.add(null);
+            } else {
+                throw new SQLException("parameter " + i + " is not set");
+            }
+        }
+        return args;
     }
 
     /**
