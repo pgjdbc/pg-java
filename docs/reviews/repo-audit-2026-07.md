@@ -68,7 +68,8 @@ closer. Line numbers below reflect the current tree.
   that a prior internal review flagged ADR-0009 as AT RISK for exactly this, and
   it was closed by amending the ADR to bless `prefer` rather than by changing the
   default.
-- **H-2 Plaintext retry after auth/startup failure leaks credentials.**
+- **H-2 Plaintext retry after auth/startup failure leaks credentials.** DONE
+  (d9f08c2, test 9037311).
   `PgConnections.java:219` catches *any* `RuntimeException` from the full TLS
   attempt (including `PgAuthenticationException` and injected FATAL errors) and,
   under the default `prefer`, reconnects in plaintext and re-sends the credential.
