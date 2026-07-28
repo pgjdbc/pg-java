@@ -877,7 +877,9 @@ public class PgStatement implements Statement {
         checkOpen();
         // Only the notices raised since this statement's last execution (or clearWarnings) --
         // per-statement scope, not the connection-wide chain (N1.21).
-        return PgSqlExceptions.toWarningChain(core.warnings(), warningsBase);
+        // warningsSince, not warnings()+offset: the connection drops from the head of the chain if it
+        // grows without being read, and only it knows how many went.
+        return PgSqlExceptions.toWarningChain(core.warningsSince(warningsBase), 0);
     }
 
     @Override
