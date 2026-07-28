@@ -2,7 +2,10 @@ package org.postgresql.ds.common;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -35,6 +38,19 @@ class BaseDataSourceTest {
         assertEquals("demo", ds.getApplicationName());
         assertEquals("s1", ds.getCurrentSchema());
         assertEquals(ds.getUrl(), copyViaSetUrl(ds).getUrl());
+    }
+
+    @Test
+    void rejectedUrlIsRedactedInTheMessage() {
+        // The rejection quotes the URL back, and a URL that missed the scheme check is still a URL:
+        // it can carry a password, which must not reach an exception message or a log (ADR-0010).
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> ds.setUrl("postgresql://app:s3cret@db.example.com/app?password=hunter2"));
+        assertFalse(e.getMessage().contains("s3cret"), e.getMessage());
+        assertFalse(e.getMessage().contains("hunter2"), e.getMessage());
+        assertTrue(e.getMessage().contains("db.example.com"), e.getMessage());
     }
 
     @Test
