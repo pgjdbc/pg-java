@@ -102,7 +102,9 @@ closer. Line numbers below reflect the current tree.
 - **M-2 Broad environment trust by default** (`PGSSLROOTCERT`, `PGSSLMODE`,
   `PGPASSWORD`, and more, `ConnectionStringParser.java:49,250,390-412`). A
   downgrade surface pgjdbc users do not have. Make `PG*` env reads opt-in.
-- **M-5 Dead URL redaction + raw password-bearing URL in an exception.**
+- **M-5 Dead URL redaction + raw password-bearing URL in an exception.** DONE
+  (005ce31, test 51847cb). `BaseDataSource.setUrl` was the only site in the tree
+  that put a caller URL into a message.
   `Redaction.redactUrl` is never called; `BaseDataSource.java:180` throws the raw
   URL. Redact URLs on every message/log path.
 - **M-6 `gssEncMode=require` is warn-and-dropped** (`PgPropertyMappings.java:293`)
