@@ -15,12 +15,16 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CollectionCertStoreParameters;
 import java.security.cert.PKIXBuilderParameters;
+import java.security.cert.TrustAnchor;
 import java.security.cert.X509CertSelector;
+import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import javax.crypto.Cipher;
 import javax.crypto.EncryptedPrivateKeyInfo;
 import javax.crypto.SecretKey;
@@ -32,6 +36,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,27 +63,63 @@ final class SslMaterials {
 
     private SslMaterials() {}
 
-    /** Trust managers validating against {@code rootCertFile} (and {@code crlFile} if set). */
+    /**
+     * Trust managers validating against {@code rootCertFile} (and {@code crlFile} if set).
+     *
+     * <p>{@code sslcrl} works with or without {@code sslrootcert}: without one, the certificate path
+     * is built from the platform trust anchors and the CRL is added as a revocation source, so a
+     * deployment that trusts the platform store can still refuse a revoked server certificate. This
+     * is deliberately the only revocation mechanism: OCSP is not enabled, because it makes every
+     * connection depend on a responder being reachable -- soft-fail assures little, hard-fail turns a
+     * responder outage into an outage -- and a deployment that needs revocation almost always has its
+     * own CRL rather than a public responder (libpq takes the same position with sslcrl/sslcrldir).
+     */
     static TrustManager[] verifyingTrustManagers(SslConfig ssl) {
-        if (ssl.crlFile() != null && ssl.rootCertFile() == null) {
-            throw new PgConfigurationException("sslcrl requires sslrootcert");
-        }
         try {
-            KeyStore trustStore = trustStoreFrom(ssl.rootCertFile());
             TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            if (ssl.crlFile() != null) {
-                PKIXBuilderParameters pkix = new PKIXBuilderParameters(trustStore, new X509CertSelector());
-                pkix.setRevocationEnabled(true);
-                pkix.addCertStore(CertStore.getInstance(
-                        "Collection", new CollectionCertStoreParameters(loadCrls(ssl.crlFile()))));
-                tmf.init(new CertPathTrustManagerParameters(pkix));
-            } else {
-                tmf.init(trustStore);
+            if (ssl.crlFile() == null) {
+                tmf.init(trustStoreFrom(requireRootCert(ssl)));
+                return tmf.getTrustManagers();
             }
+            PKIXBuilderParameters pkix = ssl.rootCertFile() != null
+                    ? new PKIXBuilderParameters(trustStoreFrom(ssl.rootCertFile()), new X509CertSelector())
+                    : new PKIXBuilderParameters(platformTrustAnchors(), new X509CertSelector());
+            pkix.setRevocationEnabled(true);
+            pkix.addCertStore(
+                    CertStore.getInstance("Collection", new CollectionCertStoreParameters(loadCrls(ssl.crlFile()))));
+            tmf.init(new CertPathTrustManagerParameters(pkix));
             return tmf.getTrustManagers();
         } catch (GeneralSecurityException | IOException e) {
             throw new PgTlsException("failed to build the TLS trust managers", e);
         }
+    }
+
+    /** The configured CA file; this path is only reached when one is set (see {@code TlsContexts}). */
+    private static Path requireRootCert(SslConfig ssl) {
+        Path rootCert = ssl.rootCertFile();
+        if (rootCert == null) {
+            throw new PgConfigurationException("no sslrootcert configured for a verifying trust manager");
+        }
+        return rootCert;
+    }
+
+    /** The platform trust store's anchors, for building a CRL-checked path without a custom CA. */
+    private static Set<TrustAnchor> platformTrustAnchors() throws GeneralSecurityException {
+        TrustManagerFactory platform = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        platform.init((KeyStore) null); // null selects the platform default trust store
+        Set<TrustAnchor> anchors = new LinkedHashSet<>();
+        for (TrustManager manager : platform.getTrustManagers()) {
+            if (manager instanceof X509TrustManager x509) {
+                for (X509Certificate issuer : x509.getAcceptedIssuers()) {
+                    anchors.add(new TrustAnchor(issuer, null));
+                }
+            }
+        }
+        if (anchors.isEmpty()) {
+            throw new PgTlsException("the platform trust store has no trust anchors, so sslcrl has nothing"
+                    + " to validate against; set sslrootcert as well");
+        }
+        return anchors;
     }
 
     /** Key managers for mutual TLS, or {@code null} when no client certificate is configured. */
