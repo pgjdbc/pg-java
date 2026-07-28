@@ -819,3 +819,26 @@ non-UTF-8 encoding and a non-ASCII column name from "mojibake" into "the query
 fails". That is arguably correct, but it is a behavior change for a
 configuration the driver now warns about at connect time, and it should land
 with that warning rather than before it.
+
+## cleanup-001 -- the five quality items still open (2026-07-28)
+
+`docs/reviews/cleanup-001.md` is worked through (50 of 55 items done); these
+remain, recorded here so the review stays a dated record. Quality-only, no
+functional changes:
+
+- **C4** Narrow/segregate the `CoreConnection` public surface (its T4 /
+  ADR-0020; the N7.3 lockdown made the class package-private, the wide
+  internal surface remains).
+- **C9** `ParameterEncoder.resolve*` threads 7-8 parallel-array params --
+  introduce a `Resolution` accumulator and unify the near-identical
+  `resolve(List)` / `resolve(Object[])` overloads.
+- **P3** compat URL query-string parsing + percent-coding duplicated 3x with
+  two different encoders (`Driver` hand-rolled vs `BaseDataSource` via
+  `URLEncoder`) -- one internal `PgUrl` helper; pairs with slimming `Driver`
+  down to SPI + registration.
+- **P10** compat `BaseDataSource` getters inconsistently apply defaults (some
+  via `bagProperty`, some raw `properties.getProperty`) -- route all through
+  the default-aware path.
+- **P12** bench: `PgApi` handles repeat the reflective-invoke translation 3x,
+  `PipelineHandle` has 14 `Method` fields + a 14-arg constructor, and
+  `BenchCommand.call()` is ~200 lines -- extract helpers.

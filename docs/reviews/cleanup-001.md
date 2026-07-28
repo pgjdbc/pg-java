@@ -7,6 +7,11 @@ Each item is a candidate task: better abstractions, interfaces, naming, de-dupli
 **no functional changes**. Line numbers are as of the review date (2026-07-13) and will
 drift.
 
+Status (2026-07-28): worked through -- 50 of 55 items done, each with a
+*(Done: ...)* note recording what was actually done or why it was declined. The
+five still open (C4, C9, P3, P10, P12) are also tracked in `docs/follow-up.md`,
+so this file can stay a dated record.
+
 Alignment with existing project direction:
 
 - **ADR-0020 / milestone N7.3** (API lockdown) already prescribes the biggest structural
