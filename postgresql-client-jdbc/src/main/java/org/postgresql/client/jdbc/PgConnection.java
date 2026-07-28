@@ -183,7 +183,20 @@ public final class PgConnection implements Connection {
 
     @Override
     public PreparedStatement prepareStatement(String sql, int[] columnIndexes) throws SQLException {
-        return prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+        if (columnIndexes == null || columnIndexes.length == 0) {
+            return prepareStatement(sql); // no keys wanted
+        }
+        checkOpen();
+        PgPreparedStatement statement = new PgPreparedStatement(
+                this,
+                sql,
+                ResultSet.TYPE_FORWARD_ONLY,
+                ResultSet.CONCUR_READ_ONLY,
+                Statement.RETURN_GENERATED_KEYS,
+                null);
+        // RETURNING *, narrowed to the requested table ordinals when the keys are read (N3.10).
+        statement.narrowGeneratedKeysTo(columnIndexes);
+        return statement;
     }
 
     @Override

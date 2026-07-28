@@ -137,6 +137,20 @@ public class PgStatement implements Statement {
         return doExecute(sql, false, null);
     }
 
+    /**
+     * The 1-based table ordinals a generated-keys request named, or null when it named none
+     * (N3.10). Set for the duration of one execution and read by {@link #bufferKeys}.
+     */
+    private int[] keyIndexes;
+
+    /**
+     * Pins the generated-key ordinals for this statement's whole life, for the prepared path where
+     * {@code prepareStatement(sql, int[])} fixes them once instead of per execution.
+     */
+    final void narrowGeneratedKeysTo(int[] columnIndexes) {
+        this.keyIndexes = columnIndexes.clone();
+    }
+
     /** Runs literal SQL, optionally appending a {@code RETURNING} clause to capture generated keys. */
     private boolean doExecute(String sql, boolean generatedKeysRequested, String[] keyColumns) throws SQLException {
         checkOpen();
@@ -242,7 +256,7 @@ public class PgStatement implements Statement {
     }
 
     /** Drains a {@code RETURNING} result into an in-memory key result set and records the row count. */
-    private PgResultSet bufferKeys(PgResultStream stream) {
+    private PgResultSet bufferKeys(PgResultStream stream) throws SQLException {
         RowMetadata metadata = stream.metadata();
         int columns = metadata.columnCount();
         List<Object[]> rows = new ArrayList<>();
@@ -258,7 +272,40 @@ public class PgStatement implements Statement {
         updateCount = summary != null ? summary.affectedRowsOrElse(rows.size()) : rows.size();
         stream.close();
         currentResultSet = null;
+        if (keyIndexes != null) {
+            int[] zeroBased = resolveKeyIndexes(keyIndexes, columns);
+            return new PgResultSet(
+                    this,
+                    new MaterializedResultStream(
+                            new ProjectedRowMetadata(metadata, zeroBased),
+                            ProjectedRowMetadata.project(rows, zeroBased)));
+        }
         return new PgResultSet(this, new MaterializedResultStream(metadata, rows));
+    }
+
+    /**
+     * Turns the caller's 1-based table ordinals into 0-based positions in the {@code RETURNING *}
+     * result. {@code RETURNING *} yields the table's columns in the order the table declares them
+     * (dropped ones excluded, exactly as a user counts them), so ordinal n is position n - 1.
+     *
+     * <p>That equality is what makes this work at all, and it is why the JDBC spec's
+     * "column indexes in the table" can be honored without a catalog round trip. It holds for the
+     * statements the API is meant for -- an INSERT into one table -- and not for a statement that
+     * already carries its own RETURNING list, where the ordinals are the caller's to define.
+     * pgjdbc declines the whole feature ({@code 0A000}); narrowing is more useful than refusing,
+     * so long as the assumption is stated.
+     */
+    private static int[] resolveKeyIndexes(int[] requested, int available) throws SQLException {
+        int[] zeroBased = new int[requested.length];
+        for (int i = 0; i < requested.length; i++) {
+            int ordinal = requested[i];
+            if (ordinal < 1 || ordinal > available) {
+                throw new SQLException("generated-key column index " + ordinal + " is out of range; the statement"
+                        + " returns " + available + " column" + (available == 1 ? "" : "s"));
+            }
+            zeroBased[i] = ordinal - 1;
+        }
+        return zeroBased;
     }
 
     @Override
@@ -268,7 +315,23 @@ public class PgStatement implements Statement {
 
     @Override
     public boolean execute(String sql, int[] columnIndexes) throws SQLException {
-        return doExecute(sql, true, null); // column-index targeting falls back to RETURNING *
+        return executeWithKeyIndexes(sql, columnIndexes);
+    }
+
+    /**
+     * Runs {@code sql} capturing only the generated-key columns at the given table ordinals
+     * (N3.10). An empty or absent array means no keys are wanted, which is a plain execute.
+     */
+    private boolean executeWithKeyIndexes(String sql, int[] columnIndexes) throws SQLException {
+        if (columnIndexes == null || columnIndexes.length == 0) {
+            return doExecute(sql, false, null);
+        }
+        keyIndexes = columnIndexes.clone();
+        try {
+            return doExecute(sql, true, null); // RETURNING *, narrowed to the ordinals in bufferKeys
+        } finally {
+            keyIndexes = null;
+        }
     }
 
     @Override
@@ -299,7 +362,7 @@ public class PgStatement implements Statement {
 
     @Override
     public long executeLargeUpdate(String sql, int[] columnIndexes) throws SQLException {
-        rejectResultSet(doExecute(sql, true, null));
+        rejectResultSet(executeWithKeyIndexes(sql, columnIndexes));
         return updateCount;
     }
 
