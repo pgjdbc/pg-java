@@ -140,6 +140,24 @@ class ConnectionStringParserTest {
     }
 
     @Test
+    void explicitSslTrueOutranksTheEnvironmentSslMode() {
+        // PGSSLMODE is a default, not an override: it must not turn an explicit ssl=true into a
+        // cleartext session. ssl=true means verify-full (ADR-0009).
+        Map<String, String> env = Map.of("PGSSLMODE", "disable");
+        PgConnectionConfig c = ConnectionStringParser.parse("postgresql://h/db?user=app&ssl=true", env);
+        assertEquals(SslMode.VERIFY_FULL, c.sslMode());
+    }
+
+    @Test
+    void anSslModeParameterStillOutranksSslTrue() {
+        // An explicit sslmode parameter is the more specific statement of intent; ssl=true does
+        // not override it (and the environment plays no part when both are in the URL).
+        Map<String, String> env = Map.of("PGSSLMODE", "verify-full");
+        PgConnectionConfig c = ConnectionStringParser.parse("postgresql://h/db?user=app&ssl=true&sslmode=require", env);
+        assertEquals(SslMode.REQUIRE, c.sslMode());
+    }
+
+    @Test
     void connectionStringOverridesEnvironment() {
         Map<String, String> env = Map.of("PGUSER", "enviro", "PGHOST", "envhost");
         PgConnectionConfig c = ConnectionStringParser.parse("postgresql://urlhost/db?user=urluser", env);
