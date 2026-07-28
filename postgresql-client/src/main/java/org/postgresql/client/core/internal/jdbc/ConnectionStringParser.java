@@ -219,7 +219,14 @@ public final class ConnectionStringParser {
     // -- Build the config, applying environment-variable defaults and precedence. --
 
     private static PgConnectionConfig toConfig(
-            Map<String, String> params, List<HostAndPort> hosts, Map<String, String> env) {
+            Map<String, String> params, List<HostAndPort> hosts, Map<String, String> environment) {
+        // ignoreEnvironment=true drops the whole PG* environment in one step, rather than naming the
+        // variables to distrust: the set grows, and a list that has to be maintained is a list that
+        // will be out of date. Everything below reads the environment only through this map, so
+        // emptying it here is the entire mechanism. Deliberately a connection parameter and nothing
+        // else -- an environment variable that switched off the environment would be circular, and
+        // the callers who need this are exactly the ones that do not control the environment.
+        Map<String, String> env = ignoreEnvironment(params) ? Map.of() : environment;
         PgConnectionConfig.Builder builder = PgConnectionConfig.builder();
 
         // hostaddr/host param can supply hosts when the authority did not.
@@ -359,6 +366,12 @@ public final class ConnectionStringParser {
         return builder.build();
     }
 
+    /** Whether this connection string opts out of the {@code PG*} environment entirely. */
+    private static boolean ignoreEnvironment(Map<String, String> params) {
+        String value = params.get("ignoreEnvironment");
+        return value != null && isTruthy(value);
+    }
+
     /**
      * The password from a pgpass file, when the caller asked for one. Reading a file in the user's
      * home directory is not something a library should do uninvited, so this is off unless
@@ -414,6 +427,7 @@ public final class ConnectionStringParser {
             permission.name().startsWith("GROUP") || permission.name().startsWith("OTHERS");
 
     private static final Set<String> RECOGNIZED_KEYS = Set.of(
+            "ignoreEnvironment",
             "passfile",
             "usepassfile",
             "host",
