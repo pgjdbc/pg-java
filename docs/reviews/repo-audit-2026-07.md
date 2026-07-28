@@ -116,7 +116,12 @@ closer. Line numbers below reflect the current tree.
 
 ### Low (hardening)
 
-- SCRAM iteration-count floor (~4096), `ScramMechanism.java`.
+- SCRAM iteration-count floor (~4096), `ScramMechanism.java`. REJECTED. The
+  iteration count stretches a *low-entropy* password against offline attack; it
+  buys nothing for a high-entropy secret, and a random or long generated password
+  is perfectly safe at one iteration. `scram_iterations` is a server-side tuning
+  knob (PostgreSQL 16+), so a floor in the client would refuse a legitimately
+  configured server for no gain to the deployments that chose it deliberately.
 - TLS 1.2 version floor by default, `SslMaterials.java:100-122`.
 - Strict decoder for protocol strings (column names, error text, NOTIFY payloads
   currently decode leniently to U+FFFD), `PgReadBuffer.java:170`.
@@ -129,7 +134,7 @@ closer. Line numbers below reflect the current tree.
   migrants from libpq fall back to less-safe `PGPASSWORD`. Wire up or delete.
 - `SocketFactories.java:25` initializes a named class before the assignability
   check, unlike the check-before-initialize pattern used elsewhere
-  (`PgDriver.java:309`).
+  (`PgDriver.java:309`). DONE (30c9671, test 3c024a6).
 
 ## Architecture and performance findings
 
