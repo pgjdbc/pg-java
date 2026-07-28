@@ -42,6 +42,8 @@ public class ScalarDecodeBenchmark {
     private Codec<?> numeric;
     private Codec<?> text;
     private Codec<?> timestamp;
+    private Codec<?> uuid;
+    private Codec<?> date;
 
     // Reused single-instance slice re-pointed per invocation (set(...) returns this), so the
     // benchmark measures decode, not slice allocation.
@@ -54,6 +56,14 @@ public class ScalarDecodeBenchmark {
     private byte[] numericBinary;
     private byte[] textBytes;
     private byte[] timestampText;
+    private byte[] int4Text;
+    private byte[] int8Text;
+    private byte[] float8Text;
+    private byte[] timestampBinary;
+    private byte[] uuidText;
+    private byte[] uuidBinary;
+    private byte[] dateText;
+    private byte[] dateBinary;
 
     @Setup(Level.Trial)
     public void setUp() {
@@ -65,6 +75,8 @@ public class ScalarDecodeBenchmark {
         numeric = registry.forOid(Oids.NUMERIC);
         text = registry.forOid(Oids.TEXT);
         timestamp = registry.forOid(Oids.TIMESTAMP);
+        uuid = registry.forOid(Oids.UUID);
+        date = registry.forOid(Oids.DATE);
 
         int4Binary = new byte[] {0x12, 0x34, 0x56, 0x78};
         int8Binary = new byte[] {0x01, 0x23, 0x45, 0x67, (byte) 0x89, (byte) 0xab, (byte) 0xcd, (byte) 0xef};
@@ -77,11 +89,79 @@ public class ScalarDecodeBenchmark {
         textBytes = "the quick brown fox jumps over the lazy dog".getBytes(StandardCharsets.UTF_8);
         timestampText = "2026-07-23 14:25:48.130861".getBytes(StandardCharsets.US_ASCII);
 
+        // The text counterparts of the binary values above, so each pair differs only in format.
+        int4Text = "305419896".getBytes(StandardCharsets.US_ASCII);
+        int8Text = "81985529216486895".getBytes(StandardCharsets.US_ASCII);
+        float8Text = "3.14159265358979".getBytes(StandardCharsets.US_ASCII);
+        // Binary timestamp: microseconds since 2000-01-01, matching timestampText.
+        timestampBinary = int64(838131948130861L);
+        uuidText = "b5b1e2b6-3f9a-4d1e-8f0c-2a7d9e4c1b30".getBytes(StandardCharsets.US_ASCII);
+        uuidBinary = new byte[] {
+            (byte) 0xb5,
+            (byte) 0xb1,
+            (byte) 0xe2,
+            (byte) 0xb6,
+            0x3f,
+            (byte) 0x9a,
+            0x4d,
+            0x1e,
+            (byte) 0x8f,
+            0x0c,
+            0x2a,
+            0x7d,
+            (byte) 0x9e,
+            0x4c,
+            0x1b,
+            0x30
+        };
+        dateText = "2026-07-23".getBytes(StandardCharsets.US_ASCII);
+        // Binary date: days since 2000-01-01.
+        dateBinary = new byte[] {0x00, 0x00, 0x25, (byte) 0xe4};
+
         // Fail fast if the hand-built wire value is wrong -- benchmarking garbage is worse than none.
         Object decoded = decode(numeric, numericBinary, ProtocolConstants.FORMAT_BINARY);
         if (!new java.math.BigDecimal("12345.6789").equals(decoded)) {
             throw new IllegalStateException("hand-built binary numeric decoded to " + decoded);
         }
+        // Each text/binary pair must decode to the same value, or the comparison is meaningless.
+        requireSame(
+                "int4",
+                decode(int4, int4Binary, ProtocolConstants.FORMAT_BINARY),
+                decode(int4, int4Text, ProtocolConstants.FORMAT_TEXT));
+        requireSame(
+                "int8",
+                decode(int8, int8Binary, ProtocolConstants.FORMAT_BINARY),
+                decode(int8, int8Text, ProtocolConstants.FORMAT_TEXT));
+        requireSame(
+                "timestamp",
+                decode(timestamp, timestampBinary, ProtocolConstants.FORMAT_BINARY),
+                decode(timestamp, timestampText, ProtocolConstants.FORMAT_TEXT));
+        requireSame(
+                "uuid",
+                decode(uuid, uuidBinary, ProtocolConstants.FORMAT_BINARY),
+                decode(uuid, uuidText, ProtocolConstants.FORMAT_TEXT));
+        requireSame(
+                "date",
+                decode(date, dateBinary, ProtocolConstants.FORMAT_BINARY),
+                decode(date, dateText, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    /** Fails the trial when a hand-built binary value does not match its text twin. */
+    private static void requireSame(String label, Object binary, Object text) {
+        if (!binary.equals(text)) {
+            throw new IllegalStateException(
+                    "the " + label + " text/binary pair disagree: binary=" + binary + " text=" + text);
+        }
+    }
+
+    /** Packs a big-endian int64 (the binary timestamp wire form). */
+    private static byte[] int64(long value) {
+        byte[] out = new byte[8];
+        for (int i = 7; i >= 0; i--) {
+            out[i] = (byte) (value & 0xff);
+            value >>= 8;
+        }
+        return out;
     }
 
     /** Packs big-endian int16 fields into a byte array (the numeric binary wire header + digits). */
@@ -131,5 +211,47 @@ public class ScalarDecodeBenchmark {
     @Benchmark
     public void timestampText(Blackhole bh) {
         bh.consume(decode(timestamp, timestampText, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    // -- Text counterparts, so each type's two formats can be read side by side (N5.5). --
+
+    @Benchmark
+    public void int4Text(Blackhole bh) {
+        bh.consume(decode(int4, int4Text, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void int8Text(Blackhole bh) {
+        bh.consume(decode(int8, int8Text, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void float8Text(Blackhole bh) {
+        bh.consume(decode(float8, float8Text, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void timestampBinary(Blackhole bh) {
+        bh.consume(decode(timestamp, timestampBinary, ProtocolConstants.FORMAT_BINARY));
+    }
+
+    @Benchmark
+    public void uuidText(Blackhole bh) {
+        bh.consume(decode(uuid, uuidText, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void uuidBinary(Blackhole bh) {
+        bh.consume(decode(uuid, uuidBinary, ProtocolConstants.FORMAT_BINARY));
+    }
+
+    @Benchmark
+    public void dateText(Blackhole bh) {
+        bh.consume(decode(date, dateText, ProtocolConstants.FORMAT_TEXT));
+    }
+
+    @Benchmark
+    public void dateBinary(Blackhole bh) {
+        bh.consume(decode(date, dateBinary, ProtocolConstants.FORMAT_BINARY));
     }
 }
