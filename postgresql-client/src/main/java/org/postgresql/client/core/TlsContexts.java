@@ -78,10 +78,7 @@ final class TlsContexts {
         if (config.sslMode().verifiesHostname()) {
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
         }
-        String[] protocols = SslMaterials.protocols(context, ssl.minProtocolVersion(), ssl.maxProtocolVersion());
-        if (protocols != null) {
-            parameters.setProtocols(protocols);
-        }
+        parameters.setProtocols(SslMaterials.protocols(context, ssl.minProtocolVersion(), ssl.maxProtocolVersion()));
         if (config.sslNegotiation() == SslNegotiation.DIRECT) {
             // PG17+ direct TLS requires the postgresql ALPN protocol; without it the server
             // closes the connection right after the handshake (ADR-0009, ADR-0003).

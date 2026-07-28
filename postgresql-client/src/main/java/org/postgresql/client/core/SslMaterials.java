@@ -47,6 +47,15 @@ final class SslMaterials {
 
     private static final List<String> TLS_VERSIONS = List.of("TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3");
 
+    /**
+     * The floor applied when the caller names no minimum. TLS 1.0 and 1.1 are deprecated (RFC 8996)
+     * and a stock JDK already disables them, but that is a JVM-wide policy an operator can relax for
+     * some other legacy client in the same process. The driver states its own floor instead of
+     * inheriting whatever the JVM was left set to; a caller who genuinely needs an older version
+     * still gets it by naming it explicitly.
+     */
+    private static final String DEFAULT_MIN_VERSION = "TLSv1.2";
+
     private SslMaterials() {}
 
     /** Trust managers validating against {@code rootCertFile} (and {@code crlFile} if set). */
@@ -97,14 +106,12 @@ final class SslMaterials {
     }
 
     /**
-     * The TLS protocol list to enforce a min/max bound, intersected with the context's
-     * supported protocols, or {@code null} when neither bound is set.
+     * The TLS protocol list to enforce a min/max bound, intersected with the context's supported
+     * protocols. With no bounds configured this is everything from {@link #DEFAULT_MIN_VERSION} up,
+     * so the enabled set is the driver's decision rather than the JVM's current default.
      */
-    static String @Nullable [] protocols(SSLContext context, @Nullable String minVersion, @Nullable String maxVersion) {
-        if (minVersion == null && maxVersion == null) {
-            return null;
-        }
-        int lo = minVersion != null ? versionIndex(minVersion) : 0;
+    static String[] protocols(SSLContext context, @Nullable String minVersion, @Nullable String maxVersion) {
+        int lo = versionIndex(minVersion != null ? minVersion : DEFAULT_MIN_VERSION);
         int hi = maxVersion != null ? versionIndex(maxVersion) : TLS_VERSIONS.size() - 1;
         if (lo > hi) {
             throw new PgConfigurationException(
