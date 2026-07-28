@@ -196,7 +196,14 @@ closer. Line numbers below reflect the current tree.
   armed, which is the worse half.; an idle LISTEN
   connection over a unix socket wakes ~100x/s (`UnixSocketTransport.java:144`,
   `BackgroundListener.java:51`).
-- **R13 / R19 Structure and test debt.** `PipelineResultStream` duplicates
+- **R13 / R19 Structure and test debt.** R19 DEFERRED with a plan in
+  `docs/follow-up.md`: a test-jar splits the `org.postgresql.client.core.transport`
+  package the main jar exports, and surefire patches test classes into the module
+  under test, so the workable shape is a build-only testkit module plus
+  `--add-reads` wiring. This session supplied the evidence for doing it: the OID 0
+  regression (`116cbce`) broke every compat connection, passed the unit build, and
+  surfaced only on the 9.1 integration leg. R13 (the `PipelineResultStream` /
+  `PullResultStream` duplication) remains ADR-0019's own open follow-up. `PipelineResultStream` duplicates
   `PullResultStream` cursor mechanics. `MockServer` is used in 28/162 core test
   files and zero jdbc/compat files, so JDBC protocol behavior is Docker-gated only
   -- contradicting ADR-0003's "fast Docker-free feedback". Publish `MockServer` as

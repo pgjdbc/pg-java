@@ -754,3 +754,39 @@ change:
 Only the unix transport is affected: TCP uses a real `SO_TIMEOUT` and blocks
 properly. Option 2 is the one worth costing out if unix-socket `LISTEN` becomes
 a supported deployment shape.
+
+## Make the protocol fakes reachable from the jdbc and compat tests (audit R19, 2026-07-28)
+
+`MockServer`, `LoopbackPgServer`, `BackendWire` and `ScriptedTransport` live in
+`postgresql-client`'s test sources, so no jdbc or compat test can drive a real
+protocol sequence without Docker. ADR-0003 promises fast Docker-free feedback;
+those two modules have none of it. This is not hypothetical: the OID 0 regression
+fixed in `116cbce` broke every compat connection, passed `./mvnw verify` clean,
+and was caught only by the 9.1 integration leg.
+
+The audit suggests a test-jar. That runs into JPMS: surefire patches test classes
+into the module under test, and the fakes sit in `org.postgresql.client.core.transport`,
+a package the main jar already exports -- a test-jar would split it. The shape
+that works:
+
+1. New build-only module `postgresql-client-testkit` (never published, like
+   `postgresql-client-bench` and `postgresql-client-coverage`), depending on
+   `postgresql-client`. No `module-info`, so consumers see an automatic module.
+2. Move the four fakes into `org.postgresql.client.testkit`. They only touch
+   exported API (`Transport`, `Frame`, `FrameReader`, `PgReadBuffer`,
+   `PgWriteBuffer`, `MessageType`, `ProtocolConstants`), so nothing has to open up.
+3. Update the ~34 core test files that import them (mechanical).
+4. Test-scope the new module from `postgresql-client`, `postgresql-client-jdbc`
+   and `postgresql-client-pgjdbc-compat`, each with
+   `--add-reads <patched module>=postgresql.client.testkit` on the surefire
+   argLine -- the same mechanism the root pom already uses for `jdk.jfr`, and
+   necessary because a patched module cannot `requires` what its `module-info`
+   does not name.
+5. Demonstration test first: a compat unit test that opens a connection through
+   `LoopbackPgServer` and asserts `CompatTypes.install` completes. That is the
+   test that would have caught `116cbce`.
+
+Note which fake is useful where: `MockServer` is a `Transport`, so it needs core's
+internal assembly (`WireChannel` + `StartupOrchestrator`) and stays a core-test
+tool. `LoopbackPgServer` speaks TCP, so jdbc and compat can reach it through an
+ordinary JDBC URL -- it is the one that actually unlocks those two modules.
