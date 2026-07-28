@@ -93,7 +93,8 @@ closer. Line numbers below reflect the current tree.
 
 ### Medium
 
-- **M-1 `PGSSLMODE` env silently defeats explicit `ssl=true`.**
+- **M-1 `PGSSLMODE` env silently defeats explicit `ssl=true`.** DONE (aeb5b42,
+  test 9fb9d45).
   `ConnectionStringParser.java:251,258`: `sslmode` is env-merged before the
   `sslmode == null` guard, so `ssl=true` with `PGSSLMODE=disable` connects
   cleartext, inverting documented precedence. One-line fix: guard on
