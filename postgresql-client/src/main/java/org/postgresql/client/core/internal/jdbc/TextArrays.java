@@ -28,13 +28,6 @@ public final class TextArrays {
     private TextArrays() {}
 
     /**
-     * The elements of {@code literal} decoded through the array codec registered for {@code arrayOid},
-     * or {@code null} when no codec is registered for that OID (the caller falls back to reporting
-     * the literal as-is) or when the codec yields something other than a list.
-     *
-     * @param literal the array's text form, exactly as the server would have sent it
-     */
-    /**
      * The elements of {@code literal} as text, for an array type the driver has no codec for: a
      * user-defined element type, or one whose codec was never registered. The elements come back as
      * Strings because there is nothing to decode them with, which is still better than reporting the
@@ -49,6 +42,13 @@ public final class TextArrays {
         return UserTypeCodecs.decodeArrayText(array, literal, context, delimiter);
     }
 
+    /**
+     * The elements of {@code literal} decoded through the array codec registered for {@code arrayOid},
+     * or {@code null} when no codec is registered for that OID (the caller falls back to reporting
+     * the literal as-is) or when the codec yields something other than a list.
+     *
+     * @param literal the array's text form, exactly as the server would have sent it
+     */
     public static @Nullable List<?> decode(CodecRegistry codecs, CodecContext context, int arrayOid, String literal) {
         Codec<?> codec = codecs.forOid(arrayOid);
         if (codec == null) {
