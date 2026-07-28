@@ -138,6 +138,11 @@ Run `./mvnw verify` before declaring a change done. The gates are:
   misreports itself is worse than a slower one; the file records the measurements and
   how to trade back. Integration tests share one container (`AbstractPostgresIT`), so a
   new `*IT` needs no special handling either way.
+- Two opt-in switches are worth running a suite under when touching the areas they
+  guard: `-Dorg.postgresql.client.checkRowLifetime=true` turns a read of a transient
+  row after the cursor moved into an exception instead of silently wrong data
+  (N7.3), and `-Pintegration-tests` is the Docker matrix. The row check is off by
+  default because wrapping every row costs an allocation on the hot path.
 - Any test that mutates process-global JVM state (`DriverManager`, default
   `Locale`/`TimeZone`, system properties) must be `@Isolated`. Better: design the
   test not to mutate global state.

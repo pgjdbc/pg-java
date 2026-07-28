@@ -1378,16 +1378,23 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
     package-private `Core*` implementations. This was the item with a deadline --
     narrowing a concrete class after publishing is a breaking change -- so it is
     done before N7.1 ships anything.
-  - [ ] Decide the protocol-types-on-the-public-surface question. Settled for the
+  - [x] Decide the protocol-types-on-the-public-surface question. Settled for the
     *core API*: the protocol-typed accessors (`backendKeyData`, `transactionStatus`,
     `channelBindingData`) are deliberately off `PgConnection`, since putting them on
     it would place the `jdbc -> core -> protocol` layering on the public surface;
     `backendProcessId()`/`transactionStatusCode()` answer the same questions without
-    the dependency. Still open: core `requires transitive` protocol, and the codec
-    SPI exposing `PgWriteBuffer`/`ByteSlice` (both Experimental, so the decision can
-    wait, but not past 1.0).
-  - [ ] A debug-mode epoch check for the transient Row/ByteSlice contract
-    (currently enforced by comment only).
+    the dependency. Settled 2026-07-28 for the rest: `requires transitive` stays,
+    because the codec and authenticator SPIs exist to read and write wire bytes and
+    wrapping the buffer types would put an indirection on the hottest write path to
+    buy a layering the SPIs contradict. Five protocol types reach the surface and
+    `ProtocolTypeExposureTest` pins exactly which, naming the offending member when
+    a sixth appears. ADR-0020 records it.
+  - [x] A debug-mode epoch check for the transient Row/ByteSlice contract
+    (was enforced by comment only). `-Dorg.postgresql.client.checkRowLifetime=true`
+    wraps each handed-out row so a read after the cursor advanced throws instead of
+    silently returning another row's values; off by default, so the hot path is
+    unchanged. The whole core suite passes with it on -- and turning it on found a
+    real internal cast that had to be fixed.
   - [ ] Grow the wire corpus with real libpq/Wireshark captures and the
     missing extended-query/COPY/SASL/proxy fixture categories (C2.13/C2.14).
 
