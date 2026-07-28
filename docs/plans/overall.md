@@ -1273,7 +1273,10 @@ with per-lever detail is `docs/plans/performance.md`.
     not being done: the premise here ("the insert workload is the prime
     suspect") was disproven by the JMH harness, which showed temporals bind
     *binary*, so their text-encode path is not on the parameter-bind path at all.
-  - [ ] Cached rewrite templates for the batch rewrites.
+  - [x] Cached rewrite templates for the batch rewrites. Both rewrites resolve
+    their template once per statement, the multi-values path caches its chunk
+    SQL per row count, and the array path now lexes its rewritten SQL once
+    (it needs no key: an array rewrite's text does not vary with batch size).
   - [x] Verify with the deterministic bytes/op KPI per commit -- reference
     committed; the recent perf/test commit pairs follow this.
 - [ ] **N5.8** Deferred read-path structural follow-ups (from the allocation
