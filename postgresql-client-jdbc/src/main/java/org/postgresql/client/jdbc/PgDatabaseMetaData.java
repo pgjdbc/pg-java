@@ -18,12 +18,18 @@ import org.postgresql.client.jdbc.internal.JdbcTypes;
  * {@code getColumns}, {@code getSchemas}, {@code getCatalogs}, {@code getPrimaryKeys},
  * {@code getImportedKeys}/{@code getExportedKeys}/{@code getCrossReference}, {@code getIndexInfo},
  * {@code getProcedures}, {@code getFunctions}, {@code getProcedureColumns},
- * {@code getFunctionColumns}, {@code getBestRowIdentifier}, the {@code *Privileges}, and the UDT
- * queries -- run real {@code pg_catalog} queries (N3.3). A set of secondary methods
- * ({@code getVersionColumns}, {@code getAttributes}, {@code getPseudoColumns},
- * {@code getSuperTypes}/{@code getSuperTables}, {@code getClientInfoProperties}) still return
- * correctly-shaped but empty result sets; populating them is the remaining N3.3 work. See
- * {@code docs/jdbc-conformance-matrix.md}.
+ * {@code getFunctionColumns}, {@code getBestRowIdentifier}, {@code getVersionColumns},
+ * {@code getAttributes}, the {@code *Privileges}, and the UDT queries -- run real
+ * {@code pg_catalog} queries (N3.3, N3.11).
+ *
+ * <p>Three methods return a correctly-shaped but empty result set, because PostgreSQL has nothing
+ * to put in them rather than because the query is unwritten:
+ * {@code getSuperTypes}/{@code getSuperTables} describe SQL:1999 typed-table inheritance, which
+ * PostgreSQL does not have (its table inheritance is a different feature, not a type hierarchy),
+ * and {@code getPseudoColumns} is for columns usable as row identifiers that {@code getColumns}
+ * omits -- PostgreSQL's system columns are not that. pgjdbc throws
+ * {@code SQLFeatureNotSupported} for all three; an empty result is the same answer without
+ * breaking a caller that is only surveying. See {@code docs/jdbc-conformance-matrix.md}.
  */
 final class PgDatabaseMetaData implements DatabaseMetaData {
 
@@ -1964,7 +1970,27 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public ResultSet getVersionColumns(String catalog, String schema, String table) {
-        return ResultSets.empty(
+        // PostgreSQL has no column type that updates itself, and what a trigger or rule might touch is
+        // not knowable from the catalog. What is knowable is the system columns an UPDATE moves, and of
+        // those only ctid is guaranteed to change regardless of transaction outcome -- so ctid is the
+        // answer, as it is in pgjdbc. It is a pseudo column: it identifies the row version, and is not
+        // one of the table's own columns. The row does not depend on the table existing, and pgjdbc
+        // does not check either; a catalog naming another database yields nothing.
+        List<Object[]> rows = catalogSelects(catalog)
+                ? List.<Object[]>of(new Object[] {
+                    null,
+                    "ctid",
+                    // tid has no JDBC type of its own, so OTHER, which is what pgjdbc reports too.
+                    java.sql.Types.OTHER,
+                    "tid",
+                    null,
+                    null,
+                    null,
+                    (short) versionColumnPseudo
+                })
+                : List.<Object[]>of();
+        return ResultSets.of(
+                rows,
                 "SCOPE",
                 "COLUMN_NAME",
                 "DATA_TYPE",
@@ -2051,8 +2077,79 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     @Override
     public ResultSet getAttributes(
-            String catalog, String schemaPattern, String typeNamePattern, String attributeNamePattern) {
-        return ResultSets.empty(
+            String catalog, String schemaPattern, String typeNamePattern, String attributeNamePattern)
+            throws SQLException {
+        // The attributes of a standalone composite type, which is what getUDTs reports as a STRUCT.
+        // relkind 'c' excludes the rowtype every table has, so a table does not turn up here as a type.
+        // pgjdbc throws SQLFeatureNotSupported for this method; the query is a plain pg_attribute read
+        // and the shape is the one getColumns already builds, so answering costs little and beats both
+        // throwing and an empty result.
+        String sql = "SELECT n.nspname AS schem, t.typname AS tname, a.attname AS aname, "
+                + "a.atttypid AS typid, a.atttypmod AS typmod, a.attnotnull AS notnull, "
+                + "row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
+                + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
+                + "pg_catalog.col_description(c.oid, a.attnum) AS remarks "
+                + "FROM pg_catalog.pg_type t "
+                + "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
+                + "JOIN pg_catalog.pg_class c ON c.oid = t.typrelid "
+                + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 "
+                + "AND NOT a.attisdropped "
+                + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
+                + "WHERE t.typtype = 'c' AND c.relkind = 'c' "
+                + "AND n.nspname LIKE ? AND t.typname LIKE ?";
+        // The attribute-name filter applies outside the window so it cannot renumber
+        // ORDINAL_POSITION, the same way getColumns keeps a column's real ordinal.
+        sql = "SELECT * FROM (" + sql + ") attrs WHERE attrs.aname LIKE ? "
+                + "ORDER BY attrs.schem, attrs.tname, attrs.ord";
+        List<Object[]> rows = !catalogSelects(catalog)
+                ? List.of()
+                : query(
+                        sql,
+                        List.of(pattern(schemaPattern), pattern(typeNamePattern), pattern(attributeNamePattern)),
+                        rs -> {
+                            int oid = rs.getInt("typid");
+                            int typmod = rs.getInt("typmod");
+                            int elementOid = JdbcTypes.arrayElementOid(oid);
+                            int sizeOid = elementOid != Oids.UNSPECIFIED ? elementOid : oid;
+                            Integer attrSize = JdbcTypes.precision(sizeOid, typmod);
+                            boolean notNull = rs.getBoolean("notnull");
+                            int sqlType = JdbcTypes.sqlType(oid);
+                            Integer charOctetLength =
+                                    switch (sqlType) {
+                                        case java.sql.Types.CHAR,
+                                                java.sql.Types.VARCHAR,
+                                                java.sql.Types.LONGVARCHAR,
+                                                java.sql.Types.BINARY,
+                                                java.sql.Types.VARBINARY,
+                                                java.sql.Types.LONGVARBINARY -> attrSize;
+                                        default -> null;
+                                    };
+                            return new Object[] {
+                                catalogName(),
+                                rs.getString("schem"),
+                                rs.getString("tname"),
+                                rs.getString("aname"),
+                                sqlType,
+                                JdbcTypes.typeName(oid),
+                                attrSize,
+                                JdbcTypes.scale(sizeOid, typmod),
+                                10,
+                                notNull ? columnNoNulls : columnNullable,
+                                rs.getString("remarks"),
+                                rs.getString("def"),
+                                0,
+                                0,
+                                charOctetLength,
+                                rs.getInt("ord"),
+                                notNull ? "NO" : "YES",
+                                null,
+                                null,
+                                null,
+                                null
+                            };
+                        });
+        return ResultSets.of(
+                rows,
                 "TYPE_CAT",
                 "TYPE_SCHEM",
                 "TYPE_NAME",
