@@ -4,12 +4,18 @@ Four findings from [repo-audit-2026-07.md](repo-audit-2026-07.md) are not
 mechanical fixes: each changes what an *unconfigured* connection does, so each
 is a product decision about who breaks. This is the brief for making them.
 
-Three are now decided and implemented (M-2, M-3, and the `.pgpass` half of the
-file question); the reasoning is kept with each. **H-1 is still open**, and the
-part of M-2 that overlaps it -- what an unconfigured *core* connection should
-trust -- rides on the same answer. Everything else in that audit is closed.
+All four are now decided and implemented; the reasoning is kept with each, and
+ADR-0009 and ADR-0011 carry the amendments. Nothing in the 2026-07 audit is
+open.
 
-## H-1: the default `sslmode`
+## H-1: the default `sslmode` -- DECIDED (gate the credential)
+
+Implemented in `6a06215` (core), `2d67cd0` (compat parity), tests `aa9ca2d`;
+ADR-0009 amended. Measured cost, from running the integration matrix rather
+than estimating: pre-14 servers default to md5 storage, so all of them need
+`allowUnencryptedPasswordAuth=true`, as does PgBouncer; 14+ with SCRAM is
+untouched. The reasoning that led here:
+
 
 **Today:** `PgConnectionConfig` defaults to `PREFER`. TLS is attempted, any
 certificate is accepted (`TlsContexts` uses a trust-all manager below

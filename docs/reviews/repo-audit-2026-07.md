@@ -21,11 +21,11 @@ drifted from the code.
 Severity legend: High = fix before any "secure by default" or 1.0 claim;
 Med = notable gap; Low = hardening / cleanup.
 
-**State (2026-07-28):** every finding that is a fix has been worked -- see the
-DONE / DEFERRED / REJECTED markers inline, each with the commit that did it.
-What remains open is four product decisions about what an unconfigured
-connection does (H-1, M-2, M-3, and the `PgPassFile`/`PgServiceFile` call);
-they are costed out in
+**State (2026-07-28): closed.** Every finding has been worked -- see the DONE /
+DEFERRED / REJECTED markers inline, each with the commit that did it. The four
+that were product decisions rather than fixes (H-1, M-2, M-3, and the
+`PgPassFile`/`PgServiceFile` call) were decided by the maintainer and are
+recorded, with their reasoning and measured cost, in
 [security-default-decisions-2026-07.md](security-default-decisions-2026-07.md).
 
 ## Re-verification (2026-07-28)
@@ -69,7 +69,14 @@ closer. Line numbers below reflect the current tree.
 
 ### High
 
-- **H-1 Trust-by-default TLS.** `PgConnectionConfig.java:276` defaults to
+- **H-1 Trust-by-default TLS.** DONE (6a06215, 2d67cd0, tests aa9ca2d/0d0edd1,
+  ADR-0009 amended), by gating the credential rather than flipping the
+  transport: the driver refuses to send a cleartext or MD5 credential over an
+  unencrypted channel, which is the disclosure this finding is about, while
+  `sslmode` stays at libpq parity. See
+  `docs/reviews/security-default-decisions-2026-07.md` for why, and for the
+  measured cost (every pre-14 server, and PgBouncer, needs the opt-out; 14+ with
+  SCRAM is untouched). `PgConnectionConfig.java:276` defaults to
   `PREFER`: TLS is attempted, any certificate is accepted
   (`TlsContexts.java:59`), and a server `N` answer triggers a silent plaintext
   reconnect. `require_auth` is unset, so cleartext auth is on the table. This is

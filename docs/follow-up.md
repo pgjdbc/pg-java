@@ -602,9 +602,10 @@ What exists today:
 - **Opt-in refusal** -- `require_auth=!password,!md5`, or any TLS-guaranteeing `sslmode`;
   a custom `AuthenticationProvider` can reject via `context.isTls()`.
 
-Revisit when/if the default `sslmode` posture changes: either refuse-by-default with an
-explicit opt-out, or a TLS-conditioned `require_auth` extension (e.g. allow a method only
-over TLS).
+**RESOLVED (2026-07-28, audit H-1):** refuse-by-default with an explicit opt-out. The driver
+refuses `password`/`md5` over an unencrypted TCP channel before the credential is disclosed;
+`allowUnencryptedPasswordAuth=true` restores the old behavior, and the pgjdbc compat layer
+sets it so a jar swap does not change what an application does. See the ADR-0009 amendment.
 
 ## N4.3 -- vendor-extension ring functional ITs
 
