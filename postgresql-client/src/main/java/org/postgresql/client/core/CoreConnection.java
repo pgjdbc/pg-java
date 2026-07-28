@@ -995,6 +995,17 @@ final class CoreConnection implements PgConnection {
                     // Statement queues it again) is harmless -- Close of a missing statement is a no-op.
                     exchange.append(Close.statement(name));
                 }
+                if (exchange.sectionTooLarge()) {
+                    // The section is atomic, so it cannot be flushed early to make room. Nothing has
+                    // been sent: release the connection and say what to do, rather than growing the
+                    // buffer until the JVM dies (audit R4).
+                    onQueryComplete(transactionStatus);
+                    throw new PgException("batch is too large to send as one atomic section: chunk " + (k + 1)
+                            + " of " + chunks + " takes it past " + PipelinedExchange.MAX_BUFFERED_SECTION_BYTES
+                            + " buffered bytes. Split the batch into smaller executeBatch calls, or reduce the"
+                            + " parameter sizes; the whole section must be buffered because it commits or rolls"
+                            + " back as a unit (ADR-0021).");
+                }
             }
             exchange.syncAndFlush();
             sink.startWindow(counts, 0, chunks);

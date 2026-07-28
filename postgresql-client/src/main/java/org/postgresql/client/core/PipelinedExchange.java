@@ -40,6 +40,28 @@ final class PipelinedExchange {
      */
     static final long PIPELINE_WINDOW_BYTE_BUDGET = 64L * 1024;
 
+    /**
+     * Ceiling on the bytes one all-or-nothing section may buffer before it is flushed. The
+     * multi-statement batch (ADR-0021) cannot flush a window early without breaking its
+     * all-or-nothing contract, so its only choices are to buffer the whole batch or to refuse it.
+     * Refusing names the limit and the remedy; the alternative is an OutOfMemoryError with neither,
+     * raised while the outbound buffer doubles (audit R4).
+     *
+     * <p>Scaled to the heap rather than fixed: the point where buffering stops being viable is a
+     * property of the JVM it runs in, and a fixed cap would either break a large-heap application
+     * that works today or fail to protect a small-heap one. Never below 64 MiB (a batch that small
+     * is not the problem this guards) and never above 512 MiB (the buffer doubles as it grows, so
+     * the peak is well past that, and the buffer's own length is an int).
+     */
+    static final long MAX_BUFFERED_SECTION_BYTES =
+            maxBufferedSectionBytes(Runtime.getRuntime().maxMemory());
+
+    /** The ceiling for a heap of {@code maxMemory} bytes; package-private for direct unit testing. */
+    static long maxBufferedSectionBytes(long maxMemory) {
+        long quarterHeap = maxMemory / 4;
+        return Math.min(512L * 1024 * 1024, Math.max(64L * 1024 * 1024, quarterHeap));
+    }
+
     /** The ReadyForQuery status and any error (server or client-detected) captured for one section. */
     record Section(TransactionStatus status, @Nullable PgServerMessage error) {}
 
@@ -82,6 +104,19 @@ final class PipelinedExchange {
      */
     boolean windowFull(int items, int windowLimit) {
         return items >= windowLimit || channel.pendingBytes() >= byteBudget;
+    }
+
+    /**
+     * Whether the buffered, not-yet-flushed section has outgrown {@link #MAX_BUFFERED_SECTION_BYTES}.
+     * Only the all-or-nothing paths ask: everything else flushes by window and is bounded already.
+     */
+    boolean sectionTooLarge() {
+        return exceedsSectionCeiling(channel.pendingBytes());
+    }
+
+    /** Whether {@code pendingBytes} is past the ceiling; package-private for direct unit testing. */
+    static boolean exceedsSectionCeiling(int pendingBytes) {
+        return pendingBytes > MAX_BUFFERED_SECTION_BYTES;
     }
 
     /**
