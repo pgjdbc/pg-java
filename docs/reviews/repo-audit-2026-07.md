@@ -122,7 +122,8 @@ closer. Line numbers below reflect the current tree.
   is perfectly safe at one iteration. `scram_iterations` is a server-side tuning
   knob (PostgreSQL 16+), so a floor in the client would refuse a legitimately
   configured server for no gain to the deployments that chose it deliberately.
-- TLS 1.2 version floor by default, `SslMaterials.java:100-122`.
+- TLS 1.2 version floor by default, `SslMaterials.java:100-122`. DONE (5c2b981,
+  test 8ce4428).
 - Strict decoder for protocol strings (column names, error text, NOTIFY payloads
   currently decode leniently to U+FFFD), `PgReadBuffer.java:170`.
 - Cap startup `ParameterStatus` accumulation, the notification queue and the
