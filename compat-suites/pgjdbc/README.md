@@ -4,9 +4,11 @@ Run pgjdbc's own end-to-end test suite -- unmodified, from an arbitrary pgjdbc
 git ref -- against our `postgresql-client-pgjdbc-compat` driver, and produce one
 categorized report of what passed, failed, was skipped, or could not run.
 
-No pgjdbc source is copied into this repo, and nothing in the pgjdbc checkout is
-patched: the driver swap, the slimmed test-support, and the exclusions are all
-injected at run time via a Gradle init script. See
+The pgjdbc tree is not vendored and nothing in the pgjdbc checkout is patched:
+the driver swap, the slimmed test-support, and the exclusions are all injected
+at run time via a Gradle init script. (`slim-support.py` does embed short
+excerpts of pgjdbc's test-support sources as its replacement anchors; pgjdbc is
+BSD 2-Clause, copyright the PostgreSQL Global Development Group.) See
 [`docs/plans/test-vs-pgjdbc.md`](../../docs/plans/test-vs-pgjdbc.md) for the full
 design and rationale.
 

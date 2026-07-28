@@ -158,3 +158,8 @@ guidance for both human and AI contributors.
 
 `pg-java` is released under the [PostgreSQL License](https://opensource.org/license/postgresql),
 the same permissive license used by PostgreSQL itself.
+
+The `postgresql-client-pgjdbc-compat` module deliberately mirrors the public
+`org.postgresql.*` API of [pgjdbc](https://github.com/pgjdbc/pgjdbc), which is
+distributed under the BSD 2-Clause License and, like this project, is copyright
+the PostgreSQL Global Development Group. See that module's `README.md`.

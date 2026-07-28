@@ -5,8 +5,9 @@
 Run pgjdbc's own end-to-end test suite -- unmodified, pulled from an arbitrary
 pgjdbc git ref -- against our `postgresql-client-pgjdbc-compat` driver, and produce a
 single consolidated report of what passed, failed, was skipped, or could not be
-run. No pgjdbc source is copied into this repo, and no source in the pgjdbc
-checkout is patched.
+run. The pgjdbc tree is not vendored and no source in the pgjdbc checkout is
+patched (the harness's `slim-support.py` embeds short excerpts of pgjdbc's
+test-support sources as replacement anchors).
 
 Inputs:
 
@@ -40,8 +41,8 @@ then run everything else. The whole design is organized around that fact.
 
 ## Approach
 
-An external, ephemeral harness. Zero code copied, zero source edits in the
-pgjdbc tree, works against any ref including historical ones.
+An external, ephemeral harness. No vendored pgjdbc tree, zero source edits in
+the pgjdbc checkout, works against any ref including historical ones.
 
 ```
 inputs: (pgjdbc git ref, compat uber-jar, target PG version)
