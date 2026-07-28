@@ -2,10 +2,11 @@
 
 Four findings from [repo-audit-2026-07.md](repo-audit-2026-07.md) are not
 mechanical fixes: each changes what an *unconfigured* connection does, so each
-is a product decision about who breaks. This is the brief for making them, not
-a recommendation the code has already acted on. Nothing here is implemented.
+is a product decision about who breaks. This is the brief for making them.
 
-Everything else in that audit is closed. These four are what is left.
+Two are now decided and implemented (M-3, and the `.pgpass` half of the file
+question); the reasoning is kept with each. **H-1 and M-2 are still open.**
+Everything else in that audit is closed.
 
 ## H-1: the default `sslmode`
 
