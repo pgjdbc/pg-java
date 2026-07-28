@@ -19,6 +19,13 @@ drifted from the code.
 Severity legend: High = fix before any "secure by default" or 1.0 claim;
 Med = notable gap; Low = hardening / cleanup.
 
+**State (2026-07-28):** every finding that is a fix has been worked -- see the
+DONE / DEFERRED / REJECTED markers inline, each with the commit that did it.
+What remains open is four product decisions about what an unconfigured
+connection does (H-1, M-2, M-3, and the `PgPassFile`/`PgServiceFile` call);
+they are costed out in
+[security-default-decisions-2026-07.md](security-default-decisions-2026-07.md).
+
 ## Re-verification (2026-07-28)
 
 Re-checked against a later HEAD after a rebase that landed the N7.3 API-lockdown,
