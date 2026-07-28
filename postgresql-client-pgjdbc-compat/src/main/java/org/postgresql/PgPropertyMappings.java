@@ -230,6 +230,18 @@ final class PgPropertyMappings {
                 null,
                 "Rewrite batched INSERTs into one array-parameter statement "
                         + "(pg-java native rewriteBatchUsingArrays, passed through).");
+        // pgjdbc takes its configuration from the URL and Properties and reads no PG* environment at
+        // all, so a compat connection that inherited one would diverge from the driver it replaces --
+        // and in the direction that matters, since PGSSLMODE and PGSSLROOTCERT are the environment's
+        // way of weakening a connection nobody asked it to touch. Driver.connect turns this on for
+        // every compat connection; naming it explicitly still wins, for an application that
+        // deliberately wants the libpq behavior.
+        mappedLocal(
+                "ignoreEnvironment",
+                "ignoreEnvironment",
+                "true",
+                "Ignore the PG* environment variables entirely (pg-java native; defaults to true on "
+                        + "this driver, matching pgjdbc, which reads no environment).");
         unsupported("binaryTransfer");
         unsupported("binaryTransferEnable");
         unsupported("binaryTransferDisable");

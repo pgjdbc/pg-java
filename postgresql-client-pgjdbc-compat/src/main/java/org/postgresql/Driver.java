@@ -189,6 +189,13 @@ public final class Driver implements java.sql.Driver {
         // connect() would decline (return null) and we would wrap a null connection. The native driver
         // strips this JDBC-only key before it reaches core.
         nativeProps.setProperty("claimPostgresqlScheme", "always");
+        // pgjdbc reads no PG* environment, so neither does its drop-in: inheriting PGSSLMODE or
+        // PGSSLROOTCERT from an environment the application does not control would change a
+        // connection's security on a jar swap, which is the one thing a drop-in must not do. An
+        // application that explicitly asks for the libpq behavior still gets it.
+        if (rawProperty(url, info, "ignoreEnvironment") == null) {
+            nativeProps.setProperty("ignoreEnvironment", "true");
+        }
         Connection connection = NATIVE.connect(translateUrl(url), nativeProps, provider);
         // readOnly is emulated: applied to the connection after it is established.
         if (isTruthy(rawProperty(url, info, "readOnly"))) {
