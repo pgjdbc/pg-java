@@ -564,4 +564,16 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
         }
         databaseName.accept(getDatabaseName());
     }
+
+    /**
+     * Hands every property in the bag to {@code sink}. A subclass that configures something other
+     * than a plain {@code Connection} -- the XA source builds a native data source instead of going
+     * through {@link #getConnection()} -- needs these as well as the identity: dropping them means
+     * silently ignoring what the caller configured, including {@code sslmode}.
+     */
+    protected void copyPropertiesTo(java.util.function.BiConsumer<String, String> sink) {
+        for (String name : properties.stringPropertyNames()) {
+            sink.accept(name, properties.getProperty(name));
+        }
+    }
 }
