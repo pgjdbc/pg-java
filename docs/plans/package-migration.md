@@ -286,7 +286,7 @@ which becomes unusable guidance once the names go stale. Append-only protects th
 So: **rewrite identifiers in ADR bodies**, and have ADR-0022 record that
 pre-migration ADRs had identifiers updated in place, so nobody reads their
 present tense as a claim about history. Leave `docs/benchmarks/*`,
-`docs/reviews/*`, and `docs/cleanup-001.md` alone -- they are dated measurements
+`docs/reviews/*`, and `docs/reviews/cleanup-001.md` alone -- they are dated measurements
 and findings, where the old name is the correct name. Everything else under
 `docs/`, plus `README.md` and `AGENTS.md` (whose "Packages: root is ..." line is
 normative), gets the rewrite.

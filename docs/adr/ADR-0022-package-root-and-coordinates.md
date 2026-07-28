@@ -85,7 +85,7 @@ Consequential decisions, recorded so they are not relitigated:
   naming fully-qualified packages, which becomes unusable guidance once stale.
   Pre-migration ADRs therefore read in the new names, and their present tense is
   not a claim about history. Dated measurements and findings
-  (`docs/benchmarks/`, `docs/reviews/`, `docs/cleanup-001.md`) keep the old
+  (`docs/benchmarks/`, `docs/reviews/`, `docs/reviews/cleanup-001.md`) keep the old
   names, because there the old name is the correct name.
 
 ## Consequences
