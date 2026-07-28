@@ -189,14 +189,14 @@ the gate that makes the Stable tier mean anything across versions.
 
 ## Recommended sequence
 
-1. Clean the ~40 real `-Xlint` warnings, then `-Werror` with `-this-escape`. *No new
+1. DONE. Clean the ~40 real `-Xlint` warnings, then `-Werror` with `-this-escape`. *No new
    dependencies, no build-time cost.*
 2. **forbidden-apis.** Cheap, catches a bug class this project has already been bitten
-   by.
-3. **Error Prone at ERROR severity**, then **NullAway** once `@NullMarked` is applied.
+   by. Still open.
+3. DONE. **Error Prone at ERROR severity**, then **NullAway** once `@NullMarked` is applied.
    Do these together -- Error Prone alone is worth less than Error Prone plus NullAway.
-4. **SpotBugs + FindSecBugs, scoped to protocol/codec, CI-only.**
-5. **revapi** at first release.
+4. **SpotBugs + FindSecBugs, scoped to protocol/codec, CI-only.** Still open.
+5. **revapi** at first release. Still open.
 
 Steps 1-2 should leave `clean verify` under ~70 s. Step 3 adds compile overhead but
 no new phase. Step 4 is the only one that meaningfully slows the build, which is why
