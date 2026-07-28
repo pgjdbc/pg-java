@@ -228,11 +228,12 @@ The rename to `org.postgresql.client` / `postgresql-client-*` was ~99% clean.
 The failure mode is systematic: docs with a build-time enforcer stay true; prose
 summary sections rot in proportion to their distance from the code that changes.
 
-1. **`docs/graalvm-native-image.md:13,92`** -- the metadata path
+1. DONE (a1f6235). **`docs/graalvm-native-image.md:13,92`** -- the metadata path
    `org.postgresql.client/` must be `org.postgresql/` (the groupId). Line 92 is a
    copy-pasteable command that writes agent output where GraalVM never reads. The
    only wrong-command defect found.
-2. **ADR-0022 system-property rename never happened.** The ADR is marked
+2. DONE (af306b2), by renaming in code rather than weakening the ADR.
+   **ADR-0022 system-property rename never happened.** The ADR is marked
    `Built: yes`, but `PgDriver.java:66,113` still use `pgjava.claimPostgresqlScheme`
    and `pgjava.jdbc.autoRegister`. Either rename in code (and update
    `ADR-0015:95,116`) or amend ADR-0022 to record the deferral and drop
@@ -251,7 +252,7 @@ summary sections rot in proportion to their distance from the code that changes.
    (38 open / 0 done while the module ships), `pgjdbc-wrapper.md` (84 / 8),
    `performance.md`. Tick them or mark "superseded, kept as record" (a pattern the
    repo already uses in `package-migration.md`).
-6. **README / AGENTS gaps:** add `postgresql-client-bench-jmh` to the README
+6. DONE (ef3350e). **README / AGENTS gaps:** add `postgresql-client-bench-jmh` to the README
    module list; delete `README.md:76` ("names may still change", which contradicts
    ADR-0022); add `docs/api-surface.md` and the `ApiSurfaceManifestTest` rule to
    AGENTS.md's table and Definition of Done; the README has no JDBC URL example at
@@ -260,9 +261,11 @@ summary sections rot in proportion to their distance from the code that changes.
    `analysis-004/005/006` and `finding-2026-07-15`, which live only in gitignored
    `scratch/`. Commit them under `docs/reviews/` or excise the references; move
    `docs/cleanup-001.md` under `docs/reviews/`.
-8. **Hygiene.** The eight orphaned `pg-java-*` directories (72 MB of stale
-   `target/` output) have since been removed -- done. Still open: fix
-   `pgjdbc-wrapper.md:472` and `life-of-a-query.md:409`.
+8. **Hygiene.** DONE. The eight orphaned `pg-java-*` directories (72 MB of stale
+   `target/` output) had already been removed; `pgjdbc-wrapper.md:472` is fixed
+   (ef3350e). `life-of-a-query.md` needed nothing: every file it cites exists
+   under its current name (checked file by file), so that half had already been
+   fixed by the intervening work.
 
 ## ADR-vs-code mismatches (net)
 
