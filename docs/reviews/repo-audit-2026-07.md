@@ -128,9 +128,10 @@ closer. Line numbers below reflect the current tree.
   currently decode leniently to U+FFFD), `PgReadBuffer.java:170`.
 - Cap startup `ParameterStatus` accumulation, the notification queue and the
   notice/warning queue (`StartupOrchestrator.java:120`, `CoreConnection.java`)
-  -- the only unbounded server-driven allocations left. The warning queue needs
-  a dropped-notice count as well as a cap, or the JDBC per-statement warning
-  base (`PgStatement.warningsBase`) over-skips a truncated chain (from R7).
+  -- the only unbounded server-driven allocations left. DONE (441e430, 284b08c,
+  test 410511e). This also closes R7's second half: the notice chain caps at
+  65536 and the connection tracks what it dropped, so `warningsSince(count)`
+  resolves a JDBC statement's marker against a truncated chain.
 - `PgPassFile` / `PgServiceFile` are fully implemented but have zero call sites;
   migrants from libpq fall back to less-safe `PGPASSWORD`. Wire up or delete.
 - `SocketFactories.java:25` initializes a named class before the assignability
@@ -154,7 +155,7 @@ closer. Line numbers below reflect the current tree.
   O(1) counter maintained on append. The queue cap is not done; it needs drop
   accounting so the JDBC per-statement warning base stays correct, so it is
   folded into the Low hardening item below that caps the other server-driven
-  queues rather than done piecemeal here.
+  queues rather than done piecemeal here -- since done there (441e430).
   `PgStatement.markExecutionStart()` (`PgStatement.java:91`) calls
   `core.warnings().size()`, and
   `warnings()` is `List.copyOf` over a `ConcurrentLinkedQueue`
