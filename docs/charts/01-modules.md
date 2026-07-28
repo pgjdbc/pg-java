@@ -20,6 +20,7 @@ flowchart TD
 
     subgraph buildonly["Build-only (never published)"]
         bench["postgresql-client-bench<br/><i>driver-agnostic JDBC benchmark;<br/>driver under test supplied at runtime</i>"]
+        benchjmh["postgresql-client-bench-jmh<br/><i>server-free JMH micro-benchmarks;<br/>the bytes/op KPI</i>"]
         coverage["postgresql-client-coverage<br/><i>aggregated JaCoCo report</i>"]
         smoke["postgresql-client-native-smoke<br/><i>GraalVM native-image metadata gate</i>"]
     end
@@ -32,6 +33,7 @@ flowchart TD
     smoke -. "compiles metadata from" .-> compat
     coverage -. "aggregates coverage of" .-> published
     bench -. "loads pg-java or pgjdbc<br/>at runtime, bundles neither" .-> jdbc
+    benchjmh -. "benchmarks" .-> core
 ```
 
 ## What each layer adds
@@ -50,7 +52,7 @@ flowchart LR
         d2["PgDriver / PgConnection<br/>PgStatement, PgResultSet,<br/>DataSource, XA"]
     end
     subgraph L2["core"]
-        d3["CoreConnection<br/>PgResultStream, PgPipeline,<br/>Row, codecs"]
+        d3["PgConnections / PgConnection<br/>PgResultStream, PgPipeline,<br/>Row, codecs"]
     end
     subgraph L1["protocol"]
         d4["FrontendMessage / BackendMessage records<br/>FrameWriter / FrameReader<br/>ProtocolEncoder / ProtocolDecoder"]
@@ -79,8 +81,8 @@ The core module's main collaborators, grouped by concern:
 ```mermaid
 flowchart TD
     subgraph api["Public API"]
-        CC["CoreConnection"]
-        PS["CorePreparedStatement"]
+        CC["PgConnection<br/><i>impl: package-private CoreConnection</i>"]
+        PS["PgPreparedStatement<br/><i>impl: package-private CorePreparedStatement</i>"]
         PP["PgPipeline / PgPipelineStatement"]
         RS["PgResultStream / Row / RowMetadata"]
     end
