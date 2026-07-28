@@ -241,6 +241,37 @@ outside the module.
   behavior: neither COPY stream's `close()` throws, and a `PgLargeObject` handle is
   valid only inside the transaction that opened it.
 
+**Protocol types on the public surface, settled 2026-07-28 (N7.3)**
+
+Core declares `requires transitive org.postgresql.client.protocol`, so any
+protocol type in an exported signature is one every consumer must be able to
+name: the module layering becomes part of the published contract. That is a
+seam, and the question left open was whether to close it before 1.0.
+
+**Keep it, deliberately and narrowly.** Five protocol types reach the public
+surface, in three groups:
+
+| type | seam |
+| --- | --- |
+| `buffer.ByteSlice`, `buffer.PgWriteBuffer` | the codec SPI |
+| `message.AuthenticationRequest`, `message.FrontendMessage` | the authenticator SPI |
+| `ProtocolDecoder` | `SizeLimits` builds the decoder that enforces them |
+
+Both SPIs exist precisely so a caller can read and write wire bytes. Wrapping
+the buffer types in core-owned equivalents would put an indirection on the
+driver's hottest write path to buy a layering the SPI's own purpose contradicts,
+and wrapping the auth messages would mean re-declaring the protocol's own
+vocabulary. The seam is honest: both SPIs are Experimental, which is exactly the
+signal for "this may move".
+
+What was missing was not a decision but a bound. `ProtocolTypeExposureTest`
+reflects over the exported packages and fails when a protocol type reaches a
+public or protected member without being listed, naming the member. Widening
+this seam by accident -- a codec helper here, a convenience factory there -- is
+easy, and narrowing it after 1.0 is not possible at all; now it takes an
+explicit edit. A listed type that stops appearing also fails, so the list cannot
+rot into a blanket permission.
+
 **Still open**
 
 - Nothing in this ADR. The binary-compatibility gate of section 4 waits on a first

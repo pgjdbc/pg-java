@@ -4,7 +4,9 @@
  *
  * <p>Built on the protocol module and a minimal set of runtime dependencies (ADR-0002): the SLF4J
  * logging API and the ongres SCRAM client. The protocol module is {@code requires transitive}
- * because core's public API exposes protocol types (for example the cancellation key).
+ * because the codec and authenticator SPIs are extension points for reading and writing wire bytes,
+ * so their signatures name protocol types (ADR-0020). Exactly which types may do so is pinned by
+ * {@code ProtocolTypeExposureTest}; the set is not meant to grow.
  */
 // The qualified export below names a module built later in this reactor, so javac cannot
 // resolve it while compiling core. Benign and unavoidable; every other module lint stays on.
