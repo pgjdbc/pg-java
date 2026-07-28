@@ -2,6 +2,7 @@ package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.auth.TrustAuthenticator;
 import org.postgresql.client.core.internal.StartupOrchestrator;
@@ -26,10 +27,15 @@ class WarningCountTest {
                     if ((char) frame.type() != 'Q') {
                         return;
                     }
+                    // One send call: MockServer merges its pending buffer on every call, so sending
+                    // thousands of notices one at a time is quadratic in the test, not in the driver.
+                    byte[][] batch = new byte[notices + 2][];
                     for (int i = 0; i < notices; i++) {
-                        s.send(BackendWire.noticeResponse("notice " + i));
+                        batch[i] = BackendWire.noticeResponse("notice " + i);
                     }
-                    s.send(BackendWire.commandComplete("SET"), BackendWire.readyForQuery('I'));
+                    batch[notices] = BackendWire.commandComplete("SET");
+                    batch[notices + 1] = BackendWire.readyForQuery('I');
+                    s.send(batch);
                 });
         PgConnectionConfig config = PgConnectionConfig.builder()
                 .host("h")
@@ -70,6 +76,34 @@ class WarningCountTest {
 
             run(connection);
             assertEquals(3, connection.warningCount());
+        }
+    }
+
+    @Test
+    void theChainIsCappedButThePositionMarkerIsNot() {
+        // A server that raises notices in bulk must not grow the chain without limit. Past the cap
+        // the oldest are dropped, but warningCount() keeps counting every notice received, so a
+        // position taken before the drops still resolves correctly through warningsSince().
+        try (CoreConnection connection = connect(50_000)) {
+            run(connection);
+            int base = connection.warningCount();
+            assertEquals(50_000, base);
+            run(connection);
+            assertEquals(100_000, connection.warningCount(), "the count is of notices received, not retained");
+
+            List<PgNotice> retained = connection.warnings();
+            assertEquals(65_536, retained.size(), "the retained chain is capped");
+
+            // Everything after the marker that survived the cap: the second run's 50k notices all
+            // postdate it, and the cap only reaches back into the first run's.
+            assertEquals(50_000, connection.warningsSince(base).size());
+            // A marker older than the drops resolves to the whole retained chain, never to garbage.
+            assertEquals(retained.size(), connection.warningsSince(0).size());
+            assertEquals(0, connection.warningsSince(connection.warningCount()).size());
+
+            connection.clearWarnings();
+            assertEquals(0, connection.warningCount());
+            assertEquals(0, connection.warningsSince(0).size());
         }
     }
 
