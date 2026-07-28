@@ -248,14 +248,17 @@ public final class ConnectionStringParser {
         if (appName != null) {
             builder.applicationName(appName);
         }
-        String sslmode = firstNonNull(params.get("sslmode"), env.get("PGSSLMODE"));
+        String urlSslMode = params.get("sslmode");
+        String sslmode = firstNonNull(urlSslMode, env.get("PGSSLMODE"));
         if (sslmode != null) {
             builder.sslMode(SslMode.fromString(sslmode));
         }
         // ssl=true means validate the certificate AND the hostname (ADR-0009), i.e.
-        // verify-full, unless an explicit sslmode already chose the policy.
+        // verify-full, unless an sslmode PARAMETER already chose the policy. PGSSLMODE from the
+        // environment does not defer it: a URL parameter outranks the environment, so a stray
+        // PGSSLMODE=disable must not silently turn an explicit ssl=true into a cleartext session.
         String ssl = params.get("ssl");
-        if (ssl != null && sslmode == null && isTruthy(ssl)) {
+        if (ssl != null && urlSslMode == null && isTruthy(ssl)) {
             builder.sslMode(SslMode.VERIFY_FULL);
         }
         String channelBinding = firstNonNull(params.get("channel_binding"), env.get("PGCHANNELBINDING"));
