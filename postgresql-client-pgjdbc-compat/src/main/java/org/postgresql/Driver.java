@@ -25,6 +25,7 @@ import org.postgresql.client.jdbc.PgDriver;
 import org.postgresql.client.jdbc.SqlExceptionFactoryRegistry;
 import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -234,8 +235,12 @@ public final class Driver implements java.sql.Driver {
      * the {@link PgPropertyMappings} table: rename + value-map for {@code MAPPED}, synthesize for
      * {@code EMULATED}, warn-and-drop for {@code UNSUPPORTED} and unknown names. Used by both the
      * URL and {@code Properties} paths so they cannot diverge.
+     *
+     * <p>An unsupported property whose value states a security requirement is the exception: it is
+     * rejected rather than dropped, so the connection cannot come up weaker than the caller asked
+     * for.
      */
-    private static LinkedHashMap<String, String> translate(LinkedHashMap<String, String> pgPairs) {
+    private static LinkedHashMap<String, String> translate(LinkedHashMap<String, String> pgPairs) throws PSQLException {
         LinkedHashMap<String, String> coreParams = new LinkedHashMap<>();
         String explicitOptions = null;
         String searchPath = null;
@@ -248,6 +253,7 @@ public final class Driver implements java.sql.Driver {
                 continue;
             }
             if (mapping.support() == Support.UNSUPPORTED) {
+                rejectUnsupportedRequirement(name, value);
                 warnOnce(name, "connection property is not supported by pg-java; ignoring");
                 continue;
             }
@@ -287,9 +293,10 @@ public final class Driver implements java.sql.Driver {
 
     /**
      * Returns a copy of {@code info} with pgjdbc property names/values translated to core
-     * spellings. Properties that are unsupported or unknown are dropped with a one-time warning.
+     * spellings. Properties that are unsupported or unknown are dropped with a one-time warning,
+     * except for the ones that fail closed (see {@link #translate}).
      */
-    static Properties translateProperties(Properties info) {
+    static Properties translateProperties(Properties info) throws PSQLException {
         Properties out = new Properties();
         if (info == null) {
             return out;
@@ -313,7 +320,7 @@ public final class Driver implements java.sql.Driver {
      * Query values are percent-decoded before translation and re-encoded on output, so the URL and
      * {@code Properties} paths share one translation routine.
      */
-    static String translateUrl(String url) {
+    static String translateUrl(String url) throws PSQLException {
         int question = url.indexOf('?');
         if (question < 0) {
             return url;
@@ -337,6 +344,24 @@ public final class Driver implements java.sql.Driver {
             separator = '&';
         }
         return out.toString();
+    }
+
+    /**
+     * Rejects an unsupported property whose value demands a security property rather than
+     * expressing a preference. {@code gssEncMode=require} is the only such drop today: silently
+     * ignoring it hands the caller a connection with no GSSAPI transport encryption at all, which
+     * is the failure direction a "require" must never take. Every other unsupported property
+     * degrades to a warning because dropping it cannot weaken the connection.
+     */
+    private static void rejectUnsupportedRequirement(String name, String value) throws PSQLException {
+        if ("gssEncMode".equals(name) && value != null && "require".equalsIgnoreCase(value.trim())) {
+            throw new PSQLException(
+                    "gssEncMode=require demands GSSAPI transport encryption, which pg-java does not"
+                            + " implement (ADR-0004). Refusing to connect unencrypted instead of ignoring the"
+                            + " requirement: use sslmode=verify-full for an encrypted, authenticated connection,"
+                            + " or remove gssEncMode.",
+                    PSQLState.CONNECTION_REJECTED);
+        }
     }
 
     private static void warnOnce(String name, String message) {
