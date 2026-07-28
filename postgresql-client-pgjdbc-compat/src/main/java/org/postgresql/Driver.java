@@ -196,6 +196,13 @@ public final class Driver implements java.sql.Driver {
         if (rawProperty(url, info, "ignoreEnvironment") == null) {
             nativeProps.setProperty("ignoreEnvironment", "true");
         }
+        // Likewise for the plaintext-credential gate: pgjdbc sends a cleartext password or MD5
+        // digest whenever the server asks for one, so a drop-in that refused would break ported
+        // applications on a jar swap rather than on a decision anyone made. Naming the property
+        // opts into the native driver's refusal.
+        if (rawProperty(url, info, "allowUnencryptedPasswordAuth") == null) {
+            nativeProps.setProperty("allowUnencryptedPasswordAuth", "true");
+        }
         Connection connection = NATIVE.connect(translateUrl(url), nativeProps, provider);
         // readOnly is emulated: applied to the connection after it is established.
         if (isTruthy(rawProperty(url, info, "readOnly"))) {

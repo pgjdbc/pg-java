@@ -242,6 +242,16 @@ final class PgPropertyMappings {
                 "true",
                 "Ignore the PG* environment variables entirely (pg-java native; defaults to true on "
                         + "this driver, matching pgjdbc, which reads no environment).");
+        // pgjdbc sends a cleartext password or MD5 digest whenever the server asks, encrypted or
+        // not. pg-java's core refuses that by default (N2.9), which would change what a ported
+        // application does on a jar swap -- so the drop-in keeps pgjdbc's behavior and leaves the
+        // choice to the application, which can turn the gate on by naming the property.
+        mappedLocal(
+                "allowUnencryptedPasswordAuth",
+                "allowUnencryptedPasswordAuth",
+                "true",
+                "Send a cleartext or MD5 credential over an unencrypted connection (pg-java native; "
+                        + "defaults to true on this driver, matching pgjdbc, and false on the native driver).");
         unsupported("binaryTransfer");
         unsupported("binaryTransferEnable");
         unsupported("binaryTransferDisable");
