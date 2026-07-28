@@ -14,6 +14,7 @@ import org.postgresql.client.bench.workload.impl.InsertWorkload;
 import org.postgresql.client.bench.workload.impl.ListenNotifyWorkload;
 import org.postgresql.client.bench.workload.impl.MetadataWorkload;
 import org.postgresql.client.bench.workload.impl.MixedWorkload;
+import org.postgresql.client.bench.workload.impl.NullHeavyWorkload;
 import org.postgresql.client.bench.workload.impl.PipelineBulkWorkload;
 import org.postgresql.client.bench.workload.impl.PipelineInsertWorkload;
 import org.postgresql.client.bench.workload.impl.PipelineMixedWorkload;
@@ -29,6 +30,7 @@ import org.postgresql.client.bench.workload.impl.StreamWorkload;
 import org.postgresql.client.bench.workload.impl.TxWorkload;
 import org.postgresql.client.bench.workload.impl.TypesWorkload;
 import org.postgresql.client.bench.workload.impl.UpdateWorkload;
+import org.postgresql.client.bench.workload.impl.WideRowWorkload;
 
 /**
  * Maps workload names to factories. A factory produces a fresh workload instance
@@ -58,6 +60,8 @@ public final class WorkloadRegistry {
         register(ListenNotifyWorkload::new);
         register(PreparedWorkload::new);
         register(TypesWorkload::new);
+        register(WideRowWorkload::new);
+        register(NullHeavyWorkload::new);
         register(StreamWorkload::new);
         register(MetadataWorkload::new);
         register(TxWorkload::new);

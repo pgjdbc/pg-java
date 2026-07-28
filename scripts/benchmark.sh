@@ -41,8 +41,8 @@
 #     WARMUP   / SURVEY_WARMUP   (2s) / BATCH_WARMUP   (3s)
 #
 #   WORKLOAD       survey workload selection
-#                  (select-1,select-by-id,select-rows,prepared,insert,update,
-#                   returning,types,copy,copy-out,mixed)
+#                  (select-1,select-by-id,select-rows,wide-row,null-heavy,
+#                   prepared,insert,update,returning,types,copy,copy-out,mixed)
 #   BATCH_SIZE     rows per batched iteration, batch phase (100)
 #   BATCH_REWRITES rewrite modes swept in the batch phase  (off on arrays)
 #                  off/on run all three drivers; arrays runs only the compat cell
@@ -86,7 +86,7 @@ SURVEY_WARMUP="${SURVEY_WARMUP:-${WARMUP:-2s}}"
 # Representative non-batch workloads: point reads, result decode, prepared,
 # single-row writes, RETURNING, type breadth, COPY in/out, and a mixed load.
 # (Rewrite flags do not affect these, so they run once.)
-SURVEY_WORKLOAD="${WORKLOAD:-select-1,select-by-id,select-rows,prepared,insert,update,returning,types,copy,copy-out,mixed}"
+SURVEY_WORKLOAD="${WORKLOAD:-select-1,select-by-id,select-rows,wide-row,null-heavy,prepared,insert,update,returning,types,copy,copy-out,mixed}"
 
 # batch-insert phase. Fixed, trustworthy settings (matches benchmark run 006):
 # batch 100, 6 repeats, swept with rewrite off, on (pgjdbc-style per driver), and
