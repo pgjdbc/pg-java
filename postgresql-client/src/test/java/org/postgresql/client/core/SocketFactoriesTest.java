@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -65,6 +66,24 @@ class SocketFactoriesTest {
     /** Not a SocketFactory at all. */
     public static class NotAFactory {}
 
+    /** Records that {@link HostileNotAFactory} ran, without the test having to touch that class. */
+    static final class InitializationRecorder {
+        static volatile boolean ran;
+
+        private InitializationRecorder() {}
+    }
+
+    /**
+     * Not a SocketFactory either, and its static initializer records that it ran. Naming a class in
+     * the socketFactory parameter must not be enough to execute its code (N2.9). The flag lives in
+     * a separate class because reading a static field of this one would initialize it.
+     */
+    public static class HostileNotAFactory {
+        static {
+            InitializationRecorder.ran = true;
+        }
+    }
+
     private static PgConnectionConfig config(String factory, String arg) {
         PgConnectionConfig.Builder builder =
                 PgConnectionConfig.builder().host("localhost").user("test");
@@ -104,6 +123,16 @@ class SocketFactoriesTest {
         assertThrows(
                 PgConfigurationException.class,
                 () -> SocketFactories.create(config(CountingFactory.class.getName(), "boom")));
+    }
+
+    @Test
+    void aClassThatIsNotAFactoryIsNeverInitialized() {
+        // The assignability check runs before the class initializer, so a class named here cannot
+        // run code merely by being named -- the same rule the authentication-plugin loader follows.
+        assertThrows(
+                PgConfigurationException.class,
+                () -> SocketFactories.create(config(HostileNotAFactory.class.getName(), null)));
+        assertFalse(InitializationRecorder.ran, "the rejected class must not have been initialized");
     }
 
     @Test
