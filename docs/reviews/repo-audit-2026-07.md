@@ -167,7 +167,12 @@ closer. Line numbers below reflect the current tree.
   five-column row lookup 25.8 -> 8.8 ns/op and 48 -> 0 B/op; a text parameter
   64 -> 0 B/op with ns/op unchanged inside the error bars. See
   `docs/benchmarks/micro-bytes-per-op-003.md`.
-- **R10 Protocol module hardcodes UTF-8** for SQL text, identifiers, column names
+- **R10 Protocol module hardcodes UTF-8** DONE (d3f969d, test f1ad0a6, ADR
+  amendment a63bd72), by the audit's second option: the caveat is now documented
+  in ADR-0011 and warned about at connect time when the negotiated encoding is
+  not ASCII-compatible. Threading a `Charset` through the buffers is deferred in
+  `docs/follow-up.md` with its scope, because it reaches the startup and SASL
+  exchanges that run before the session encoding is known. for SQL text, identifiers, column names
   and error messages (`PgWriteBuffer.java:135,159`, `PgReadBuffer.java:172`). Safe
   only because `forceSessionDefaults` defaults true; the public opt-out silently
   mojibakes. Thread a `Charset` through the buffers, or document non-UTF8
@@ -237,7 +242,7 @@ summary sections rot in proportion to their distance from the code that changes.
 3. ADR-0003 overstates jdbc/compat MockServer coverage (see R19).
 4. ADR-0011's `forceSessionDefaults(false)` opt-out relaxes value decoding, but
    silently also relaxes identifier/diagnostic encoding, which no ADR mentions
-   (see R10).
+   (see R10). RESOLVED by the ADR-0011 amendment (a63bd72).
 5. ADR-0019's `PipelineResultStream` consolidation follow-up is still open
    (self-declared).
 6. ADR-0009's "AT RISK" default was resolved by amending the ADR, not the code
