@@ -302,38 +302,27 @@ Files: `postgresql-client/.../ParameterEncoder.java` (`resolve` overloads),
 `CoreConnection.java` (`executeMultiStatementBatch` :937, `encodeDeferred` :316/:327),
 `CorePipeline.java` (`appendStatement` :155).
 
-## The compat layer allocates per JDBC call (2026-07-28)
+## RESOLVED -- the compat layer allocated per JDBC call (2026-07-28)
 
-`pg-java-compat` is 133-143% of pgjdbc's allocation on read workloads and **305% on
-`null-heavy`**, where the native cell is at exact parity (217 vs 217 bytes/op). Native and
-compat share the entire core read path, so that spread is the JDBC-compat adapter alone, and
-it tracks the number of JDBC calls rather than the amount of data:
+Fixed the same day it was found. `PgResultSets.wrap` returned a JDK dynamic proxy, which
+allocates an `Object[]` for the arguments of every call and boxes each primitive one -- a cost
+per JDBC *call*, and on a result set that is one call per column per row. `CompatResultSet` is
+now a written-out class whose delegating methods are generated from `java.sql.ResultSet`.
 
-| workload | JDBC calls per row | compat/pgjdbc allocation |
-| --- | --: | --: |
-| `select-rows` | 4 | 143% |
-| `wide-row` | 48 | 133% |
-| `null-heavy` | 32 | 305% |
+Measured proxy vs direct, same box, nothing else changed: `null-heavy` 662 -> 217 bytes/op
+(305% -> 100% of pgjdbc), `wide-row` 3,401 -> 1,884 (133% -> 74%), `types` 1,296 -> 1,006,
+`select-rows` 512 -> 377. The compat layer now allocates exactly what the native driver does on
+every read workload. Details: `docs/benchmarks/pgjava-vs-pgjdbc-015.md`.
 
-Cause: `PgResultSets`, `CompatStatements` and `CompatConnections` each wrap their delegate in a
-**JDK dynamic proxy**, so every call through one allocates an `Object[]` for the arguments and
-boxes the primitive column index. `PgResultSet.readInt` is itself allocation-free (it reads
-through `getIntPrimitive`, no boxing), which is why native is at parity -- all of it is the
-proxy hop. `null-heavy` is the extreme case because its rows carry almost no data, so the
-per-call overhead is nearly the whole figure.
-
-This was invisible until run 014 because every earlier workload read four to nine columns per
-row; it needs a column-heavy shape to show.
-
-Fixing it means replacing the proxies with generated or hand-written delegating classes -- real
-work, not tuning, and it touches the layer's whole structure. Worth weighing against how much
-the compat layer is meant to be a migration aid rather than a performance path (ADR-0002).
-Measure with `WORKLOAD=null-heavy,wide-row` and compare the compat column; the allocation
-figures reproduce byte-identically between runs, so a change is unambiguous.
-
-Files: `postgresql-client-pgjdbc-compat/.../PgResultSets.java` (:47),
-`CompatStatements.java` (:44), `CompatConnections.java` (:35).
-Numbers and method: `docs/benchmarks/pgjava-vs-pgjdbc-014.md`.
+**Still open: the Statement and Connection proxies.** `CompatStatements` and `CompatConnections`
+are still `Proxy.newProxyInstance`, so the same per-call cost applies to
+`setInt`/`execute`/`prepareStatement`. It is a smaller prize -- those are per-execute and
+per-connection, not per column -- and `batch-insert` sitting unchanged at 129% of pgjdbc after the
+result-set fix is the visible remainder. The same generate-the-delegates approach applies;
+`CompatStatements` needs three (Statement, PreparedStatement, CallableStatement), which is why it
+was not done in the same pass.
+Files: `postgresql-client-pgjdbc-compat/.../CompatStatements.java` (:44),
+`CompatConnections.java` (:35).
 
 ## N3.6 -- JDBC integration suite (expansion)
 
