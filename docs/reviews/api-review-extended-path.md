@@ -30,7 +30,8 @@ parameterized queries, parameter typing, portals/fetch size, and the result-form
 4. **Result-format policy is a seam, text for now.** `ResultFormatPolicy` resolves to all-text
    because the codecs decode text only; the per-column binary hook consults
    `Codec.preferredFormat()` and activates once binary-capable codecs exist. No API change is
-   forced by deferring binary.
+   forced by deferring binary. (Since superseded: binary-capable codecs landed under N5.5
+   and the hook is live; this point records the seam as reviewed.)
 5. **Query-mode knob is in place** for pooler compatibility (ADR-0013) and will gate named
    prepared statements in Phase 12; the default is extended.
 

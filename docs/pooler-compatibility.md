@@ -2,6 +2,8 @@
 
 This note documents how pg-java behaves behind connection poolers and protocol-aware
 middleware, and which features are unavailable under transaction pooling (ADR-0013).
+Current as of 2026-07-28; the PgBouncer integration harness (`AbstractPgBouncerIT`)
+pins the behavior described here.
 
 ## Pooler-compatible mode
 

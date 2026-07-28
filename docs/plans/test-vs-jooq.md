@@ -1,5 +1,8 @@
 # Plan: run jOOQ's integration test suite against our compat driver
 
+Status: **not started.** A forward plan on the pattern of `test-vs-pgjdbc.md`
+and `test-vs-hibernate.md` (both executed; see `compat-suites/`).
+
 ## Goal
 
 Run jOOQ's own PostgreSQL integration tests -- unmodified, pulled from an
