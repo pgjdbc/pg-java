@@ -8,8 +8,8 @@ the boxes below were never ticked as the work landed, and the running status is 
 "not done".
 
 
-Bring the standalone `jdbc-bench` tool (`${PROJECT_ROOT}/../jdbc-bench`)
-into this repo as a sibling Maven module so we can benchmark **pg-java vs pgjdbc** on
+Bring a standalone `jdbc-bench` tool (a pre-existing harness that lived outside
+this repo) in as a sibling Maven module so we can benchmark **pg-java vs pgjdbc** on
 equal footing. It measures the *driver*, not the database: every workload is shaped so
 driver-side work (protocol encode/decode, statement prep, param bind, ResultSet
 materialization, type marshalling, batch assembly) dominates while the server does as

@@ -9,16 +9,17 @@ overall.md", not "not done".
 
 
 Turns the benchmark findings (`docs/benchmarks/pgjava-vs-pgjdbc-00{1,2}.md`) into a concrete,
-measure-first work plan. The macro bench established: pg-java is at parity (within ~1-7%) on
-single-round-trip paths and COPY, but
+measure-first work plan. At that starting point the macro bench established: pg-java was at
+parity (within ~1-7%) on single-round-trip paths and COPY, but
 
-- **~11x slower on default (non-rewritten) batches** -- `executeBatch` is one round-trip per
-  row while pgjdbc pipelines. (Batch parity is reachable only via the array-rewrite, and only
-  for single-row INSERTs.)
+- **~11x slower on default (non-rewritten) batches** -- `executeBatch` was one round-trip per
+  row while pgjdbc pipelines. (Since closed by the N5.2 pipelined batch work; run 013 has
+  batches at parity or better.)
 - **3-7x more heap allocated per op** on point queries and single-row writes
-  (~2.9-4.4 KB/op vs pgjdbc's 0.5-0.9 KB).
+  (~2.9-4.4 KB/op vs pgjdbc's 0.5-0.9 KB). (Since closed by the N5.7 allocation work;
+  runs 007+ and `micro-bytes-per-op-002.md` track the current numbers.)
 
-So the two headline levers are **pipelining** (bulk throughput) and **allocation** (GC
+So the two headline levers were **pipelining** (bulk throughput) and **allocation** (GC
 pressure and, secondarily, point-query latency). A third contributing lever is **binary
 decode**, and the whole effort is gated on a **measurement harness**. These map onto existing
 milestones N5.1 (measure), N5.2 (pipelining), N5.5 (binary), N5.7 (allocation).
