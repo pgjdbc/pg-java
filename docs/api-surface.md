@@ -89,8 +89,9 @@ already inert.
 
 ### Configuration enums
 
-`AuthMethod`, `Autosave`, `ChannelBindingMode`, `IsolationLevel`, `ProtocolVersionPolicy`,
-`QueryMode`, `SslMode`, `SslNegotiation`, `StringType`, `TargetServerType`.
+`AuthMethod`, `Autosave`, `ChannelBindingMode`, `EscapeSyntaxCallMode`, `IsolationLevel`,
+`ProtocolVersionPolicy`, `QueryMode`, `SslMode`, `SslNegotiation`, `StringType`,
+`TargetServerType`.
 
 ### Exceptions (ADR-0007)
 

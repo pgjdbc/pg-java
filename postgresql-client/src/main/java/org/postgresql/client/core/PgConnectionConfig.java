@@ -38,6 +38,7 @@ public final class PgConnectionConfig {
     private final ChannelBindingMode channelBinding;
     private final @Nullable RequireAuth requireAuth;
     private final StringType stringType;
+    private final EscapeSyntaxCallMode escapeSyntaxCallMode;
     private final QueryMode queryMode;
     private final int defaultFetchSize;
     private final int prepareThreshold;
@@ -71,6 +72,7 @@ public final class PgConnectionConfig {
         this.channelBinding = builder.channelBinding;
         this.requireAuth = builder.requireAuth;
         this.stringType = builder.stringType;
+        this.escapeSyntaxCallMode = builder.escapeSyntaxCallMode;
         this.queryMode = builder.queryMode;
         this.defaultFetchSize = builder.defaultFetchSize;
         this.prepareThreshold = builder.prepareThreshold;
@@ -158,6 +160,11 @@ public final class PgConnectionConfig {
     /** How String query parameters are typed on the wire (default varchar). */
     public StringType stringType() {
         return stringType;
+    }
+
+    /** How a JDBC {@code {call ...}} escape is translated to SQL (default select). */
+    public EscapeSyntaxCallMode escapeSyntaxCallMode() {
+        return escapeSyntaxCallMode;
     }
 
     /** The preferred query-protocol mode (default extended). */
@@ -272,6 +279,7 @@ public final class PgConnectionConfig {
         private ChannelBindingMode channelBinding = ChannelBindingMode.PREFER;
         private @Nullable RequireAuth requireAuth;
         private StringType stringType = StringType.VARCHAR;
+        private EscapeSyntaxCallMode escapeSyntaxCallMode = EscapeSyntaxCallMode.SELECT;
         private QueryMode queryMode = QueryMode.EXTENDED;
         private int defaultFetchSize;
         private int prepareThreshold = 5;
@@ -377,6 +385,12 @@ public final class PgConnectionConfig {
 
         public Builder stringType(StringType stringType) {
             this.stringType = stringType != null ? stringType : StringType.VARCHAR;
+            return this;
+        }
+
+        public Builder escapeSyntaxCallMode(EscapeSyntaxCallMode escapeSyntaxCallMode) {
+            this.escapeSyntaxCallMode =
+                    escapeSyntaxCallMode != null ? escapeSyntaxCallMode : EscapeSyntaxCallMode.SELECT;
             return this;
         }
 

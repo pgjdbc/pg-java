@@ -11,6 +11,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Autosave;
 import org.postgresql.client.core.ChannelBindingMode;
+import org.postgresql.client.core.EscapeSyntaxCallMode;
 import org.postgresql.client.core.HostAndPort;
 import org.postgresql.client.core.PgConfigurationException;
 import org.postgresql.client.core.PgConnectionConfig;
@@ -269,6 +270,10 @@ public final class ConnectionStringParser {
         if (stringType != null) {
             builder.stringType(StringType.fromString(stringType));
         }
+        String callMode = params.get("escapeSyntaxCallMode");
+        if (callMode != null) {
+            builder.escapeSyntaxCallMode(EscapeSyntaxCallMode.fromString(callMode));
+        }
         String queryMode = params.get("preferQueryMode");
         if (queryMode != null) {
             builder.queryMode(QueryMode.fromString(queryMode));
@@ -368,6 +373,7 @@ public final class ConnectionStringParser {
             "channel_binding",
             "require_auth",
             "stringtype",
+            "escapeSyntaxCallMode",
             "preferQueryMode",
             "defaultRowFetchSize",
             "prepareThreshold",
