@@ -16,7 +16,7 @@ external consumers, the cost is at its structural minimum; after 1.0 and the
 ADR-0020 API lockdown it is effectively unpayable.
 
 The obvious move -- `com.jackdb.pgjava.core` to `org.postgresql.core`, and so on
--- is not available. `pg-java-pgjdbc-compat` deliberately ships pgjdbc's own
+-- is not available. `postgresql-client-pgjdbc-compat` deliberately ships pgjdbc's own
 package names, and real pgjdbc (42.7.13) occupies 33 packages including
 `org.postgresql.core`, `org.postgresql.jdbc`, and `org.postgresql.util`. Two
 resolved modules exporting one package is a hard JPMS resolution error, and on
