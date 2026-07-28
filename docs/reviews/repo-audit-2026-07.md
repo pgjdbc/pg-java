@@ -119,7 +119,10 @@ closer. Line numbers below reflect the current tree.
   -- the one compat drop that fails *open* (an app expecting GSSAPI encryption
   gets `prefer` semantics). Fail closed.
 - **M-3 No revocation checking with the platform trust store**
-  (`SslMaterials.java:54-70`).
+  (`SslMaterials.java:54-70`). DONE (22ccc1d, test 747257f), by the decided
+  route: `sslcrl` now works with the platform store instead of requiring
+  `sslrootcert`. Still opt-in, and OCSP stays off (a responder outage would
+  become an outage).
 
 ### Low (hardening)
 
@@ -144,6 +147,11 @@ closer. Line numbers below reflect the current tree.
   resolves a JDBC statement's marker against a truncated chain.
 - `PgPassFile` / `PgServiceFile` are fully implemented but have zero call sites;
   migrants from libpq fall back to less-safe `PGPASSWORD`. Wire up or delete.
+  `PgPassFile` DONE (b6d2020, test 11855b2), wired up behind an explicit opt-in
+  (`passfile=<path>` or `usepassfile=true`) so no file is read by default, with
+  libpq's permission check. `PgServiceFile` is still unwired: `service=<name>` is
+  opt-in by construction (no service name, no file read), so it needs the same
+  treatment but no policy decision -- tracked with the remaining follow-ups.
 - `SocketFactories.java:25` initializes a named class before the assignability
   check, unlike the check-before-initialize pattern used elsewhere
   (`PgDriver.java:309`). DONE (30c9671, test 3c024a6).

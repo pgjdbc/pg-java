@@ -59,7 +59,11 @@ the *security-policy* ones (`PGSSLMODE`, `PGSSLROOTCERT`, `PGCHANNELBINDING`,
 misdirect a connection, but it cannot silently weaken one. `PGPASSWORD` is its
 own question, and is tied to the `PgPassFile` decision below.
 
-## M-3: revocation checking
+## M-3: revocation checking -- DECIDED (opt-in `sslcrl`, off by default)
+
+Implemented in `22ccc1d`. The rest of this section is the reasoning that led
+there.
+
 
 **Today:** `SslMaterials` builds its trust manager from the platform trust store
 with no CRL or OCSP checking, so a revoked server certificate still validates
@@ -73,7 +77,13 @@ that -- opt-in CRL, documented, off by default -- is the low-risk move and is
 what a deployment that needs revocation actually wants (its own CRL, not a
 public responder).
 
-## `PgPassFile` / `PgServiceFile`: wire up or delete
+## `PgPassFile` / `PgServiceFile` -- DECIDED (wire up, opt-in, off by default)
+
+`PgPassFile` implemented in `b6d2020`: `passfile=<path>` or `usepassfile=true`
+enables it, and nothing is read otherwise -- `PGPASSFILE` locates the file but
+cannot enable it. `PgServiceFile` still needs the same wiring; `service=<name>`
+makes it opt-in by construction. The rest of this section is the reasoning.
+
 
 **Today:** both are fully implemented and tested, with zero call sites. A
 migrant from libpq who relies on `~/.pgpass` silently gets no password, and
