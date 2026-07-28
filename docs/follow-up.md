@@ -713,3 +713,44 @@ To remove the caveat rather than document it:
 
 Only worth doing if a non-ASCII-compatible `client_encoding` becomes a real
 requirement; nothing in the supported set (ADR-0004) is one.
+
+## Unix-socket timed reads poll instead of blocking (audit R2, 2026-07-28)
+
+`UnixSocketTransport.timedRead` (`UnixSocketTransport.java:145`) implements the
+armed read timeout by switching the channel to non-blocking and retrying with an
+exponential park, capped at 10 ms. Two costs follow, and they pull against each
+other:
+
+- An idle connection with a timeout armed wakes ~100x/s. The background NOTIFY
+  listener arms a 250 ms tick (`BackgroundListener.java:25,51`) purely so
+  `stop()` is noticed without closing the socket, so an idle `LISTEN` connection
+  over a unix socket polls continuously for as long as it listens.
+- Every read that has a timeout armed can sit up to 10 ms on data that already
+  arrived, because nothing wakes the poll early. That is a latency cost on
+  ordinary queries under `socketTimeout`, not just an idle-CPU cost.
+
+Raising or lowering the 10 ms cap only moves cost between the two. Fixing it
+properly means blocking on readiness, and none of the ways to do that is a local
+change:
+
+1. **`Selector.select(millis)`.** Correct and immediate, but `select` is not one
+   of the operations Loom unmounts, so the waiting virtual thread pins its
+   carrier -- a permanently pinned carrier per listening connection. Directly
+   against ADR-0001. Would need one shared platform selector thread unparking
+   waiters, i.e. reimplementing the JDK's own poller.
+2. **Reader thread plus a handoff queue.** Keep the channel blocking (blocking
+   NIO reads *do* unmount a virtual thread and wake on data), run one reader
+   virtual thread per connection, and have `read` take from a bounded queue with
+   `poll(timeout)`, which parks rather than spins. Non-destructive by
+   construction: a timed-out read leaves the bytes queued. Costs an extra
+   virtual thread and one copy per read on this transport, and needs care around
+   EOF, error propagation, backpressure and `close()`.
+3. **A readiness hint on the transport SPI.** The transport cannot tell "a query
+   reply is imminent, latency matters" from "an idle listener tick, nothing is
+   expected"; the caller can. A hint would let the cap scale with the armed
+   timeout for the listener case only. Cheapest of the three, but it widens the
+   public `Transport` SPI for what is really a workaround.
+
+Only the unix transport is affected: TCP uses a real `SO_TIMEOUT` and blocks
+properly. Option 2 is the one worth costing out if unix-socket `LISTEN` becomes
+a supported deployment shape.

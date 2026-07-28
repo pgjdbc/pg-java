@@ -180,7 +180,13 @@ closer. Line numbers below reflect the current tree.
 - **R4 / R14 Unbounded outbound buffering.** `executeMultiStatementBatch` and
   pipeline read-ahead have no byte ceiling (ADR-0019 acknowledges the latter). Add
   a max-buffered-bytes ceiling so a large batch fails cleanly instead of OOMing.
-- **R2 Unix-socket read timeout becomes a permanent poll loop**; an idle LISTEN
+- **R2 Unix-socket read timeout becomes a permanent poll loop** DEFERRED. There
+  is no local fix: the poll trades idle wakeups against read latency, and every
+  alternative (a shared selector thread, a reader thread with a handoff queue, a
+  readiness hint on the `Transport` SPI) is a transport redesign that touches
+  ADR-0001. The three options are costed in `docs/follow-up.md`. Note the audit
+  understates it: the same poll also adds up to 10 ms to any read with a timeout
+  armed, which is the worse half.; an idle LISTEN
   connection over a unix socket wakes ~100x/s (`UnixSocketTransport.java:144`,
   `BackgroundListener.java:51`).
 - **R13 / R19 Structure and test debt.** `PipelineResultStream` duplicates
