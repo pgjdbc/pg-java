@@ -55,6 +55,7 @@ public final class PgConnectionConfig {
     private final @Nullable String socketFactoryArg;
     private final SizeLimits sizeLimits;
     private final boolean forceSessionDefaults;
+    private final boolean allowUnencryptedPasswordAuth;
     private final List<Codec<?>> codecs;
 
     private PgConnectionConfig(Builder builder) {
@@ -89,6 +90,7 @@ public final class PgConnectionConfig {
         this.socketFactoryArg = builder.socketFactoryArg;
         this.sizeLimits = builder.sizeLimits;
         this.forceSessionDefaults = builder.forceSessionDefaults;
+        this.allowUnencryptedPasswordAuth = builder.allowUnencryptedPasswordAuth;
         this.codecs = List.copyOf(builder.codecs);
     }
 
@@ -244,6 +246,18 @@ public final class PgConnectionConfig {
         return forceSessionDefaults;
     }
 
+    /**
+     * Whether a password-derived credential may cross an unencrypted channel. Off by default: when
+     * the server asks for {@code password} or {@code md5} over a TCP connection with no TLS, the
+     * driver refuses instead of disclosing (the credential is what an interceptor is there for, and
+     * the server -- or an interceptor posing as one -- chooses the method). SCRAM is unaffected,
+     * since no password crosses the wire, and Unix sockets are exempt. Set this to keep the libpq
+     * and pgjdbc behavior of sending it anyway; the pgjdbc compatibility layer sets it for you.
+     */
+    public boolean allowUnencryptedPasswordAuth() {
+        return allowUnencryptedPasswordAuth;
+    }
+
     /** Application-supplied codecs registered on every connection opened with this config (C10.11). */
     public List<Codec<?>> codecs() {
         return codecs;
@@ -296,6 +310,7 @@ public final class PgConnectionConfig {
         private @Nullable String socketFactoryArg;
         private SizeLimits sizeLimits = SizeLimits.defaults();
         private boolean forceSessionDefaults = true;
+        private boolean allowUnencryptedPasswordAuth;
         private final List<Codec<?>> codecs = new ArrayList<>();
 
         private Builder() {}
@@ -496,6 +511,12 @@ public final class PgConnectionConfig {
 
         public Builder forceSessionDefaults(boolean forceSessionDefaults) {
             this.forceSessionDefaults = forceSessionDefaults;
+            return this;
+        }
+
+        /** Allows a cleartext or MD5 credential over an unencrypted channel (see the accessor). */
+        public Builder allowUnencryptedPasswordAuth(boolean allowUnencryptedPasswordAuth) {
+            this.allowUnencryptedPasswordAuth = allowUnencryptedPasswordAuth;
             return this;
         }
 

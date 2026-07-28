@@ -93,7 +93,7 @@ public final class StandardAuthenticator implements Authenticator {
 
     /** Sends the password in clear (it should only be used over TLS; see the require_auth policy). */
     private void cleartextPassword(AuthExchange exchange) {
-        warnIfPlaintext(AuthMethod.CLEARTEXT, exchange);
+        guardPlaintextDisclosure(AuthMethod.CLEARTEXT, exchange);
         try (Secret password = requireSecret(AuthMethod.CLEARTEXT, exchange)) {
             byte[] bytes = password.toUtf8Bytes();
             try {
@@ -106,7 +106,7 @@ public final class StandardAuthenticator implements Authenticator {
 
     /** Hashes the password with the username and server salt; MD5 is deprecated but supported. */
     private void md5Password(AuthenticationRequest.Md5Password request, AuthExchange exchange) {
-        warnIfPlaintext(AuthMethod.MD5, exchange);
+        guardPlaintextDisclosure(AuthMethod.MD5, exchange);
         try (Secret password = requireSecret(AuthMethod.MD5, exchange)) {
             byte[] passwordBytes = password.toUtf8Bytes();
             byte[] userBytes = exchange.config().user().getBytes(StandardCharsets.UTF_8);
@@ -121,19 +121,38 @@ public final class StandardAuthenticator implements Authenticator {
     }
 
     /**
-     * Emits a WARN at the moment credential material is about to cross an unencrypted channel
-     * (analysis-004 F5). The posture is warn-not-refuse (N2.1/N2.9): refusal stays opt-in via
-     * {@code require_auth=!password,!md5} or an sslmode that guarantees TLS. Unlike the
-     * post-connect transport warning (N2.3), this fires before the password is sent -- so it
-     * covers the harvest-then-drop case where the connection never completes -- and regardless
-     * of sslmode, because the server (or an active interceptor) chooses the method; local Unix
-     * sockets are exempt, matching N2.3.
+     * Refuses to disclose a password-derived credential over an unencrypted channel (N2.9,
+     * analysis-004 F5). This is the gate that replaced the earlier warn-not-refuse posture: it
+     * addresses the disclosure rather than the transport, so it costs nothing to a session whose
+     * server asks for SCRAM (no password crosses the wire) and everything to one that would have
+     * handed a password or an offline-crackable digest to whatever is on the other end.
+     *
+     * <p>Fires before the credential is sent, so it covers the harvest-then-drop case where the
+     * connection never completes, and regardless of {@code sslmode}, because the server -- or an
+     * interceptor posing as one -- chooses the method. Local Unix sockets are exempt (matching
+     * N2.3), and {@code allowUnencryptedPasswordAuth} restores the libpq and pgjdbc behavior of
+     * sending it anyway, downgraded to the warning this used to emit unconditionally.
      */
-    private static void warnIfPlaintext(AuthMethod method, AuthExchange exchange) {
+    private static void guardPlaintextDisclosure(AuthMethod method, AuthExchange exchange) {
         String warning = passwordOverPlaintextWarning(method, exchange.isTls(), exchange.host(), exchange.port());
-        if (warning != null) {
-            LOG.warn(warning);
+        if (warning == null) {
+            return; // encrypted, or a local Unix socket: nothing is exposed
         }
+        if (!exchange.config().allowUnencryptedPasswordAuth()) {
+            throw new PgAuthenticationException(passwordOverPlaintextRefusal(method, exchange.host(), exchange.port()));
+        }
+        LOG.warn(warning);
+    }
+
+    /** The refusal message. Package-private for tests. */
+    static String passwordOverPlaintextRefusal(AuthMethod method, @Nullable String host, int port) {
+        String exposure =
+                method == AuthMethod.CLEARTEXT ? "the password itself" : "an offline-crackable password digest";
+        return "refusing " + method.token() + " authentication over an unencrypted connection to " + host + ":" + port
+                + ": " + exposure + " would be visible to any network observer, and the server -- or whatever is"
+                + " answering in its place -- is what chose this method. Use sslmode=verify-full (or at least"
+                + " require) for an encrypted channel, switch the server to scram-sha-256, or set"
+                + " allowUnencryptedPasswordAuth=true to send it anyway.";
     }
 
     /** The disclosure warning, or {@code null} over TLS or a local Unix socket. Package-private for tests. */

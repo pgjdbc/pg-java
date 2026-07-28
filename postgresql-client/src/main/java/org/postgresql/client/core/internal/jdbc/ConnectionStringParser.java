@@ -315,6 +315,10 @@ public final class ConnectionStringParser {
         if (targetServerType != null) {
             builder.targetServerType(TargetServerType.fromString(targetServerType));
         }
+        String allowUnencrypted = params.get("allowUnencryptedPasswordAuth");
+        if (allowUnencrypted != null) {
+            builder.allowUnencryptedPasswordAuth(isTruthy(allowUnencrypted));
+        }
         String loadBalance = params.get("loadBalanceHosts");
         if (loadBalance != null) {
             builder.loadBalanceHosts(isTruthy(loadBalance));
@@ -427,6 +431,7 @@ public final class ConnectionStringParser {
             permission.name().startsWith("GROUP") || permission.name().startsWith("OTHERS");
 
     private static final Set<String> RECOGNIZED_KEYS = Set.of(
+            "allowUnencryptedPasswordAuth",
             "ignoreEnvironment",
             "passfile",
             "usepassfile",
