@@ -51,3 +51,43 @@ default, which would break connections to the many servers without a trusted cer
 - Negative cases (hostname mismatch, expired/untrusted cert, downgrade attempts)
   are first-class tests (ADR-0003).
 - Channel binding and `require_auth` give deployments real downgrade protection.
+
+## Amendments
+
+- **The credential is gated on encryption; the transport default is unchanged
+  (2026-07-28, audit H-1).** This ADR blessed `sslmode=prefer` as libpq parity
+  after an earlier review flagged it as AT RISK. The default stands, but the
+  conclusion it rested on -- that the alternative was flipping the transport --
+  was too narrow. `verify-full` by default breaks every server with a
+  self-signed or private-CA certificate, which is most PostgreSQL installations,
+  and a default that everyone must override is one they will override with
+  `sslmode=disable`: strictly worse than `prefer`.
+
+  What the finding is actually about is the credential, so that is what is
+  gated. When the server requests `password` or `md5` over a TCP connection with
+  no TLS, the driver refuses before the credential is disclosed
+  (`StandardAuthenticator.guardPlaintextDisclosure`). SCRAM is unaffected, since
+  no password crosses the wire; Unix sockets are exempt; `sslmode` is untouched.
+  This closes the N2.9 follow-up, which deferred exactly this pending the
+  decision.
+
+  The check cannot live in `sslmode`, and that is the point: the server -- or an
+  active interceptor answering in its place -- chooses the authentication
+  method, so the disclosure has to be judged where it happens rather than from
+  the transport policy the client set.
+
+  Cost, measured against the integration matrix rather than estimated:
+  PostgreSQL's `password_encryption` defaulted to `md5` until 14, so every
+  pre-14 server using password authentication needs the opt-out
+  (`allowUnencryptedPasswordAuth=true`), as does PgBouncer, which authenticates
+  with md5 over a plaintext socket. Servers on 14+ with `scram-sha-256` see no
+  change at all.
+
+- **The pgjdbc compat layer keeps pgjdbc's posture (2026-07-28).** Defaults are a
+  property of the layer, not of the driver. `postgresql-client-pgjdbc-compat`
+  sets `allowUnencryptedPasswordAuth=true` and `ignoreEnvironment=true` on every
+  connection, because pgjdbc sends the credential whenever the server asks and
+  reads no `PG*` environment at all. A drop-in whose security behavior differs
+  from the driver it replaces changes what an application does on a jar swap,
+  which is the one thing it must not do; the native driver is where the stricter
+  default belongs.
