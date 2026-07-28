@@ -113,7 +113,7 @@ public abstract class AbstractJdbcPostgresIT {
     private static volatile int serverVersionNum;
 
     /** The server's version as {@code major * 100 + minor}, probed once via DatabaseMetaData. */
-    private static int serverVersionNum() throws SQLException {
+    protected static int serverVersionNum() throws SQLException {
         int cached = serverVersionNum;
         if (cached == 0) {
             try (Connection c = connect()) {

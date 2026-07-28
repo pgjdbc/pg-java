@@ -40,12 +40,27 @@ class LargeObjectBlobIT extends AbstractJdbcPostgresIT {
             assertTrue(rs.next());
             oid = rs.getLong(1);
         }
-        try (PreparedStatement ps = con.prepareStatement("SELECT lo_put(?, 0, ?)")) {
+        try (PreparedStatement ps = con.prepareStatement(storeSql())) {
             ps.setLong(1, oid);
             ps.setBytes(2, data);
             ps.execute();
         }
         return oid;
+    }
+
+    /**
+     * Fills a large object in one statement. {@code lo_put} arrived in 9.4; on older servers write
+     * through a server-side descriptor instead ({@code INV_WRITE} is 0x20000, and the descriptor
+     * closes with the transaction). What is under test is the driver's Blob/Clob handling, not the
+     * server function used to seed the object, so the older servers keep the full coverage.
+     */
+    private static String storeSql() throws SQLException {
+        return serverVersionNum() >= 904 ? "SELECT lo_put(?, 0, ?)" : "SELECT lowrite(lo_open(?, 131072), ?)";
+    }
+
+    /** Reads a large object back whole. {@code lo_get} is 9.4+ too; {@code INV_READ} is 0x40000. */
+    private static String readSql() throws SQLException {
+        return serverVersionNum() >= 904 ? "SELECT lo_get(?)" : "SELECT loread(lo_open(?, 262144), 1024)";
     }
 
     private static Connection transactional() throws SQLException {
@@ -107,7 +122,7 @@ class LargeObjectBlobIT extends AbstractJdbcPostgresIT {
                     out.write("!!".getBytes(StandardCharsets.UTF_8));
                 }
             }
-            try (PreparedStatement ps = con.prepareStatement("SELECT lo_get(?)")) {
+            try (PreparedStatement ps = con.prepareStatement(readSql())) {
                 ps.setLong(1, oid);
                 try (ResultSet rs = ps.executeQuery()) {
                     assertTrue(rs.next());

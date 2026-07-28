@@ -23,7 +23,15 @@ class ResultSetMetaDataColumnOriginIT extends AbstractJdbcPostgresIT {
     void serialColumnsAreAutoIncrementAndReportTheirShorthand() throws SQLException {
         try (Connection con = connect();
                 Statement stmt = con.createStatement()) {
-            stmt.execute("CREATE TEMP TABLE rsmd_serial (a smallserial, b serial, c bigserial, d int)");
+            // smallserial arrived in 9.2. Older servers get the same thing spelled out, since what
+            // is under test is the driver reading int2 + a sequence default back as "smallserial".
+            if (serverVersionNum() >= 902) {
+                stmt.execute("CREATE TEMP TABLE rsmd_serial (a smallserial, b serial, c bigserial, d int)");
+            } else {
+                stmt.execute("CREATE TEMP SEQUENCE rsmd_smallserial_seq");
+                stmt.execute("CREATE TEMP TABLE rsmd_serial (a smallint NOT NULL"
+                        + " DEFAULT nextval('rsmd_smallserial_seq'), b serial, c bigserial, d int)");
+            }
             try (ResultSet rs = stmt.executeQuery("SELECT a, b, c, d FROM rsmd_serial")) {
                 ResultSetMetaData md = rs.getMetaData();
 
