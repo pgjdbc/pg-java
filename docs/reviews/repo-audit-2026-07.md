@@ -159,12 +159,14 @@ closer. Line numbers below reflect the current tree.
 
 ### Medium
 
-- **R8 / R9 (the tracked "1.3-2.5x pgjdbc on writes" residue).** Per-column
-  `Integer` boxing plus `HashMap` lookup on every `getObject`
-  (`CodecRegistry.java:56`; fix by hoisting a `Codec[]` onto `SimpleRowMetadata`);
-  `String` parameters allocate a `byte[]` per execute, bypassing write-through
-  (`ParameterEncoder.java:135`; add a `writeStringTo` mirroring
-  `PgWriteBuffer.writeCString`).
+- **R8 / R9 (the tracked "1.3-2.5x pgjdbc on writes" residue).** DONE (R8:
+  41832bd, bench c2a6e39, test 1f7ad8d; R9: f86b367, bench 3737bbc, test
+  52fb5ea). R8 was fixed at the registry rather than by hoisting a `Codec[]`
+  onto `SimpleRowMetadata`: an int-keyed OID table removes the box for every
+  caller, not just the row path, and needs no cache invalidation. Measured:
+  five-column row lookup 25.8 -> 8.8 ns/op and 48 -> 0 B/op; a text parameter
+  64 -> 0 B/op with ns/op unchanged inside the error bars. See
+  `docs/benchmarks/micro-bytes-per-op-003.md`.
 - **R10 Protocol module hardcodes UTF-8** for SQL text, identifiers, column names
   and error messages (`PgWriteBuffer.java:135,159`, `PgReadBuffer.java:172`). Safe
   only because `forceSessionDefaults` defaults true; the public opt-out silently
