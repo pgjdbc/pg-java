@@ -222,4 +222,29 @@ class ParameterEncoderTest {
     void listOfUnmappedElementTypeIsRejected() {
         assertThrows(PgException.class, () -> encode(List.of(new Object())));
     }
+
+    @Test
+    void textParametersEncodeInTheSessionEncoding() {
+        // A String parameter is held as a String and encoded straight into the wire buffer at Bind
+        // time rather than into a byte[] at resolve time, so the bytes are produced by a different
+        // path than getBytes: pin that the wire form is identical, ASCII and not.
+        String cafe = "caf" + (char) 0x00E9;
+        Encoded utf8 = encode("plain", cafe);
+        assertEquals(Oids.VARCHAR, utf8.typeOids()[0]);
+        assertArrayEquals("plain".getBytes(StandardCharsets.UTF_8), utf8.values()[0]);
+        assertArrayEquals(cafe.getBytes(StandardCharsets.UTF_8), utf8.values()[1]);
+
+        // The session encoding, not UTF-8, decides the bytes (ADR-0011).
+        CodecContext latin1 =
+                new CodecContext(StandardCharsets.ISO_8859_1, context.integerDatetimes(), context.sessionZone());
+        ParameterEncoder.Deferred deferred =
+                ParameterEncoder.encodeDeferred(List.of(cafe), registry, latin1, StringType.VARCHAR);
+        assertArrayEquals(cafe.getBytes(StandardCharsets.ISO_8859_1), valueBytes(deferred.values(), 0));
+    }
+
+    @Test
+    void aNullTextParameterStaysSqlNull() {
+        Encoded encoded = encode((Object) null);
+        assertNull(encoded.values()[0]);
+    }
 }

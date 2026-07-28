@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,49 @@ class PgWriteBufferTest {
         PgWriteBuffer buf = new PgWriteBuffer();
         buf.writeString("hi");
         assertArrayEquals(new byte[] {'h', 'i'}, buf.toByteArray());
+    }
+
+    @Test
+    void writeStringInACharsetMatchesGetBytes() {
+        // The ASCII fast path must produce exactly what getBytes would, for every charset it claims
+        // to handle and for the fallback ones it does not. Includes the case the fast path has to
+        // rewind: an ASCII prefix followed by a character it cannot write.
+        String cafe = "caf" + (char) 0x00E9; // e with acute
+        String japanese = "" + (char) 0x65E5 + (char) 0x672C + (char) 0x8A9E;
+        String mixed = "a" + (char) 0x00E9 + "b" + (char) 0x65E5 + "c";
+        String[] values = {"", "hi", "the quick brown fox", cafe, japanese, mixed};
+        Charset[] charsets = {
+            StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1, Charset.forName("EUC-JP"),
+        };
+        for (Charset charset : charsets) {
+            for (String value : values) {
+                if (!charset.newEncoder().canEncode(value)) {
+                    continue;
+                }
+                PgWriteBuffer buf = new PgWriteBuffer();
+                buf.writeString(value, charset);
+                assertArrayEquals(value.getBytes(charset), buf.toByteArray(), charset + " / " + value);
+            }
+        }
+    }
+
+    @Test
+    void writeStringAppendsAfterExistingContent() {
+        // The rewind on a non-ASCII character must discard only this string's bytes, not the ones
+        // already in the buffer, and the length must land where the caller expects.
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte('X');
+        int lengthSlot = buf.reserveInt();
+        String cafe = "caf" + (char) 0x00E9;
+        buf.writeString(cafe, StandardCharsets.UTF_8);
+        buf.setInt(lengthSlot, buf.length() - lengthSlot - 4);
+
+        byte[] body = cafe.getBytes(StandardCharsets.UTF_8);
+        assertEquals(1 + 4 + body.length, buf.length());
+        byte[] written = buf.toByteArray();
+        assertEquals('X', written[0]);
+        assertEquals(body.length, written[4]); // the back-filled length, low byte
+        assertArrayEquals(body, Arrays.copyOfRange(written, 5, written.length));
     }
 
     @Test
