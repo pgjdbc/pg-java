@@ -20,6 +20,7 @@ import javax.naming.Referenceable;
 import javax.naming.StringRefAddr;
 import javax.sql.CommonDataSource;
 import org.postgresql.PGProperty;
+import org.postgresql.client.core.internal.jdbc.ConnectionStringRedaction;
 
 /**
  * pgjdbc-compatible {@code org.postgresql.ds.common.BaseDataSource} (N4.3): the common JavaBean
@@ -177,7 +178,8 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
      */
     public void setUrl(String url) {
         if (url == null || !url.toLowerCase(java.util.Locale.ROOT).startsWith("jdbc:postgresql:")) {
-            throw new IllegalArgumentException("URL is not a jdbc:postgresql: URL: " + url);
+            throw new IllegalArgumentException(
+                    "URL is not a jdbc:postgresql: URL: " + ConnectionStringRedaction.redactUrl(url));
         }
         String rest = url.substring("jdbc:postgresql:".length());
         String query = null;
