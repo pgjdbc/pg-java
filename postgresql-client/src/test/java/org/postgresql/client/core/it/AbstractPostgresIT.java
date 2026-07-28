@@ -127,6 +127,12 @@ public abstract class AbstractPostgresIT {
                 .password(pgPassword())
                 .database(pgDatabase())
                 .sslMode(SslMode.DISABLE)
+                // The stock image serves plaintext, and pre-14 servers store md5 passwords by
+                // default (password_encryption only became scram-sha-256 in 14), so every
+                // connection to an old image would otherwise be refused by the plaintext-credential
+                // gate (N2.9). Opting in here is what a deployment on such a server does; the gate
+                // itself is covered by Md5AuthIT and PlaintextCredentialGateTest.
+                .allowUnencryptedPasswordAuth(true)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
         ProtocolVersionPolicy policy = requestedProtocolVersion();

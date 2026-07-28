@@ -117,6 +117,11 @@ public abstract class AbstractPgBouncerIT {
                 .password(POSTGRES.getPassword())
                 .database(POSTGRES.getDatabaseName())
                 .sslMode(SslMode.DISABLE)
+                // PgBouncer authenticates with md5 over a plaintext socket, which is precisely what
+                // the plaintext-credential gate refuses by default (N2.9). A pooler deployment on a
+                // trusted network is the canonical reason to opt out, so the harness does what such
+                // a deployment does.
+                .allowUnencryptedPasswordAuth(true)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
     }

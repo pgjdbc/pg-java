@@ -106,6 +106,10 @@ public abstract class AbstractJdbcPostgresIT {
         props.setProperty("user", pgUser());
         props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
+        // Pre-14 servers store md5 passwords by default, and the image serves plaintext, so the
+        // plaintext-credential gate (N2.9) would refuse every connection to an old image. Opting in
+        // is what such a deployment does; the gate is covered in core.
+        props.setProperty("allowUnencryptedPasswordAuth", "true");
         return DriverManager.getConnection(jdbcUrl(), props);
     }
 

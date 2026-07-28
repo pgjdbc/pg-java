@@ -50,6 +50,7 @@ class ResultSetQueryIT extends AbstractJdbcPostgresIT {
         props.setProperty("user", pgUser());
         props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
+        props.setProperty("allowUnencryptedPasswordAuth", "true");
         props.setProperty("prepareThreshold", "1");
         try (Connection conn = DriverManager.getConnection(jdbcUrl(), props);
                 PreparedStatement ps = conn.prepareStatement("select (-2147483648)::int4 as imin, "

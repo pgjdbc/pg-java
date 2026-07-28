@@ -33,6 +33,7 @@ class BatchMultiValuesRewriteIT extends AbstractJdbcPostgresIT {
         props.setProperty("user", pgUser());
         props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
+        props.setProperty("allowUnencryptedPasswordAuth", "true");
         props.setProperty("rewriteBatchUsingMultipleValues", "on");
         return DriverManager.getConnection(jdbcUrl(), props);
     }

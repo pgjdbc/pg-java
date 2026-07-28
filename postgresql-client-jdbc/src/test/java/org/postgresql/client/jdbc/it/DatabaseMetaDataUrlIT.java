@@ -42,6 +42,7 @@ class DatabaseMetaDataUrlIT extends AbstractJdbcPostgresIT {
             props.setProperty("user", pgUser());
             props.setProperty("password", pgPassword());
             props.setProperty("sslmode", "disable");
+            props.setProperty("allowUnencryptedPasswordAuth", "true");
 
             try (Connection reconnected = DriverManager.getConnection(url, props);
                     Statement stmt = reconnected.createStatement();

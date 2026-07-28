@@ -76,8 +76,26 @@ class Md5AuthIT {
                 .password(POSTGRES.getPassword())
                 .database(POSTGRES.getDatabaseName())
                 .sslMode(SslMode.DISABLE)
+                // md5 over an unencrypted socket is what this harness exists to exercise, and it is
+                // exactly what the plaintext-credential gate refuses by default (N2.9). Opt in, the
+                // way a deployment with a legacy md5 server has to.
+                .allowUnencryptedPasswordAuth(true)
                 .connectTimeout(Duration.ofSeconds(10))
                 .socketTimeout(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void md5OverPlaintextIsRefusedWithoutTheOptIn() {
+        // The gate itself, against a server that really does ask for md5: the default refuses
+        // before the digest goes out, and says how to proceed.
+        PgConnectionConfig config =
+                connectionConfig().allowUnencryptedPasswordAuth(false).build();
+
+        PgAuthenticationException e =
+                assertThrows(PgAuthenticationException.class, () -> PgConnections.connect(config));
+
+        assertTrue(e.getMessage().contains("refusing md5 authentication"), e.getMessage());
+        assertTrue(e.getMessage().contains("allowUnencryptedPasswordAuth=true"), e.getMessage());
     }
 
     @Test

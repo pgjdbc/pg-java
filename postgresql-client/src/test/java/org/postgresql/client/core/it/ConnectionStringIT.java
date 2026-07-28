@@ -36,16 +36,16 @@ class ConnectionStringIT extends AbstractPostgresIT {
 
     @Test
     void connectsViaUriString() {
-        try (PgConnection connection =
-                PgConnections.connect(ConnectionStringParser.parse(baseUrl() + "?sslmode=disable"))) {
+        try (PgConnection connection = PgConnections.connect(
+                ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&allowUnencryptedPasswordAuth=true"))) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
         }
     }
 
     @Test
     void applicationNameFromUrl() {
-        try (PgConnection connection = PgConnections.connect(
-                ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&application_name=connstr-it"))) {
+        try (PgConnection connection = PgConnections.connect(ConnectionStringParser.parse(
+                baseUrl() + "?sslmode=disable&allowUnencryptedPasswordAuth=true&application_name=connstr-it"))) {
             assertEquals(
                     "connstr-it", selectAs(connection, "SELECT current_setting('application_name')", String.class));
         }
@@ -55,7 +55,8 @@ class ConnectionStringIT extends AbstractPostgresIT {
     void sslModeParsedFromUrl() {
         assertEquals(
                 SslMode.DISABLE,
-                ConnectionStringParser.parse(baseUrl() + "?sslmode=disable").sslMode());
+                ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&allowUnencryptedPasswordAuth=true")
+                        .sslMode());
     }
 
     @Test
@@ -65,7 +66,7 @@ class ConnectionStringIT extends AbstractPostgresIT {
                 + " user=" + pgUser()
                 + " password=" + pgPassword()
                 + " dbname=" + pgDatabase()
-                + " sslmode=disable";
+                + " sslmode=disable allowUnencryptedPasswordAuth=true";
         try (PgConnection connection = PgConnections.connect(ConnectionStringParser.parse(keyValue))) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));
         }
@@ -73,14 +74,15 @@ class ConnectionStringIT extends AbstractPostgresIT {
 
     @Test
     void databaseAndUserParsed() {
-        var config = ConnectionStringParser.parse(baseUrl() + "?sslmode=disable");
+        var config = ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&allowUnencryptedPasswordAuth=true");
         assertEquals(pgDatabase(), config.database());
         assertEquals(pgUser(), config.user());
     }
 
     @Test
     void connectTimeoutParam() {
-        var config = ConnectionStringParser.parse(baseUrl() + "?sslmode=disable&connect_timeout=15");
+        var config = ConnectionStringParser.parse(
+                baseUrl() + "?sslmode=disable&allowUnencryptedPasswordAuth=true&connect_timeout=15");
         assertEquals(Duration.ofSeconds(15), config.connectTimeout());
         try (PgConnection connection = PgConnections.connect(config)) {
             assertEquals(1, selectAs(connection, "SELECT 1", Integer.class));

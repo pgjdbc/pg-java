@@ -91,6 +91,7 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
         props.setProperty("user", pgUser());
         props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
+        props.setProperty("allowUnencryptedPasswordAuth", "true");
         props.setProperty("preferQueryMode", "simple");
         try (Connection conn = DriverManager.getConnection(jdbcUrl(), props);
                 Statement st = conn.createStatement()) {

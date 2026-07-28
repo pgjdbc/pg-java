@@ -30,6 +30,7 @@ class CallableStatementCallModeIT extends AbstractJdbcPostgresIT {
         props.setProperty("user", pgUser());
         props.setProperty("password", pgPassword());
         props.setProperty("sslmode", "disable");
+        props.setProperty("allowUnencryptedPasswordAuth", "true");
         props.setProperty("escapeSyntaxCallMode", mode);
         return DriverManager.getConnection(jdbcUrl(), props);
     }

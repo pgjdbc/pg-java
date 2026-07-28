@@ -64,6 +64,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUser(pgUser());
         ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
         return ds;
     }
 
@@ -98,6 +99,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         PgSimpleDataSource ds = new PgSimpleDataSource();
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         try (Connection conn = ds.getConnection(pgUser(), pgPassword())) {
             assertTrue(conn.getAutoCommit());
@@ -126,6 +128,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUser(pgUser());
         ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         PooledConnection pooled = ds.getPooledConnection();
         RecordingListener listener = new RecordingListener();
@@ -163,6 +166,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         PooledConnection pooled = ds.getPooledConnection(pgUser(), pgPassword());
         try {
@@ -183,6 +187,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUser(pgUser());
         ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         XAConnection xaConnection = ds.getXAConnection();
         try {
@@ -201,6 +206,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         PgXADataSource ds = new PgXADataSource();
         ds.setUrl(jdbcUrl());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         XAConnection xaConnection = ds.getXAConnection(pgUser(), pgPassword());
         try {
@@ -237,6 +243,7 @@ class DataSourceRingIT extends AbstractJdbcPostgresIT {
         ds.setUser(pgUser());
         ds.setPassword(pgPassword());
         ds.setProperty("sslmode", "disable");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
 
         XAConnection xaConnection = ds.getXAConnection();
         try {
