@@ -4,9 +4,10 @@ Four findings from [repo-audit-2026-07.md](repo-audit-2026-07.md) are not
 mechanical fixes: each changes what an *unconfigured* connection does, so each
 is a product decision about who breaks. This is the brief for making them.
 
-Two are now decided and implemented (M-3, and the `.pgpass` half of the file
-question); the reasoning is kept with each. **H-1 and M-2 are still open.**
-Everything else in that audit is closed.
+Three are now decided and implemented (M-2, M-3, and the `.pgpass` half of the
+file question); the reasoning is kept with each. **H-1 is still open**, and the
+part of M-2 that overlaps it -- what an unconfigured *core* connection should
+trust -- rides on the same answer. Everything else in that audit is closed.
 
 ## H-1: the default `sslmode`
 
@@ -41,7 +42,21 @@ If the default *is* flipped, ADR-0009 needs amending in the same series (it
 currently blesses `prefer`), along with `docs/pooler-compatibility.md` and the
 compat matrix, and `TlsNegativeMatrixIT` is the integration test that moves.
 
-## M-2: `PG*` environment variables read by default
+## M-2: `PG*` environment variables read by default -- DECIDED (per-layer switch)
+
+Implemented in `f4acbdf` (core) and `8bc697a` (compat): one
+`ignoreEnvironment` property that drops the environment wholesale, off in core
+and on in the compat driver. Better than the per-variable allowlist below,
+because the set of `PG*` variables grows and an allowlist has to be maintained
+to stay correct, and because it lets the *layer* decide -- which is where the
+difference actually lives, since pgjdbc reads no environment at all.
+
+What it does not do: a core or native-JDBC user still inherits the environment
+by default. They now have a switch; they do not have a safe default. That is
+the same libpq-parity question as H-1 and should be settled with it.
+
+The reasoning that led here:
+
 
 **Today:** `ConnectionStringParser` merges `PGHOST`, `PGPORT`, `PGUSER`,
 `PGDATABASE`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGCHANNELBINDING`,

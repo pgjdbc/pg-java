@@ -109,6 +109,16 @@ closer. Line numbers below reflect the current tree.
 - **M-2 Broad environment trust by default** (`PGSSLROOTCERT`, `PGSSLMODE`,
   `PGPASSWORD`, and more, `ConnectionStringParser.java:49,250,390-412`). A
   downgrade surface pgjdbc users do not have. Make `PG*` env reads opt-in.
+  DONE (f4acbdf, 8bc697a, test 86a2345), resolved per layer rather than per
+  variable. `ignoreEnvironment=true` drops the whole `PG*` environment in one
+  step; core leaves it off (libpq parity), and the compat driver turns it on for
+  every connection, which is not a hardening of pgjdbc but a *correction* -- the
+  audit's "a surface pgjdbc users do not have" is exactly right, because pgjdbc
+  reads no environment, so reading one was a divergence from the drop-in
+  contract. Note the residue: a core or native-JDBC user still inherits the
+  environment by default and now has a one-switch opt-out rather than a safe
+  default. That is a deliberate libpq-parity choice, and it is the same call as
+  H-1.
 - **M-5 Dead URL redaction + raw password-bearing URL in an exception.** DONE
   (005ce31, test 51847cb). `BaseDataSource.setUrl` was the only site in the tree
   that put a caller URL into a message.
