@@ -140,7 +140,7 @@ class AuthenticationPluginAdapterTest {
     }
 
     @Test
-    void propertyIsEmulatedAndNotForwardedToCore() {
+    void propertyIsEmulatedAndNotForwardedToCore() throws Exception {
         assertEquals(
                 Support.EMULATED,
                 PgPropertyMappings.get("authenticationPluginClassName").support());

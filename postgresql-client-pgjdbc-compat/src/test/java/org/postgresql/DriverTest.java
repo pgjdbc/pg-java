@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.jdbc.PgDriver;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
 
 class DriverTest {
 
@@ -46,7 +48,7 @@ class DriverTest {
     }
 
     @Test
-    void translatesPropertyNamesAndDropsUnsupported() {
+    void translatesPropertyNamesAndDropsUnsupported() throws Exception {
         Properties info = new Properties();
         info.setProperty("user", "bob");
         info.setProperty("ApplicationName", "myapp");
@@ -69,7 +71,35 @@ class DriverTest {
     }
 
     @Test
-    void translatesPropertyValues() {
+    void gssEncModeRequireIsRefusedRatherThanDropped() throws Exception {
+        // Every other unsupported property degrades to a warning, because dropping it cannot make
+        // the connection weaker. gssEncMode=require can: ignoring it yields a connection with no
+        // GSSAPI encryption under a setting that demanded it, so it must fail closed.
+        Properties info = new Properties();
+        info.setProperty("user", "bob");
+        info.setProperty("gssEncMode", "require");
+
+        PSQLException e = assertThrows(PSQLException.class, () -> Driver.translateProperties(info));
+        assertTrue(e.getMessage().contains("gssEncMode=require"), e.getMessage());
+        assertEquals(PSQLState.CONNECTION_REJECTED.getState(), e.getSQLState());
+
+        assertThrows(PSQLException.class, () -> Driver.translateUrl("jdbc:postgresql://h/db?gssEncMode=require"));
+    }
+
+    @Test
+    void gssEncModePreferIsStillDropped() throws Exception {
+        // prefer/disable state a preference, not a requirement: the warn-and-drop path still applies.
+        Properties info = new Properties();
+        info.setProperty("user", "bob");
+        info.setProperty("gssEncMode", "prefer");
+
+        Properties core = Driver.translateProperties(info);
+        assertNull(core.getProperty("gssEncMode"));
+        assertEquals("bob", core.getProperty("user"));
+    }
+
+    @Test
+    void translatesPropertyValues() throws Exception {
         Properties info = new Properties();
         info.setProperty("preferQueryMode", "extendedForPrepared");
         info.setProperty("autosave", "conservative");
@@ -83,7 +113,7 @@ class DriverTest {
     }
 
     @Test
-    void reWriteBatchedInsertsMapsToRewriteBatchUsingMultipleValues() {
+    void reWriteBatchedInsertsMapsToRewriteBatchUsingMultipleValues() throws Exception {
         // pgjdbc's boolean batch-rewrite knob maps to pg-java's faithful multi-values rewrite (ADR-0016),
         // so a drop-in app that sets reWriteBatchedInserts=true gets pgjdbc's actual batch path.
         Properties on = new Properties();
@@ -99,7 +129,7 @@ class DriverTest {
     }
 
     @Test
-    void rewriteBatchUsingArraysPassesThroughUnderItsNativeName() {
+    void rewriteBatchUsingArraysPassesThroughUnderItsNativeName() throws Exception {
         // The array rewrite (ADR-0014) is opt-in through the compat driver under its native name;
         // the name and value pass through untranslated, via Properties and the URL alike.
         Properties info = new Properties();
@@ -112,7 +142,7 @@ class DriverTest {
     }
 
     @Test
-    void currentSchemaFoldsIntoOptions() {
+    void currentSchemaFoldsIntoOptions() throws Exception {
         Properties info = new Properties();
         info.setProperty("currentSchema", "myschema");
 
@@ -123,7 +153,7 @@ class DriverTest {
     }
 
     @Test
-    void currentSchemaMergesWithExplicitOptions() {
+    void currentSchemaMergesWithExplicitOptions() throws Exception {
         Properties info = new Properties();
         info.setProperty("options", "-c statement_timeout=1000");
         info.setProperty("currentSchema", "app");
@@ -134,7 +164,7 @@ class DriverTest {
     }
 
     @Test
-    void readOnlyIsNotForwardedAsACoreParameter() {
+    void readOnlyIsNotForwardedAsACoreParameter() throws Exception {
         Properties info = new Properties();
         info.setProperty("readOnly", "true");
 
@@ -143,25 +173,25 @@ class DriverTest {
     }
 
     @Test
-    void nullPropertiesTranslateToEmpty() {
+    void nullPropertiesTranslateToEmpty() throws Exception {
         assertEquals(0, Driver.translateProperties(null).size());
     }
 
     @Test
-    void translatesUrlQueryNamesAndPreservesBase() {
+    void translatesUrlQueryNamesAndPreservesBase() throws Exception {
         String translated =
                 Driver.translateUrl("jdbc:postgresql://h:5432/db?ApplicationName=app&connectTimeout=7&bogus=x");
         assertEquals("jdbc:postgresql://h:5432/db?application_name=app&connect_timeout=7", translated);
     }
 
     @Test
-    void translatesUrlValuesAndFoldsCurrentSchema() {
+    void translatesUrlValuesAndFoldsCurrentSchema() throws Exception {
         String translated = Driver.translateUrl("jdbc:postgresql://h/db?preferQueryMode=extendedForPrepared");
         assertEquals("jdbc:postgresql://h/db?preferQueryMode=extended-for-prepared", translated);
     }
 
     @Test
-    void urlWithoutQueryIsUnchanged() {
+    void urlWithoutQueryIsUnchanged() throws Exception {
         assertEquals("jdbc:postgresql://h/db", Driver.translateUrl("jdbc:postgresql://h/db"));
     }
 
