@@ -129,7 +129,8 @@ closer. Line numbers below reflect the current tree.
 
 ### High
 
-- **R1 Connection busy-guard is a check-then-set race.** `busy` is a plain
+- **R1 Connection busy-guard is a check-then-set race.** DONE (8da01e2,
+  test 276bffb). `busy` is a plain
   `volatile boolean` (`CoreConnection.java:105`), checked in `requireIdle()`
   (`:1656`) then set separately per call site. Two threads misusing one connection
   can both pass the guard and interleave over the shared encoder/framer, producing
