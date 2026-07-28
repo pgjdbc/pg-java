@@ -1,15 +1,20 @@
 # Known failures against the pgjdbc suite (REL42.7.13 / PG16)
 
-Current measured state (2026-07-25, re-run after the ADR-0022 package
-migration; gate PASS, baseline unchanged): **7096 testcases -> 6599 passed /
-443 failed / 54 skipped** across 146 runnable files, 102 excluded. The original
-honest baseline was 5770/1269/54.
+Current measured state (2026-07-28): **7331 testcases -> 6851 passed / 424
+failed** across 164 runnable files, 84 excluded (93.5% passing). The original
+honest baseline was 5770/1269/54 over a narrower measured set.
 
-The 102 excluded classes are accounted for in
-[EXCLUDED-CLASSES.md](EXCLUDED-CLASSES.md): 574 test methods, of which **192 are
-behavior we implement but are not measuring** (the rest test pgjdbc internals or
-features we deliberately do not ship). An excluded class cannot fail, so those
-192 are outside the 443 above and must not be read as passing.
+The excluded classes are accounted for in
+[EXCLUDED-CLASSES.md](EXCLUDED-CLASSES.md): an excluded class cannot fail, so
+whatever behavior they cover is outside the 424 above and must not be read as
+passing.
+
+**The per-cluster table below is from the 2026-07-25 run** (7096 -> 6599/443/54
+over 146 runnable files, 102 excluded). It has not been recomputed since the
+excluded-class burn-down moved 18 files and 235 testcases from invisible to
+measured, so read it as a ranking of where the failures were, not as a current
+count -- the totals above are the current ones. `docs/plans/overall.md` (N4.7)
+carries the running record.
 
 Remaining clusters, ranked, with movement since 2026-07-22:
 
