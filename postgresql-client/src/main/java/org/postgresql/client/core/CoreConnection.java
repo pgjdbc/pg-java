@@ -14,6 +14,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -40,6 +41,7 @@ import org.postgresql.client.protocol.message.EmptyQueryResponse;
 import org.postgresql.client.protocol.message.ErrorResponse;
 import org.postgresql.client.protocol.message.Execute;
 import org.postgresql.client.protocol.message.Flush;
+import org.postgresql.client.protocol.message.FrontendMessage;
 import org.postgresql.client.protocol.message.FunctionCall;
 import org.postgresql.client.protocol.message.FunctionCallResponse;
 import org.postgresql.client.protocol.message.NoData;
@@ -100,9 +102,15 @@ final class CoreConnection implements PgConnection {
     private @Nullable String lastCacheKey;
     private TransactionStatus transactionStatus;
     private boolean open = true;
-    // volatile: cancel() reads it from another thread to decide whether a query is in flight worth
-    // cancelling; the executing thread's write must be visible there.
-    private volatile boolean busy;
+    // The thread inside a wire conversation, or null when the connection is idle. A connection
+    // carries one operation at a time (ADR-0005). requireIdle() reports the misuse a user can be
+    // told about (a still-open result stream), but it only reads this field, so two threads
+    // entering an idle connection together would both pass it; claimWire() takes the connection
+    // with a compare-and-set immediately before the first message of a conversation goes out, so
+    // one of them wins and the other gets a clean exception instead of interleaving message
+    // sequences over the shared encoder. Atomic rather than volatile because cancel() and close()
+    // read it from other threads, and because the claim itself must be indivisible.
+    private final AtomicReference<@Nullable Thread> wireOwner = new AtomicReference<>();
     private volatile boolean broken; // volatile: the background notification listener marks broken
     private boolean autoCommit = true;
     private boolean autosaveActive;
@@ -212,24 +220,25 @@ final class CoreConnection implements PgConnection {
         ensureTransactionOpen();
         return sendArmed(disarm -> {
             channel.send(new Query(sql));
-            busy = true;
             return new SimpleQueryResultStream(this, sql, disarm);
         });
     }
 
     /**
-     * Runs an armed send-and-stream action: arms the query timeout and hands the disarm hook to
-     * {@code action}, which sends the wire messages, marks the connection busy, and builds the
-     * stream (whose constructor may prime and fail). On any failure the connection is un-busied
-     * and the timeout disarmed -- prime() drained to ReadyForQuery (server error) or broke the
-     * connection; either way it must not stay busy.
+     * Runs an armed send-and-stream action: claims the connection, arms the query timeout, and hands
+     * the disarm hook to {@code action}, which sends the wire messages and builds the stream (whose
+     * constructor may prime and fail). The claim is taken before anything can fail, so on any
+     * failure the connection is released and the timeout disarmed -- prime() drained to
+     * ReadyForQuery (server error) or broke the connection; either way it must not stay busy.
      */
     private PgResultStream sendArmed(Function<Runnable, PgResultStream> action) {
-        Runnable disarm = armQueryTimeout();
+        claimWire();
+        Runnable disarm = null;
         try {
+            disarm = armQueryTimeout();
             return action.apply(disarm);
         } catch (RuntimeException e) {
-            busy = false;
+            releaseWire();
             if (disarm != null) {
                 disarm.run(); // idempotent; covers prime() failures that bypass completeAndRelease
             }
@@ -302,9 +311,13 @@ final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        PgPipeline pipeline = new CorePipeline(this);
-        busy = true;
-        return pipeline;
+        claimWire();
+        try {
+            return new CorePipeline(this);
+        } catch (RuntimeException e) {
+            releaseWire();
+            throw e;
+        }
     }
 
     /** The uniform result formats for statements whose columns are unknown until Describe. */
@@ -365,7 +378,7 @@ final class CoreConnection implements PgConnection {
      * literal/inference fallback.
      */
     private @Nullable Codec<?> resolveCompositeLenient(String typeName) {
-        if (busy || !isOpen() || isBroken()) {
+        if (isBusy() || !isOpen() || isBroken()) {
             return typeCache.peekComposite(typeName);
         }
         try {
@@ -377,7 +390,7 @@ final class CoreConnection implements PgConnection {
 
     /** The composite-array analogue of {@link #resolveCompositeLenient} (a bound List of composites). */
     private @Nullable Codec<?> resolveCompositeArrayLenient(String typeName) {
-        if (busy || !isOpen() || isBroken()) {
+        if (isBusy() || !isOpen() || isBroken()) {
             return typeCache.peekCompositeArray(typeName);
         }
         try {
@@ -463,7 +476,6 @@ final class CoreConnection implements PgConnection {
             } else {
                 channel.send(parse, bind, Describe.UNNAMED_PORTAL, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
-            busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm);
         });
     }
@@ -620,8 +632,13 @@ final class CoreConnection implements PgConnection {
         requireOpen();
         requireIdle();
         String name = "pgjava_s" + (++statementCounter);
-        channel.send(new Parse(name, sql, declaredParameterOids), Describe.statement(name), Sync.instance());
-        busy = true;
+        claimWire();
+        try {
+            channel.send(new Parse(name, sql, declaredParameterOids), Describe.statement(name), Sync.instance());
+        } catch (RuntimeException e) {
+            releaseWire();
+            throw e;
+        }
         int[] parameterOids = new int[0];
         RowMetadata resultMetadata = SimpleRowMetadata.EMPTY;
         while (true) {
@@ -674,7 +691,6 @@ final class CoreConnection implements PgConnection {
             } else {
                 channel.send(bind, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
-            busy = true;
             return new ExtendedQueryResultStream(this, fetchSize, disarm, statement.executeMetadata());
         });
     }
@@ -779,7 +795,7 @@ final class CoreConnection implements PgConnection {
             // uses toward their own promotion by a future call's first run.
             BatchStatement firstRunStatement = batchRunStatement(sql, carried.typeOids(), true);
             Runnable disarm = armQueryTimeout();
-            busy = true;
+            claimWire();
             try {
                 while (done < n) {
                     // A run is the maximal span of consecutive sets sharing one declared type-OID profile,
@@ -944,7 +960,7 @@ final class CoreConnection implements PgConnection {
         PipelinedExchange exchange = new PipelinedExchange(this, PipelinedExchange.BATCH_WINDOW_BYTE_BUDGET);
         BatchSectionSink sink = new BatchSectionSink();
         Runnable disarm = armQueryTimeout();
-        busy = true;
+        claimWire();
         try {
             // Stream every chunk into one window terminated by a single Sync: one implicit transaction, one
             // round trip. The whole row-free batch is buffered and flushed once -- the server's tiny replies
@@ -1180,17 +1196,22 @@ final class CoreConnection implements PgConnection {
      * I/O failure marks the connection broken.
      */
     private void flushPendingDeallocations() {
-        if (pendingDeallocations.isEmpty() || busy || backgroundListener.listening() || !isOpen()) {
+        if (pendingDeallocations.isEmpty() || isBusy() || backgroundListener.listening() || !isOpen()) {
             return;
         }
-        channel.beginSend();
-        for (String name : pendingDeallocations) {
-            channel.append(Close.statement(name));
+        claimWire();
+        try {
+            channel.beginSend();
+            for (String name : pendingDeallocations) {
+                channel.append(Close.statement(name));
+            }
+            channel.append(Sync.instance());
+            channel.flush();
+        } catch (RuntimeException e) {
+            releaseWire();
+            throw e;
         }
-        channel.append(Sync.instance());
-        channel.flush();
         pendingDeallocations.clear();
-        busy = true;
         try {
             onQueryComplete(drainSynchronous());
         } catch (RuntimeException e) {
@@ -1455,9 +1476,8 @@ final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        channel.send(new FunctionCall(
+        beginConversation(new FunctionCall(
                 functionOid, new int[] {ProtocolConstants.FORMAT_BINARY}, arguments, ProtocolConstants.FORMAT_BINARY));
-        busy = true;
         byte[] result = null;
         while (true) {
             BackendMessage message = pullNonAsync();
@@ -1484,12 +1504,11 @@ final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        channel.send(new Query(sql));
-        busy = true;
+        beginConversation(new Query(sql));
         try {
             return new CoreCopyOutStream(this);
         } catch (RuntimeException e) {
-            busy = false;
+            releaseWire();
             throw e;
         }
     }
@@ -1503,19 +1522,18 @@ final class CoreConnection implements PgConnection {
         requireIdle();
         requireUsableTransaction();
         ensureTransactionOpen();
-        channel.send(new Query(sql));
-        busy = true;
+        beginConversation(new Query(sql));
         try {
             return new CoreCopyInStream(this);
         } catch (RuntimeException e) {
-            busy = false;
+            releaseWire();
             throw e;
         }
     }
 
     /** Liveness check for an external pool: runs {@code SELECT 1}, returning false if it fails. */
     public boolean isValid() {
-        if (!isOpen() || busy || backgroundListener.listening()) {
+        if (!isOpen() || isBusy() || backgroundListener.listening()) {
             return false;
         }
         try (PgResultStream stream = execute("SELECT 1")) {
@@ -1538,7 +1556,7 @@ final class CoreConnection implements PgConnection {
     public boolean isValid(Duration timeout) {
         // The listening guard must come before the read-timeout override, which would otherwise
         // stomp the background listener's poll tick.
-        if (!isOpen() || busy || backgroundListener.listening()) {
+        if (!isOpen() || isBusy() || backgroundListener.listening()) {
             return false;
         }
         // The probe honors the SMALLER of the validation timeout and the standing read timeout.
@@ -1623,8 +1641,7 @@ final class CoreConnection implements PgConnection {
     void runCommand(String sql) {
         requireOpen();
         requireIdle();
-        channel.send(new Query(sql));
-        busy = true;
+        beginConversation(new Query(sql));
         PgServerMessage error = null;
         while (true) {
             BackendMessage message = pullNonAsync();
@@ -1648,12 +1665,53 @@ final class CoreConnection implements PgConnection {
         }
     }
 
+    /** Whether a conversation is in flight (a result stream, copy, pipeline or batch is open). */
+    private boolean isBusy() {
+        return wireOwner.get() != null;
+    }
+
+    /**
+     * Claims the connection for the calling thread, immediately before the first message of a
+     * conversation goes out. This is the guard that actually keeps two threads off one connection:
+     * {@link #requireIdle} runs earlier and can only observe an idle state that another thread is
+     * about to take. The loser of the race gets this exception rather than a wire whose message
+     * sequences are interleaved with another thread's.
+     */
+    private void claimWire() {
+        Thread self = Thread.currentThread();
+        Thread other = wireOwner.compareAndExchange(null, self);
+        if (other != null) {
+            throw new PgException("connection is busy: it is in use by thread " + other.getName()
+                    + "; a connection carries one operation at a time (ADR-0005)");
+        }
+    }
+
+    /** Releases the connection at the end of a conversation, or when one fails to start. */
+    private void releaseWire() {
+        wireOwner.set(null);
+    }
+
+    /**
+     * Claims the connection and opens a conversation with its first message, releasing the claim if
+     * the send itself fails so the failure surfaces as the I/O error it is rather than as a
+     * connection that stays busy forever.
+     */
+    private void beginConversation(FrontendMessage message) {
+        claimWire();
+        try {
+            channel.send(message);
+        } catch (RuntimeException e) {
+            releaseWire();
+            throw e;
+        }
+    }
+
     private void requireIdle() {
         if (backgroundListener.listening()) {
             throw new PgException("connection is dedicated to a background notification listener: "
                     + "call stopListening() or close() before running queries on it");
         }
-        if (busy) {
+        if (isBusy()) {
             throw new PgException("connection is busy: drain or close the open result stream before the next query");
         }
         // Idle boundary before the next query: flush any deallocations deferred while a stream was open,
@@ -1706,7 +1764,7 @@ final class CoreConnection implements PgConnection {
     /** The result stream calls this once the query completes (ReadyForQuery): releases the connection. */
     void onQueryComplete(TransactionStatus status) {
         this.transactionStatus = status;
-        this.busy = false;
+        releaseWire();
         if (status == TransactionStatus.IDLE) {
             // The transaction ended; any autosave savepoint is gone with it.
             this.autosaveActive = false;
@@ -1718,7 +1776,7 @@ final class CoreConnection implements PgConnection {
     /** The result stream calls this when the connection failed irrecoverably (socket/protocol). */
     void markBroken() {
         this.broken = true;
-        this.busy = false;
+        releaseWire();
         LOG.debug("connection marked broken (database={}, user={})", config.database(), config.user());
     }
 
@@ -1787,7 +1845,7 @@ final class CoreConnection implements PgConnection {
      * idle listening connection.
      */
     public List<PgNotification> pollNotifications() {
-        if (!busy && !backgroundListener.listening() && !broken && isOpen()) {
+        if (!isBusy() && !backgroundListener.listening() && !broken && isOpen()) {
             runCommand("");
         }
         return drainNotifications();
@@ -1928,7 +1986,7 @@ final class CoreConnection implements PgConnection {
      * protocol forces, not one we open by cancelling nothing.
      */
     public void cancel() {
-        if (!busy) {
+        if (!isBusy()) {
             return;
         }
         Cancellation.cancel(connectedHost, config, startup.backendKeyData(), channel.isTls());
@@ -2074,7 +2132,7 @@ final class CoreConnection implements PgConnection {
         // A graceful Terminate is only possible on a healthy, idle connection. If a result stream
         // is still active (busy) or the connection broke, drop the socket directly: this abandons
         // any in-flight query rather than corrupting the message stream with a mid-result Terminate.
-        if (!broken && !busy) {
+        if (!broken && !isBusy()) {
             try {
                 channel.send(Terminate.instance());
             } catch (RuntimeException ignored) {
