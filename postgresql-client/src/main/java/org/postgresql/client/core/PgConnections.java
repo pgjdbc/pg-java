@@ -25,7 +25,9 @@ import org.slf4j.LoggerFactory;
  * <p>For TCP hosts the {@link SslMode} drives an ordered set of attempts (the
  * prefer/allow reconnect dance, ADR-0009): {@code prefer} tries TLS first and falls back to
  * plaintext; {@code allow} tries plaintext first and falls back to TLS; {@code require} and
- * the verify modes demand TLS and fail closed if it cannot be established.
+ * the verify modes demand TLS and fail closed if it cannot be established. The fallback covers
+ * only the transport: once startup begins, a failure ends the connect attempt rather than
+ * resending the credential over the next transport.
  *
  * <p>With multiple hosts it tries them in order (or shuffled when load-balancing) and fails
  * over on a connect error, honoring {@code targetServerType} (Phase 20). A host that is empty
@@ -206,35 +208,34 @@ public final class PgConnections {
             if (deadline != null && deadline.expired()) {
                 break;
             }
+            Transport transport;
             try {
-                return openTcp(
-                        host, config, authenticator, listener, useSsl, hasMoreAttempts, deadline, requestedVersionCode);
-            } catch (ProtocolVersionUnsupportedException e) {
-                // Not a TLS problem: the plaintext attempt would be refused identically. Let the
-                // protocol-downgrade retry handle it instead of burning the SSL fallback attempt.
-                throw e;
+                transport = openTransport(host, config, useSsl, deadline);
             } catch (SslDeclinedRetry retry) {
                 // server declined TLS under prefer; fall through to the plaintext attempt
                 lastFailure = retry.cause;
+                continue;
             } catch (RuntimeException e) {
                 if (!hasMoreAttempts) {
                     throw e;
                 }
                 lastFailure = e;
+                continue;
             }
+            // Startup and authentication run outside the retry: once the StartupMessage is on the
+            // wire the credential has left the process, and retrying on the next attempt would
+            // resend it over a weaker transport (under prefer, in cleartext). Only a failure to
+            // establish the transport itself is retryable. libpq scopes its non-SSL retry the same
+            // way. A ProtocolVersionUnsupportedException from here also propagates untouched, so
+            // the 3.0 downgrade reconnect handles it rather than the SSL fallback.
+            return assemble(transport, host, config, authenticator, listener, requestedVersionCode);
         }
         throw lastFailure != null ? lastFailure : new PgConnectionException("failed to connect to " + host);
     }
 
-    private static CoreConnection openTcp(
-            HostAndPort host,
-            PgConnectionConfig config,
-            Authenticator authenticator,
-            PgConnectionListener listener,
-            boolean useSsl,
-            boolean hasMoreAttempts,
-            @Nullable LoginDeadline deadline,
-            int requestedVersionCode) {
+    /** Establishes one attempt's transport: the TCP socket plus TLS where the attempt calls for it. */
+    private static Transport openTransport(
+            HostAndPort host, PgConnectionConfig config, boolean useSsl, @Nullable LoginDeadline deadline) {
         SocketTransport plain = SocketTransport.connect(
                 host, config.connectTimeout(), config.socketTimeout(), true, true, SocketFactories.create(config));
         // Track the plain socket: TLS layers an SSLSocket over this same socket and the startup
@@ -242,14 +243,12 @@ public final class PgConnections {
         if (deadline != null) {
             deadline.track(plain);
         }
-        Transport transport;
         try {
-            transport = useSsl ? negotiateTls(plain, config, host) : plain;
+            return useSsl ? negotiateTls(plain, config, host) : plain;
         } catch (RuntimeException e) {
             plain.close();
             throw e;
         }
-        return assemble(transport, host, config, authenticator, listener, requestedVersionCode);
     }
 
     /** Negotiates TLS for an attempt; on a non-required decline raises {@link SslDeclinedRetry}. */
