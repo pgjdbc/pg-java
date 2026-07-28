@@ -93,6 +93,10 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
     // reuses it instead of rebuilding and re-parsing the multi-row VALUES statement (N5.7). Row counts
     // are powers of two, so this holds only a handful of entries; lazily created.
     private java.util.Map<Integer, String> multiValuesChunkNativeSql;
+    // The array rewrite's native SQL, lexed once (N5.7). Unlike a multi-values chunk this needs no key:
+    // an array rewrite folds the whole batch into array parameters, so its text does not vary with the
+    // batch size and is fixed for the statement.
+    private String arrayRewriteNativeSql;
 
     PgPreparedStatement(
             PgConnection connection,
@@ -1254,8 +1258,11 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
 
     private long[] executeArrayBatch(BatchArrayExecution.Plan plan) throws SQLException {
         int elements = parameterBatch.size();
-        String nativeRewritten =
-                SqlParser.parse(plan.rewrittenSql(), false, true).nativeSql();
+        if (arrayRewriteNativeSql == null) {
+            arrayRewriteNativeSql =
+                    SqlParser.parse(plan.rewrittenSql(), false, true).nativeSql();
+        }
+        String nativeRewritten = arrayRewriteNativeSql;
         applyQueryTimeout();
         try {
             PgResultStream stream = core.execute(nativeRewritten, plan.arrayParameters());
