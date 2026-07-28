@@ -359,13 +359,15 @@ rs.close();   // or auto-closed when fully drained
   streamed) to avoid the pipelining write-write deadlock; fetch-size/portal
   suspension, COPY, and multi-statement SQL are out of scope in this version.
 
-### ADR-0020: Core public API surface and stability tiers (Proposed)
+### ADR-0020: Core public API surface and stability tiers (Accepted, landed)
 
-- "Exported" and "supported" become different things: an explicit, tiered
-  (Stable/Experimental/Internal) allowlist in `docs/api-surface.md`, enforced
-  by JPMS internal packages + qualified exports and a CI binary-compat gate.
-  Behavioral surface becomes interface-backed (impls move Internal).
-  Execution is the pre-1.0 API lockdown, N7.3.
+- "Exported" and "supported" became different things: an explicit, tiered
+  (Stable/Experimental/Internal) allowlist in `docs/api-surface.md`, enforced by
+  JPMS internal packages, qualified exports, and `ApiSurfaceManifestTest`.
+  Behavioral surface is interface-backed, implementations package-private.
+  Landed as the pre-1.0 API lockdown (N7.3); the binary-compatibility gate the
+  ADR also asks for waits on a first release to diff against (N7.1). See the
+  ADR's Implementation status for the two corrections building it produced.
 
 ### ADR-0021: Single-Sync execution of the multi-row VALUES batch chunks (Accepted, landed)
 
@@ -481,10 +483,13 @@ phase annotation disagree, this section is newer.
   are safe; jdbc/compat -> protocol layering was restored **with a guard**; and
   refcursor columns/OUT parameters materialize as FETCHed ResultSets.
 - **pgjdbc suite (N4.7), honest baseline** (`compat-suites/pgjdbc`, REL42.7.13
-  vs PG16, re-run 2026-07-25 after ADR-0022, gate PASS with no baseline change):
-  7096 testcases -> **6599 passed / 443 failed / 54 skipped** across 146
-  runnable files; 102 test files excluded (do not compile against the compat
-  surface); flaky tests are held out of the gated set. Refcursor support alone converted 1544
+  vs PG16). The current measurement lives with N4.7 below and is the one to
+  quote: **7331 testcases -> 6851 passed / 424 failed** as of 2026-07-28, 164
+  runnable files with 84 excluded. (This summary previously carried a 2026-07-25
+  snapshot -- 7096 -> 6599/443/54 over 146 files -- which the excluded-class
+  burn-down superseded by widening the measured set; it is left out rather than
+  restated, since two counts of the same thing in one document is how the drift
+  started.) Flaky tests are held out of the gated set. Refcursor support alone converted 1544
   failures at the original 5770/1269 baseline; the burn-down since (batch
   failure semantics, date round-trips, arrays, PGobject/interval fixes) is
   locked in by per-fix baseline refreshes. The live cluster ranking is
@@ -507,10 +512,14 @@ phase annotation disagree, this section is newer.
   (`docs/benchmarks/micro-bytes-per-op-001.md`), which is now the tracked KPI
   for write-side work.
 - **CI:** live on GitHub Actions and **green** (N1.6 closed). The workflow
-  (`.github/workflows/ci.yml`) runs three jobs on every push/PR: `unit + gates`,
-  the GraalVM `native-image smoke`, and the `integration` matrix across postgres
-  14/15/16/17/18 (Testcontainers, including the PgBouncer transaction-pooling
-  ITs). Every claim in this plan now has an automated safety net.
+  (`.github/workflows/ci.yml`) runs five jobs: `unit + gates`, the GraalVM
+  `native-image smoke`, the `integration` matrix (Testcontainers, including the
+  PgBouncer transaction-pooling ITs), `integration-lts` (postgres:17 on JDK 25),
+  and `integration-protocol-3-2` (postgres:18 with `protocolVersion=latest`).
+  The matrix runs the ADR-0004 maintained floor (14-18) on pull requests and the
+  full supported range (9.1-18) on pushes to main, so PR feedback stays cheap
+  without narrowing what is actually covered. Every claim in this plan now has an
+  automated safety net.
 - N6 (observability/resilience), N7 (release), N8 (advanced): not started, by
   design. ADR-0017 (PgJson) and ADR-0018 (record mapping) are accepted designs
   awaiting implementation.
