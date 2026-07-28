@@ -1261,6 +1261,13 @@ with per-lever detail is `docs/plans/performance.md`.
   array text parser, and binary parameter encoders for numeric and uuid (P1/P2/P4).
   - [ ] Statement-held parameter arrays / per-execute churn in
     `ParameterEncoder` (`new Object[count]` per execute, two sites).
+    **Blocked, needs a redesign, not tuning.** Pooling those arrays would
+    corrupt `executeMultiStatementBatch`, which resolves every chunk up front
+    and holds all their `Deferred`s live at once -- silently, as wrong data.
+    And there is no trustworthy KPI for this path yet: it is package-private so
+    the JMH harness cannot reach it, and a hand-rolled probe moves 24-56 B/op
+    between runs of identical code because escape analysis fires
+    inconsistently. Measured cost and both ways out: `docs/follow-up.md`.
   - [x] Write-through temporal text encoders -- **partly done and partly
     withdrawn.** `PgInterval` got `encodeTextTo` (P2). The rest is deliberately
     not being done: the premise here ("the insert workload is the prime

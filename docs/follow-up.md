@@ -253,6 +253,55 @@ pgjdbc does not do this at all -- it throws `0A000` for a non-empty `int[]` -- s
 in an earlier version of this file calling our behavior "a documented approximation, as
 in pgjdbc" was wrong about pgjdbc.
 
+## N5.7 -- statement-held parameter arrays are unsafe as specified (2026-07-28)
+
+The plan's first open N5.7 item reads "statement-held parameter arrays / per-execute churn in
+`ParameterEncoder` (`new Object[count]` per execute, two sites)". Pooling those arrays on the
+statement (or the connection) **would corrupt the batch path**, and this is structural, not a
+tuning question.
+
+`CoreConnection.executeMultiStatementBatch` resolves every chunk up front, while the connection is
+still idle, into `ParameterEncoder.Deferred[] resolved` -- deliberately, so a composite-resolution
+error surfaces before any send. Each `Deferred` holds its own `typeOids`, `slots` and `codecs`
+through a `WriteThroughValues`, and none of them is consumed until the Binds are appended further
+down. So every chunk's arrays are live at the same time; a shared scratch would leave every chunk
+holding the last chunk's values, and the failure would be silent wrong data, not an exception.
+The same holds anywhere a `Deferred` outlives its resolve call.
+
+A pool would therefore have to be scoped to the single-execute `List` overload only, and proven
+not to reach `CorePipeline.appendStatement` (which also uses that overload -- whether it consumes
+the `Deferred` eagerly at append time was not established).
+
+**Measured cost, so the prize is known:** per-execute resolution allocates roughly
+
+| parameters | B/op |
+| --- | --: |
+| none | 0 (the `DEFERRED_EMPTY` singleton) |
+| 1 int | 176 |
+| 3 ints | ~272 |
+| 10 ints | ~650-700 |
+| 3 strings | ~200-224 |
+
+which is 3-4 small arrays plus the records. Worth something, but the same order as a single
+`numericText` encode (144 B/op), against a call that also does a network round trip.
+
+**There is no trustworthy KPI for this path**, which is the blocker to act on first. The committed
+bytes/op reference (`docs/benchmarks/micro-bytes-per-op-001.md`) covers codecs and framing, not
+bind resolution, and `ParameterEncoder` is package-private so `postgresql-client-bench-jmh` cannot
+reach it. Measuring by hand with `getThreadAllocatedBytes` is not equivalent: the numbers above
+moved 24-56 B/op between runs of *identical* code, because escape analysis eliminates the
+short-lived records on some compilations and not others. Two ways to fix it, both with a cost worth
+weighing before picking:
+
+- put a benchmark class in package `org.postgresql.client.core` inside the bench module -- it works
+  (bench-jmh has no `module-info` and shades to a classpath jar) but creates a split package;
+- give the bench module core's test-jar and drive a real `CoreConnection` over `MockServer` -- no
+  split package, but a build-only module gains a test-jar dependency.
+
+Files: `postgresql-client/.../ParameterEncoder.java` (`resolve` overloads),
+`CoreConnection.java` (`executeMultiStatementBatch` :937, `encodeDeferred` :316/:327),
+`CorePipeline.java` (`appendStatement` :155).
+
 ## N3.6 -- JDBC integration suite (expansion)
 
 The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConnectIT`,
