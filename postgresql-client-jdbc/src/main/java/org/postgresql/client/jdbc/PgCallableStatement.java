@@ -203,12 +203,17 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
      * and sends its input value.
      */
     private List<Object> callProcedureArguments() throws SQLException {
-        Set<Integer> outs = placeholderOutParameters();
+        return procedureArguments(parameterCount, placeholderOutParameters(), bound, parameters);
+    }
+
+    /** @see #callProcedureArguments() */
+    static List<Object> procedureArguments(
+            int parameterCount, Set<Integer> outParameters, boolean[] bound, Object[] parameters) throws SQLException {
         List<Object> args = new ArrayList<>(parameterCount);
         for (int i = 1; i <= parameterCount; i++) {
             if (bound[i - 1]) {
                 args.add(parameters[i - 1]);
-            } else if (outs.contains(i)) {
+            } else if (outParameters.contains(i)) {
                 args.add(null);
             } else {
                 throw new SQLException("parameter " + i + " is not set");
