@@ -104,6 +104,6 @@ Consequential decisions, recorded so they are not relitigated:
   it moves with the coordinates at both directory levels. Two existing
   `NativeImageMetadataTest` classes guard the path and caught exactly this drift
   during the migration rehearsal.
-- Migration mechanics, the rehearsal results, and the seven concrete tooling
-  pitfalls that rehearsal surfaced are recorded in
-  `docs/plans/package-migration.md`.
+- Migration mechanics, the rehearsal results, and the tooling pitfalls the
+  rehearsal surfaced were tracked in a working plan and a one-shot migration
+  script, both retired once the move landed.

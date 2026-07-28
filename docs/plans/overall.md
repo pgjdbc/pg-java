@@ -527,8 +527,7 @@ phase annotation disagree, this section is newer.
   ships under `org.postgresql.client` with groupId `org.postgresql` and
   `postgresql-client*` artifacts; the checkout root stays `pg-java`. Unit and
   integration counts were identical across the move (1192 and 652), and both
-  compat suites were re-run against it. Mechanics and the tooling pitfalls are
-  in `docs/plans/package-migration.md`.
+  compat suites were re-run against it.
 
 **Priority queue (work top to bottom):**
 
