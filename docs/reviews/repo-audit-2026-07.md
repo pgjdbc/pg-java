@@ -177,9 +177,16 @@ closer. Line numbers below reflect the current tree.
   only because `forceSessionDefaults` defaults true; the public opt-out silently
   mojibakes. Thread a `Charset` through the buffers, or document non-UTF8
   `client_encoding` as unsupported for identifiers/diagnostics.
-- **R4 / R14 Unbounded outbound buffering.** `executeMultiStatementBatch` and
-  pipeline read-ahead have no byte ceiling (ADR-0019 acknowledges the latter). Add
-  a max-buffered-bytes ceiling so a large batch fails cleanly instead of OOMing.
+- **R4 Unbounded outbound buffering in the atomic batch.** DONE (0026d6b, test
+  8705b1f). `executeMultiStatementBatch` now refuses past a heap-scaled ceiling,
+  before anything is sent, instead of growing the buffer until the JVM dies.
+- **R14 Pipeline read-ahead.** NO CHANGE, deliberately. Unlike R4 this is not a
+  driver-side decision to buffer: the rows accumulate because the caller chose
+  not to read them, it is bounded per window, and ADR-0019 already carries it as
+  a documented consequence with the remedy (read between sections). A cumulative
+  cap would turn a sanctioned usage pattern into a hard failure; if one is ever
+  wanted it belongs in `SizeLimits` (ADR-0008) as an explicit opt-in, next to the
+  other buffered-row caps, not as a new default.
 - **R2 Unix-socket read timeout becomes a permanent poll loop** DEFERRED. There
   is no local fix: the poll trades idle wakeups against read latency, and every
   alternative (a shared selector thread, a reader thread with a handoff queue, a
