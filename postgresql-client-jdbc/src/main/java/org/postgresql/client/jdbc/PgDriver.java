@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  * same name.
  *
  * <p>The driver auto-registers with the {@link DriverManager} when this class is loaded, unless
- * {@code pgjava.jdbc.autoRegister=false}; {@link #register()} / {@link #deregister()} give explicit
+ * {@code postgresql.client.jdbc.autoRegister=false}; {@link #register()} / {@link #deregister()} give explicit
  * control (pgjdbc parity).
  */
 public final class PgDriver implements Driver {
@@ -63,7 +63,7 @@ public final class PgDriver implements Driver {
     /** Controls whether the native driver claims the legacy {@code jdbc:postgresql:} scheme (ADR-0015). */
     private static final String CLAIM_SCHEME_PROPERTY = "claimPostgresqlScheme";
 
-    private static final String CLAIM_SCHEME_SYSTEM_PROPERTY = "pgjava.claimPostgresqlScheme";
+    private static final String CLAIM_SCHEME_SYSTEM_PROPERTY = "postgresql.client.claimPostgresqlScheme";
 
     /** One-shot latch so the "yielding the legacy scheme" WARN is logged at most once per JVM. */
     private static final AtomicBoolean YIELD_WARNED = new AtomicBoolean(false);
@@ -110,7 +110,7 @@ public final class PgDriver implements Driver {
             new java.util.concurrent.atomic.AtomicBoolean();
 
     /** System property; {@code =false} suppresses auto-registration at class load (ADR-0015). */
-    private static final String AUTO_REGISTER_PROPERTY = "pgjava.jdbc.autoRegister";
+    private static final String AUTO_REGISTER_PROPERTY = "postgresql.client.jdbc.autoRegister";
 
     /** The instance registered by {@link #register()}, so {@link #deregister()} removes exactly it. */
     private static volatile PgDriver registeredDriver;
@@ -127,7 +127,7 @@ public final class PgDriver implements Driver {
 
     /**
      * Registers a single {@code PgDriver} instance with the {@link DriverManager} (pgjdbc parity).
-     * Called automatically at class load unless {@code pgjava.jdbc.autoRegister=false}. Throws if a
+     * Called automatically at class load unless {@code postgresql.client.jdbc.autoRegister=false}. Throws if a
      * {@code PgDriver} is already registered.
      */
     public static synchronized void register() throws SQLException {
@@ -156,7 +156,7 @@ public final class PgDriver implements Driver {
         return registeredDriver != null;
     }
 
-    /** Whether auto-registration is enabled: the default unless {@code pgjava.jdbc.autoRegister=false}. */
+    /** Whether auto-registration is enabled: the default unless {@code postgresql.client.jdbc.autoRegister=false}. */
     static boolean autoRegisterEnabled() {
         return !"false".equalsIgnoreCase(System.getProperty(AUTO_REGISTER_PROPERTY));
     }
@@ -174,7 +174,7 @@ public final class PgDriver implements Driver {
 
     /**
      * The {@code claimPostgresqlScheme} policy in effect, resolved (highest first) from the URL query,
-     * the connection {@link Properties}, the {@code pgjava.claimPostgresqlScheme} system property, then
+     * the connection {@link Properties}, the {@code postgresql.client.claimPostgresqlScheme} system property, then
      * the {@code auto} default (ADR-0015).
      */
     private static ClaimScheme resolveClaimScheme(String url, Properties info) {

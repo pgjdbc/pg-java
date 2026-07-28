@@ -109,19 +109,19 @@ class PgDriverTest {
 
     @Test
     void autoRegisterCanBeDisabled() {
-        String saved = System.getProperty("pgjava.jdbc.autoRegister");
+        String saved = System.getProperty("postgresql.client.jdbc.autoRegister");
         try {
-            System.setProperty("pgjava.jdbc.autoRegister", "false");
+            System.setProperty("postgresql.client.jdbc.autoRegister", "false");
             assertFalse(PgDriver.autoRegisterEnabled());
-            System.setProperty("pgjava.jdbc.autoRegister", "true");
+            System.setProperty("postgresql.client.jdbc.autoRegister", "true");
             assertTrue(PgDriver.autoRegisterEnabled());
-            System.clearProperty("pgjava.jdbc.autoRegister");
+            System.clearProperty("postgresql.client.jdbc.autoRegister");
             assertTrue(PgDriver.autoRegisterEnabled()); // default: enabled
         } finally {
             if (saved == null) {
-                System.clearProperty("pgjava.jdbc.autoRegister");
+                System.clearProperty("postgresql.client.jdbc.autoRegister");
             } else {
-                System.setProperty("pgjava.jdbc.autoRegister", saved);
+                System.setProperty("postgresql.client.jdbc.autoRegister", saved);
             }
         }
     }

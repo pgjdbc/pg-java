@@ -92,7 +92,7 @@ guesses wrong.
 ### The `claimPostgresqlScheme` setting
 
 A three-state connection property, also settable as the system property
-`pgjava.claimPostgresqlScheme` (the system property wins for `acceptsURL`,
+`postgresql.client.claimPostgresqlScheme` (the system property wins for `acceptsURL`,
 where no per-URL properties exist; a URL query parameter is honored in
 `connect`):
 
@@ -113,7 +113,7 @@ where no per-URL properties exist; a URL query parameter is honored in
   `jdbc:pg://` alternative. Silence is the enemy here; the losing driver must
   say so once.
 - `PgDriver` gains public `register()` / `deregister()` statics (pgjdbc
-  parity) and honors `pgjava.jdbc.autoRegister=false` to suppress
+  parity) and honors `postgresql.client.jdbc.autoRegister=false` to suppress
   auto-registration entirely, giving operators a deterministic lever that does
   not depend on arbitration at all.
 - The compat shim fails fast at class-initialization time if it detects that a
