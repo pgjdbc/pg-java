@@ -15,14 +15,21 @@ final class SocketFactories {
 
     private SocketFactories() {}
 
-    /** Returns the configured factory, or {@code null} when the config names none. */
+    /**
+     * Returns the configured factory, or {@code null} when the config names none.
+     *
+     * <p>The class is resolved with {@code initialize=false} and checked for assignability to
+     * {@link SocketFactory} <em>before</em> its static initializer or constructor can run, matching
+     * the authentication-plugin loader (N2.9): naming a class here must not be enough to execute
+     * its code.
+     */
     static @Nullable SocketFactory create(PgConnectionConfig config) {
         String className = config.socketFactory();
         if (className == null || className.isEmpty()) {
             return null;
         }
         try {
-            Class<?> klass = Class.forName(className);
+            Class<?> klass = Class.forName(className, false, SocketFactories.class.getClassLoader());
             if (!SocketFactory.class.isAssignableFrom(klass)) {
                 throw new PgConfigurationException(
                         "socketFactory class " + className + " does not extend javax.net.SocketFactory");
