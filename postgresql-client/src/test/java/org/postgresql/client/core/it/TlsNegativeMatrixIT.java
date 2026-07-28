@@ -336,13 +336,18 @@ class TlsNegativeMatrixIT extends AbstractTlsPostgresIT {
     }
 
     @Test
-    void crlWithoutRootCertIsRejected() {
-        // sslcrl without sslrootcert is a configuration error (matches libpq's pairing).
+    void crlWithoutRootCertValidatesAgainstThePlatformStore() {
+        // sslcrl no longer requires sslrootcert (audit M-3): without one the path is built from the
+        // platform trust anchors with the CRL as a revocation source, so revocation is available to
+        // a deployment that trusts the platform store. This server is signed by the harness's own
+        // CA, which the platform store has never heard of, so the connection fails as untrusted --
+        // a TLS failure, not a configuration one, which is what proves the anchors are in play.
         PgConnectionConfig config = connectionConfig("localhost")
                 .sslMode(SslMode.VERIFY_CA)
                 .sslConfig(SslConfig.builder().crlFile(Crls.EMPTY).build())
                 .build();
-        assertThrows(PgConfigurationException.class, () -> PgConnections.connect(config));
+        PgTlsException e = assertThrows(PgTlsException.class, () -> PgConnections.connect(config));
+        assertTrue(e.getMessage().contains("PKIX path building failed"), e.getMessage());
     }
 
     // ------------------------------------------------------------------
