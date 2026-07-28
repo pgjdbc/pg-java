@@ -1,5 +1,13 @@
 # Plan: `postgresql-client-bench` -- a driver-agnostic JDBC benchmark module
 
+Status: **built and in use.** The module ships, `scripts/benchmark.sh` drives it, and
+its results are the `docs/benchmarks/pgjava-vs-pgjdbc-*.md` series. Kept as the design
+record -- what the workloads are shaped to measure and why -- not as a live checklist:
+the boxes below were never ticked as the work landed, and the running status is in
+[`overall.md`](overall.md). Read an unticked box here as "see overall.md", not as
+"not done".
+
+
 Bring the standalone `jdbc-bench` tool (`${PROJECT_ROOT}/../jdbc-bench`)
 into this repo as a sibling Maven module so we can benchmark **pg-java vs pgjdbc** on
 equal footing. It measures the *driver*, not the database: every workload is shaped so

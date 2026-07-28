@@ -1,5 +1,13 @@
 # pgjdbc Wrapper / Drop-in Compatibility Plan
 
+Status: **partially executed, and superseded as a tracker.** The compat module exists
+and carries most of the vendor surface; what is done, what is not, and the real parity
+metric (the pgjdbc suite burn-down, N4.7) are tracked in [`overall.md`](overall.md) and
+in `compat-suites/pgjdbc/KNOWN-FAILURES.md`. This document is kept as the design record
+for the wrapper's shape. Its checkboxes were not maintained as the work landed, so an
+unticked box here means "see overall.md", not "not done".
+
+
 This is the step-by-step plan to grow `postgresql-client-pgjdbc-compat` from the current
 minimal `org.postgresql.Driver` shim into a **drop-in replacement for pgjdbc**:
 an application (or test suite) compiled against `org.postgresql.*` should run

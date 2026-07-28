@@ -1,5 +1,13 @@
 # Plan: driver performance (pipelining, allocation, binary decode)
 
+Status: **largely executed, and superseded as a tracker.** The pipelining, write-through
+encode, and binary-decode work landed under N5.x; the numbers that justified each step
+are in `docs/benchmarks/`. Kept as the design record for why each item was chosen and
+what it was measured against. Its checkboxes were not maintained as the work landed --
+[`overall.md`](overall.md) is the live list -- so an unticked box here means "see
+overall.md", not "not done".
+
+
 Turns the benchmark findings (`docs/benchmarks/pgjava-vs-pgjdbc-00{1,2}.md`) into a concrete,
 measure-first work plan. The macro bench established: pg-java is at parity (within ~1-7%) on
 single-round-trip paths and COPY, but
