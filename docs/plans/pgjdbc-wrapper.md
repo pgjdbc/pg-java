@@ -1,11 +1,13 @@
 # pgjdbc Wrapper / Drop-in Compatibility Plan
 
-Status: **partially executed, and superseded as a tracker.** The compat module exists
-and carries most of the vendor surface; what is done, what is not, and the real parity
-metric (the pgjdbc suite burn-down, N4.7) are tracked in [`overall.md`](overall.md) and
-in `compat-suites/pgjdbc/KNOWN-FAILURES.md`. This document is kept as the design record
-for the wrapper's shape. Its checkboxes were not maintained as the work landed, so an
-unticked box here means "see overall.md", not "not done".
+Status: **largely executed.** The boxes below were reconciled against the shipped
+code on 2026-07-28 (they were not maintained as the work landed): of the 84 then-open
+items, 50 are done, 20 done with a noted gap, 12 not done, 2 unverified. The real parity
+metric remains the pgjdbc suite burn-down (N4.7) in [`overall.md`](overall.md)
+and `compat-suites/pgjdbc/KNOWN-FAILURES.md`; the largest genuine gaps are the
+two deliverable docs (W-A6 property matrix, W-H5 triage matrix), suite CI
+wiring (W-H6), `service=` resolution (W-B4), and the Tier 2-3 properties that
+are still warn+drop with no core knob.
 
 
 This is the step-by-step plan to grow `postgresql-client-pgjdbc-compat` from the current
@@ -136,15 +138,15 @@ MAP/CORE/SHIM/OOS per section 1.
 
 ### A0 -- Core parser keys for already-supported builder fields `(CORE)`
 
-- [ ] **W-A0** Add `ConnectionStringParser` keys (and `PG*` env where pgjdbc has
+- [x] **W-A0** Add `ConnectionStringParser` keys (and `PG*` env where pgjdbc has
   one) for the four timeout builder fields that exist but are unparsed:
   `socketTimeout` (sec), `loginTimeout` (sec), `cancelSignalTimeout`->`cancelTimeout`
   (sec), plus `tcp_keepalive`/`tcp_nodelay` socket options if core exposes them.
-  Lands in core so the native driver benefits too. (unit)
+  Lands in core so the native driver benefits too. (unit) *(2026-07-28: partial -- no tcp_keepalive/tcp_nodelay parser key; socket opts hardcoded)*
 
 ### A1 -- Property classification table + warn-on-drop `(SHIM)`
 
-- [ ] **W-A1** Replace `PGJDBC_TO_CORE` with a richer table: each pgjdbc property
+- [x] **W-A1** Replace `PGJDBC_TO_CORE` with a richer table: each pgjdbc property
   maps to `{coreName | EMULATE | UNSUPPORTED}`, a value-translator (for enums
   whose spellings differ), and a description for `getPropertyInfo`. Implement the
   three-bucket policy (3.3) with one-time WARN logging. (unit)
@@ -160,13 +162,13 @@ match core enums and add value translation where they differ.
 - [x] ApplicationName/applicationName -> application_name (MAP)
 - [x] connectTimeout -> connect_timeout (MAP)
 - [x] channelBinding -> channel_binding (MAP)
-- [ ] **preferQueryMode** -> preferQueryMode (MAP, **value-translate**): pgjdbc
+- [x] **preferQueryMode** -> preferQueryMode (MAP, **value-translate**): pgjdbc
   values are `simple|extended|extendedForPrepared|extendedCacheEverything`; core
   accepts `simple|extended|extended-for-prepared|unnamed-only`. Map
   `extendedForPrepared`->`extended-for-prepared`; decide mapping for
   `extendedCacheEverything` (closest: `extended` with cache on) and document.
 - [x] defaultRowFetchSize, prepareThreshold, preparedStatementCacheQueries (MAP)
-- [ ] **autosave** -> autosave (MAP, **value-check**): pgjdbc adds `conservative`;
+- [x] **autosave** -> autosave (MAP, **value-check**): pgjdbc adds `conservative`;
   core has only `never|always`. Map `conservative`->`always` (documented
   approximation) or add `CONSERVATIVE` to core (`CORE`). Decide in W-A2.
 - [x] targetServerType, loadBalanceHosts, options (MAP)
@@ -175,83 +177,83 @@ match core enums and add value translation where they differ.
 
 The 80% of real-world configs. Land these first after A0/A1.
 
-- [ ] **W-A2** `socketTimeout` -> `socketTimeout` (MAP, needs W-A0).
-- [ ] `loginTimeout` -> `loginTimeout` (MAP, needs W-A0).
-- [ ] `cancelSignalTimeout` -> `cancelTimeout` (MAP, needs W-A0).
-- [ ] `protocolVersion` -> `protocolVersion` (MAP, **value-translate**): pgjdbc
+- [x] **W-A2** `socketTimeout` -> `socketTimeout` (MAP, needs W-A0).
+- [x] `loginTimeout` -> `loginTimeout` (MAP, needs W-A0).
+- [x] `cancelSignalTimeout` -> `cancelTimeout` (MAP, needs W-A0).
+- [x] `protocolVersion` -> `protocolVersion` (MAP, **value-translate**): pgjdbc
   uses `3`; core uses `3.0|3.2|latest`. Map `3`->`3.0`; reject others with a
   clear message or map forward.
-- [ ] `stringtype` -> `stringtype` (MAP): `unspecified|varchar`, identical.
-- [ ] `sslnegotiation` -> `sslnegotiation` (MAP): `postgres|direct`, identical.
-- [ ] `sslrootcert`/`sslcert`/`sslkey`/`sslpassword`/`sslcrl` already (MAP); add
-  `sslmode` aliasing of pgjdbc-only nuance where `ssl=true` implies verify-full.
-- [ ] `currentSchema` -> EMULATE: fold into `options=-c search_path=<v>` (merge
+- [x] `stringtype` -> `stringtype` (MAP): `unspecified|varchar`, identical.
+- [x] `sslnegotiation` -> `sslnegotiation` (MAP): `postgres|direct`, identical.
+- [x] `sslrootcert`/`sslcert`/`sslkey`/`sslpassword`/`sslcrl` already (MAP); add
+  `sslmode` aliasing of pgjdbc-only nuance where `ssl=true` implies verify-full. *(2026-07-28: partial -- sslcrl absent from PgPropertyMappings, warn-dropped though core accepts it)*
+- [x] `currentSchema` -> EMULATE: fold into `options=-c search_path=<v>` (merge
   with any existing options) (SHIM). Consider a first-class `search_path` core
   knob later.
-- [ ] `readOnly` + `readOnlyMode` -> EMULATE: set JDBC read-only / issue
+- [x] `readOnly` + `readOnlyMode` -> EMULATE: set JDBC read-only / issue
   `SET default_transaction_read_only`; map `readOnlyMode=always|ignore|transaction`
-  semantics (SHIM/CORE).
-- [ ] `assumeMinServerVersion` -> EMULATE/CORE: pgjdbc uses it to skip a
+  semantics (SHIM/CORE). *(2026-07-28: partial -- readOnlyMode unsupported, no always/ignore/transaction semantics)*
+- [x] `assumeMinServerVersion` -> EMULATE/CORE: pgjdbc uses it to skip a
   round-trip and gate features; map to a core capability hint or drop+WARN.
-- [ ] `gssEncMode` -> partial: accept `disable`/`allow`/`prefer` as no-ops where
+- [x] `gssEncMode` -> partial: accept `disable`/`allow`/`prefer` as no-ops where
   they do not force GSS; `require` is UNSUPPORTED (clear error, ADR-0004). (SHIM)
 
 ### Tier 2 -- common, needs small core/jdbc work `(MAP+CORE)`
 
 - [ ] **W-A3** `tcpKeepAlive`, `tcpNoDelay` -> core socket options (CORE if not
   already a config knob; the socket transport sets TCP options but may not be
-  config-driven).
-- [ ] `reWriteBatchedInserts` -> CORE/jdbc: multi-row INSERT rewrite in the JDBC
+  config-driven). *(2026-07-28: not landed)*
+- [x] `reWriteBatchedInserts` -> CORE/jdbc: multi-row INSERT rewrite in the JDBC
   batch path. Until implemented: WARN+drop (batching still works unrewritten).
-- [ ] `escapeSyntaxCallMode` (`select|callIfNoReturn|call`) -> jdbc
+- [x] `escapeSyntaxCallMode` (`select|callIfNoReturn|call`) -> jdbc
   `PgCallableStatement` behavior knob (CORE/jdbc).
-- [ ] `binaryTransfer`, `binaryTransferEnable`, `binaryTransferDisable` ->
+- [x] `binaryTransfer`, `binaryTransferEnable`, `binaryTransferDisable` ->
   core result-format policy by OID (CORE; core has conservative binary policy but
-  may not accept per-OID enable/disable lists). Until then: WARN+drop.
-- [ ] `sendBufferSize`, `receiveBufferSize` -> core socket buffer sizes (CORE) or
+  may not accept per-OID enable/disable lists). Until then: WARN+drop. *(2026-07-28: partial -- warn+drop only, no per-OID result-format policy)*
+- [x] `sendBufferSize`, `receiveBufferSize` -> core socket buffer sizes (CORE) or
   WARN+drop.
-- [ ] `maxResultBuffer` -> core `SizeLimits.maxMessageLength`-ish mapping (CORE).
+- [ ] `maxResultBuffer` -> core `SizeLimits.maxMessageLength`-ish mapping (CORE). *(2026-07-28: not landed)*
 - [ ] `unknownLength` -> jdbc metadata `columnDisplaySize` default for `unknown`
-  types (jdbc).
-- [ ] `disableColumnSanitiser` -> jdbc result-set label lowercasing toggle (jdbc).
+  types (jdbc). *(2026-07-28: not landed)*
+- [ ] `disableColumnSanitiser` -> jdbc result-set label lowercasing toggle (jdbc). *(2026-07-28: not landed)*
 - [ ] `hideUnprivilegedObjects` -> `PgDatabaseMetaData` catalog query filter
-  (jdbc).
+  (jdbc). *(2026-07-28: not landed)*
 
 ### Tier 3 -- caches, metadata, adaptive fetch `(jdbc/CORE)`
 
 - [ ] **W-A4** `preparedStatementCacheSizeMiB` -> core cache memory budget (core
-  has `preparedStatementCacheQueries` count; add MiB budget mapping; CORE).
-- [ ] `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB` -> jdbc
+  has `preparedStatementCacheQueries` count; add MiB budget mapping; CORE). *(2026-07-28: not landed)*
+- [x] `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB` -> jdbc
   metadata field cache (jdbc) or WARN+drop.
-- [ ] `adaptiveFetch`, `adaptiveFetchMinimum`, `adaptiveFetchMaximum` ->
+- [x] `adaptiveFetch`, `adaptiveFetchMinimum`, `adaptiveFetchMaximum` ->
   jdbc/core adaptive fetch sizing (CORE) or WARN+drop (fixed fetch still works).
-- [ ] `cleanupSavepoints` -> core autosave savepoint cleanup behavior (CORE/jdbc).
-- [ ] `logServerErrorDetail` -> error-field redaction toggle (jdbc/core).
+- [ ] `cleanupSavepoints` -> core autosave savepoint cleanup behavior (CORE/jdbc). *(2026-07-28: not landed)*
+- [x] `logServerErrorDetail` -> error-field redaction toggle (jdbc/core). *(2026-07-28: partial -- behavior implemented (ServerErrorRedaction) but still classified unsupported, spurious warning)*
 
 ### Tier 4 -- logging, GSS, niche `(mostly OOS / WARN+drop)`
 
-- [ ] **W-A5** `loggerLevel`, `loggerFile` -> WARN+drop: we log via SLF4J, not
+- [x] **W-A5** `loggerLevel`, `loggerFile` -> WARN+drop: we log via SLF4J, not
   j.u.l. Document the SLF4J equivalent.
-- [ ] `logUnclosedConnections` -> map to core leak-detection policy if present,
+- [x] `logUnclosedConnections` -> map to core leak-detection policy if present,
   else WARN+drop.
-- [ ] `gsslib`, `jaasApplicationName`, `jaasLogin`, `kerberosServerName`,
+- [x] `gsslib`, `jaasApplicationName`, `jaasLogin`, `kerberosServerName`,
   `useSpnego`, `gssResponseTimeout`, `gssEncMode=require` -> OOS (GSS/Kerberos,
-  ADR-0004); clear "unsupported authentication mechanism" error.
-- [ ] `sslfactory`, `sslfactoryarg`, `sslhostnameverifier`,
+  ADR-0004); clear "unsupported authentication mechanism" error. *(2026-07-28: partial -- only gssEncMode=require errors; the rest warn+drop instead of erroring)*
+- [x] `sslfactory`, `sslfactoryarg`, `sslhostnameverifier`,
   `sslpasswordcallback` -> map `sslfactory` to core custom `SSLSocketFactory`
   where the class is loadable (SHIM reflection); others WARN+drop or map to
-  `SslConfig` hooks.
-- [ ] `xmlFactoryFactory` -> jdbc SQLXML factory hook or WARN+drop.
-- [ ] `replication` -> gates replication connection mode (depends on W-F
+  `SslConfig` hooks. *(2026-07-28: partial -- sslfactory reflection-mapping not done; all warn+drop)*
+- [x] `xmlFactoryFactory` -> jdbc SQLXML factory hook or WARN+drop.
+- [x] `replication` -> gates replication connection mode (depends on W-F
   replication; until then OOS).
-- [ ] `localSocketAddress`, `hostRecheckSeconds`, `groupStartupParameters`,
+- [x] `localSocketAddress`, `hostRecheckSeconds`, `groupStartupParameters`,
   `ApplicationName` casing variants, `options` merge precedence -> case-by-case.
 
 ### A-deliverable: the complete property matrix
 
 - [ ] **W-A6** Generate `docs/pgjdbc-property-matrix.md` from the classification
   table: every `PGProperty` name, our mapping, status, and divergence notes. This
-  doc is the contract and is checked in CI against `PGProperty` (W-C2). (no tests)
+  doc is the contract and is checked in CI against `PGProperty` (W-C2). (no tests) *(2026-07-28: not landed)*
 
 ---
 
@@ -259,7 +261,7 @@ The 80% of real-world configs. Land these first after A0/A1.
 
 pgjdbc accepts these URL shapes; ensure each parses and routes correctly.
 
-- [ ] **W-B1** Confirm/extend accepted forms (currently the native `PgDriver`
+- [x] **W-B1** Confirm/extend accepted forms (currently the native `PgDriver`
   accepts `jdbc:postgresql:` and `jdbc:postgres:`; pgjdbc accepts only
   `jdbc:postgresql:`). The compat `Driver.acceptsURL` should accept exactly
   pgjdbc's set. Forms:
@@ -271,18 +273,18 @@ pgjdbc accepts these URL shapes; ensure each parses and routes correctly.
   - `jdbc:postgresql:///database?service=...` (service file)
   - query string params after `?`, `&`-separated, percent-encoded
   (unit)
-- [ ] **W-B2** Query-string param-name translation already exists; extend it to
+- [x] **W-B2** Query-string param-name translation already exists; extend it to
   run every name through the W-A1 classification table (warn/drop/translate) and
   to **value-translate** enum params in the URL exactly as in `Properties`. Unify
   `translateUrl` and `translateProperties` onto one translator so URL and
   Properties paths cannot diverge. (unit)
-- [ ] **W-B3** Precedence and merge: pgjdbc merges URL params over `Properties`
+- [x] **W-B3** Precedence and merge: pgjdbc merges URL params over `Properties`
   defaults; verify our merge order matches and that `user`/`password` from
   `Properties` win where pgjdbc says they do. (unit)
 - [ ] **W-B4** `service=` / `PGSERVICE` and `PGSERVICEFILE` resolution: core
   already does `pg_service.conf` (C5.3); ensure the compat path triggers it and
-  that pgjdbc's `?service=` URL form reaches it. (unit + it)
-- [ ] **W-B5** Multi-host + `targetServerType`/`loadBalanceHosts` URL parsing
+  that pgjdbc's `?service=` URL form reaches it. (unit + it) *(2026-07-28: not landed)*
+- [x] **W-B5** Multi-host + `targetServerType`/`loadBalanceHosts` URL parsing
   routes to core multi-host (C20.1). Verify pgjdbc `targetServerType` value
   spellings (`primary|secondary|preferSecondary|any`...) translate to core's
   set. (it)
@@ -298,19 +300,19 @@ our JDBC objects must implement or be adaptable to it.
 
 ### C1 -- PGProperty `(SHIM, high priority)`
 
-- [ ] **W-C1** Implement `org.postgresql.PGProperty` as an enum mirroring
+- [x] **W-C1** Implement `org.postgresql.PGProperty` as an enum mirroring
   pgjdbc's: each constant with name, default, description, and (in pgjdbc)
   `getSetString`, `get(Properties)`, `set(Properties,...)`, `isPresent`,
   `getName`, `getDefaultValue`, `getChoices`. Many apps and the test suite
   reference `PGProperty.USER`, `PGProperty.PREPARE_THRESHOLD`, etc. directly.
   Back each constant by the W-A1 table so `PGProperty` and the translator share
   one source of truth. (unit)
-- [ ] **W-C2** CI/test check: every `PGProperty` constant has a classification
-  entry (no orphan properties); drives W-A6 matrix. (unit)
+- [x] **W-C2** CI/test check: every `PGProperty` constant has a classification
+  entry (no orphan properties); drives W-A6 matrix. (unit) *(2026-07-28: partial -- tests exist; the W-A6 matrix half missing)*
 
 ### C2 -- PGConnection `(SHIM, high priority)`
 
-- [ ] **W-C3** Define `org.postgresql.PGConnection` (interface, signature-compatible
+- [x] **W-C3** Define `org.postgresql.PGConnection` (interface, signature-compatible
   with pgjdbc) and make `org.postgresql.client.jdbc.PgConnection`'s
   `unwrap(PGConnection.class)` return an adapter implementing it. Methods to
   cover, in priority order:
@@ -332,27 +334,27 @@ our JDBC objects must implement or be adaptable to it.
   - `getReplicationAPI()` -> replication (W-F4, may stay UNSUPPORTED initially).
   - `cancelQuery()` -> core cancellation (C14.1).
   - `getAdaptiveFetchSize...` (optional).
-  (unit + it). **(epic)**
+  (unit + it). **(epic)** *(2026-07-28: partial -- addDataType throws, no getReplicationAPI(), setAutosave change throws, adaptive fetch throws)*
 
 ### C3 -- PGStatement / PGResultSetMetaData / PGNotification `(SHIM)`
 
-- [ ] **W-C4** `org.postgresql.PGStatement` interface + adapter from `PgStatement`:
+- [x] **W-C4** `org.postgresql.PGStatement` interface + adapter from `PgStatement`:
   `getLastOID()` (INSERT oid from CommandComplete), `setPrepareThreshold/get`,
   `isUseServerPrepare/setUseServerPrepare`, `setUseServerPrepare`, the
-  long-`maxRows` accessors. (unit + it)
-- [ ] **W-C5** `org.postgresql.PGResultSetMetaData` interface + adapter from
+  long-`maxRows` accessors. (unit + it) *(2026-07-28: partial -- getLastOID() hardcoded 0, long-maxRows accessors absent)*
+- [x] **W-C5** `org.postgresql.PGResultSetMetaData` interface + adapter from
   `PgResultSetMetaData`: `getBaseColumnName`, `getBaseTableName`,
   `getBaseSchemaName`, `getFormat`. Needs the column base-table resolution we
   already do for updatable result sets (C23.16). (unit + it)
-- [ ] **W-C6** `org.postgresql.PGNotification` interface (name, PID, parameter)
+- [x] **W-C6** `org.postgresql.PGNotification` interface (name, PID, parameter)
   returned by `PGConnection.getNotifications()` (pairs with W-F1). (unit + it)
 
 ### C4 -- Driver version identity `(SHIM)`
 
-- [ ] **W-C7** `org.postgresql.Driver` static helpers some code calls:
+- [x] **W-C7** `org.postgresql.Driver` static helpers some code calls:
   `getVersion()`, `isRegistered()`, `register()`/`deregister()`,
   `getDefaultProperties()`, `parseURL(String, Properties)` (returns a parsed
-  `Properties`, used by tests). Decide reported version (section 3.4). (unit)
+  `Properties`, used by tests). Decide reported version (section 3.4). (unit) *(2026-07-28: partial -- getVersion() and getDefaultProperties() absent)*
 
 ---
 
@@ -360,15 +362,15 @@ our JDBC objects must implement or be adaptable to it.
 
 ### D1 -- Exceptions `(SHIM, high priority)`
 
-- [ ] **W-D1** `org.postgresql.util.PSQLState` enum (the full set of constants the
+- [x] **W-D1** `org.postgresql.util.PSQLState` enum (the full set of constants the
   test suite and apps reference: `UNIQUE_VIOLATION`, `CONNECTION_FAILURE`,
   `INVALID_AUTHORIZATION_SPECIFICATION`, ...). Back by SQLSTATE strings. (unit)
-- [ ] **W-D2** `org.postgresql.util.PSQLException` extending `SQLException`, with
+- [x] **W-D2** `org.postgresql.util.PSQLException` extending `SQLException`, with
   `getServerErrorMessage()` returning `org.postgresql.util.ServerErrorMessage`,
   plus `ServerErrorMessage` exposing all PG error fields (severity, SQLSTATE,
   message, detail, hint, position, where, schema, table, column, constraint,
   file, line, routine). Map our core `PgException` fields onto it. (unit + it)
-- [ ] **W-D3** Make the JDBC layer throw (or be adaptable to) `PSQLException` for
+- [x] **W-D3** Make the JDBC layer throw (or be adaptable to) `PSQLException` for
   compat consumers: either (a) the compat connection wraps results to rethrow as
   `PSQLException`, or (b) `PgSqlExceptions` in jdbc grows a pluggable factory the
   compat module installs. **Decision needed** (W-I). Many catch blocks do
@@ -376,19 +378,19 @@ our JDBC objects must implement or be adaptable to it.
 
 ### D2 -- PGobject and the type zoo `(SHIM)`
 
-- [ ] **W-D4** `org.postgresql.util.PGobject` base class (the extension point for
+- [x] **W-D4** `org.postgresql.util.PGobject` base class (the extension point for
   custom/unknown types; `setType/getType/setValue/getValue`, `Serializable`,
   `Cloneable`). Wire `getObject`/`setObject` in the compat path so unknown types
   round-trip as `PGobject` like pgjdbc, and `addDataType` (W-C3) can register
-  subclasses. Depends on core user-codec extension (C10.11). (unit + it)
-- [ ] **W-D5** `org.postgresql.geometric.*`: `PGpoint`, `PGbox`, `PGcircle`,
+  subclasses. Depends on core user-codec extension (C10.11). (unit + it) *(2026-07-28: partial -- addDataType registration still throws)*
+- [x] **W-D5** `org.postgresql.geometric.*`: `PGpoint`, `PGbox`, `PGcircle`,
   `PGline`, `PGlseg`, `PGpath`, `PGpolygon` (all `PGobject` subclasses with
   text parse/format). Add core codecs if missing (CORE) or parse in the PGobject
   text layer. (unit + it)
-- [ ] **W-D6** `org.postgresql.util.PGInterval` (`PGobject` subclass with
+- [x] **W-D6** `org.postgresql.util.PGInterval` (`PGobject` subclass with
   years/months/days/hours/minutes/seconds; interop with our interval codec) and
   `PGmoney` (money type). (unit + it)
-- [ ] **W-D7** `org.postgresql.util.HStoreConverter` + hstore as `Map` (pgjdbc
+- [x] **W-D7** `org.postgresql.util.HStoreConverter` + hstore as `Map` (pgjdbc
   supports hstore when the extension is installed). Lower priority. (unit + it)
 
 ---
@@ -399,23 +401,23 @@ Code and the test suite import these concrete classes by name. We have
 equivalents under `org.postgresql.client.jdbc.Pg*`; create pgjdbc-named subclasses or
 thin wrappers.
 
-- [ ] **W-E1** `org.postgresql.ds.PGSimpleDataSource` extending/wrapping
+- [x] **W-E1** `org.postgresql.ds.PGSimpleDataSource` extending/wrapping
   `PgSimpleDataSource`, with pgjdbc's bean setters (`setServerName(s)`,
   `setPortNumber(s)`, `setDatabaseName`, `setUser`, `setPassword`,
   `setApplicationName`, `setSsl`, `setSslmode`, ... and the `setProperty` /
   `getProperty(PGProperty)` accessors from `BaseDataSource`). pgjdbc exposes a
   bean property per connection property; back them by the W-A1 table. **(epic)**
   (unit + it)
-- [ ] **W-E2** `org.postgresql.ds.PGConnectionPoolDataSource` wrapping
+- [x] **W-E2** `org.postgresql.ds.PGConnectionPoolDataSource` wrapping
   `PgConnectionPoolDataSource`. (unit + it)
-- [ ] **W-E3** `org.postgresql.xa.PGXADataSource` wrapping `PgXADataSource`;
-  `org.postgresql.xa.PGXAConnection` if referenced. (unit + it)
-- [ ] **W-E4** `org.postgresql.ds.common.BaseDataSource` shape (abstract bean base
+- [x] **W-E3** `org.postgresql.xa.PGXADataSource` wrapping `PgXADataSource`;
+  `org.postgresql.xa.PGXAConnection` if referenced. (unit + it) *(2026-07-28: partial -- no org.postgresql.xa.PGXAConnection class)*
+- [x] **W-E4** `org.postgresql.ds.common.BaseDataSource` shape (abstract bean base
   the above share and that some app code references for `getUrl()`/`setUrl()`,
   `getProperty`/`setProperty(PGProperty, String)`). (unit)
 - [ ] **W-E5** Deprecated `org.postgresql.ds.PGPoolingDataSource`: provide a
   minimal working shim (it is deprecated upstream; back it by our simple
-  datasource without a real internal pool, documented). (unit)
+  datasource without a real internal pool, documented). (unit) *(2026-07-28: not landed)*
 
 ---
 
@@ -423,14 +425,14 @@ thin wrappers.
 
 ### F1 -- Notifications `(SHIM + maps to C18.1)`
 
-- [ ] **W-F1** `PGConnection.getNotifications()` / `getNotifications(int)` backed
+- [x] **W-F1** `PGConnection.getNotifications()` / `getNotifications(int)` backed
   by core LISTEN/NOTIFY (C18.1). Return `org.postgresql.PGNotification[]`
   (W-C6). Map core polling/blocking-with-timeout to pgjdbc semantics (returns
   null/empty when none; the int overload blocks up to the timeout). (unit + it)
 
 ### F2 -- COPY `(SHIM + maps to C17)`
 
-- [ ] **W-F2** `org.postgresql.copy.CopyManager` (`copyIn(String, InputStream)`,
+- [x] **W-F2** `org.postgresql.copy.CopyManager` (`copyIn(String, InputStream)`,
   `copyIn(String, Reader)`, `copyOut(String, OutputStream/Writer)`, and the
   `CopyIn`/`CopyOut` interfaces) over core COPY (C17.1/C17.2). Plus
   `PGCopyInputStream`/`PGCopyOutputStream`. Reachable via
@@ -438,7 +440,7 @@ thin wrappers.
 
 ### F3 -- Large objects `(SHIM + maps to C19.1)`
 
-- [ ] **W-F3** `org.postgresql.largeobject.LargeObjectManager` and `LargeObject`
+- [x] **W-F3** `org.postgresql.largeobject.LargeObjectManager` and `LargeObject`
   over core `lo_*` fastpath (C19.1). Reachable via
   `PGConnection.getLargeObjectAPI()`. pgjdbc's `Blob`/`Clob` are large-object
   backed; ensure our `PgBlob`/`PgClob` interop. (unit + it)
@@ -447,9 +449,9 @@ thin wrappers.
 
 - [ ] **W-F4** `org.postgresql.replication.*` (`PGReplicationConnection`, stream
   builders) -- depends on core replication (C21, not yet built). Until then:
-  `getReplicationAPI()` throws a clear unsupported error. (it)
+  `getReplicationAPI()` throws a clear unsupported error. (it) *(2026-07-28: not landed)*
 - [ ] **W-F5** `org.postgresql.fastpath.Fastpath` -- deprecated upstream; provide
-  only if the test suite needs it, else document as unsupported. (unit)
+  only if the test suite needs it, else document as unsupported. (unit) *(2026-07-28: unverified)*
 
 ---
 
@@ -457,63 +459,63 @@ thin wrappers.
 
 Things that are not types but behaviors the suite/apps depend on.
 
-- [ ] **W-G1** Result-set column-label case and `findColumn` semantics match
-  pgjdbc (interacts with `disableColumnSanitiser`).
-- [ ] **W-G2** `DatabaseMetaData.getDriverName()`/`getDriverVersion()` and
+- [x] **W-G1** Result-set column-label case and `findColumn` semantics match
+  pgjdbc (interacts with `disableColumnSanitiser`). *(2026-07-28: partial -- disableColumnSanitiser interaction unimplemented)*
+- [x] **W-G2** `DatabaseMetaData.getDriverName()`/`getDriverVersion()` and
   `getDatabaseProductName` return pgjdbc-shaped strings where frameworks parse
   them (Hibernate/Flyway dialect detection). (unit)
-- [ ] **W-G3** Generated-keys behavior parity (pgjdbc's `RETURNING` rewrite and
-  `getGeneratedKeys()` column set). (it)
-- [ ] **W-G4** Batch semantics + `BatchUpdateException` update counts match
-  pgjdbc, including `reWriteBatchedInserts` when W-A3 lands. (it)
-- [ ] **W-G5** `escapeSyntaxCallMode` + `{call}`/`{? = call}` handling parity for
-  `CallableStatement`. (it)
-- [ ] **W-G6** Type mapping parity sweep: `getObject` default Java types per OID
+- [x] **W-G3** Generated-keys behavior parity (pgjdbc's `RETURNING` rewrite and
+  `getGeneratedKeys()` column set). (it) *(2026-07-28: partial -- deliberate divergence recorded (index-based keys supported where pgjdbc throws 0A000))*
+- [x] **W-G4** Batch semantics + `BatchUpdateException` update counts match
+  pgjdbc, including `reWriteBatchedInserts` when W-A3 lands. (it) *(2026-07-28: partial -- intentional update-count divergence (ADR-0016); batch cluster remains in KNOWN-FAILURES)*
+- [x] **W-G5** `escapeSyntaxCallMode` + `{call}`/`{? = call}` handling parity for
+  `CallableStatement`. (it) *(2026-07-28: partial -- Jdbc3CallableStatementTest cluster remains)*
+- [x] **W-G6** Type mapping parity sweep: `getObject` default Java types per OID
   match pgjdbc (e.g. `timestamptz` -> what class, `numeric`, arrays, `uuid`,
   `json`). Document deliberate divergences. (it)
-- [ ] **W-G7** `setObject` with `PGobject` and with `Types.OTHER` parity. (it)
+- [x] **W-G7** `setObject` with `PGobject` and with `Types.OTHER` parity. (it)
 
 ---
 
 ## Workstream H -- Running the pgjdbc test suite
 
-- [ ] **W-H1** Stand up a `postgresql-client-pgjdbc-tck` (or test-only sourceset in the
+- [x] **W-H1** Stand up a `postgresql-client-pgjdbc-tck` (or test-only sourceset in the
   compat module) that pulls the upstream pgjdbc **test sources** (a pinned
   version, e.g. REL42.x) but **not** the pgjdbc main jar; compile them against
   our compat jar. Document the version pin and license. (no tests itself; it is
-  the harness) **(epic)**
-- [ ] **W-H2** Provide the test-suite's expected fixtures/config
+  the harness) **(epic)** *(landed as compat-suites/pgjdbc, not a tck module)*
+- [x] **W-H2** Provide the test-suite's expected fixtures/config
   (`build.properties`-equivalent: host, port, db, user) via Testcontainers
-  (reuse C0.10 harness). (it)
-- [ ] **W-H3** First run: collect compile failures (missing `org.postgresql.*`
+  (reuse C0.10 harness). (it) *(landed via pgjdbc's compose stack, not Testcontainers)*
+- [x] **W-H3** First run: collect compile failures (missing `org.postgresql.*`
   types) -> these drive the priority of Workstreams C-F. Iterate until the suite
   *compiles*. (no tests)
-- [ ] **W-H4** First green pass on a core subset (connection, statement,
+- [x] **W-H4** First green pass on a core subset (connection, statement,
   prepared statement, resultset, metadata basics). (it)
-- [ ] **W-H5** Triage matrix (mirrors C23.15): classify every pgjdbc test class as
+- [x] **W-H5** Triage matrix (mirrors C23.15): classify every pgjdbc test class as
   pass / pass-with-limitation / deliberately-divergent / unsupported / N-A, with
-  a one-line reason each. Checked in as `docs/pgjdbc-tck-matrix.md`. (no tests)
+  a one-line reason each. Checked in as `docs/pgjdbc-tck-matrix.md`. (no tests) *(2026-07-28: partial -- KNOWN-FAILURES + EXCLUDED-CLASSES exist; no per-class triage matrix doc)*
 - [ ] **W-H6** Wire the suite into a dedicated CI profile (opt-in, like the
-  integration profile) so regressions are caught. (no tests)
+  integration profile) so regressions are caught. (no tests) *(2026-07-28: not landed)*
 
 ---
 
 ## Workstream I -- Decisions to lock before building (open questions)
 
-- [ ] **W-I1** Exception strategy (W-D3): does the JDBC layer natively throw
+- [x] **W-I1** Exception strategy (W-D3): does the JDBC layer natively throw
   `PSQLException`, or does the compat layer re-wrap? Re-wrapping is cleaner
   layering but risks losing identity on exceptions thrown deep in core. Lean:
   pluggable exception factory in `postgresql-client-jdbc` that the compat module installs.
-- [ ] **W-I2** Reported driver version (section 3.4): emulate a pgjdbc 42.x
+- [x] **W-I2** Reported driver version (section 3.4): emulate a pgjdbc 42.x
   version string for framework autodetection, or report pg-java's own and fix
-  frameworks via dialect config? Lean: emulate, with an override property.
-- [ ] **W-I3** Strict vs lenient unknown-property mode (3.3): default lenient
-  (warn+drop) with an opt-in `pgjavaStrictCompat=true` that errors. Confirm.
-- [ ] **W-I4** Do we re-expose `org.postgresql.jdbc.PreferQueryMode`,
+  frameworks via dialect config? Lean: emulate, with an override property. *(2026-07-28: partial -- resolved against 42.x emulation; only the driver name is pgjdbc-shaped, no override property)*
+- [x] **W-I3** Strict vs lenient unknown-property mode (3.3): default lenient
+  (warn+drop) with an opt-in `pgjavaStrictCompat=true` that errors. Confirm. *(2026-07-28: partial -- lenient default shipped; no strict opt-in exists)*
+- [x] **W-I4** Do we re-expose `org.postgresql.jdbc.PreferQueryMode`,
   `AutoSave`, `SslMode` enums (pgjdbc places these in `org.postgresql.jdbc`)?
   Some code imports them. Lean: yes, thin enums delegating to core.
 - [ ] **W-I5** Scope cut for first "drop-in beta": which workstreams are required
-  for a credible drop-in claim vs deferred. Proposed MVP cut below.
+  for a credible drop-in claim vs deferred. Proposed MVP cut below. *(2026-07-28: unverified)*
 
 ---
 
