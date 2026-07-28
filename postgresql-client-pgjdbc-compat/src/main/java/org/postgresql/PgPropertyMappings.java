@@ -190,6 +190,7 @@ final class PgPropertyMappings {
         mapped("defaultRowFetchSize", "defaultRowFetchSize");
         mapped("autosave", "autosave", PgPropertyMappings::mapAutosave);
         mapped("stringtype", "stringtype");
+        mapped("escapeSyntaxCallMode", "escapeSyntaxCallMode");
         mapped("protocolVersion", "protocolVersion", PgPropertyMappings::mapProtocolVersion);
 
         // pgjdbc's socketFactory/socketFactoryArg semantics (class name, optional String ctor
@@ -267,7 +268,6 @@ final class PgPropertyMappings {
         unsupported("loggerFile");
         unsupported("logUnclosedConnections");
         unsupported("assumeMinServerVersion");
-        unsupported("escapeSyntaxCallMode");
         unsupported("sslfactory");
         unsupported("sslfactoryarg");
         unsupported("sslhostnameverifier");
