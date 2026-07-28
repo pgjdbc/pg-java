@@ -1247,9 +1247,14 @@ with per-lever detail is `docs/plans/performance.md`.
   rewrite (ADR-0016), both opt-in, with failure-path clearing.
 - [x] **N5.4** Protocol hot path: zero-copy frames (buffer/offset/length views)
   and a reused per-connection encoder drained straight to the transport.
-- [ ] **N5.5** Binary fast-path throughput: decoders are done (stable scalars,
-  numeric base-10000, arrays); what remains is quantifying the win via the
-  N5.1 harness.
+- [x] **N5.5** Binary fast-path throughput: decoders are done (stable scalars,
+  numeric base-10000, arrays), and the win is now quantified. The JMH scalar
+  matrix covers both wire formats for every type it measures, each pair
+  self-verified to decode to the same value: binary saves 3.3-6.7x allocation on
+  the fixed-width types (int4/int8/float8/uuid/date collapse to 16-32 B, just the
+  boxed result) and 1.3-1.5x on numeric/timestamp, which keep their cost in both
+  formats because both build a BigDecimal/LocalDateTime regardless.
+  `docs/benchmarks/micro-bytes-per-op-002.md`.
 - [ ] **N5.6** Differential value-level harness vs libpq/pgjdbc (identical
   queries, diff decoded values/types). The compat-suites already deliver the
   JDBC-surface half of this intent.
