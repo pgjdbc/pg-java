@@ -63,15 +63,20 @@ final class ParameterEncoder {
             new Deferred(NO_FORMATS, NO_FORMATS, BindValues.ofByteArrays(NO_VALUES));
 
     /**
-     * The per-parameter resolution shared by both shapes: the declared type OIDs, and for each
-     * parameter either a resolved codec + raw value (encoded on demand) or a pre-encoded {@code byte[]}
-     * (or {@code null} for SQL NULL) in {@code slots}. When {@code codecs[i]} is non-null the value is
-     * {@code slots[i]} encoded via that codec; otherwise {@code slots[i]} is already a {@code byte[]}.
+     * Resolves every parameter into the write-through {@link Deferred}: the declared type OIDs, and
+     * for each parameter either a resolved codec + raw value (encoded on demand) or a pre-encoded
+     * {@code byte[]} (or {@code null} for SQL NULL) in {@code slots}. When {@code codecs[i]} is
+     * non-null the value is {@code slots[i]} encoded via that codec; otherwise {@code slots[i]} is
+     * already a {@code byte[]}.
+     *
+     * <p>The two overloads build the result directly rather than through a shared intermediate
+     * record, which was only ever unpacked one line later. The JIT scalar-replaces that record when
+     * it manages to inline this whole path and allocates it when it does not, so removing it is a
+     * simplification that cannot cost anything rather than a measured win -- see
+     * {@code docs/follow-up.md} on why this path has no trustworthy allocation KPI yet.
      */
-    private record Resolved(int[] typeOids, Object[] slots, Codec<Object>[] codecs, int[] parameterFormatCodes) {}
-
     @SuppressWarnings("unchecked")
-    private static Resolved resolve(
+    private static Deferred resolve(
             List<?> parameters,
             CodecRegistry registry,
             CodecContext context,
@@ -85,11 +90,11 @@ final class ParameterEncoder {
         for (int i = 0; i < count; i++) {
             resolveOne(parameters.get(i), i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }
-        return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
+        return deferred(typeOids, slots, codecs, count, context);
     }
 
     @SuppressWarnings("unchecked")
-    private static Resolved resolve(
+    private static Deferred resolve(
             Object[] parameters,
             CodecRegistry registry,
             CodecContext context,
@@ -103,7 +108,7 @@ final class ParameterEncoder {
         for (int i = 0; i < count; i++) {
             resolveOne(parameters[i], i, typeOids, slots, codecs, registry, context, stringType, compositeResolver);
         }
-        return new Resolved(typeOids, slots, codecs, parameterFormatCodes(codecs, count));
+        return deferred(typeOids, slots, codecs, count, context);
     }
 
     /** Resolves one parameter into {@code typeOids[i]} and {@code slots[i]}/{@code codecs[i]}. */
@@ -184,7 +189,7 @@ final class ParameterEncoder {
         if (parameters.isEmpty()) {
             return DEFERRED_EMPTY;
         }
-        return deferred(resolve(parameters, registry, context, stringType, compositeResolver), context);
+        return resolve(parameters, registry, context, stringType, compositeResolver);
     }
 
     /** Write-through resolution over a parameter array (the batch path, no per-set list wrapper -- task 10/6d). */
@@ -202,13 +207,13 @@ final class ParameterEncoder {
         if (parameters.length == 0) {
             return DEFERRED_EMPTY;
         }
-        return deferred(resolve(parameters, registry, context, stringType, compositeResolver), context);
+        return resolve(parameters, registry, context, stringType, compositeResolver);
     }
 
-    private static Deferred deferred(Resolved resolved, CodecContext context) {
-        BindValues values =
-                new WriteThroughValues(resolved.slots, resolved.codecs, resolved.parameterFormatCodes, context);
-        return new Deferred(resolved.typeOids, resolved.parameterFormatCodes, values);
+    private static Deferred deferred(
+            int[] typeOids, Object[] slots, Codec<Object>[] codecs, int count, CodecContext context) {
+        int[] formatCodes = parameterFormatCodes(codecs, count);
+        return new Deferred(typeOids, formatCodes, new WriteThroughValues(slots, codecs, formatCodes, context));
     }
 
     /**
