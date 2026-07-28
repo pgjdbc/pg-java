@@ -127,6 +127,18 @@ final class CoreConnection implements PgConnection {
     // warnings are a linked queue, not a copy-on-write array, so a NOTICE storm appends in O(1)
     // instead of copying the whole chain per notice (finding-2026-07-15 F8).
     private final Queue<PgNotice> warnings = new ConcurrentLinkedQueue<>();
+    // Both queues are filled by the server and drained by the application, so an application that
+    // never drains lets a chatty server allocate without limit -- a RAISE NOTICE loop, or a NOTIFY
+    // firehose on a connection that stops polling. Past the cap the oldest entry is dropped, which
+    // is lossy but bounded, and said out loud once per connection rather than silently.
+    private static final int MAX_RETAINED_NOTICES = 65_536;
+    private static final int MAX_RETAINED_NOTIFICATIONS = 65_536;
+    private boolean warnedAboutDroppedNotices;
+    private boolean warnedAboutDroppedNotifications;
+    // How many notices were dropped from the head since the last clearWarnings(). The JDBC layer
+    // marks a statement's position in the chain by count, so it needs this to know where the
+    // retained chain actually starts.
+    private final AtomicInteger droppedWarnings = new AtomicInteger();
     // The queue's length, maintained alongside it: the listener thread can append while the owner
     // thread reads, and ConcurrentLinkedQueue.size() is a walk, not a field.
     private final AtomicInteger warningCount = new AtomicInteger();
@@ -1799,6 +1811,22 @@ final class CoreConnection implements PgConnection {
     void onNotice(PgNotice notice) {
         warnings.add(notice);
         warningCount.incrementAndGet();
+        // Retained = received - dropped. ConcurrentLinkedQueue.size() walks the chain, so asking it
+        // here would put an O(notices) scan on the path this whole area exists to keep O(1).
+        while (warningCount.get() - droppedWarnings.get() > MAX_RETAINED_NOTICES) {
+            if (warnings.poll() == null) {
+                break;
+            }
+            droppedWarnings.incrementAndGet();
+            if (!warnedAboutDroppedNotices) {
+                warnedAboutDroppedNotices = true;
+                LOG.warn(
+                        "more than {} notices accumulated on this connection without being read; dropping the"
+                                + " oldest. Read or clear the warning chain (Connection.getWarnings /"
+                                + " clearWarnings) if the server raises notices in bulk.",
+                        MAX_RETAINED_NOTICES);
+            }
+        }
         guardedCallback("PgConnectionListener.onNotice", () -> listener.onNotice(notice));
     }
 
@@ -1831,10 +1859,20 @@ final class CoreConnection implements PgConnection {
         return warningCount.get();
     }
 
+    @Override
+    public List<PgNotice> warningsSince(int count) {
+        // count is an absolute position in the chain, but the retained queue starts at the first
+        // notice that was not dropped, so the offset into it is count minus the drop count.
+        int skip = Math.max(0, count - droppedWarnings.get());
+        List<PgNotice> retained = warnings();
+        return skip >= retained.size() ? List.of() : List.copyOf(retained.subList(skip, retained.size()));
+    }
+
     /** Clears the accumulated warning chain. */
     public void clearWarnings() {
         warnings.clear();
         warningCount.set(0);
+        droppedWarnings.set(0);
     }
 
     /** Routes a notification to the event listener and to the background handler or the poll queue. */
@@ -1847,6 +1885,17 @@ final class CoreConnection implements PgConnection {
             guardedCallback("notification handler", () -> handler.accept(notification));
         } else {
             notifications.add(notification);
+            while (notifications.size() > MAX_RETAINED_NOTIFICATIONS) {
+                notifications.poll();
+                if (!warnedAboutDroppedNotifications) {
+                    warnedAboutDroppedNotifications = true;
+                    LOG.warn(
+                            "more than {} notifications accumulated on this connection without being read;"
+                                    + " dropping the oldest. Drain them (drainNotifications /"
+                                    + " pollNotifications) or install a notification handler.",
+                            MAX_RETAINED_NOTIFICATIONS);
+                }
+            }
         }
     }
 

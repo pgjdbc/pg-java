@@ -176,11 +176,21 @@ public interface PgConnection extends AutoCloseable {
     List<PgNotice> warnings();
 
     /**
-     * How many notices {@link #warnings()} would return, without building the list. Callers that
-     * only need to mark a position in the chain (the JDBC per-statement warning scope) use this:
-     * it is O(1), where copying the chain to read its size is O(notices) on every execute.
+     * How many notices this connection has accumulated since the last {@link #clearWarnings()},
+     * without building the list. Callers that only need to mark a position in the chain (the JDBC
+     * per-statement warning scope) use this: it is O(1), where copying the chain to read its size is
+     * O(notices) on every execute. It counts every notice received, including any the connection has
+     * since dropped to stay bounded, so it is a stable position marker for {@link #warningsSince}.
      */
     int warningCount();
+
+    /**
+     * The notices received after position {@code count}, where {@code count} came from an earlier
+     * {@link #warningCount()}. Equivalent to dropping the first {@code count} entries of
+     * {@link #warnings()}, except that it stays correct when the connection has had to drop notices
+     * from the head of a chain that grew without being read.
+     */
+    List<PgNotice> warningsSince(int count);
 
     void clearWarnings();
 

@@ -42,6 +42,14 @@ import org.postgresql.client.protocol.message.StartupMessage;
  */
 public final class StartupOrchestrator implements AuthExchange {
 
+    /**
+     * Ceiling on distinct session parameters accepted during startup. The server chooses how many
+     * {@code ParameterStatus} messages to send and each one keeps a map entry alive, so this is the
+     * one place startup can be made to allocate without limit by a peer that has not authenticated
+     * anything yet. Two orders of magnitude above what a real server reports.
+     */
+    private static final int MAX_STARTUP_PARAMETERS = 2048;
+
     private final WireChannel channel;
     private final PgConnectionConfig config;
     private final HostAndPort host;
@@ -117,7 +125,17 @@ public final class StartupOrchestrator implements AuthExchange {
                         credentialRequested = true;
                         authenticator.handle(request, this);
                     }
-                    case ParameterStatus status -> parameters.put(status.name(), status.value());
+                    case ParameterStatus status -> {
+                        // Bounded: everything else read during startup is consumed and dropped, but a
+                        // ParameterStatus adds a map entry, so an unauthenticated peer could otherwise
+                        // make the driver allocate without limit before the login even completes. A real
+                        // server reports about twenty.
+                        if (!parameters.containsKey(status.name()) && parameters.size() >= MAX_STARTUP_PARAMETERS) {
+                            throw new PgConnectionException("the server reported more than " + MAX_STARTUP_PARAMETERS
+                                    + " session parameters during startup; refusing to keep buffering them");
+                        }
+                        parameters.put(status.name(), status.value());
+                    }
                     case BackendKeyData keyData -> backendKeyData = keyData;
                     case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
                     case NoticeResponse notice -> listener.onNotice(ServerErrors.toNotice(notice.fields()));
