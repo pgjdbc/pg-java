@@ -107,7 +107,8 @@ closer. Line numbers below reflect the current tree.
   that put a caller URL into a message.
   `Redaction.redactUrl` is never called; `BaseDataSource.java:180` throws the raw
   URL. Redact URLs on every message/log path.
-- **M-6 `gssEncMode=require` is warn-and-dropped** (`PgPropertyMappings.java:293`)
+- **M-6 `gssEncMode=require` is warn-and-dropped** DONE (02a5692, test 164cdae).
+  (`PgPropertyMappings.java:293`)
   -- the one compat drop that fails *open* (an app expecting GSSAPI encryption
   gets `prefer` semantics). Fail closed.
 - **M-3 No revocation checking with the platform trust store**
