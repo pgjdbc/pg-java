@@ -1,0 +1,3 @@
+# AuthenticationSASL 'R' (subtype 10): the mechanism list the server offers.
+52 00 00 00 17 00 00 00 0a 53 43 52 41 4d 2d 53
+48 41 2d 32 35 36 00 00

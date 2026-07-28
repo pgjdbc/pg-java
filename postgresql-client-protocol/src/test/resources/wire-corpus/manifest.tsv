@@ -20,4 +20,18 @@ backend/command-complete.hex      typed     43  true   simple-query
 backend/error-response.hex        typed     45  true   error
 backend/negotiate-version.hex     typed     76  true   startup
 
+# Captured from PostgreSQL 17 (see README "Provenance"): the server's own bytes.
+backend/auth-sasl.hex             typed     52  true   auth
+backend/auth-sasl-continue.hex    typed     52  true   auth
+backend/auth-sasl-final.hex       typed     52  true   auth
+backend/parse-complete.hex        typed     31  true   extended-query
+backend/bind-complete.hex         typed     32  true   extended-query
+backend/row-description-2col.hex  typed     54  true   extended-query
+backend/data-row-2col.hex         typed     44  true   extended-query
+backend/no-data.hex               typed     6e  true   extended-query
+backend/copy-in-response.hex      typed     47  true   copy
+backend/copy-out-response.hex     typed     48  true   copy
+backend/copy-data.hex             typed     64  true   copy
+backend/copy-done.hex             typed     63  true   copy
+
 malformed/short-length.hex        typed     -   false  malformed

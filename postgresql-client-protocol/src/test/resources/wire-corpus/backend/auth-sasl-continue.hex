@@ -1,0 +1,7 @@
+# AuthenticationSASLContinue 'R' (subtype 11): the server-first message (nonce, salt, iteration count).
+52 00 00 00 5c 00 00 00 0b 72 3d 70 4b 76 4f 6d
+50 5b 55 79 79 51 4e 40 7a 24 62 44 4a 70 36 5a
+45 53 72 49 55 68 33 6a 64 6c 39 33 59 67 34 72
+6b 46 42 6f 6a 6e 6b 46 46 61 58 2c 73 3d 6a 2b
+4e 4a 39 64 51 54 41 62 31 7a 4e 74 33 64 30 6b
+34 34 78 77 3d 3d 2c 69 3d 34 30 39 36

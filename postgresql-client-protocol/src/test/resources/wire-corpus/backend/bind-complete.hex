@@ -1,0 +1,2 @@
+# BindComplete '2': a bodyless ack, so length is exactly 4.
+32 00 00 00 04

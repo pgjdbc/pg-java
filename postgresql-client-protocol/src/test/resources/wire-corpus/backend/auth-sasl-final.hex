@@ -1,0 +1,5 @@
+# AuthenticationSASLFinal 'R' (subtype 12): the server-final message carrying the server signature.
+52 00 00 00 36 00 00 00 0c 76 3d 57 36 6d 50 54
+66 79 36 6c 44 56 34 30 34 48 64 5a 75 59 55 5a
+78 30 2f 64 58 78 73 6f 65 4c 76 47 68 48 41 41
+43 6d 70 31 69 77 3d

@@ -1,0 +1,4 @@
+# RowDescription 'T' for SELECT ?::int AS n, ?::text AS s -- two computed columns, so table OID and attnum are 0.
+54 00 00 00 2e 00 02 6e 00 00 00 00 00 00 00 00
+00 00 17 00 04 ff ff ff ff 00 00 73 00 00 00 00
+00 00 00 00 00 00 19 ff ff ff ff ff ff 00 00
