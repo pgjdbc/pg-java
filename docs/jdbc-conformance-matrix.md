@@ -53,7 +53,7 @@ throwing would break them.
 | execute / update / large-update, fetch size, max rows, escape processing | FULL | C23.6 |
 | `PreparedStatement` + `ParameterMetaData` | FULL | C23.8 |
 | generated keys (`RETURNING` rewrite; by column name) | FULL | C23.11 + N3.7 |
-| generated keys by column *index* | LIMITED / DEFERRED (N3.6) | falls back to `RETURNING *` (all columns); narrowing deferred |
+| generated keys by column *index* | FULL | `RETURNING *` narrowed to the requested table ordinals (N3.10); an out-of-range ordinal is rejected. pgjdbc declines the feature with `0A000` |
 | `setNull` / `setObject(targetSqlType)` typing | FULL | type propagated via core `TypedNull` (N3.4) |
 | binary parameter binding | LIMITED | parameters sent as text; result columns can be binary (N3.2) |
 | `setArray` | FULL | binds a `PgArray` / `Object[]` via the element-OID array codec; a primitive-base array throws `SQLFeatureNotSupportedException` (`PgPreparedStatement.java:580`) |
@@ -70,7 +70,7 @@ throwing would break them.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | `{call fn(...)}` as `SELECT * FROM fn(...)`, positional OUT via result columns | FULL | C23.16 |
-| `CALL` procedures (`escapeSyntaxCallMode=call`) + INOUT | DEFERRED (N3.6) | needs config + live server; see `docs/follow-up.md` |
+| `CALL` procedures (`escapeSyntaxCallMode`) + INOUT | FULL | `select` (default), `callIfNoReturn`, `call` (N3.9); under CALL every parameter is an argument, an OUT-only one as NULL |
 | name-bound parameters | UNSUPPORTED | positional only (`PgCallableStatement`) |
 
 ## ResultSet
@@ -102,7 +102,9 @@ throwing would break them.
 | --- | --- | --- |
 | identifiers, capabilities, type info | FULL | C23.12 |
 | catalog queries (tables/columns/keys/indexes/procedures/functions/UDTs) | FULL | real `pg_catalog` queries (N3.3) |
-| secondary catalog methods (procedure columns, privileges, attributes, ...) | DEFERRED | return shaped-empty results (N3.3) |
+| secondary catalog methods (procedure/function columns, privileges, best row identifier, version columns, attributes) | FULL | real `pg_catalog` queries (N3.3, N3.11) |
+| `getSuperTypes` / `getSuperTables` | N/A | SQL:1999 typed-table inheritance, which PostgreSQL does not have; shaped-empty rather than pgjdbc's `SQLFeatureNotSupported` |
+| `getPseudoColumns` | N/A | PostgreSQL's system columns are not row-identifier columns omitted from `getColumns`; shaped-empty, as above |
 | `getDriverName()` pgjdbc-shaped | FULL | pgjdbc-identical `PostgreSQL JDBC Driver` for dialect autodetection parity (`PgDatabaseMetaData.java:67`, N4.2) |
 
 ## Notes on verification

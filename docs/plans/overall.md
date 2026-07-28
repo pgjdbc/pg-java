@@ -533,8 +533,8 @@ phase annotation disagree, this section is newer.
 4. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
    semantics next, then quoting, dates, metadata, PGobject); N4.3 remainder
    (addDataType, getObject->PGobject); N1.20 doc/metadata honesty.
-5. **P2 -- JDBC breadth residuals (N3).** CALL + INOUT (N3.9),
-   generated-keys-by-index (N3.10), secondary metadata methods (N3.11).
+5. **P2 -- JDBC breadth residuals (N3).** DONE 2026-07-28 (N3.9 CALL + INOUT,
+   N3.10 generated-keys-by-index, N3.11 secondary metadata methods).
 6. **P3 -- performance (N5).** JMH micro-harness (N5.1), write-side allocation
    (N5.7), batch statement reuse (N5.9), then quantification (N5.5) and the
    differential harness (N5.6).
@@ -831,10 +831,10 @@ phase annotation disagree, this section is newer.
   (function form + refcursor OUT), XA (real 2PC, xid-tracked),
   pooled-connection DataSources, scroll-insensitive/updatable result sets,
   read-side `Array`/`Blob`/`Clob`/`SQLXML`/`Struct`, write-side
-  `setArray`/`createArrayOf`. **Remaining, broken out:** CALL procedures +
-  INOUT (N3.9), secondary shaped-empty metadata methods (N3.11),
-  large-object-backed `Blob`/`Clob` for pgjdbc parity (N4.7), and the
-  conformance suite (C23.15). (epic) (unit + it)
+  `setArray`/`createArrayOf`, CALL procedures + INOUT (N3.9), and the secondary
+  metadata methods (N3.11). **Remaining, broken out:** deeper
+  scrollable/updatable result sets (N8.2) and the conformance suite (C23.15).
+  (epic) (unit + it)
 
 ## Phase 24 -- Quality, packaging, release
 
@@ -1041,8 +1041,8 @@ malicious-server matrix run in CI (rides N1.6).
 - [x] **N3.2** Binary result format on the prepared path (stable scalars,
   uuid/date/time/timestamp, numeric, arrays of binary-capable elements;
   timetz/interval/timestamptz deliberately text).
-- [x] **N3.3** Primary `DatabaseMetaData` catalog queries (the ~11 secondary
-  methods still return shaped-empty results -> N3.11).
+- [x] **N3.3** Primary `DatabaseMetaData` catalog queries (the secondary
+  methods followed in N3.11).
 - [x] **N3.4** JDBC type propagation: typed nulls (`TypedNull`), non-null
   `setObject(..., targetSqlType)` coercion, `RETURNING` for data-modifying
   `WITH`. Remainder broken out as N3.8/N3.9/N3.10.
@@ -1058,21 +1058,26 @@ malicious-server matrix run in CI (rides N1.6).
   result head defers release), plus `PgStatement.getMoreResults` wiring that
   buffers the whole execution up front so the connection is idle when
   `execute("select 1; select 2")` returns.
-- [ ] **N3.9** CALL procedures + INOUT: an `escapeSyntaxCallMode` connection
-  property; in `call` mode rewrite `{call f(...)}` to `CALL f($1,$2)`, bind all
-  parameters (INOUT as input), map OUT/INOUT results in parameter order. Needs
-  a live PG11+ procedure IT. Details: `docs/follow-up.md` (N3.4 section).
-  (unit + it)
-- [ ] **N3.10** Generated keys by column index: project the buffered
-  `RETURNING *` result down to the requested ordinals (documented
-  approximation, as in pgjdbc). Details: `docs/follow-up.md` (N3.4 section).
-  (unit)
-- [ ] **N3.11** Secondary `DatabaseMetaData` methods (~11 shaped-empty:
-  getProcedureColumns, getFunctionColumns, the *Privileges,
-  getBestRowIdentifier, getAttributes, getPseudoColumns,
-  getClientInfoProperties, super-types/tables): implement the useful ones,
-  record the rest as DEFERRED conformance rows. The pgjdbc-suite metadata
-  cluster (N4.7) will prioritize which matter. (unit + it)
+- [x] **N3.9** CALL procedures + INOUT: an `escapeSyntaxCallMode` connection
+  property (`select`, `callIfNoReturn`, `call`), carried by core config and
+  mapped through the compat layer; under CALL every parameter is an argument
+  with an OUT-only one sent as NULL, and the OUT/INOUT values come back as the
+  same single result row, so the accessors are unchanged.
+- [x] **N3.10** Generated keys by column index: the buffered `RETURNING *`
+  result is projected down to the requested ordinals, for `Statement` and
+  `prepareStatement` alike, with an out-of-range ordinal rejected.
+  `RETURNING *` yields the table's columns in declaration order, so ordinal n
+  is position n - 1 with no catalog round trip; that holds for an INSERT into
+  one table and not for SQL carrying its own RETURNING list. pgjdbc declines
+  the feature outright (`0A000`).
+- [x] **N3.11** Secondary `DatabaseMetaData` methods. Most of the original list
+  (getProcedureColumns, getFunctionColumns, the *Privileges via `aclexplode`,
+  getBestRowIdentifier, getClientInfoProperties) had already landed under N3.3;
+  N3.11 added getVersionColumns (the `ctid` row) and getAttributes (a composite
+  type's attributes). getSuperTypes/getSuperTables/getPseudoColumns stay
+  shaped-empty and are now recorded as N/A rather than deferred: they describe
+  SQL:1999 constructs PostgreSQL does not have. pgjdbc throws
+  `SQLFeatureNotSupported` for all three.
 
 Exit: the conformance matrix is published; an ORM-backed app boots and runs its
 migration + CRUD suite unmodified, direct and through PgBouncer.

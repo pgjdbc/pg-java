@@ -240,27 +240,18 @@ locally-verifiable change (no Docker, unit tests only). Each is deferred to the 
 milestone -- mostly N3.6 (integration tests against a live PostgreSQL), where the
 server-observable behaviour can actually be verified.
 
-## N3.4 -- JDBC type cluster (remaining parts)
+## RESOLVED -- N3.4 JDBC type cluster (2026-07-28)
 
-Done already: type propagation on `setNull`/`setObject(targetSqlType)` (core `TypedNull`),
-`RETURNING` for a data-modifying `WITH` (N3.7), and multiple result sets (N3.8). The rest
-is deferred:
+Every part landed: type propagation on `setNull`/`setObject(targetSqlType)` (core
+`TypedNull`), `RETURNING` for a data-modifying `WITH` (N3.7), multiple result sets
+(N3.8), CALL procedures + INOUT (N3.9), and generated keys by column index (N3.10).
 
-- **CALL procedures + INOUT** (`escapeSyntaxCallMode=call`). `PgCallableStatement.execute`
-  always rewrites `{call f(...)}` to `SELECT * FROM f(...)` and skips OUT indices when
-  binding. Needs an `escapeSyntaxCallMode` connection property (config plumbing) and, for
-  `call` mode, a `CALL f($1,$2)` rewrite that binds all parameters (OUT as placeholder,
-  INOUT as input) and maps OUT/INOUT results in parameter order. The SQL-rewrite string is
-  unit-testable, but real INOUT round-trips need a live PG11+ procedure -> N3.6.
-  Files: `postgresql-client-jdbc/.../PgCallableStatement.java`, `SqlParser.java`, `PgConnection.java`,
-  `postgresql-client/.../PgConnectionConfig.java`, `ConnectionStringParser.java`.
-- **Generated-keys by column index.** `PgStatement.execute/executeUpdate/executeLargeUpdate
-  (sql, int[])` currently fall back to `RETURNING *` and return all columns. A faithful
-  narrowing must project the buffered key result down to the requested 1-based ordinals
-  (JDBC ordinals cannot be mapped to `RETURNING` columns without a catalog lookup, so this
-  is a documented approximation, as in pgjdbc). Needs a projected `RowMetadata` + row
-  slice; marginal value, deferred. Files: `postgresql-client-jdbc/.../PgStatement.java`
-  (`bufferKeys` :156, `getGeneratedKeys` :227, the `int[]` overloads :181-218).
+Two notes worth keeping. The generated-keys narrowing relies on `RETURNING *` yielding
+the table's columns in declaration order, so a JDBC "column index in the table" is that
+position; the equality does not hold for SQL that carries its own `RETURNING` list. And
+pgjdbc does not do this at all -- it throws `0A000` for a non-empty `int[]` -- so a note
+in an earlier version of this file calling our behavior "a documented approximation, as
+in pgjdbc" was wrong about pgjdbc.
 
 ## N3.6 -- JDBC integration suite (expansion)
 
