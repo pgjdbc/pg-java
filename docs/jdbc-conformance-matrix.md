@@ -1,7 +1,8 @@
 # pg-java JDBC conformance / triage matrix (C23.15 / N3.5)
 
 A feature-by-feature classification of the `postgresql-client-jdbc` layer against the JDBC 4.x
-contract, grounded in the code. It is the C23.15 deliverable: it tells a migrating user
+contract, grounded in the code (as of 2026-07-28). Code citations use `File.method` form
+rather than line numbers, which rot. It is the C23.15 deliverable: it tells a migrating user
 exactly what is supported, limited, deliberately unsupported, deferred, or not applicable
 to PostgreSQL.
 
@@ -25,14 +26,14 @@ throwing would break them.
 
 ## Driver, DataSource
 
-| Feature | Status | Notes (file:line) |
+| Feature | Status | Notes |
 | --- | --- | --- |
 | `Driver` connect / `acceptsURL` / `getPropertyInfo` | FULL | `PgDriver` (C23.3); `authenticationPluginClassName` supported (N4.5) |
 | `DataSource` (plain) | FULL | `PgSimpleDataSource` (C23.5) |
 | `ConnectionPoolDataSource` | FULL | `PgConnectionPoolDataSource` / `PgPooledConnection` |
 | `XADataSource` / 2PC | FULL | `PgXADataSource` / `PgXAResource` over `PREPARE TRANSACTION` |
-| `getParentLogger()` | UNSUPPORTED | logging is SLF4J, not JUL (`PgDriver.java:243`, `PgSimpleDataSource.java:169`) |
-| `PooledConnection.add/removeStatementEventListener` | UNSUPPORTED | statement pooling is unimplemented, so statement events are never fired; the register/unregister calls are deliberate NO-OPS rather than throws, because pooling frameworks register listeners unconditionally (`PgPooledConnection.java:75-82`; N1.20, pinned by `JdbcConformanceMatrixTest`) |
+| `getParentLogger()` | UNSUPPORTED | logging is SLF4J, not JUL (`PgDriver.getParentLogger`, `PgSimpleDataSource.getParentLogger`) |
+| `PooledConnection.add/removeStatementEventListener` | UNSUPPORTED | statement pooling is unimplemented, so statement events are never fired; the register/unregister calls are deliberate NO-OPS rather than throws, because pooling frameworks register listeners unconditionally (`PgPooledConnection.addStatementEventListener`; N1.20, pinned by `JdbcConformanceMatrixTest`) |
 
 ## Connection
 
@@ -42,9 +43,9 @@ throwing would break them.
 | holdability (both `HOLD_CURSORS_OVER_COMMIT` / `CLOSE_CURSORS_AT_COMMIT`) | FULL | validated in `PgConnection` |
 | savepoints | FULL | C23.11 |
 | `nativeSQL` / escape processing | FULL | `SqlParser` (`{fn ...}`, `{call ...}`, date/time literals, outer joins) |
-| `createArrayOf` | LIMITED | builds a bindable `JdbcArray` (`PgConnection.java:487`); built-in element type names map to OIDs, an unrecognized name falls back to server inference (`JdbcTypes.oidForName`) |
-| custom type maps (`get/setTypeMap`) | UNSUPPORTED | `PgConnection.java:427` |
-| `setNetworkTimeout` enforcement | FULL | applied to the socket read timeout via core (`PgConnection.java:542`); survives `isValid` / the NOTIFY listener (A7-F6) |
+| `createArrayOf` | LIMITED | builds a bindable `JdbcArray` (`PgConnection.createArrayOf`); built-in element type names map to OIDs, an unrecognized name falls back to server inference (`JdbcTypes.oidForName`) |
+| custom type maps (`get/setTypeMap`) | UNSUPPORTED | `PgConnection.setTypeMap` |
+| `setNetworkTimeout` enforcement | FULL | applied to the socket read timeout via core (`PgConnection.setNetworkTimeout`); survives `isValid` / the NOTIFY listener (A7-F6) |
 
 ## Statement / PreparedStatement
 
@@ -56,13 +57,13 @@ throwing would break them.
 | generated keys by column *index* | FULL | `RETURNING *` narrowed to the requested table ordinals (N3.10); an out-of-range ordinal is rejected. pgjdbc declines the feature with `0A000` |
 | `setNull` / `setObject(targetSqlType)` typing | FULL | type propagated via core `TypedNull` (N3.4) |
 | binary parameter binding | LIMITED | parameters sent as text; result columns can be binary (N3.2) |
-| `setArray` | FULL | binds a `PgArray` / `Object[]` via the element-OID array codec; a primitive-base array throws `SQLFeatureNotSupportedException` (`PgPreparedStatement.java:580`) |
-| `setRef` | UNSUPPORTED | `PgPreparedStatement.java:477` |
-| `setRowId` | N/A | PostgreSQL has no ROWID (`PgPreparedStatement.java:558`) |
+| `setArray` | FULL | binds a `PgArray` / `Object[]` via the element-OID array codec; a primitive-base array throws `SQLFeatureNotSupportedException` (`PgPreparedStatement.setArray`) |
+| `setRef` | UNSUPPORTED | `PgPreparedStatement.setRef` |
+| `setRowId` | N/A | PostgreSQL has no ROWID (`PgPreparedStatement.setRowId`) |
 | `setSQLXML` / stream setters | LIMITED | supported; large values bounded (> 2GB rejected, N3.7) |
-| `setQueryTimeout` / `setMaxFieldSize` enforcement | FULL | query timeout applied to core before execute (`PgStatement.java:122`); max field size truncates `String` / `byte[]` columns (`PgStatement.java:144`, `PgResultSet.java:254,332`) |
+| `setQueryTimeout` / `setMaxFieldSize` enforcement | FULL | query timeout applied to core before execute (`PgStatement.applyQueryTimeout`); max field size truncates `String` / `byte[]` columns (`PgResultSet.truncatesAt`) |
 | multiple result sets (`getMoreResults`) | YES | a multi-statement `execute` buffers every result up front, so the connection is idle when it returns; the streaming path (`fetchSize > 0`, forward-only, autocommit off) surfaces the first, as pgjdbc's cursor mode does |
-| named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.java:480` |
+| named cursors (`setCursorName`) | UNSUPPORTED | `PgStatement.setCursorName` |
 | batch execution | FULL (pipelined) | C23.13; prepared batches pipeline via N5.2, plain statement batches via `PgPipeline` in 128-entry window-atomic sections (ADR-0019); multi-statement entries fall back to the per-entry loop |
 
 ## CallableStatement
@@ -82,9 +83,9 @@ throwing would break them.
 | binary column decoding | FULL | stable scalars decode binary (N3.2) |
 | single-value streams (`getBinaryStream`/`getCharacterStream`) | FULL | C23.7 |
 | `TYPE_SCROLL_INSENSITIVE` (scrollable) | FULL | `MaterializedResultStream` |
-| `CONCUR_UPDATABLE` | LIMITED | requires a primary key; else `SQLFeatureNotSupportedException` (`PgResultSet.java:970`) |
-| forward-only scroll ops (`isLast`, `absolute`, non-`FETCH_FORWARD`) | UNSUPPORTED | `PgResultSet.java:684,731,786` |
-| `refreshRow` / named cursor | UNSUPPORTED | `PgResultSet.java:639` |
+| `CONCUR_UPDATABLE` | LIMITED | requires a primary key; else `SQLFeatureNotSupportedException` (`PgResultSet.ensureUpdatable`) |
+| forward-only scroll ops (`isLast`, `absolute`, non-`FETCH_FORWARD`) | UNSUPPORTED | `PgResultSet.isLast` / `absolute` / `setFetchDirection` |
+| `refreshRow` / named cursor | UNSUPPORTED | `PgResultSet.refreshRow` |
 | `TYPE_SCROLL_SENSITIVE` | N/A | PostgreSQL has no sensitive cursors; downgraded to insensitive |
 
 ## Types (read side)
@@ -105,7 +106,7 @@ throwing would break them.
 | secondary catalog methods (procedure/function columns, privileges, best row identifier, version columns, attributes) | FULL | real `pg_catalog` queries (N3.3, N3.11) |
 | `getSuperTypes` / `getSuperTables` | N/A | SQL:1999 typed-table inheritance, which PostgreSQL does not have; shaped-empty rather than pgjdbc's `SQLFeatureNotSupported` |
 | `getPseudoColumns` | N/A | PostgreSQL's system columns are not row-identifier columns omitted from `getColumns`; shaped-empty, as above |
-| `getDriverName()` pgjdbc-shaped | FULL | pgjdbc-identical `PostgreSQL JDBC Driver` for dialect autodetection parity (`PgDatabaseMetaData.java:67`, N4.2) |
+| `getDriverName()` pgjdbc-shaped | FULL | pgjdbc-identical `PostgreSQL JDBC Driver` for dialect autodetection parity (`PgDatabaseMetaData.getDriverName`, N4.2) |
 
 ## Notes on verification
 
