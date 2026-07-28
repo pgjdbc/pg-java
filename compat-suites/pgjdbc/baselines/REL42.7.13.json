@@ -258,11 +258,7 @@
     "org.postgresql.test.jdbc3.CompositeTest.nullArrayElement()",
     "org.postgresql.test.jdbc3.CompositeTest.simpleArgumentSelect()",
     "org.postgresql.test.jdbc3.CompositeTest.tableMetadata()",
-    "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallIfNoReturnTest.testInvokeFunction()",
-    "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallIfNoReturnTest.testInvokeProcedure()",
-    "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallTest.testInvokeFunction()",
     "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallTest.testInvokeFunctionHavingReturnParameter()",
-    "org.postgresql.test.jdbc3.EscapeSyntaxCallModeCallTest.testInvokeProcedure()",
     "org.postgresql.test.jdbc3.GeneratedKeysTest.testWithInsertInsert()",
     "org.postgresql.test.jdbc3.GeneratedKeysTest.testWithInsertInsert()",
     "org.postgresql.test.jdbc3.GeneratedKeysTest.testWithInsertSelect()",
@@ -286,11 +282,6 @@
     "org.postgresql.test.jdbc3.ParameterMetaDataTest.testMultiStatement()",
     "org.postgresql.test.jdbc3.ParameterMetaDataTest.testParameterMD()",
     "org.postgresql.test.jdbc3.ParameterMetaDataTest.testParameterMD()",
-    "org.postgresql.test.jdbc3.ProcedureTransactionTest.testProcAutoCommitFalse()",
-    "org.postgresql.test.jdbc3.ProcedureTransactionTest.testProcAutoCommitTrue()",
-    "org.postgresql.test.jdbc3.ProcedureTransactionTest.testProcWithCommitInside()",
-    "org.postgresql.test.jdbc3.ProcedureTransactionTest.testProcWithNoTxnControl()",
-    "org.postgresql.test.jdbc3.ProcedureTransactionTest.testProcWithRollbackInside()",
     "org.postgresql.test.jdbc3.ResultSetTest.holdableResultSet()",
     "org.postgresql.test.jdbc3.StringTypeParameterTest.testOtherAsEnum()",
     "org.postgresql.test.jdbc3.StringTypeParameterTest.testOtherAsEnum()",
@@ -536,8 +527,8 @@
   },
   "testcase_counts": {
     "total": 7331,
-    "passed": 6842,
-    "failed": 433,
+    "passed": 6851,
+    "failed": 424,
     "skipped": 56
   }
 }
