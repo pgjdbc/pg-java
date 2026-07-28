@@ -125,7 +125,10 @@ closer. Line numbers below reflect the current tree.
 - TLS 1.2 version floor by default, `SslMaterials.java:100-122`. DONE (5c2b981,
   test 8ce4428).
 - Strict decoder for protocol strings (column names, error text, NOTIFY payloads
-  currently decode leniently to U+FFFD), `PgReadBuffer.java:170`.
+  currently decode leniently to U+FFFD), `PgReadBuffer.java:170`. DEFERRED, with
+  the design in `docs/follow-up.md`: identifiers and diagnostics want opposite
+  answers (an exact name matters; a mangled error message still beats replacing
+  the server's error with a decode failure), so this is two methods, not one.
 - Cap startup `ParameterStatus` accumulation, the notification queue and the
   notice/warning queue (`StartupOrchestrator.java:120`, `CoreConnection.java`)
   -- the only unbounded server-driven allocations left. DONE (441e430, 284b08c,

@@ -790,3 +790,32 @@ Note which fake is useful where: `MockServer` is a `Transport`, so it needs core
 internal assembly (`WireChannel` + `StartupOrchestrator`) and stays a core-test
 tool. `LoopbackPgServer` speaks TCP, so jdbc and compat can reach it through an
 ordinary JDBC URL -- it is the one that actually unlocks those two modules.
+
+## Strict decoding for protocol strings (audit "Low", 2026-07-28)
+
+`PgReadBuffer.readCString()` decodes with `new String(..., UTF_8)`, which turns
+malformed input into U+FFFD instead of failing. Values already fail loudly
+(`CodecContext.decode`, N1.19); protocol strings do not.
+
+Not done, because the two classes of string want different answers and the
+audit's one-line framing hides that:
+
+- **Identifiers must be exact.** A mangled column name silently breaks
+  `findColumn`/`getColumnName`; a mangled `NOTIFY` channel silently misroutes.
+  Failing is better than a name that looks right and is not.
+- **Diagnostics must survive.** An `ErrorResponse` whose message bytes are
+  malformed is still the only account of what went wrong. Throwing a decode
+  error there replaces the server's error with our own and loses the original
+  entirely -- strictly worse for the person reading the log.
+
+So the shape is two methods, not one: strict for `RowDescription` column names,
+`ParameterStatus` and `NotificationResponse` channels; lenient for the
+`ErrorResponse`/`NoticeResponse` fields.
+
+There is also an interaction with the ADR-0011 amendment (audit R10). Those
+strings are decoded as UTF-8 whatever the session `client_encoding` is, so
+strict decoding would turn a `forceSessionDefaults(false)` session with a
+non-UTF-8 encoding and a non-ASCII column name from "mojibake" into "the query
+fails". That is arguably correct, but it is a behavior change for a
+configuration the driver now warns about at connect time, and it should land
+with that warning rather than before it.
