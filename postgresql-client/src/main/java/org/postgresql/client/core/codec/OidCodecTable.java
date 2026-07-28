@@ -10,9 +10,11 @@ import org.jspecify.annotations.Nullable;
  * {@code Integer.valueOf} cache -- which is every OID above 127, including varchar, timestamp and
  * numeric. A column read resolves its codec by OID, so that allocation is per column per row.
  *
- * <p>OID 0 is {@code InvalidOid} in PostgreSQL and never names a type, so it doubles as the
- * empty-slot sentinel. Removal shifts the following cluster back rather than leaving a tombstone,
- * so a registry that invalidates and re-adds a user type after DDL does not degrade.
+ * <p>OID 0 is {@code InvalidOid}, so it serves as the empty-slot sentinel; its own entry lives in
+ * a field beside the table, because a codec may legitimately claim it -- the compat layer binds an
+ * untyped {@code PGobject} array under the unspecified OID and lets the server's cast decide.
+ * Removal shifts the following cluster back rather than leaving a tombstone, so a registry that
+ * invalidates and re-adds a user type after DDL does not degrade.
  *
  * <p>Not thread-safe: a registry belongs to one connection (ADR-0005, ADR-0011).
  */
@@ -23,6 +25,8 @@ final class OidCodecTable {
     private int[] keys;
     private @Nullable Codec<?>[] values;
     private int size;
+    /** The entry for OID 0, which the table itself cannot hold: 0 is its empty-slot marker. */
+    private @Nullable Codec<?> zeroOidCodec;
 
     OidCodecTable() {
         keys = new int[INITIAL_CAPACITY];
@@ -44,7 +48,7 @@ final class OidCodecTable {
     @Nullable
     Codec<?> get(int oid) {
         if (oid == 0) {
-            return null;
+            return zeroOidCodec;
         }
         int i = slotOf(keys, oid);
         return keys[i] == oid ? values[i] : null;
@@ -57,7 +61,8 @@ final class OidCodecTable {
     /** Stores {@code codec} under {@code oid}, replacing any existing entry. */
     void put(int oid, Codec<?> codec) {
         if (oid == 0) {
-            throw new IllegalArgumentException("OID 0 is InvalidOid and cannot name a codec");
+            zeroOidCodec = codec;
+            return;
         }
         int i = slotOf(keys, oid);
         if (keys[i] == oid) {
@@ -83,6 +88,7 @@ final class OidCodecTable {
     /** Removes {@code oid}'s entry, shifting the probe cluster behind it back into the gap. */
     void remove(int oid) {
         if (oid == 0) {
+            zeroOidCodec = null;
             return;
         }
         int i = slotOf(keys, oid);

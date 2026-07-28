@@ -3,7 +3,6 @@ package org.postgresql.client.core.codec;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -66,13 +65,27 @@ class OidCodecTableTest {
     }
 
     @Test
-    void oidZeroIsNeverAKey() {
-        // InvalidOid doubles as the empty-slot sentinel, so it cannot be stored and never matches.
+    void oidZeroIsStorableEvenThoughItMarksAnEmptySlot() {
+        // The compat layer binds an untyped PGobject array under the unspecified OID, so 0 has to
+        // behave like any other key even though the table uses it to mark an empty slot.
         OidCodecTable table = new OidCodecTable();
         assertNull(table.get(0));
         assertFalse(table.containsKey(0));
-        assertThrows(IllegalArgumentException.class, () -> table.put(0, codec(1)));
-        table.remove(0); // no-op, not an error
+
+        Codec<?> untyped = codec(1);
+        table.put(0, untyped);
+        assertSame(untyped, table.get(0));
+        assertTrue(table.containsKey(0));
+
+        // And it does not shadow, or get shadowed by, a real OID.
+        Codec<?> varchar = codec(2);
+        table.put(1043, varchar);
+        assertSame(untyped, table.get(0));
+        assertSame(varchar, table.get(1043));
+
+        table.remove(0);
+        assertNull(table.get(0));
+        assertSame(varchar, table.get(1043));
     }
 
     @Test
