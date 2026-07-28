@@ -23,6 +23,7 @@ decision that already has an ADR.
 | `docs/follow-up.md` | Index of deferred work, with the reason and the files involved. |
 | `docs/plans/*.md` | Per-effort plans (performance, bench module, compat suites). |
 | `docs/jdbc-conformance-matrix.md`, `docs/pooler-compatibility.md` | Behavior matrices. |
+| `docs/api-surface.md` | The enumerated public API surface (ADR-0020), enforced by `ApiSurfaceManifestTest`. A new public type fails the build until it is listed as Stable or Experimental. |
 | `docs/life-of-a-query.md` | Best single orientation doc for the core execution path. |
 | `docs/reviews/`, `docs/benchmarks/` | Findings from past audits; benchmark reference numbers. |
 | `compat-suites/` | pgjdbc and Hibernate upstream suites run against our driver, with committed baselines. |
@@ -208,7 +209,9 @@ commit. See each suite's `README.md`.
    `./mvnw verify -Pintegration-tests` passes locally or the gap is stated
    explicitly in the summary and, if it is real work, recorded in
    `docs/follow-up.md`.
-4. Public packages added are exported in the module's `module-info.java`.
+4. Public packages added are exported in the module's `module-info.java`, and any
+   new public type is listed in `docs/api-surface.md` (`ApiSurfaceManifestTest`
+   fails the build otherwise).
 5. Plan/doc updates committed separately.
 6. Report honestly: if tests were skipped or a step was not run, say so.
 

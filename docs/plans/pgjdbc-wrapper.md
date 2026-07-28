@@ -469,7 +469,7 @@ Things that are not types but behaviors the suite/apps depend on.
 
 ## Workstream H -- Running the pgjdbc test suite
 
-- [ ] **W-H1** Stand up a `pg-java-pgjdbc-tck` (or test-only sourceset in the
+- [ ] **W-H1** Stand up a `postgresql-client-pgjdbc-tck` (or test-only sourceset in the
   compat module) that pulls the upstream pgjdbc **test sources** (a pinned
   version, e.g. REL42.x) but **not** the pgjdbc main jar; compile them against
   our compat jar. Document the version pin and license. (no tests itself; it is

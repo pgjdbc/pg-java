@@ -36,6 +36,30 @@ roadmap (phased, commit-by-commit) lives in
 [docs/plans/overall.md](docs/plans/overall.md), which also defines the
 "first useful JDBC release" minimum.
 
+## Connecting
+
+The JDBC layer registers itself for the `jdbc:pg:` scheme (ADR-0015), and takes
+libpq-style parameters:
+
+```java
+String url = "jdbc:pg://localhost:5432/appdb?user=app&sslmode=verify-full";
+try (Connection connection = DriverManager.getConnection(url, "app", secret);
+        PreparedStatement statement = connection.prepareStatement("select id from t where name = ?")) {
+    statement.setString(1, "widget");
+    try (ResultSet rows = statement.executeQuery()) {
+        while (rows.next()) {
+            System.out.println(rows.getLong(1));
+        }
+    }
+}
+```
+
+It also answers to `jdbc:postgresql:` for ported applications, though which
+driver claims that scheme when real pgjdbc is also on the path is a decision of
+its own (ADR-0015). The PostgreSQL-native API underneath it is
+`org.postgresql.client.core.PgConnections.connect(...)`, which returns a
+`PgConnection` and never mentions `java.sql`.
+
 ## Project layout
 
 `pg-java` is a multi-module Maven project. A parent (aggregator) POM ties the
@@ -65,6 +89,9 @@ modules together. The modules are:
   measures the driver, not the database. The driver under test (pg-java or pgjdbc)
   is supplied at runtime, never bundled. Build-only; not published. See
   `postgresql-client-bench/README.md`.
+- **`postgresql-client-bench-jmh`** - Server-free JMH micro-benchmarks for the codec,
+  framing and buffer paths, where allocation (bytes/op) is the tracked number. See
+  `docs/benchmarks/` for the reference runs. Build-only; not published.
 - **`postgresql-client-coverage`** - Aggregates per-module JaCoCo coverage into one
   combined report. Build-only; not published.
 - **`postgresql-client-native-smoke`** - A GraalVM native-image smoke gate: it compiles the
@@ -72,8 +99,6 @@ modules together. The modules are:
   a native binary and runs it, catching metadata regressions. Off by default (a
   plain build only compiles the probe); the native build runs under the
   `native-smoke` profile on a GraalVM JDK. Build-only; not published.
-
-Module names may still change before the first release.
 
 ## Requirements
 
