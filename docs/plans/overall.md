@@ -503,14 +503,15 @@ phase annotation disagree, this section is newer.
   index, so one class's seven failures reappear under permuted indices. See
   `docs/follow-up.md`.
 - **Performance:** committed reports are in `docs/benchmarks/` (latest
-  `pgjava-vs-pgjdbc-013.md`; runs 007+ postdate the materialization rework, so
+  `pgjava-vs-pgjdbc-015.md`; runs 007+ postdate the materialization rework, so
   N1.22's re-baseline is done). Selects are at parity (~101-103% of pgjdbc);
-  run 013 has the compat multi-values batch rewrite slightly ahead of pgjdbc on
-  throughput and p50 at 1.28x its allocation; COPY still allocates ~3x less
+  run 015 has the compat layer allocating exactly what the native driver does
+  on every read workload (100% of pgjdbc on null-heavy, 74% on wide rows) now
+  that the result-set proxy is gone; COPY still allocates ~3x less
   than pgjdbc. **The JMH micro-harness landed** (`postgresql-client-bench-jmh`)
   and its deterministic bytes/op reference is committed
-  (`docs/benchmarks/micro-bytes-per-op-001.md`), which is now the tracked KPI
-  for write-side work.
+  (`docs/benchmarks/micro-bytes-per-op-002.md`, extended by run 003), which is
+  now the tracked KPI for write-side work.
 - **CI:** live on GitHub Actions and **green** (N1.6 closed). The workflow
   (`.github/workflows/ci.yml`) runs five jobs: `unit + gates`, the GraalVM
   `native-image smoke`, the `integration` matrix (Testcontainers, including the
@@ -1127,9 +1128,8 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   to 434, multiple result sets (N3.8) to 433 on 2026-07-27, and CALL procedures
   (N3.9) to **424 on 2026-07-28** (6851/7331 = 93.5% passing; the two
   `EscapeSyntaxCallMode*` classes and all of `ProcedureTransactionTest`).
-  434 failures over 78
-  classes; the ranking below is recomputed from the 2026-07-26 run and
-  supersedes the original cluster list,
+  The ranking below was recomputed from the 2026-07-26 run (434 failures over
+  78 classes) and supersedes the original cluster list,
   whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
   PGobject 78) have since been burned down.
 
@@ -1242,8 +1242,8 @@ with per-lever detail is `docs/plans/performance.md`.
   async-profiler runbook. First signal it surfaced: `timestampText` encode is
   a clear outlier (~1500 ns/op vs ~5-90 for the others), confirming the N5.7
   temporal-`encodeTextTo` suspect. The **committed bytes/op reference now
-  exists** (`docs/benchmarks/micro-bytes-per-op-001.md`), so the tracked KPI is
-  in place. Still open under N5.1: using the harness to quantify N5.5, and
+  exists** (`docs/benchmarks/micro-bytes-per-op-002.md`, which supersedes run
+  001 and is extended by run 003), so the tracked KPI is in place. Still open under N5.1: using the harness to quantify N5.5, and
   capturing ns/op on a quiet, pinned machine (this box is not a controlled
   environment, so the reference deliberately omits timings).
 - [x] **N5.2** Pipelined batch execution: windowed Bind/Execute runs bounded by
