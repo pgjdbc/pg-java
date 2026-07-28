@@ -844,6 +844,17 @@ functional changes:
   `PipelineHandle` has 14 `Method` fields + a 14-arg constructor, and
   `BenchCommand.call()` is ~200 lines -- extract helpers.
 
+## Wire pg_service.conf resolution into the connect path (2026-07-28)
+
+`PgServiceFile` (the `pg_service.conf` parser, C5.3) is implemented but nothing
+consults it. Its sibling `PgPassFile` is now wired behind an explicit opt-in
+(`passfile=<path>` / `usepassfile=true`, b6d2020); `service=<name>` needs the
+same treatment but no policy decision, since a service lookup is opt-in by
+construction (no service name, no file read). Core first
+(`ConnectionStringParser` / the connect path), then the compat mapping --
+`PgPropertyMappings` currently registers `service` as unsupported, and the
+wrapper plan tracks that half as W-B4.
+
 ## Compat property-mapping inconsistencies (wrapper-plan reconciliation, 2026-07-28)
 
 Reconciling `docs/plans/pgjdbc-wrapper.md`'s checkboxes against the code
