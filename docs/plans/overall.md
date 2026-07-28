@@ -1116,8 +1116,10 @@ migration + CRUD suite unmodified, direct and through PgBouncer.
   from invisible to measured, every new failure inside them and nothing
   previously measured regressed. Fixing what that exposed took 574 to 511, the
   schema and large-object work took it to 467, and the statement/result-set work
-  to 434, and multiple result sets (N3.8) to **433 on 2026-07-27**
-  (6842/7331 passing, `StatementTest.multiExecute`). 434 failures over 78
+  to 434, multiple result sets (N3.8) to 433 on 2026-07-27, and CALL procedures
+  (N3.9) to **424 on 2026-07-28** (6851/7331 = 93.5% passing; the two
+  `EscapeSyntaxCallMode*` classes and all of `ProcedureTransactionTest`).
+  434 failures over 78
   classes; the ranking below is recomputed from the 2026-07-26 run and
   supersedes the original cluster list,
   whose big items (batch semantics 194, quoting 144, dates 96, metadata 82,
