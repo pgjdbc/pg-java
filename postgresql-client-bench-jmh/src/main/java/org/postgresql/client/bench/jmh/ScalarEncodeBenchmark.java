@@ -1,6 +1,7 @@
 package org.postgresql.client.bench.jmh;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -117,5 +118,30 @@ public class ScalarEncodeBenchmark {
     @Benchmark
     public void timestampText(Blackhole bh) {
         encodeText(timestamp, timestampValue, bh);
+    }
+
+    /**
+     * A text-format parameter with no codec (a bound String) written straight into the buffer: the
+     * length prefix is reserved, the chars go in, the prefix is back-filled. This is what the Bind
+     * path does; {@link #textParameterViaByteArray} is the same value materialized as a byte[]
+     * first, so the pair isolates the intermediate array.
+     */
+    @Benchmark
+    public void textParameterWriteThrough(Blackhole bh) {
+        buffer.reset();
+        int lengthSlot = buffer.reserveInt();
+        buffer.writeString(textValue, StandardCharsets.UTF_8);
+        buffer.setInt(lengthSlot, buffer.length() - lengthSlot - 4);
+        bh.consume(buffer.length());
+    }
+
+    /** The write-through pair's baseline: encode to a byte[], then length-prefix and copy it in. */
+    @Benchmark
+    public void textParameterViaByteArray(Blackhole bh) {
+        buffer.reset();
+        byte[] bytes = textValue.getBytes(StandardCharsets.UTF_8);
+        buffer.writeInt(bytes.length);
+        buffer.writeBytes(bytes);
+        bh.consume(buffer.length());
     }
 }
