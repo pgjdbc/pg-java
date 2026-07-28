@@ -12,13 +12,35 @@ final class RowExposure {
 
     private RowExposure() {}
 
+    /**
+     * Whether a handed-out row is wrapped so reading it after the cursor moved on fails instead of
+     * silently returning another row's values (N7.3). Off by default: wrapping costs an allocation
+     * per row on the hot path, and the contract it enforces (ADR-0005) is not violated by correct
+     * code. Turn it on for a test or CI run with
+     * {@code -Dorg.postgresql.client.checkRowLifetime=true}.
+     *
+     * <p>Read once into a static final so the JIT folds the branch away entirely when it is off.
+     */
+    static final boolean LIFETIME_CHECKS = Boolean.getBoolean("org.postgresql.client.checkRowLifetime");
+
+    /**
+     * The transient row behind a possibly-wrapped one, for the internal callers that need its raw
+     * bytes rather than a decoded value. Goes through the lifetime check when one is in place, so
+     * unwrapping cannot be a way around it.
+     */
+    static SimpleRow transientRow(Row row) {
+        return row instanceof CheckedRow checked ? checked.live() : (SimpleRow) row;
+    }
+
     /** Returns {@code row} when one is exposed, else the uniform no-current-row error. */
     static Row currentRow(boolean rowAvailable, @Nullable Row row) {
         if (!rowAvailable) {
             throw new IllegalStateException(
                     "no current row: call next() and check it returned true before currentRow()");
         }
-        return Objects.requireNonNull(row, "an exposed row is set before rowAvailable");
+        Row exposed = Objects.requireNonNull(row, "an exposed row is set before rowAvailable");
+        // Only the transient row needs checking: a buffered row owns its own bytes and stays valid.
+        return LIFETIME_CHECKS && exposed instanceof SimpleRow simple ? new CheckedRow(simple) : exposed;
     }
 
     /**

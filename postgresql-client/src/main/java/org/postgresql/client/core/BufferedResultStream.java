@@ -68,7 +68,7 @@ final class BufferedResultStream extends BufferedRows<DataRow> {
         while ((maxRows <= 0 || rows.size() < maxRows) && live.next()) {
             // The live row is a transient SimpleRow over a reused DataRow; copy its bytes out so the
             // buffered row survives past the next read and past the live stream's close.
-            rows.add(((SimpleRow) live.currentRow()).dataRow().detach());
+            rows.add(RowExposure.transientRow(live.currentRow()).dataRow().detach());
         }
         return new BufferedResultStream(metadata, connection, rows);
     }

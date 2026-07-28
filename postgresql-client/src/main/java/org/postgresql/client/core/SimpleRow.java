@@ -33,6 +33,12 @@ final class SimpleRow implements Row {
      */
     private final ByteSlice reusableSlice = new ByteSlice(EMPTY, 0, 0);
 
+    /**
+     * Bumped every time this row is re-aimed at a new {@link DataRow}. Only read under the row
+     * lifetime check ({@link RowExposure}); nothing else depends on it.
+     */
+    private int epoch;
+
     SimpleRow(RowMetadata metadata, PgConnection connection) {
         this.metadata = metadata;
         this.connection = connection;
@@ -83,6 +89,12 @@ final class SimpleRow implements Row {
     /** Points this row at the next DataRow (reused across rows; transient per ADR-0005). */
     void update(DataRow dataRow) {
         this.dataRow = dataRow;
+        epoch++;
+    }
+
+    /** The current row generation; see {@link RowExposure#currentRow}. */
+    int epoch() {
+        return epoch;
     }
 
     /** The DataRow this row currently views, for buffering an independent copy (see {@link DataRow#detach}). */
