@@ -1,6 +1,6 @@
 # ADR-0020: Core public API surface and stability tiers
 
-Status: Accepted (2026-07-25; partially implemented, see Implementation status)
+Status: Accepted (2026-07-25; implemented 2026-07-27, see Implementation status)
 
 ## Context
 
@@ -184,7 +184,7 @@ Grounded in the current inventory and actual downstream usage. To be finalized i
   including pure orchestration classes, as permanent contract. Directly defeats
   the goal of being able to change internals.
 
-## Implementation status (2026-07-26)
+## Implementation status (2026-07-26; section 6 completed 2026-07-27)
 
 Accepted and implemented. No type this ADR classifies Internal is reachable from
 outside the module.
