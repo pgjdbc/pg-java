@@ -1,12 +1,16 @@
 package org.postgresql.client.core.internal.jdbc;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.Autosave;
@@ -25,6 +29,7 @@ import org.postgresql.client.core.SslMode;
 import org.postgresql.client.core.SslNegotiation;
 import org.postgresql.client.core.StringType;
 import org.postgresql.client.core.TargetServerType;
+import org.postgresql.client.core.internal.PgPassFile;
 
 /**
  * Parses connection strings into a {@link PgConnectionConfig} (ADR-0004).
@@ -243,6 +248,8 @@ public final class ConnectionStringParser {
         String password = firstNonNull(params.get("password"), env.get("PGPASSWORD"));
         if (password != null) {
             builder.password(password);
+        } else {
+            passFileSecret(params, env, hosts, user, database).ifPresent(builder::password);
         }
         String appName = firstNonNull(params.get("application_name"), params.get("appname"), env.get("PGAPPNAME"));
         if (appName != null) {
@@ -352,7 +359,63 @@ public final class ConnectionStringParser {
         return builder.build();
     }
 
+    /**
+     * The password from a pgpass file, when the caller asked for one. Reading a file in the user's
+     * home directory is not something a library should do uninvited, so this is off unless
+     * {@code passfile=<path>} names one or {@code usepassfile=true} opts into the standard location
+     * ({@code PGPASSFILE}, else {@code ~/.pgpass}). {@code PGPASSFILE} alone only *locates* the file;
+     * it does not enable reading, or the environment could turn the behavior on by itself.
+     *
+     * <p>Only consulted when no password is configured, and only for the first host: a multi-host
+     * URL that needs different passwords per host wants a wildcard pgpass entry, which is how libpq
+     * users write them anyway.
+     */
+    private static Optional<Secret> passFileSecret(
+            Map<String, String> params,
+            Map<String, String> env,
+            List<HostAndPort> hosts,
+            @Nullable String user,
+            @Nullable String database) {
+        String configured = params.get("passfile");
+        String useDefaultValue = params.get("usepassfile");
+        boolean useDefault = useDefaultValue != null && isTruthy(useDefaultValue);
+        if (configured == null && !useDefault) {
+            return Optional.empty();
+        }
+        if (user == null) {
+            return Optional.empty(); // a pgpass entry is keyed by user; without one there is nothing to match
+        }
+        Path file = configured != null ? Path.of(configured) : PgPassFile.defaultPath(env);
+        requirePrivatePermissions(file);
+        HostAndPort host = hosts.isEmpty() ? new HostAndPort("localhost", HostAndPort.DEFAULT_PORT) : hosts.get(0);
+        return PgPassFile.lookupFile(file, host.host(), host.port(), database != null ? database : user, user);
+    }
+
+    /**
+     * Refuses a pgpass file that is readable by anyone but its owner, as libpq does. A password file
+     * the whole machine can read is not a password file.
+     */
+    private static void requirePrivatePermissions(Path file) {
+        if (!Files.exists(file)) {
+            return; // absent is not an error; lookupFile treats it as "no entry"
+        }
+        try {
+            Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(file);
+            if (permissions.stream().anyMatch(GROUP_OR_WORLD)) {
+                throw new PgConfigurationException("pgpass file " + file + " is readable by group or others;"
+                        + " refusing to read a password from it (chmod 0600 it, as libpq requires)");
+            }
+        } catch (UnsupportedOperationException | IOException e) {
+            // Not a POSIX filesystem (Windows): no permission model to check against.
+        }
+    }
+
+    private static final java.util.function.Predicate<PosixFilePermission> GROUP_OR_WORLD = permission ->
+            permission.name().startsWith("GROUP") || permission.name().startsWith("OTHERS");
+
     private static final Set<String> RECOGNIZED_KEYS = Set.of(
+            "passfile",
+            "usepassfile",
             "host",
             "hostaddr",
             "port",
