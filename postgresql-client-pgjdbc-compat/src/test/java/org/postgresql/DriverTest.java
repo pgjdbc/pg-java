@@ -87,6 +87,30 @@ class DriverTest {
     }
 
     @Test
+    void ignoreEnvironmentDefaultsOnForCompat() throws Exception {
+        // pgjdbc reads no PG* environment, so its drop-in must not either: inheriting PGSSLMODE or
+        // PGSSLROOTCERT would change a connection's security on a jar swap. connect() sets the
+        // property; the mapping declares the default so getPropertyInfo reports it too.
+        assertEquals("true", PgPropertyMappings.get("ignoreEnvironment").defaultValue());
+        assertEquals(
+                PgPropertyMappings.Support.MAPPED,
+                PgPropertyMappings.get("ignoreEnvironment").support(),
+                "the property must survive translation, not be dropped as unknown");
+    }
+
+    @Test
+    void anExplicitIgnoreEnvironmentSurvivesTranslation() throws Exception {
+        // An application that deliberately wants the libpq behavior can ask for it back.
+        Properties info = new Properties();
+        info.setProperty("ignoreEnvironment", "false");
+        assertEquals("false", Driver.translateProperties(info).getProperty("ignoreEnvironment"));
+
+        assertEquals(
+                "jdbc:postgresql://h/db?ignoreEnvironment=false",
+                Driver.translateUrl("jdbc:postgresql://h/db?ignoreEnvironment=false"));
+    }
+
+    @Test
     void gssEncModePreferIsStillDropped() throws Exception {
         // prefer/disable state a preference, not a requirement: the warn-and-drop path still applies.
         Properties info = new Properties();

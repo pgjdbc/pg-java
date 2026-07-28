@@ -1,6 +1,7 @@
 package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -155,6 +156,45 @@ class ConnectionStringParserTest {
         Map<String, String> env = Map.of("PGSSLMODE", "verify-full");
         PgConnectionConfig c = ConnectionStringParser.parse("postgresql://h/db?user=app&ssl=true&sslmode=require", env);
         assertEquals(SslMode.REQUIRE, c.sslMode());
+    }
+
+    @Test
+    void ignoreEnvironmentDropsEveryPgVariable() {
+        // One switch rather than a list of variables to distrust: the set grows, and what the
+        // caller means is "configure me from this string and nothing else".
+        Map<String, String> env = Map.of(
+                "PGHOST", "envhost",
+                "PGPORT", "5400",
+                "PGUSER", "enviro",
+                "PGDATABASE", "envdb",
+                "PGPASSWORD", "envsecret",
+                "PGSSLMODE", "disable",
+                "PGAPPNAME", "envapp");
+
+        PgConnectionConfig c = ConnectionStringParser.parse("postgresql:///?user=app&ignoreEnvironment=true", env);
+
+        assertEquals("localhost", c.firstHost().host());
+        assertEquals(HostAndPort.DEFAULT_PORT, c.firstHost().port());
+        assertEquals("app", c.user());
+        assertEquals(null, c.password());
+        assertEquals(SslMode.PREFER, c.sslMode(), "PGSSLMODE=disable must not reach the config");
+    }
+
+    @Test
+    void ignoreEnvironmentIsNotForwardedAsARuntimeParameter() {
+        PgConnectionConfig c =
+                ConnectionStringParser.parse("postgresql://h/db?user=app&ignoreEnvironment=true", Map.of());
+        assertFalse(c.runtimeParameters().containsKey("ignoreEnvironment"));
+    }
+
+    @Test
+    void theEnvironmentIsStillReadByDefault() {
+        // Core keeps libpq parity: the opt-out is opt-in. (The compat driver flips the default,
+        // because pgjdbc reads no environment at all.)
+        Map<String, String> env = Map.of("PGUSER", "enviro", "PGSSLMODE", "disable");
+        PgConnectionConfig c = ConnectionStringParser.parse("postgresql://h/db", env);
+        assertEquals("enviro", c.user());
+        assertEquals(SslMode.DISABLE, c.sslMode());
     }
 
     @Test
