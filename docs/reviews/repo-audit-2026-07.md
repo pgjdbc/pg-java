@@ -11,9 +11,10 @@ are given throughout.
 The engineering substrate is excellent and the security *mechanisms* are strong,
 but the security *defaults* are libpq's, not a security-first driver's. An
 unconfigured connection is opportunistically encrypted, will silently fall back
-to plaintext, and at audit time could leak credentials on a retry path (that
-leak, H-2, has since been fixed -- d9f08c2; the fallback itself is the open
-H-1 default question). Separately there is one
+to plaintext, and at audit time could leak credentials on a retry path (both
+since closed: the retry leak by d9f08c2 (H-2), and the disclosure itself by
+the ADR-0009 credential gate (H-1), with the transport default staying libpq
+parity). Separately there is one
 high-severity correctness race and one high-severity JDBC hot-path performance
 bug. The docs are high quality, but their un-enforced summary sections have
 drifted from the code.

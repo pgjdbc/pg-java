@@ -8,7 +8,7 @@ source of truth. What each one is worth is its reasoning, not its citations.
 | --- | --- |
 | [repo-audit-2026-07.md](repo-audit-2026-07.md) | Security, documentation and architecture/performance audit (2026-07). Findings are marked DONE / DEFERRED / REJECTED as they are worked, with the commit that did it. |
 | [api-review-simple-path.md](api-review-simple-path.md), [api-review-extended-path.md](api-review-extended-path.md) | Walkthroughs of the two query paths as a public API. |
-| [security-default-decisions-2026-07.md](security-default-decisions-2026-07.md) | The four findings from the 2026-07 audit that are product decisions rather than fixes (the default `sslmode`, `PG*` environment trust, revocation checking, `.pgpass`), with what each option costs. Open. |
+| [security-default-decisions-2026-07.md](security-default-decisions-2026-07.md) | The four findings from the 2026-07 audit that are product decisions rather than fixes (the default `sslmode`, `PG*` environment trust, revocation checking, `.pgpass`), with what each option costs. All four are decided and implemented; closed. |
 | [cleanup-001.md](cleanup-001.md) | Quality-only review of the main sources (2026-07-13). Pre-dates ADR-0022, so it names the old modules and packages; that is the correct name for a dated measurement. |
 
 ## Citation tags in the source
