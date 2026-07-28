@@ -10,8 +10,10 @@ application needs no hand-written configuration.
 
 ## What ships, and why
 
-Metadata lives under `META-INF/native-image/org.postgresql.client/<artifact>/` in each
-module's `src/main/resources`, where `native-image` auto-discovers it.
+Metadata lives under `META-INF/native-image/org.postgresql/<artifact>/` in each
+module's `src/main/resources`, where `native-image` auto-discovers it. The first path
+segment is the groupId (`org.postgresql`), not the root package -- `native-image` looks
+up `<groupId>/<artifactId>`, so metadata filed anywhere else is simply never read.
 
 `postgresql-client-jdbc`:
 
@@ -89,7 +91,7 @@ To regenerate the reflection/proxy entries on a GraalVM JDK, run the app or test
 under the tracing agent and merge the output:
 
 ```sh
-java -agentlib:native-image-agent=config-merge-dir=src/main/resources/META-INF/native-image/org.postgresql.client/<artifact> ...
+java -agentlib:native-image-agent=config-merge-dir=src/main/resources/META-INF/native-image/org.postgresql/<artifact> ...
 ```
 
 Note: the tracing agent records the resource *access* but native-image does not retain a
