@@ -77,7 +77,8 @@ closer. Line numbers below reflect the current tree.
   fallback to `SslDeclinedRetry` and pre-startup TLS-layer failures; the code
   already narrows `ProtocolVersionUnsupportedException` at `:212` -- extend that
   pattern. Verified against source.
-- **H-3 SCRAM gs2 downgrade signal (the `y` flag) is lost.**
+- **H-3 SCRAM gs2 downgrade signal (the `y` flag) is lost.** DONE (ff43290,
+  test e8b2ef6).
   `ScramMechanism.java:54,58`: when the driver decides not to use channel binding
   it strips `-PLUS` from the advertised list (`nonPlus`) and skips
   `.channelBinding(...)`, so the library emits gs2 flag `n` ("I do not support
