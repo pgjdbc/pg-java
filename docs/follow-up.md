@@ -842,3 +842,18 @@ functional changes:
 - **P12** bench: `PgApi` handles repeat the reflective-invoke translation 3x,
   `PipelineHandle` has 14 `Method` fields + a 14-arg constructor, and
   `BenchCommand.call()` is ~200 lines -- extract helpers.
+
+## Compat property-mapping inconsistencies (wrapper-plan reconciliation, 2026-07-28)
+
+Reconciling `docs/plans/pgjdbc-wrapper.md`'s checkboxes against the code
+surfaced two mapping-table inconsistencies in
+`postgresql-client-pgjdbc-compat`'s `PgPropertyMappings`:
+
+- **`logServerErrorDetail` is implemented but classified `unsupported`.** The
+  behavior ships (`ServerErrorRedaction`, wired via `Driver.vendorSettings()`
+  and consulted in `CompatStatements`), yet the mapping entry still emits a
+  misleading "not supported" WARN on every use. Reclassify it as mapped.
+- **`sslcrl` is warn-dropped though core accepts it.** Core's
+  `ConnectionStringParser` and `SslMaterials` handle a CRL file, but
+  `PgPropertyMappings` has no entry, so the property falls into the
+  unknown-property warn+drop path instead of mapping through.
