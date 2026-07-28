@@ -33,3 +33,19 @@ search_path-sensitive LRU cache with transparent re-prepare.
 - The cache key avoids the classic `search_path` aliasing bug.
 - DDL-induced plan invalidation is handled transparently rather than surfacing as
   an error to the caller.
+
+## Amendments
+
+- **The statement cache is count-bounded, not byte-bounded (2026-07-28, audit).**
+  "Memory budget by SQL text + metadata size" above was not built. The cache is a
+  per-connection LRU bounded by entry count (`preparedStatementCacheQueries`),
+  keyed by SQL, parameter types and `search_path`, deallocating on eviction as
+  described. What is missing is only the second bound: a cache of many very large
+  SQL texts is bounded by entry count, not by the bytes those entries hold.
+
+  Left as it is for now. A byte budget needs a size estimate per entry that is
+  honest about what is actually retained (the SQL string, the parameter-type
+  array, the result metadata) and a second eviction trigger, and no measurement
+  yet says the count bound is the one that fails first -- pgjdbc bounds by count
+  alone and has not needed more. Recorded here so the ADR stops describing a
+  budget the code does not have.
