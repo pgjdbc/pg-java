@@ -115,6 +115,19 @@ public final class BackendWire {
         return framed(MessageType.Backend.ERROR_RESPONSE, buf.toByteArray());
     }
 
+    /** A NoticeResponse: the same field encoding as an ErrorResponse, under the 'N' type byte. */
+    public static byte[] noticeResponse(String message) {
+        PgWriteBuffer buf = new PgWriteBuffer();
+        buf.writeByte('S');
+        buf.writeCString("NOTICE");
+        buf.writeByte('C');
+        buf.writeCString("00000");
+        buf.writeByte('M');
+        buf.writeCString(message);
+        buf.writeByte(0);
+        return framed(MessageType.Backend.NOTICE_RESPONSE, buf.toByteArray());
+    }
+
     /** A RowDescription with text columns (typeOid text, format text). */
     public static byte[] rowDescription(String... columnNames) {
         PgWriteBuffer buf = new PgWriteBuffer();
