@@ -135,4 +135,53 @@ class BatchArrayRewriteIT extends AbstractJdbcPostgresIT {
             }
         }
     }
+
+    /**
+     * Repeated batches of different sizes on one prepared statement. The rewritten SQL is lexed once
+     * and reused across executeBatch calls (N5.7), which is only sound because an array rewrite's text
+     * does not vary with the batch size -- a cache keyed wrongly would replay the first batch's shape.
+     */
+    @Test
+    void repeatedBatchesOfDifferentSizesReuseTheStatement() throws SQLException {
+        assumeServerAtLeast("the array batch rewrite (multi-argument unnest)", 9, 4);
+        try (Connection c = connectWithRewrite();
+                Statement s = c.createStatement()) {
+            s.execute("DROP TABLE IF EXISTS batch_rw_reuse");
+            s.execute("CREATE TABLE batch_rw_reuse (id int primary key, name text)");
+
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch_rw_reuse (id, name) VALUES (?, ?)")) {
+                for (int i = 1; i <= 3; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, "first" + i);
+                    ps.addBatch();
+                }
+                assertArrayEquals(new int[] {1, 1, 1}, ps.executeBatch());
+
+                // A second, differently sized batch on the same statement.
+                for (int i = 4; i <= 10; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, "second" + i);
+                    ps.addBatch();
+                }
+                assertArrayEquals(new int[] {1, 1, 1, 1, 1, 1, 1}, ps.executeBatch());
+
+                // And a single-row one, the size most likely to expose a stale plan.
+                ps.setInt(1, 11);
+                ps.setString(2, "third11");
+                ps.addBatch();
+                assertArrayEquals(new int[] {1}, ps.executeBatch());
+            }
+
+            try (ResultSet rs = s.executeQuery("SELECT count(*), max(id) FROM batch_rw_reuse")) {
+                assertTrue(rs.next());
+                assertEquals(11, rs.getInt(1));
+                assertEquals(11, rs.getInt(2));
+            }
+            try (ResultSet rs = s.executeQuery("SELECT name FROM batch_rw_reuse WHERE id = 7")) {
+                assertTrue(rs.next());
+                assertEquals("second7", rs.getString(1));
+            }
+            s.execute("DROP TABLE batch_rw_reuse");
+        }
+    }
 }

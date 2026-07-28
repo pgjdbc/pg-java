@@ -1,6 +1,7 @@
 package org.postgresql.client.jdbc.batch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -108,5 +109,27 @@ class BatchArrayExecutionTest {
                 "INSERT INTO t (a) SELECT * FROM unnest(?)", new int[] {5}, CountSemantics.ONE_PER_ELEMENT);
         assertTrue(BatchArrayExecution.plan(badMapping, 2, List.<Object[]>of(new Object[] {1, 2}))
                 .isEmpty());
+    }
+
+    /**
+     * The rewritten SQL depends only on the statement, never on the batch: an array rewrite folds the
+     * whole batch into array parameters, so the text is the same for one row and for a thousand. That
+     * is what lets the prepared statement lex it once and reuse it across executeBatch calls (N5.7);
+     * if this ever stopped holding, that cache would serve the wrong statement.
+     */
+    @Test
+    void theRewrittenSqlDoesNotDependOnTheBatch() {
+        RewriteResult rewrite = result("INSERT INTO t (a, b) VALUES (?, ?)", 2);
+        String one = BatchArrayExecution.plan(rewrite, 2, List.<Object[]>of(new Object[] {1, "x"}))
+                .orElseThrow()
+                .rewrittenSql();
+        List<Object[]> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            many.add(new Object[] {i, "v" + i});
+        }
+        String lots = BatchArrayExecution.plan(rewrite, 2, many).orElseThrow().rewrittenSql();
+
+        assertEquals(one, lots);
+        assertSame(rewrite.sql(), one, "the plan carries the cached rewrite's own string, not a rebuild");
     }
 }
