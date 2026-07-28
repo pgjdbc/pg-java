@@ -23,6 +23,8 @@ class StandardAuthenticatorProviderTest {
     private static PgConnectionConfig config(String password) {
         PgConnectionConfig.Builder builder =
                 PgConnectionConfig.builder().host("h").user("app").database("appdb");
+        // The credential seam is what is under test here, not the plaintext-disclosure gate.
+        builder.allowUnencryptedPasswordAuth(true);
         if (password != null) {
             builder.password(password);
         }

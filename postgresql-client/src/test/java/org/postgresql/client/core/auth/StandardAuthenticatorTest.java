@@ -21,6 +21,9 @@ class StandardAuthenticatorTest {
     private static PgConnectionConfig config(String password) {
         PgConnectionConfig.Builder builder =
                 PgConnectionConfig.builder().host("h").user("app").database("appdb");
+        // These pin the mechanics of the cleartext and MD5 responses, not the policy about
+        // sending them: opt in so the credential is actually produced (N2.9 gates it otherwise).
+        builder.allowUnencryptedPasswordAuth(true);
         if (password != null) {
             builder.password(password);
         }

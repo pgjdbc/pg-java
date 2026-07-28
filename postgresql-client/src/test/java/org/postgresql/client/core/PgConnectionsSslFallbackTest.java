@@ -29,6 +29,9 @@ class PgConnectionsSslFallbackTest {
                 .database("appdb")
                 .sslMode(mode)
                 .forceSessionDefaults(false)
+                // The point of this test is the retry, so the password has to actually be sent;
+                // the plaintext-disclosure gate (N2.9) would otherwise refuse before it goes out.
+                .allowUnencryptedPasswordAuth(true)
                 .connectTimeout(java.time.Duration.ofSeconds(5))
                 .socketTimeout(java.time.Duration.ofSeconds(5))
                 .build();
