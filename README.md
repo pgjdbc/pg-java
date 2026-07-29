@@ -154,6 +154,13 @@ touches Docker.
 See [AGENTS.md](AGENTS.md) for project conventions, architecture notes, and
 guidance for both human and AI contributors.
 
+## Security
+
+Please do not report vulnerabilities in a public issue. See
+[SECURITY.md](SECURITY.md) for the private disclosure process, and for the
+security-relevant defaults that are documented decisions rather than open
+findings.
+
 ## License
 
 `pg-java` is released under the [PostgreSQL License](https://opensource.org/license/postgresql),
