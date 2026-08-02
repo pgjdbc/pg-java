@@ -24,6 +24,7 @@ decision that already has an ADR.
 | `docs/plans/*.md` | Per-effort plans (performance, bench module, compat suites). |
 | `docs/jdbc-conformance-matrix.md`, `docs/pooler-compatibility.md` | Behavior matrices. |
 | `docs/api-surface.md` | The enumerated public API surface (ADR-0020), enforced by `ApiSurfaceManifestTest`. A new public type fails the build until it is listed as Stable or Experimental. |
+| `docs/static-analysis.md` | Which analysers the build runs and why, which were rejected, and the scope agreed for the ones not yet adopted. |
 | `docs/life-of-a-query.md` | Best single orientation doc for the core execution path. |
 | `docs/reviews/`, `docs/benchmarks/` | Findings from past audits; benchmark reference numbers. |
 | `compat-suites/` | pgjdbc and Hibernate upstream suites run against our driver, with committed baselines. |
@@ -111,21 +112,50 @@ PgBouncer, auth, unix socket) provision their own containers and skip entirely
 when `pg.it.host` is set. `scripts/run-integration-matrix.sh` sweeps server
 versions; ADR-0004 defines the supported range (9.1-18; PRs gate on 14-18).
 
-### Build gates (these fail the build at `verify`, not at `test`)
+### Build gates
 
-Run `./mvnw verify` before declaring a change done. The gates are:
+Run `./mvnw verify` before declaring a change done. They do not all fire at the
+same phase, which is worth knowing when a build fails early: the compiler gates
+fail at `compile` and the source-policy tests at `test`, so a plain `mvn test`
+already enforces them. Spotless and JaCoCo wait for `verify`, which is what makes
+formatting the most common late surprise.
 
-- **Spotless** (`palantirJavaFormat`, 4-space). Fix with `./mvnw spotless:apply`
-  before committing. Formatting is not checked by `mvn test`, so it is the most
-  common late surprise.
-- **`AsciiSourcePolicyTest`** (in `postgresql-client`, runs in the `test` phase):
-  every file under any module's `src/`, everything under `docs/`, and the root
-  `README.md` must be 7-bit ASCII. No em-dashes, curly quotes, or arrows.
+**In the compiler** (configured in the root `pom.xml`, so every build gets them):
+
+- **`-Xlint:all,-this-escape` under `-Werror`**: any javac warning fails the
+  build. `this-escape` is the sole exclusion.
+- **NullAway at ERROR** over `org.postgresql.client.protocol` and
+  `org.postgresql.client.core`: a nullness violation there fails the compile.
+  Those prefixes are listed in `NullAway:AnnotatedPackages` in the root POM, so
+  everything under them is non-null by default; mark the exceptions with
+  jspecify's `@Nullable`. Error Prone is present only as NullAway's carrier, with
+  its own checks disabled on purpose -- do not "fix" the `-XepDisableAllChecks`
+  flag. See `docs/static-analysis.md`.
+
+**Source-policy tests** (plain unit tests, so they run in the `test` phase):
+
+- **`AsciiSourcePolicyTest`** (in `postgresql-client`): every file under any
+  module's `src/`, everything under `docs/`, and the root `README.md` must be
+  7-bit ASCII. No em-dashes, curly quotes, or arrows.
+- **`NoSynchronizedSourcePolicyTest`** (in `postgresql-client`): the `synchronized`
+  keyword is banned outright across the four shipped modules, per ADR-0001. Use
+  `ReentrantLock`. A use with genuinely no I/O beneath it goes in that test's
+  `ALLOWED` set with its reason, which keeps it a reviewed exception.
+- **`ApiSurfaceManifestTest`** (in `postgresql-client`): every public type in an
+  exported package must be listed in `docs/api-surface.md` as Stable or
+  Experimental.
 - **`ModuleLayeringTest`** (in `postgresql-client-jdbc`): `postgresql-client-jdbc` and
   `postgresql-client-pgjdbc-compat` must not import `org.postgresql.client.protocol.*`
   directly; they reach it only transitively through core.
-- **JaCoCo floor**: 20% line and branch per module bundle. A tripwire, not a target.
-- **Enforcer**: Java/Maven minimums, dependency convergence, reactor convergence.
+
+**Later phases:**
+
+- **Enforcer** (`validate`): Java/Maven minimums, dependency convergence, reactor
+  convergence.
+- **Spotless** (`verify`; `palantirJavaFormat`, 4-space). Fix with
+  `./mvnw spotless:apply` before committing.
+- **JaCoCo floor** (`verify`): 20% line and branch per module bundle. A tripwire,
+  not a target.
 
 ### Test conventions
 
@@ -217,11 +247,14 @@ commit. See each suite's `README.md`.
 
 ## Common pitfalls
 
-- Formatting and ASCII failures only appear at `verify`; run
-  `./mvnw spotless:apply` before committing and avoid pasting Unicode punctuation.
+- Formatting failures only appear at `verify`; run `./mvnw spotless:apply` before
+  committing. ASCII failures surface earlier, at `test`, so avoid pasting Unicode
+  punctuation into source, docs, or commit messages.
 - A new public package without a `module-info.java` export compiles in-module
   and breaks downstream.
 - `synchronized` around blocking I/O pins virtual threads: use `ReentrantLock`.
+  `NoSynchronizedSourcePolicyTest` rejects the keyword in shipped code, so this
+  fails the build rather than showing up later as a latency mystery.
 - Do not let pgjdbc's legacy behavior leak into core; it belongs in the JDBC and
   compat layers. Core changes for compat parity need a real core-level reason.
 - `-Dtest=...` across the reactor fails modules that lack the class unless you
