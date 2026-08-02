@@ -1,5 +1,8 @@
 # Benchmark: pg-java vs pgjdbc (run 001)
 
+**Superseded by [run 002](pgjava-vs-pgjdbc-002.md)**, which re-ran this baseline after the
+compat batch-rewrite pass-through was fixed. Kept as the first data point.
+
 First `pg-java-bench` comparison of pg-java against real pgjdbc. This is the initial
 data point toward the N5 exit criterion ("a committed, reproducible benchmark report
 shows parity-or-better on every measured path"). It measures the driver, not the

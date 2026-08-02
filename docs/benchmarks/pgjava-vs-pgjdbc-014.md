@@ -1,5 +1,9 @@
 # Benchmark: pg-java vs pgjdbc (run 014) -- wide rows, NULL-heavy rows, and a compat-layer finding
 
+**Compat cells superseded by [run 015](pgjava-vs-pgjdbc-015.md)**: they were measured against a
+stale jar (the harness bug is documented in 015). The native cells and the two new workloads
+stand as measured.
+
 Two workloads the suite never had (`wide-row`, `null-heavy`, added this run) plus `select-rows` and
 `batch-insert` as controls. The question they answer: everything measured before reads four to nine
 columns per row, which is where a driver's column-lookup strategy, row reuse and lazy decode barely

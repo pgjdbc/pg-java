@@ -1,5 +1,8 @@
 # Micro-benchmark bytes/op reference (run 001)
 
+**Superseded by [run 002](micro-bytes-per-op-002.md)**, which is the tracked reference. Kept as
+the first committed capture.
+
 Per-operation heap allocation (`gc.alloc.rate.norm`, **bytes/op**) for the driver's server-free
 hot paths, from the JMH micro-harness (`pg-java-bench-jmh`, N5.1). This is the tracked allocation
 KPI for the write-side work (N5.7): unlike throughput, **allocation is counted, not sampled**, so

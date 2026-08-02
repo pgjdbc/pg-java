@@ -1,5 +1,8 @@
 # Benchmark: pg-java vs pgjdbc (run 005) -- batch-size sweep, repeated
 
+**Rankings superseded by [run 006](pgjava-vs-pgjdbc-006.md)**, which re-ran them on a fixed
+harness. The sweep's shape and method below still stand.
+
 A longer, repeated **batch-size sweep** to firm up run 004's single-shot numbers.
 `batch-insert` across batch sizes **1, 10, 100, 500, 1000**, with batch-rewrite both **off**
 and **on**, for all three driver surfaces, **`--repeat 3`** per cell. Run from the new sweep
