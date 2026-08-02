@@ -1017,8 +1017,7 @@ surfaces closed (N1.18); coverage and ASCII gates enforced.
 - [x] **N2.4** Secret zeroing finished (`Secret.toUtf8Bytes` intermediates,
   PKCS#8 passphrase copies); `byte[]`-record identity semantics documented.
 - [x] **N2.5** Negative-TLS + `require_auth` refusal matrix end-to-end
-  (mutual-TLS end-to-end deferred: `docs/follow-up.md` N2.5 section, also
-  N1.18).
+  (mutual-TLS end-to-end closed by N1.18).
 - [x] **N2.6** Encoder/decoder hardening: 16-bit count validation; strict
   trailing-byte policy for fixed-shape messages, lenient for variable-shape.
 - [x] **N2.7** Malicious-server matrix (framing/size-limit/downgrade unit

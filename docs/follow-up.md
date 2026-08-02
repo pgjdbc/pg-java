@@ -59,47 +59,6 @@ notifications or the test collected one from a previous method -- our own
 `NotificationListenerTest` and the LISTEN/NOTIFY ITs cover the driver side and are
 stable across every run.
 
-## RESOLVED -- ADR-0020 section 6: all six types are interfaces (2026-07-27)
-
-`PgPipeline`, `PgPipelineBatch`, `PgPipelineStatement`, `PgCopyInStream`,
-`PgCopyOutStream` and `PgLargeObject` are interfaces; the implementations are
-`Core*` and package-private. `docs/api-surface.md` carries the mapping.
-
-Nothing outside core changed: every caller named these types only for locals,
-fields and one array, and the bench module's reflective lookup resolves an
-interface exactly as it did a class. Two contracts were tightened while writing
-them down rather than left to be inferred -- neither COPY stream's `close()`
-throws, and `PgLargeObject`'s handle is only valid inside the transaction that
-opened it, with the pre-9.3 fallback for 64-bit offsets stated.
-
-This was the one item with a deadline: after a first artifact ships, narrowing a
-concrete class to an interface is a breaking change. It is done before N7.1
-publishes anything.
-
-## RESOLVED -- the build was mis-reporting its own tests (2026-07-27)
-
-The previous entry here suspected that some unit tests were not running:
-`PgPipelineTest` declares 22 `@Test` methods and reported 22 alone, 16 in a full
-module build and 0 under the integration profile, with per-class numbers summing
-exactly to the module aggregate.
-
-**They were all running.** Under class-level parallelism surefire and failsafe key
-each test event to whichever test set is currently open; concurrent classes
-interleave, so testcases are written into another class's report file and the
-per-class `tests` attribute is whatever the reporter happened to see.
-`PgPipelineTest`'s 22 cases were spread across three files -- 13 in its own, 6 in
-`NoSynchronizedSourcePolicyTest.xml`, 3 in `TransientRowCopyOutTest.xml` -- while
-its own file claimed 16.
-
-Confirmed by comparing the complete set of (class, method) pairs across both
-modes, not just the totals: 1964 testcases either way, identical sets, nothing
-missing. That distinction mattered -- "not running" and "not reported" are very
-different problems and the counts alone could not tell them apart.
-
-Fixed by turning class-level parallelism off (`junit-platform.properties`), which
-costs 40s on a 169s build and takes mis-filed reports from 197 of 301 to zero.
-The file records the measurements and the flag to trade back.
-
 ## Statement.setMaxRows is enforced client-side only (2026-07-25)
 
 Every path caps rows in the client and lets the server produce and transmit the
@@ -149,46 +108,6 @@ or implement SCRAM-SHA-256 in-house against RFC 5802/7677 -- which pgjdbc chose
 not to do, preferring to shade. Any of these is a structural decision and wants
 an ADR, not a silent change. Interacts with N7.1 (release engineering) and the
 GraalVM metadata in `postgresql-client-native-smoke`.
-
-## RESOLVED -- Hibernate gate: parameterized display names are not stable (2026-07-25)
-
-Fixed 2026-07-27 in `compat-suites/hibernate/gate.py`: both sides of the diff are
-now keyed without the `[N]` index, and keys that collide once it is dropped are
-numbered so the comparison is a multiset. The baseline format is unchanged, so
-committed baselines still work. Verified against the real run4 report (PASS, no
-change, where it previously FAILed on 4 + 4) and against synthetic cases covering
-a rotation, a genuine new failure inside and outside the flaky class, a genuine
-fix, both directions of the duplicate-text collision, and the known-incompatible
-bucket. The original analysis follows.
-
-
-`compat-suites/hibernate` gates by comparing full JUnit display names against
-the baseline, and those names embed the parameter index (`[7] LOAD, ...`). In
-`LoadAndFetchGraphAssociationNotExplicitlySpecifiedTest` the index-to-argument
-mapping is not stable between runs, so the same seven failing cases come back
-under permuted indices and the gate reports them as four regressions plus four
-newly-passing tests at once.
-
-Observed on the 2026-07-25 run (after ADR-0022): 13712 -> 13713 passed,
-112 -> 111 failed, the failing *name* set identical, and the gate still FAILed.
-The signature is unmistakable -- an equal number of "new failures" and "newly
-passing" within one class, differing only in the bracketed index.
-
-Confirmed again on 2026-07-27 (after N3.8), on the cleanest possible evidence:
-the run reproduced the baseline exactly -- 16030 total, 13712 passed, 112
-failed, 256 known-incompatible, and an identical known-incompatible set -- yet
-the gate still FAILed on four regressions plus four newly-passing tests in that
-one class. Dropping the `[N]` index from both name sets makes them identical.
-
-Fix by normalizing the `[N]` prefix out of the key before diffing, or by holding
-that class out of the gated set the way the pgjdbc suite holds its flaky tests
-out. Normalizing needs care: display text alone is not unique (the baseline has
-`[13] null, null`), so drop the index only when the remaining text is unique
-within the class, or compare as a multiset. Do not paper over it by refreshing
-the baseline: that bakes in one arbitrary permutation and it flips again on the
-next run.
-Files: `compat-suites/hibernate/run.sh` (step 7, the gate), and whichever
-reporter builds `report.json`'s `failed` list.
 
 ## Hibernate suite: a reused checkout can serve stale bundles (2026-07-27)
 
@@ -240,19 +159,6 @@ locally-verifiable change (no Docker, unit tests only). Each is deferred to the 
 milestone -- mostly N3.6 (integration tests against a live PostgreSQL), where the
 server-observable behaviour can actually be verified.
 
-## RESOLVED -- N3.4 JDBC type cluster (2026-07-28)
-
-Every part landed: type propagation on `setNull`/`setObject(targetSqlType)` (core
-`TypedNull`), `RETURNING` for a data-modifying `WITH` (N3.7), multiple result sets
-(N3.8), CALL procedures + INOUT (N3.9), and generated keys by column index (N3.10).
-
-Two notes worth keeping. The generated-keys narrowing relies on `RETURNING *` yielding
-the table's columns in declaration order, so a JDBC "column index in the table" is that
-position; the equality does not hold for SQL that carries its own `RETURNING` list. And
-pgjdbc does not do this at all -- it throws `0A000` for a non-empty `int[]` -- so a note
-in an earlier version of this file calling our behavior "a documented approximation, as
-in pgjdbc" was wrong about pgjdbc.
-
 ## N5.7 -- statement-held parameter arrays are unsafe as specified (2026-07-28)
 
 The plan's first open N5.7 item reads "statement-held parameter arrays / per-execute churn in
@@ -302,28 +208,6 @@ Files: `postgresql-client/.../ParameterEncoder.java` (`resolve` overloads),
 `CoreConnection.java` (`executeMultiStatementBatch` :937, `encodeDeferred` :316/:327),
 `CorePipeline.java` (`appendStatement` :155).
 
-## RESOLVED -- the compat layer allocated per JDBC call (2026-07-28)
-
-Fixed the same day it was found. `PgResultSets.wrap` returned a JDK dynamic proxy, which
-allocates an `Object[]` for the arguments of every call and boxes each primitive one -- a cost
-per JDBC *call*, and on a result set that is one call per column per row. `CompatResultSet` is
-now a written-out class whose delegating methods are generated from `java.sql.ResultSet`.
-
-Measured proxy vs direct, same box, nothing else changed: `null-heavy` 662 -> 217 bytes/op
-(305% -> 100% of pgjdbc), `wide-row` 3,401 -> 1,884 (133% -> 74%), `types` 1,296 -> 1,006,
-`select-rows` 512 -> 377. The compat layer now allocates exactly what the native driver does on
-every read workload. Details: `docs/benchmarks/pgjava-vs-pgjdbc-015.md`.
-
-**Still open: the Statement and Connection proxies.** `CompatStatements` and `CompatConnections`
-are still `Proxy.newProxyInstance`, so the same per-call cost applies to
-`setInt`/`execute`/`prepareStatement`. It is a smaller prize -- those are per-execute and
-per-connection, not per column -- and `batch-insert` sitting unchanged at 129% of pgjdbc after the
-result-set fix is the visible remainder. The same generate-the-delegates approach applies;
-`CompatStatements` needs three (Statement, PreparedStatement, CallableStatement), which is why it
-was not done in the same pass.
-Files: `postgresql-client-pgjdbc-compat/.../CompatStatements.java` (:44),
-`CompatConnections.java` (:35).
-
 ## N3.6 -- JDBC integration suite (expansion)
 
 The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConnectIT`,
@@ -338,97 +222,6 @@ The harness and an initial suite landed (`AbstractJdbcPostgresIT` + `DriverConne
   real catalogs (validates N3.3, which is unit-tested only).
 - The server-executing conformance assertions from N3.5, and the N3.4 items (CALL/INOUT,
   multiple result sets) once their code lands.
-
-## N2.5 -- mutual-TLS (client cert/key) end-to-end IT -- RESOLVED (N1.18)
-
-Nothing deferred remains: every part below is marked DONE, closed by N1.18's
-`SslMaterialsClientKeyTest` and `TlsNegativeMatrixIT`. Retained for the
-container-setup rationale.
-
-The negative-TLS and `require_auth` refusal parts of N2.5 are covered end-to-end
-(`TlsIT` trust/hostname/downgrade failures, `DirectTlsIT` config refusals, `Md5AuthIT`
-`require_auth` allow/forbid, and `RequireTlsOverPlaintextIT` for `require` over a server that
-declines TLS). Client-cert **support** is implemented (`SslConfig` clientCert/clientKey,
-`SslMaterials.keyManagers` :75, `ConnectionStringParser` sslcert/sslkey :329-365) but is not
-exercised end-to-end -- no IT sends a client certificate and the TLS container is not
-configured for cert auth. A faithful test needs elaborate container setup: generate a client
-CA + client cert/key, add `ssl_ca_file`, and rewrite `pg_hba.conf` to
-`hostssl ... cert clientcert=verify-full`. Deferred as its own item rather than blocking N2.5.
-
-- **Cheap interim (no server) -- DONE (N1.18):** `SslMaterialsClientKeyTest` loads a client cert
-  + PKCS#8 private key (plaintext and PBES2-encrypted, right and wrong passphrases) through
-  `keyManagers`/`loadPrivateKey`.
-- **Full IT -- DONE (N1.18):** `TlsNegativeMatrixIT` runs a dedicated `hostssl ... cert`
-  container: a valid client cert connects, the encrypted-key variant honors `keyPassword`,
-  and missing/wrong client certs fail closed.
-- New residuals discovered while landing N1.18 (both fixed the next day):
-  - **DONE:** `PgDatabaseMetaData.getColumns` selected `pg_attribute.attgenerated` (PG 12+) and
-    `attidentity` (10+) unconditionally, erroring on older supported servers; the selections are
-    now version-branched and `DatabaseMetaDataCatalogIT` runs ungated on every matrix leg.
-  - **DONE:** `SslMaterials.decodePem` rejected PEM files with leading textual headers (`#`
-    comments, openssl "Bag Attributes") that libpq tolerates; it now decodes only the
-    BEGIN/END envelope, and encrypted-key detection matches the marker line.
-
-## RESOLVED -- array whitespace: our decoder was already right (2026-07-26)
-
-The previous entry here claimed our text array decoder kept whitespace
-PostgreSQL's `array_in` strips, on the strength of pgjdbc's `jdbc2/ArrayTest`
-failing. Checked against a real PG 16 rather than against the test, which is what
-that entry said to do:
-
-| character | trimmed from an unquoted element? |
-| --- | --- |
-| space, tab, LF, CR, form feed, **vertical tab** | yes |
-| NBSP (U+00A0), em quad (U+2001), any non-ASCII space | no |
-| anything inside a quoted element | no |
-| interior whitespace | no |
-
-That is exactly the set `ArrayCodecs.Parser.isAsciiWhitespace` already trims,
-vertical tab included -- so there was nothing to fix, and the guess in the old
-entry that vertical tab was excluded was wrong.
-
-**pgjdbc diverges here, knowingly.** Its parser
-(`ArrayDecoding.buildArrayList`) skips any ASCII whitespace character *anywhere*
-in an unquoted token, not just at the ends: the loop's whitespace branch is a
-bare `continue`. So for the element `  unquot<VT> <U+2001> <CR>` the server yields
-`unquot<VT> <U+2001>`, which is what we return, and pgjdbc yields
-`unquot<U+2001>`, having dropped the interior vertical tab and space as well as
-the outer ones.
-
-That is a deliberate simplification, not an oversight -- `testStringEscaping`
-says so in a comment, and the same test asserts *both* values: the server
-round-trip yields `un  quot<VT> <U+2001>` and the client-side parse of the same
-literal yields `unquot<U+2001>`. Its stated justification also checks out
-against PG 16: `array_out` quotes an element containing any ASCII whitespace,
-interior included (`ARRAY['a b']` prints as `{"a b"}`), so a value the server
-produced is always quoted before pgjdbc's stripping could reach it. The
-divergence is unreachable for server data and only shows up for a literal the
-client wrote by hand, which is exactly what `testDirectFieldString` does. The
-misleading part is only that test's own comment, "PostgreSQL drops leading and
-trailing whitespace, so does the driver".
-
-We match the server instead, because it costs nothing to and because a decoder
-that agrees with the thing that produced the data is the one worth having.
-`testDirectFieldString` and `testStringEscaping` therefore stay red on that one
-element, asserting pgjdbc's parse rather than PostgreSQL's, and must not be
-"fixed" by matching them. If a future run makes them pass, something has
-regressed.
-
-## RESOLVED -- getArray for a codec-less array type (2026-07-27)
-
-`getArray` no longer throws "column N is not an array" for an array whose element
-type has no codec: the literal is split into text elements, with the delimiter
-read from `pg_type.typdelim` rather than assumed to be a comma. Covered by
-`ArrayWithoutCodecIT`, including `box[]`, whose semicolon delimiter would
-otherwise cut each box in half.
-
-What is left of that cluster is a *compat* concern, not a core one: the elements
-come back as `String`, and pgjdbc gives a `PGobject` carrying the type name.
-pgjdbc's `jdbc4/ArrayTest` (`testEvilCasing`, `testCasingComposite`,
-`testCreateArrayOfMultiJson`) asserts the latter. Wrapping them belongs in
-`PgResultSets`, which already knows how to decide a value's pgjdbc read shape by
-OID -- the array case just has to apply that per element.
-Files: `postgresql-client-pgjdbc-compat/src/main/java/org/postgresql/PgResultSets.java`.
 
 ## box[] still encodes with a comma (2026-07-27)
 
@@ -640,28 +433,6 @@ because their real behaviour needs a live server. Deferred ITs (JDBC integration
   smaller mutable-field change but shares the "affects the live execute path" caveat. Deferred as a
   considered core change rather than an in-loop edit. `addDataType` rides the getObject->PGobject
   path above; `cancelQuery` needs the core cancel wired plus a live-server functional test.
-
-## analysis-004 Medium/Low -- prepared statement deallocate no-ops while busy -- RESOLVED (N1.14)
-
-Landed as **N1.14** (ticked in `docs/plans/overall.md`): `CoreConnection` holds a
-`pendingDeallocations` queue that busy-time `Close` requests join, drained at the
-next idle boundary. Retained for the detailed rationale below, which explains why
-it could not be a small local fix.
-
-Deferred from the analysis-004 "Also confirmed, Medium/Low" cluster (the other genuinely small
-items -- scrollable `getInt`/`getLong` range checks and the compat `Driver` volatile field -- landed).
-`CoreConnection.deallocate(...)` early-returns when the connection is `busy` (mid-stream), so a
-prepared statement evicted from the cache, or explicitly closed, while a result stream over a
-*different* statement is still open never sends its `Close`/`Sync` -- the server-side prepared
-statement leaks for the life of the connection. This is not a small, safe, purely-local fix: it
-needs a deferred-deallocation queue drained at the next idle point (after the busy stream releases),
-plus care not to reorder against an in-flight extended-protocol exchange, and a mock/live-server test
-to prove the deferred `Close` actually reaches the wire. Track here rather than fix under the loop.
-
-The adjacent, already-documented cache items (byte-budget vs entry-count LRU; the eviction
-`Close`+`Sync` on the cache-miss path, which runs while the connection is idle, not busy) are noted
-in the C12.2 correction in `docs/plans/overall.md` and are intentional/tracked, not part of this
-follow-up.
 
 ## Binary result formats -- describe-before-bind for genuinely-unnamed statements
 
