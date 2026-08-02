@@ -83,25 +83,15 @@ implement or constrain one.
 
 ## Milestones
 
-- **M0 Protocol skeleton:** frame codec, core messages, fuzzing. (Phases 1-3)
-- **M1 Earliest end-to-end:** trust auth + simple `SELECT 1` + text row via the
-  pull stream, over plaintext. (through Phase 6)
-- **M2 Secure connect:** TLS, SCRAM, channel binding, the auth matrix. (Phases
-  7-8)
-- **M3 Usable core:** common codecs, the full pull-stream API, transactions,
-  cancellation. (Phases 9, 10, 13, 14)
-- **M4 Parameterized queries:** extended protocol, parameter typing, portals,
-  fetch size, prepared statements + cache. (Phases 11-12)
-- **M5 JDBC walking skeleton:** Driver, Connection, Statement, the SQL rewrite
-  layer, PreparedStatement, forward-only ResultSet. (early Phase 23)
-- **M6 Production JDBC:** timeouts, metadata basics, generated keys, batching,
-  pooler compatibility. (Phases 15-16, mid Phase 23)
-- **M7 Advanced PostgreSQL:** COPY, LISTEN/NOTIFY, arrays/ranges/json, large
-  objects. (Phases 17-21, late Phase 23)
-- **M8 Release hardening:** benchmarks, docs, CI matrix, reproducible releases.
-  (Phase 24)
+M0-M8 sequenced the build-out to a usable, hardened driver: protocol skeleton,
+first end-to-end query, secure connect, usable core, parameterized queries, the
+JDBC walking skeleton, production JDBC, advanced PostgreSQL features, release
+hardening. All of it is behind us, along with the "first useful JDBC release"
+cut line those milestones aimed at -- the driver ships COPY, LISTEN/NOTIFY,
+large objects, multi-host, XA, scrollable/updatable result sets, PgBouncer
+modes and refcursor support on top of that minimum. The phase items below keep
+the detail; git history keeps the sequencing.
 
-The milestones above (M0-M8) describe the build-out to a usable, hardened driver.
 The path from there to **best-in-class** (faster, smarter, easier, cleaner than
 pgjdbc) is sequenced as N1-N8, detailed in "Post-MVP milestones" below:
 
@@ -119,30 +109,6 @@ pgjdbc) is sequenced as N1-N8, detailed in "Post-MVP milestones" below:
   resilience, type-safe row mapping, pipelining ergonomics.
 - **N7 1.0 release:** reproducible signed Maven Central artifacts + complete docs.
 - **N8 Advanced/optional (post-1.0):** replication, advanced JDBC, LOB streaming.
-
-## First useful JDBC release (the MVP cut line)
-
-The ruthless minimum for a first artifact people can actually use:
-
-- connect over TLS + SCRAM (and trust/cleartext/MD5)
-- simple + extended query protocols
-- the pull result stream
-- common scalar + temporal codecs
-- transactions (autocommit + explicit)
-- cancellation and timeouts
-- prepared statements with prepareThreshold + cache
-- JDBC `Driver`, `Connection`, `Statement`, `PreparedStatement`, the SQL rewrite
-  layer, forward-only `ResultSet`, basic `DatabaseMetaData`, generated keys
-- a simple `DataSource`
-- batching
-- protocol 3.0 default (3.2 opt-in)
-
-Status (2026-07-15): every bullet is implemented, and the driver is well past
-the cut line (COPY, LISTEN/NOTIFY, large objects, multi-host, XA,
-scrollable/updatable result sets, PgBouncer modes, refcursor support). The two
-verification gaps this section used to carry -- no functional `DataSource`
-test, and the hand-written `DatabaseMetaData` catalog queries never run
-against a server -- were closed by N1.18 (2026-07-13).
 
 ---
 

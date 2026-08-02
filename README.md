@@ -33,8 +33,7 @@ implemented on top of it. The test suite includes integration tests that run
 against real PostgreSQL (and PgBouncer) via Testcontainers. APIs are still
 evolving and there are no compatibility guarantees yet. The implementation
 roadmap (phased, commit-by-commit) lives in
-[docs/plans/overall.md](docs/plans/overall.md), which also defines the
-"first useful JDBC release" minimum.
+[docs/plans/overall.md](docs/plans/overall.md).
 
 ## Connecting
 
