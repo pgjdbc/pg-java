@@ -2,10 +2,8 @@
 
 Status: **built and in use.** The module ships, `scripts/benchmark.sh` drives it, and
 its results are the `docs/benchmarks/pgjava-vs-pgjdbc-*.md` series. Kept as the design
-record -- what the workloads are shaped to measure and why -- not as a live checklist:
-the boxes below were never ticked as the work landed, and the running status is in
-[`overall.md`](overall.md). Read an unticked box here as "see overall.md", not as
-"not done".
+record -- what the workloads are shaped to measure and why -- not as a live checklist.
+The running status is in [`overall.md`](overall.md).
 
 
 Bring a standalone `jdbc-bench` tool (a pre-existing harness that lived outside
@@ -116,16 +114,16 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
 
 ### Phase B0 -- Module scaffolding and dependency governance (the hard part)
 
-- [ ] Create `postgresql-client-bench/` with a `pom.xml` inheriting the parent; `packaging=jar`,
+- Create `postgresql-client-bench/` with a `pom.xml` inheriting the parent; `packaging=jar`,
       `finalName=postgresql-client-bench`.
-- [ ] Add `postgresql-client-bench` to the parent `<modules>` (after `postgresql-client-pgjdbc-compat`,
+- Add `postgresql-client-bench` to the parent `<modules>` (after `postgresql-client-pgjdbc-compat`,
       before or after `postgresql-client-coverage`).
-- [ ] **Dependencies** (all must pass the enforcer `dependencyConvergence`,
+- **Dependencies** (all must pass the enforcer `dependencyConvergence`,
       `banDuplicatePomDependencyVersions`, `reactorModuleConvergence`):
-  - [ ] `info.picocli:picocli` -- add a `<picocli.version>` property + a
+  - `info.picocli:picocli` -- add a `<picocli.version>` property + a
         `dependencyManagement` entry in the parent pom.
-  - [ ] `org.hdrhistogram:HdrHistogram` -- add version property + managed entry.
-  - [ ] `org.testcontainers:testcontainers` (core only) at **compile/runtime** scope so it
+  - `org.hdrhistogram:HdrHistogram` -- add version property + managed entry.
+  - `org.testcontainers:testcontainers` (core only) at **compile/runtime** scope so it
         shades in for `--pg`. Already aligned by the existing `testcontainers-bom` import in
         parent `dependencyManagement`. RISK: the project currently uses Testcontainers only
         at *test* scope; a compile-scope pull drags docker-java into the bench's runtime
@@ -133,114 +131,114 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
         `-pl` in the loop's normal build; this is a one-off diagnostic). If convergence
         fails, pin the offending transitive (jackson, docker-java, slf4j) in
         `dependencyManagement`.
-  - [ ] Decide the slf4j binding for the bench runtime (docker-java/testcontainers log via
+  - Decide the slf4j binding for the bench runtime (docker-java/testcontainers log via
         slf4j). Use `slf4j-simple` (already managed, test-scoped today) at runtime scope in
         the bench, or `slf4j-nop`, to avoid a "no binding" warning. Keep it out of the
         published driver artifacts (it is bench-only).
-- [ ] **License gate**: add a `postgresql-client-bench` section to `docs/dependencies.md` recording
+- **License gate**: add a `postgresql-client-bench` section to `docs/dependencies.md` recording
       that picocli (Apache-2.0), HdrHistogram (BSD-2-Clause/CC0), Testcontainers +
       docker-java (MIT/Apache-2.0) are permissive. Note the bench jar is **not a published
       artifact**, so this is for completeness, not redistribution of the driver.
-- [ ] **maven-shade-plugin** in the bench module only: main class
+- **maven-shade-plugin** in the bench module only: main class
       `org.postgresql.client.bench.Main`, `ServicesResourceTransformer` (merge
       testcontainers/docker-java `META-INF/services`), exclude `module-info.class` and
       `META-INF/*.SF/DSA/RSA`. Bind to `package`. Confirm **no driver** is ever shaded.
-- [ ] **Coverage gate**: the inherited JaCoCo `BUNDLE` check (LINE+BRANCH >= 0.20) applies
+- **Coverage gate**: the inherited JaCoCo `BUNDLE` check (LINE+BRANCH >= 0.20) applies
       to this module too. Plan to clear it honestly with Phase B4 unit tests; if the
       reflective/CLI-glue/Testcontainers code drags it under 0.20, add a module-local
       jacoco `<configuration>` excluding `**/ManagedPostgres*`, `**/cli/**`, `**/Main*`
       (glue that needs a live server), keeping the pure logic (metrics, durations,
       reporters, registry, script parser) covered.
-- [ ] **Verify the gates**: `mvn spotless:apply` (palantir 4-space reformat of all copied
+- **Verify the gates**: `mvn spotless:apply` (palantir 4-space reformat of all copied
       sources); ASCII sweep (Phase B1); `mvn -o test` stays green with the new module.
 
 ### Phase B1 -- Port the driver-agnostic core (repackage `io.bench` -> `org.postgresql.client.bench`)
 
-- [ ] `db/ConnectionFactory.java` -- verbatim logic (URLClassLoader + ServiceLoader driver
+- `db/ConnectionFactory.java` -- verbatim logic (URLClassLoader + ServiceLoader driver
       loading; classpath fallback).
-- [ ] `db/PgApi.java` -- verbatim (reflective `PGConnection` / CopyManager / getNotifications).
-- [ ] `core/`: `BenchmarkContext`, `Runner`, `WorkerLoop`, `ThreadState`, `RunResult`.
-- [ ] `metrics/`: `Allocation` (ThreadMXBean), `LatencyRecorder` (HdrHistogram), `Stats`.
-- [ ] `output/`: `Reporter`, `TableReporter`, `JsonReporter`, `CsvReporter` (+ locale-safe
+- `db/PgApi.java` -- verbatim (reflective `PGConnection` / CopyManager / getNotifications).
+- `core/`: `BenchmarkContext`, `Runner`, `WorkerLoop`, `ThreadState`, `RunResult`.
+- `metrics/`: `Allocation` (ThreadMXBean), `LatencyRecorder` (HdrHistogram), `Stats`.
+- `output/`: `Reporter`, `TableReporter`, `JsonReporter`, `CsvReporter` (+ locale-safe
       formatting, JSON escaping -- already hardened upstream in T1.3).
-- [ ] `workload/`: `Workload` SPI, `WorkloadRegistry`, `WorkloadSupport`.
-- [ ] `db/`: `SchemaManager` (UNLOGGED tables + reset/vacuum), `DataLoader`, `ManagedPostgres`.
-- [ ] `cli/`: `BenchCommand` (picocli), `Durations`; `Main`.
-- [ ] **ASCII sweep**: replace any non-ASCII in copied Java sources (em-dashes, arrows,
+- `workload/`: `Workload` SPI, `WorkloadRegistry`, `WorkloadSupport`.
+- `db/`: `SchemaManager` (UNLOGGED tables + reset/vacuum), `DataLoader`, `ManagedPostgres`.
+- `cli/`: `BenchCommand` (picocli), `Durations`; `Main`.
+- **ASCII sweep**: replace any non-ASCII in copied Java sources (em-dashes, arrows,
       non-breaking spaces) with ASCII so it matches the project's ASCII-only policy. (Docs
       may keep prose but the plan/commit rule here is ASCII everywhere -- keep it ASCII.)
-- [ ] **Spotless**: `mvn spotless:apply`; fix any palantir reflow that breaks long strings.
+- **Spotless**: `mvn spotless:apply`; fix any palantir reflow that breaks long strings.
 
 ### Phase B2 -- Port the workloads
 
-- [ ] Generic JDBC (`workload/impl/`): `ConnectWorkload`, `Select1Workload`,
+- Generic JDBC (`workload/impl/`): `ConnectWorkload`, `Select1Workload`,
       `SelectRowsWorkload`, `SelectByIdWorkload`, `PreparedWorkload`, `InsertWorkload`,
       `UpdateWorkload`, `ReturningWorkload`, `BatchInsertWorkload`, `TypesWorkload`,
       `StreamWorkload`, `MetadataWorkload`, `TxWorkload`, `FatTxWorkload`, `MixedWorkload`,
       `ScriptWorkload` (custom `--script` SQL with `:id/:int/:long/:double/:text` params).
-- [ ] PG-specific via `PgApi` (work against pg-java-compat + pgjdbc): `CopyWorkload`,
+- PG-specific via `PgApi` (work against pg-java-compat + pgjdbc): `CopyWorkload`,
       `CopyOutWorkload`, `ListenNotifyWorkload`.
-- [ ] Register all in `WorkloadRegistry`; keep `--workload all` and comma-lists.
-- [ ] Sanity-run against a live PG (Testcontainers or local) for each driver surface;
+- Register all in `WorkloadRegistry`; keep `--workload all` and comma-lists.
+- Sanity-run against a live PG (Testcontainers or local) for each driver surface;
       confirm the coverage matrix in section 0 holds (native driver cleanly *skips* the
       PG-specific ones with a clear "not a PostgreSQL driver connection" error, flagged by
       the exit-code contract, rather than crashing).
 
 ### Phase B3 -- pg-java-specific enhancements (beyond a straight port)
 
-- [ ] **Virtual-thread worker mode** `--virtual-threads` (HIGH VALUE): run workers on
+- **Virtual-thread worker mode** `--virtual-threads` (HIGH VALUE): run workers on
       `Thread.ofVirtual()` and support a high-concurrency scenario (e.g. `--threads 10000`).
       This is exactly N5.1's "high-concurrency virtual-thread scenario" and pg-java's
       headline advantage (non-pinning, N1.7). Upstream uses only platform threads.
       Sub-tasks: thread factory switch in `Runner`; relax/rework the "one connection per
       thread" model for many-vthread runs (a bounded connection pool shared across vthreads,
       or accept N connections = N vthreads for the scenario); document the measurement.
-- [ ] **`--label <name>`** run tag recorded in the report env. NEEDED because
+- **`--label <name>`** run tag recorded in the report env. NEEDED because
       pg-java-compat returns the pgjdbc-identical driver name "PostgreSQL JDBC Driver"
       (N4.2), so `driver-name` alone cannot distinguish pg-java-compat from real pgjdbc in
       a matrix. Let the user stamp `pg-java-native` / `pg-java-compat` / `pgjdbc-42.7.4`.
-- [ ] **pg-java classpath helper** `scripts/pg-java-classpath.sh` (or a Maven assembly):
+- **pg-java classpath helper** `scripts/pg-java-classpath.sh` (or a Maven assembly):
       pg-java native needs its full runtime jar set on the bench classpath
       (protocol + core + jdbc + scram tree + slf4j-api + a binding). Provide a script that
       resolves/echoes that classpath (or builds a shaded `pg-java-all` benchmarking jar) so
       `--driver-jar` / `-cp` runs are one command.
-- [ ] **Comparison runner** `scripts/run-pgjava-vs-pgjdbc.sh`: builds pg-java, fetches a
+- **Comparison runner** `scripts/run-pgjava-vs-pgjdbc.sh`: builds pg-java, fetches a
       pinned pgjdbc, and runs the suite for `pg-java-native`, `pg-java-compat`, and
       `pgjdbc` against one shared server, emitting one labelled result file per cell plus a
       combined manifest -- the raw material for the N5 comparison report.
-- [ ] **ADR-0015 note in the run docs**: when both `org.postgresql.Driver`s (compat and
+- **ADR-0015 note in the run docs**: when both `org.postgresql.Driver`s (compat and
       real pgjdbc) are present, `DriverManager` arbitration is undefined; always benchmark
       with `--driver-jar` scoped to a single driver and/or `--driver-class` to disambiguate.
-- [ ] (Optional, deferred) **Native-API workload set**: a separate profile/module that adds
+- (Optional, deferred) **Native-API workload set**: a separate profile/module that adds
       `postgresql-client` as a dep and registers native COPY / LISTEN / pull-stream workloads via
       the `Workload` SPI, to showcase the native surface. Kept OUT of the agnostic core so
       the default bench has no driver dependency.
 
 ### Phase B4 -- Tests, CI, and the committed report
 
-- [ ] Port/extend the pure-logic unit tests (clear the coverage gate honestly):
+- Port/extend the pure-logic unit tests (clear the coverage gate honestly):
       `ReporterLocaleTest` (locale-safe formatting, JSON escaping), plus new tests for
       `Durations.parseNanos`, `Stats` percentile/throughput math, `WorkloadRegistry.resolve`
       (names, `all`, unknown), `ScriptWorkload.parse`, and `BenchCommand.validate` argument
       matrix (mutually-exclusive `--url`/`--pg`, ranges).
-- [ ] Optional IT under the `integration-tests` profile: a smoke `--pg 16 --workload
+- Optional IT under the `integration-tests` profile: a smoke `--pg 16 --workload
       select-1,insert,copy --count 50` run asserting exit 0 and non-empty results, so the
       bench itself is covered by CI when Docker is available. Keep it out of plain `mvn test`.
-- [ ] CI wiring (rides N1.6): a manual/scheduled job that runs
+- CI wiring (rides N1.6): a manual/scheduled job that runs
       `run-pgjava-vs-pgjdbc.sh` and uploads the manifest as the N5 benchmark report.
-- [ ] Commit an initial reproducible comparison report (README-referenced) to satisfy the
+- Commit an initial reproducible comparison report (README-referenced) to satisfy the
       N5 exit criterion once pg-java is functionally complete enough to run the suite.
 
 ### Phase B5 -- Docs and plan integration
 
-- [ ] `postgresql-client-bench/README.md`: build, the three run modes (classpath / `--driver-jar` /
+- `postgresql-client-bench/README.md`: build, the three run modes (classpath / `--driver-jar` /
       `--pg`), the driver-surface matrix, `--label` guidance, and the pg-java-vs-pgjdbc
       comparison recipe.
-- [ ] Tie into the overall plan: reference this module from **N5.1** (macro half +
+- Tie into the overall plan: reference this module from **N5.1** (macro half +
       virtual-thread scenario) and **N5.6** (differential harness), and make it the vehicle
       for the **N5 exit** "committed reproducible benchmark report". Add a milestone item
       (e.g. **N5.8 `postgresql-client-bench` module**) or fold explicitly under N5.1.
-- [ ] Update `docs/dependencies.md` (done in B0) and note the module in the top-level
+- Update `docs/dependencies.md` (done in B0) and note the module in the top-level
       `README.md` module list (as build-only, not published).
 
 ## 3. How we will run it

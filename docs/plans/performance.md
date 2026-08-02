@@ -3,9 +3,7 @@
 Status: **largely executed, and superseded as a tracker.** The pipelining, write-through
 encode, and binary-decode work landed under N5.x; the numbers that justified each step
 are in `docs/benchmarks/`. Kept as the design record for why each item was chosen and
-what it was measured against. Its checkboxes were not maintained as the work landed --
-[`overall.md`](overall.md) is the live list -- so an unticked box here means "see
-overall.md", not "not done".
+what it was measured against; [`overall.md`](overall.md) is the live list.
 
 
 Turns the benchmark findings (`docs/benchmarks/pgjava-vs-pgjdbc-00{1,2}.md`) into a concrete,
@@ -45,15 +43,15 @@ milestones N5.1 (measure), N5.2 (pipelining), N5.5 (binary), N5.7 (allocation).
 Do this before optimizing -- without it we cannot attribute a 3% macro delta, and bytes/op
 gives an immediate deterministic score for the allocation work.
 
-- [ ] JMH micro-benchmark module (or profile) with benches for the hottest per-call paths:
+- JMH micro-benchmark module (or profile) with benches for the hottest per-call paths:
       decode int/long/text/numeric/timestamp per value; parameter encode/bind per param; the
       Parse/Bind/Execute exchange against a loopback or mock server; row materialization.
-- [ ] async-profiler runbook (alloc + cpu) checked into `docs/benchmarks/` so anyone can
+- async-profiler runbook (alloc + cpu) checked into `docs/benchmarks/` so anyone can
       reproduce a flame graph for a workload.
-- [ ] A tracked results file that records bytes/op and ops/sec per workload per change, so the
+- A tracked results file that records bytes/op and ops/sec per workload per change, so the
       trend is visible (the macro `postgresql-client-bench` already emits both; wire it into a committed
       report per milestone -- run 003, 004, ...).
-- [ ] (Nice) an EpsilonGC / fixed-heap bench mode to isolate allocation-driven differences and
+- (Nice) an EpsilonGC / fixed-heap bench mode to isolate allocation-driven differences and
       report GC time.
 
 ## 3. Pillar A -- Pipelining (N5.2): the batch gap
@@ -98,14 +96,14 @@ declined INSERT still pays N round-trips.
 
 ### Sub-steps (each: commit + mock/IT test + bench)
 
-- [ ] A1. Core: a send that buffers without flushing (or a multi-message batch send), so many
+- A1. Core: a send that buffers without flushing (or a multi-message batch send), so many
       Bind/Execute can be queued before one flush. (`WireChannel.send` flushes per call today.)
-- [ ] A2. Core: `executeBatchPipelined` with a small fixed window (correctness first); mock-server
+- A2. Core: `executeBatchPipelined` with a small fixed window (correctness first); mock-server
       test pinning the message sequence and the error boundary.
-- [ ] A3. Core: byte-budget window sizing; a deadlock stress IT (large batch x wide rows).
-- [ ] A4. JDBC: wire `executeBatch`; preserve `BatchUpdateException`, generated keys, and the
+- A3. Core: byte-budget window sizing; a deadlock stress IT (large batch x wide rows).
+- A4. JDBC: wire `executeBatch`; preserve `BatchUpdateException`, generated keys, and the
       array-rewrite path.
-- [ ] A5. Bench: batch-insert (no rewrite), batch-update, batch-delete -> confirm ~10x; commit
+- A5. Bench: batch-insert (no rewrite), batch-update, batch-delete -> confirm ~10x; commit
       the report; tick N5.2.
 
 ### Risks
@@ -125,38 +123,38 @@ landed without being ticked, and B1 and B4 are partly done.
 
 ### Quick wins (low risk, broad, deterministic) -- do first
 
-- [x] B5. DONE. `PgPreparedStatement.boundParameters()` used to allocate `new ArrayList<>(Arrays.asList(
+- B5. DONE. `PgPreparedStatement.boundParameters()` used to allocate `new ArrayList<>(Arrays.asList(
       parameters))` per execute -- two objects just to hand
       params to core, which re-reads them into arrays. Pass the `Object[]` (or a `List` view).
-- [x] B6. DONE via a `primaryOid()` accessor. Was `AbstractCodec.oids().clone()` per bound
+- B6. DONE via a `primaryOid()` accessor. Was `AbstractCodec.oids().clone()` per bound
       parameter, called from `ParameterEncoder.encodeWithCodec` -- a fresh `int[]` clone just to read `oids[0]`.
       Add a `firstOid()` accessor or cache the clone. (This is P10.)
-- [ ] B4. PARTIAL: the common fixed tags are interned, but `tag.split(" ")` survives for
+- B4. PARTIAL: the common fixed tags are interned, but `tag.split(" ")` survives for
       count-bearing tags (`CommandComplete.java:118`). Was: tag parsed ~4x per write via `SimpleResultSummary.of`
       (`SimpleResultSummary.java:10-13` -> `CommandComplete.java:47` `tag.split(" ")` + boxing).
       Parse the tag once. Inflates every single-row INSERT/UPDATE/DELETE. (This is P11.)
-- [ ] B3. Per-execute `int[]` rebuilds that are cacheable on `CorePreparedStatement` (metadata
+- B3. Per-execute `int[]` rebuilds that are cacheable on `CorePreparedStatement` (metadata
       is fixed once described): `columnTypeOids` (`CoreConnection.java:419`), the result-format
       array `ResultFormatPolicy.forColumns` (`ResultFormatPolicy.java:38`), and memoize the
       `cacheKey` StringBuilder+String rebuilt every execute (`CoreConnection.java:290`, P9).
-- [ ] B2. Numeric boxing: `SimpleRow.getInt/getLong` return `Integer`/`Long`
+- B2. Numeric boxing: `SimpleRow.getInt/getLong` return `Integer`/`Long`
       (`SimpleRow.java:110,127`) and `PgResultSet` immediately unboxes. Add a primitive core
       accessor (`getIntOr(col, sentinel)` + `wasNull`, or an int-returning path) -- removes one
       box per numeric column on the select-by-id hot path.
 
 ### Structural (bigger, do after the harness + quick wins)
 
-- [ ] B1. PARTIAL: `FrameReader` now holds a `reusableFrame`, but `new Frame()` remains on two
+- B1. PARTIAL: `FrameReader` now holds a `reusableFrame`, but `new Frame()` remains on two
       paths (`FrameReader.java:151,157`). Was: each `DataRow` costs ~5 allocations -- `new Frame`
       (`FrameReader.java:184`), `new PgReadBuffer` (`Frame.java:43`), two `int[]` (offsets +
       lengths) and the `DataRow` record (`DataRow.java:25-26,40`). `SimpleRow` and the framing
       buffer are already reused per connection; extend the same reuse to a mutable frame
       carrier + a reusable read cursor + stream-owned offset/length arrays refilled per row.
       Touches every row of every result set -- the largest structural win.
-- [ ] B7. `getObject` text path allocates ByteSlice + String + `trim()` String + box per value
+- B7. `getObject` text path allocates ByteSlice + String + `trim()` String + box per value
       (`SimpleRow.java:147-153`, `AbstractCodec.java:64`, `ScalarCodecs.java:38`). Parse straight
       from bytes where the codec allows; largely subsumed by Pillar C (binary decode).
-- [x] B8. DONE. Temporal getters no longer capture a `() -> row.getString(col)` lambda per call;
+- B8. DONE. Temporal getters no longer capture a `() -> row.getString(col)` lambda per call;
       they use a non-capturing path, as the int/string getters already did.
 
 ### Method
@@ -171,10 +169,10 @@ Numeric and arrays still decode via text (String + parse), which is both CPU (pa
 allocations per value through `getObject` (Pillar B7). Stable scalars and fixed-width temporals
 already decode binary and are requested binary on the named path.
 
-- [ ] C1. Numeric binary decode (base-10000 digit groups) -> removes the String+trim+parse chain
+- C1. Numeric binary decode (base-10000 digit groups) -> removes the String+trim+parse chain
       for `numeric`/`decimal`.
-- [ ] C2. Array binary decode -> removes text array parsing.
-- [ ] Keep text by design where documented (timestamptz/timetz/interval -- session-tz / composite
+- C2. Array binary decode -> removes text array parsing.
+- Keep text by design where documented (timestamptz/timetz/interval -- session-tz / composite
       forms). Measure via the `types` workload (bytes/op + ops/sec) and a JMH decode micro.
 
 ## 6. Anything else? (secondary levers)
