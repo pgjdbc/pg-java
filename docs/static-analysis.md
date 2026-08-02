@@ -1,12 +1,15 @@
 # Static analysis: what to add, what to skip
 
-Decision-support for N1.9. The build had no static analysis at all. `-Xlint:all` is now
-gated with `-Werror`, and NullAway runs at ERROR over the protocol and core packages; this
-is the case for and against everything else.
+Status: **N1.9 is closed; kept as the decision record, not a live tracker.** In the build
+today: `-Xlint:all,-this-escape` under `-Werror`, and NullAway at ERROR over the protocol
+and core packages (Error Prone is present only as NullAway's carrier, under
+`-XepDisableAllChecks`). Not adopted: forbidden-apis, SpotBugs/FindSecBugs, revapi.
+Extending NullAway to the jdbc and compat modules is tracked in `docs/follow-up.md`
+(N1.9). Below is the case for and against each.
 
 The constraint stated up front, because it decides most of these: **the build must
 stay fast and must not become a place where correct code has to argue with a tool.**
-Current timings on the dev box, `-T 1`, warm local repo:
+Timings as measured on the dev box when the decision was taken, `-T 1`, warm local repo:
 
 | build | wall clock |
 | --- | --: |
@@ -193,8 +196,9 @@ the gate that makes the Stable tier mean anything across versions.
    dependencies, no build-time cost.*
 2. **forbidden-apis.** Cheap, catches a bug class this project has already been bitten
    by. Still open.
-3. DONE. **Error Prone at ERROR severity**, then **NullAway** once `@NullMarked` is applied.
-   Do these together -- Error Prone alone is worth less than Error Prone plus NullAway.
+3. DONE, partly. **NullAway** at ERROR once `@NullMarked` is applied, carried by Error
+   Prone. Error Prone's own checks were left off (`-XepDisableAllChecks`), so the "on its
+   own merits" half of the case above is still unspent.
 4. **SpotBugs + FindSecBugs, scoped to protocol/codec, CI-only.** Still open.
 5. **revapi** at first release. Still open.
 
