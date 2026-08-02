@@ -62,7 +62,8 @@ is worse than none -- it looks like coverage that is not there.
 ## Accepted but not yet adopted
 
 These are decided in principle, including their scope. The scope is the point: adopting
-any of them unscoped would trip the constraint above.
+any of them unscoped would trip the constraint above. The first three are plan items
+N1.23, N1.24, and N1.25 respectively.
 
 - **forbidden-apis.** Nearly free (a bytecode scan) and enforces what this project
   already cares about by convention: default-locale and default-charset methods

@@ -345,11 +345,14 @@ push nullability across that boundary. The findings will concentrate in the driv
 fields and helpers rather than in the API surface, and `ResultSet` getters (which return
 null for SQL NULL by contract) are the obvious first cluster.
 
-Also still open from N1.9: forbidden-apis (cheap, and catches the default-locale bug class
-`ReporterLocaleTest` exists because of), Error Prone's own checks at ERROR severity
-(currently all disabled; it is present only as NullAway's carrier), SpotBugs scoped to
-protocol/codec and CI-only, and raising the JaCoCo floor (`postgresql-client-jdbc` at ~27%
-line is the binding constraint).
+The other tools left over from N1.9 are each one commit, so they are plan items rather
+than follow-ups: forbidden-apis (N1.23), Error Prone's own checks (N1.24), and SpotBugs
+scoped to protocol/codec (N1.25). `docs/static-analysis.md` carries the reasoning and the
+scope agreed for each.
+
+Raising the JaCoCo floor above 20% stays here, because it is a judgement call rather than
+a task: `postgresql-client-jdbc` at ~27% line is the binding constraint, so any increase
+is really a decision about how much JDBC-layer testing to fund.
 
 ## N2.7 -- cancellation-race malicious/adversarial case
 

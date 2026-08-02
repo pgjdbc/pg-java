@@ -506,7 +506,8 @@ checkboxes below are the record):**
 - [x] **C24.4** Coverage gates (JaCoCo per-module check, 0.20 floor -- a
   regression tripwire, not an assurance gate) plus `-Xlint:all` under `-Werror`
   and NullAway at ERROR over the protocol and core packages; the jdbc/compat
-  modules remain, see `docs/follow-up.md` N1.9. (no tests)
+  modules remain (`docs/follow-up.md` N1.9), as do the tools in N1.23-N1.25.
+  (no tests)
 - [ ] **C24.5** Expanded fuzzing. (unit)
 - [ ] **C24.6** Javadoc, user guide, docs site (= N7.2). (no tests)
 - [x] **C24.7** PostgreSQL version matrix + PgBouncer job in CI (= N1.6). (it)
@@ -559,8 +560,9 @@ Convert every claim into something fixed or verified by automation.
 - [x] **N1.7** Virtual-thread non-pinning load test (C24.2).
 - [x] **N1.8** ASCII-only policy gated by `AsciiSourcePolicyTest`.
 - [x] **N1.9** JaCoCo coverage gate, `-Xlint:all` under `-Werror`, and NullAway
-  at ERROR over `org.postgresql.client.protocol` and `org.postgresql.client.core`
-  (jdbc/compat and the remaining tools deferred: `docs/follow-up.md` N1.9).
+  at ERROR over `org.postgresql.client.protocol` and `org.postgresql.client.core`.
+  The residuals are broken out: NullAway over jdbc/compat and the coverage floor
+  in `docs/follow-up.md` N1.9, the remaining tools as N1.23-N1.25.
 - [x] **N1.10** README/status reconciliation.
 - [x] **N1.11** Multi-statement trailing error no longer swallowed
   (`drainToReadyForQuery` captures and rethrows).
@@ -653,6 +655,25 @@ Convert every claim into something fixed or verified by automation.
   pgjdbc-suite baseline refreshed repeatedly (gated baseline 6198/841/54 as of
   2026-07-15), and the figures quoted in this plan updated (2026-07-15,
   finding-2026-07-15 F7).
+- [ ] **N1.23** forbidden-apis over the shipped modules: ban default-locale and
+  default-charset methods (`String.format` without a `Locale`, `new String(byte[])`
+  without a charset) plus `System.out`/`System.err`. This is the bug class
+  `ReporterLocaleTest` exists because of. Cheapest of the remaining tools
+  (`docs/static-analysis.md`). (unit)
+- [ ] **N1.24** Error Prone's own checks at ERROR severity, replacing
+  `-XepDisableAllChecks`. The default ERROR tier only (`ReferenceEquality`,
+  `MissingOverride`, `EqualsHashCode`, format-string checks); the WARNING tier
+  stays off deliberately. Expect it to need `--add-exports` flags and to be the
+  thing that breaks on a JDK bump. (no tests)
+- [ ] **N1.25** SpotBugs + FindSecBugs, scoped to `postgresql-client-protocol` and
+  the codec packages, CI-only, with `EI_EXPOSE_REP*` excluded wholesale. The value
+  is the bounds arithmetic on attacker-controlled lengths in `FrameReader` and
+  `PgReadBuffer`; the cost is a separate verify-phase bytecode pass, hence the
+  scoping. (no tests)
+
+Extending NullAway to the jdbc and compat modules is the fourth residual and is
+not one commit: see `docs/follow-up.md` N1.9, which records why a scripted pass
+does not converge. Raising the JaCoCo floor is tracked there too.
 
 Exit: green CI on the full PG matrix + PgBouncer (done, N1.6); non-pinning test
 passing; zero known High/Medium correctness findings; the shipped-but-untested
@@ -1027,6 +1048,10 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
 - [ ] **N7.1** Reproducible builds, signing, Maven Central (C24.8); semver +
   changelog. The reproducible `project.build.outputTimestamp` is set; GPG
   signing, Central deployment wiring, and the semver/changelog policy remain.
+  Wire the revapi (or japicmp) binary-compatibility gate as part of this, not
+  after it: it diffs against the last released artifact, so the first release is
+  the moment it becomes possible, and it is what makes the Stable tier mean
+  anything across versions (ADR-0020 section 4, `docs/static-analysis.md`).
 - [ ] **N7.2** Javadoc, user guide, docs site (C24.6); migration-from-pgjdbc
   guide.
 - [ ] **N7.3** Pre-1.0 API lockdown; finalize `module-info` surfaces; expanded
@@ -1034,7 +1059,8 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
   is enumerated and enforced, the behavioral types are interfaces, the
   protocol-type seam is decided and pinned, and the transient-row contract has a
   runtime check. What remains under this item is expanded fuzzing (C24.5) and the
-  binary-compatibility gate, which needs a first published artifact (N7.1).
+  revapi/japicmp binary-compatibility gate, which needs a first published artifact
+  and is tracked on N7.1.
   - [x] Promote a real interface over `CoreConnection` (or bless the class and
     split it internally) -- the concrete class is the de facto public API. Done
     2026-07-26 (ADR-0020): `PgConnection` carries the native API, `PgPreparedStatement`
