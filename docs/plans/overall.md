@@ -1146,18 +1146,15 @@ and a stable public API.
 
 ## Cross-cutting concerns (apply throughout)
 
+The guiding principles above are not repeated here. These are the constraints
+every item has to hold up under that they do not cover:
+
 - **Encoding:** force UTF8 by default; honor runtime `client_encoding` changes;
-  map to a Java `Charset` (fail-loudly work tracked in N1.19).
+  map to a Java `Charset` (ADR-0011).
 - **Async messages are central:** the executor accepts `NoticeResponse`/
   `ParameterStatus`/`NotificationResponse` at any valid protocol point.
-- **Secret handling (ADR-0010):** clearable at our boundaries; redact URLs;
-  never log secrets; no heap guarantee.
-- **Untrusted server input:** pre-read message cap (default 1 GiB, ADR-0008);
-  decoders never crash/over-allocate.
 - **Thread-safety:** a connection is single-threaded per logical use; no
   built-in pool. `ReentrantLock`, never `synchronized` across I/O.
-- **Streaming, pull-first (ADR-0005):** core never buffers a whole result set;
-  the JDBC default materializes by deliberate choice.
 - **Capability gating (ADR-0004):** version-dependent features check
   capabilities.
 - **Pooler awareness (ADR-0013):** features that rely on session state document
