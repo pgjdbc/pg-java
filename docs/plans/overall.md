@@ -1285,16 +1285,18 @@ still actionable is a numbered item above. The durable non-task knowledge:
 
 ## References (decisions lean on these)
 
-- PostgreSQL protocol: overview, message flow, and message formats (current
-  docs, v18 / protocol 3.2, incl. variable-length cancel keys).
-- PostgreSQL SASL authentication (SCRAM, channel binding, OAUTHBEARER).
-- PostgreSQL libpq connection docs (`sslmode`, `sslnegotiation=direct`,
-  `require_auth`, multi-host/Unix-socket URIs, `.pgpass`, service files).
-- pgJDBC docs (connection properties, `ssl=true` semantics, prepared-statement
-  cache and query-mode knobs).
-- Oracle Java 21 virtual threads (pinning and `ReentrantLock` guidance).
+- PostgreSQL protocol: [overview](https://www.postgresql.org/docs/current/protocol-overview.html),
+  [message flow](https://www.postgresql.org/docs/current/protocol-flow.html),
+  [message formats](https://www.postgresql.org/docs/current/protocol-message-formats.html)
+  (current docs, v18 / protocol 3.2, incl. variable-length cancel keys).
+- [PostgreSQL SASL authentication](https://www.postgresql.org/docs/current/sasl-authentication.html)
+  (SCRAM, channel binding, OAUTHBEARER).
+- [libpq connection parameters](https://www.postgresql.org/docs/current/libpq-connect.html)
+  (`sslmode`, `sslnegotiation=direct`, `require_auth`, multi-host/Unix-socket
+  URIs, `.pgpass`, service files).
+- [pgJDBC connection properties](https://jdbc.postgresql.org/documentation/use/)
+  (`ssl=true` semantics, prepared-statement cache and query-mode knobs).
+- [JEP 444: Virtual Threads](https://openjdk.org/jeps/444) (pinning and
+  `ReentrantLock` guidance).
 
-## Suggested commit message convention
-
-`<area>: <imperative summary>` where area is one of `protocol`, `core`, `jdbc`,
-`build`, `docs`, `test`. Plaintext ASCII, no AI attribution trailers.
+Commit conventions live in [`AGENTS.md`](../../AGENTS.md), which is the contract.
