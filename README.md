@@ -37,8 +37,29 @@ roadmap (phased, commit-by-commit) lives in
 
 ## Connecting
 
-The JDBC layer registers itself for the `jdbc:pg:` scheme (ADR-0015), and takes
-libpq-style parameters:
+The PostgreSQL-native API is the product; nothing in it mentions `java.sql`.
+`PgConnections.connect` returns a `PgConnection`, and `execute` returns a pull
+cursor over the rows:
+
+```java
+PgConnectionConfig config = PgConnectionConfig.builder()
+        .host("localhost", 5432)
+        .database("appdb")
+        .user("app")
+        .password(secret)
+        .sslMode(SslMode.VERIFY_FULL)
+        .build();
+
+try (PgConnection connection = PgConnections.connect(config);
+        PgResultStream rows = connection.execute("select id from t where name = $1", List.of("widget"))) {
+    while (rows.next()) {
+        System.out.println(rows.currentRow().getLong(1));
+    }
+}
+```
+
+The JDBC layer sits on top of that and registers itself for the `jdbc:pg:`
+scheme (ADR-0015), taking libpq-style parameters:
 
 ```java
 String url = "jdbc:pg://localhost:5432/appdb?user=app&sslmode=verify-full";
@@ -55,9 +76,7 @@ try (Connection connection = DriverManager.getConnection(url, "app", secret);
 
 It also answers to `jdbc:postgresql:` for ported applications, though which
 driver claims that scheme when real pgjdbc is also on the path is a decision of
-its own (ADR-0015). The PostgreSQL-native API underneath it is
-`org.postgresql.client.core.PgConnections.connect(...)`, which returns a
-`PgConnection` and never mentions `java.sql`.
+its own (ADR-0015).
 
 ## Project layout
 
@@ -84,20 +103,14 @@ modules together. The modules are:
   place, but some `PGConnection` methods are still stubbed and several functional
   paths await live-server verification. Treat the "drop-in" goal conservatively
   until that ring fully lands (see `docs/follow-up.md`, N4.3).
-- **`postgresql-client-bench`** - A driver-agnostic, pgbench-style JDBC benchmark that
-  measures the driver, not the database. The driver under test (pg-java or pgjdbc)
-  is supplied at runtime, never bundled. Build-only; not published. See
-  `postgresql-client-bench/README.md`.
-- **`postgresql-client-bench-jmh`** - Server-free JMH micro-benchmarks for the codec,
-  framing and buffer paths, where allocation (bytes/op) is the tracked number. See
-  `docs/benchmarks/` for the reference runs. Build-only; not published.
-- **`postgresql-client-coverage`** - Aggregates per-module JaCoCo coverage into one
-  combined report. Build-only; not published.
-- **`postgresql-client-native-smoke`** - A GraalVM native-image smoke gate: it compiles the
-  native-image metadata shipped by `postgresql-client-jdbc` and `postgresql-client-pgjdbc-compat` into
-  a native binary and runs it, catching metadata regressions. Off by default (a
-  plain build only compiles the probe); the native build runs under the
-  `native-smoke` profile on a GraalVM JDK. Build-only; not published.
+Four more modules are build-only and never published: **`postgresql-client-bench`**
+(a driver-agnostic, pgbench-style JDBC benchmark that measures the driver, not the
+database; see `postgresql-client-bench/README.md`),
+**`postgresql-client-bench-jmh`** (server-free JMH micro-benchmarks where
+allocation is the tracked number; reference runs in `docs/benchmarks/`),
+**`postgresql-client-coverage`** (aggregated JaCoCo report), and
+**`postgresql-client-native-smoke`** (a GraalVM native-image gate that builds and
+runs a binary from the shipped metadata, under the `native-smoke` profile).
 
 ## Requirements
 
@@ -130,23 +143,9 @@ stays Docker-free. They require a running Docker daemon:
 mvn verify -Pintegration-tests
 ```
 
-By default the integration tests run against `postgres:17`; pass
-`-Dpg.it.image=<image>` to test another server image, or use
-`scripts/run-integration-matrix.sh` to sweep several PostgreSQL versions.
-
-To run the shared-server integration tests against an already-running
-PostgreSQL instead of Docker, set `-Dpg.it.host`:
-
-```sh
-mvn verify -Pintegration-tests -Dpg.it.host=localhost
-```
-
-The remaining coordinates default to port `5432` and `postgres` for the user,
-password, and database; override them with `-Dpg.it.port`, `-Dpg.it.user`,
-`-Dpg.it.password`, and `-Dpg.it.database`. The special-purpose harnesses
-(TLS, PgBouncer, auth, unix socket) provision their own containers and are
-skipped entirely when `pg.it.host` is set, so an external-server run never
-touches Docker.
+They default to `postgres:17`. Selecting another image, sweeping the version
+matrix, and pointing the suite at an already-running server instead of Docker
+are covered in [AGENTS.md](AGENTS.md).
 
 ## Contributing
 
