@@ -40,3 +40,12 @@ JDBC module.
   versions.
 - JDBC ergonomics never dictate core API shape; the JDBC layer is a thin adapter.
 - Optional integrations cannot pull weight into core.
+
+## Amendments
+
+- **Protocol types ride on core's public surface (pre-1.0, N7.3).** Core declares
+  `requires transitive org.postgresql.client.protocol` and the codec SPI names
+  `PgWriteBuffer` and `ByteSlice`, so a caller writing a codec compiles against
+  protocol types. The layering rule above is unaffected -- nothing flows upward --
+  but "protocol is an implementation detail of core" is not true of the exported
+  API. Decide before the API freeze whether to bless that or unweld it.

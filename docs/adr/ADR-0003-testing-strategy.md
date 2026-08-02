@@ -15,8 +15,11 @@ A layered test strategy combining unit tests, ground-truth fixtures, a mock
 server, and a gated integration matrix.
 
 - Unit tests (JUnit 5) in each module; protocol/orchestration tests use in-memory
-  transports and ground-truth golden fixtures captured from libpq/Wireshark/psql
-  (not hand-derived from the same reasoning that wrote the encoder).
+  transports and golden fixtures that are independent of the encoder (not
+  hand-derived from the same reasoning that wrote it). The shipped fixtures are
+  spec-derived, built by hand from the message-format documentation; a
+  capture-based libpq/Wireshark/psql corpus is the stronger ground truth and
+  remains aspirational (N7.3).
 - A programmable mock PostgreSQL server (test-only) drives auth edge cases,
   protocol-version negotiation, protocol violations, and server-closes-mid-query.
 - Integration tests use Testcontainers plus a PostgreSQL image via the Failsafe

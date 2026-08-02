@@ -25,5 +25,8 @@ transaction pooling, with CI coverage where feasible.
 - The driver works correctly behind transaction poolers when configured for it,
   instead of silently relying on session state that the pooler does not preserve.
 - Feature availability under pooling is documented, not discovered in production.
+- Pooled logical handles (`ConnectionPoolDataSource`) do not reset session state
+  between handles. That is pgjdbc parity and a documented contract, not a gap to
+  fix: an application that changes session state on a pooled handle must undo it.
 - How rich the pooler-compatible mode should be (which features to actively police
   versus merely document) remains an open question to revisit.
