@@ -146,14 +146,11 @@ against a server -- were closed by N1.18 (2026-07-13).
 
 ---
 
-## Current state and priority queue (2026-07-25)
+## Current state and priority queue
 
-Snapshot as of ~916 commits (status figures refreshed 2026-07-15 per
-finding-2026-07-15 F7). The eleventh-round audit (2026-07-10) was followed the
-same day by a remediation wave of ~28 commits that closed nearly all of its
-findings; since then N1.18/N1.21/N1.22 landed along with benchmark runs
-007-011 and several pgjdbc-baseline refreshes. Where this section and an older
-phase annotation disagree, this section is newer.
+Refreshed as work lands rather than dated once; each figure below carries the
+date it was measured. Where this section and an older phase annotation
+disagree, this section is newer.
 
 **Where we are:**
 
@@ -227,25 +224,17 @@ phase annotation disagree, this section is newer.
   integration counts were identical across the move (1192 and 652), and both
   compat suites were re-run against it.
 
-**Priority queue (work top to bottom):**
+**Priority queue (work top to bottom; closed entries drop off, the N-item
+checkboxes below are the record):**
 
-1. **P0 -- N1.22: re-baseline.** DONE (benchmark runs 007-011 committed,
-   baseline refreshed repeatedly, plan figures updated 2026-07-15).
-2. **P1 -- correctness residuals.** DONE: N1.19 (fail-loudly charset decoding)
-   and the N1.21 low-severity sweep both landed.
-3. **P1 -- N1.18: verify what we ship.** DONE 2026-07-13 (DatabaseMetaData
-   catalog ITs, DataSource functional test, targetServerType selection tests,
-   XA/pooled DataSource tests, the TLS negative matrix incl. client-cert).
-4. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
+1. **P2 -- pgjdbc drop-in (N4).** N4.7 cluster burn-down (batch failure
    semantics next, then quoting, dates, metadata, PGobject); N4.3 remainder
    (addDataType, getObject->PGobject); N1.20 doc/metadata honesty.
-5. **P2 -- JDBC breadth residuals (N3).** DONE 2026-07-28 (N3.9 CALL + INOUT,
-   N3.10 generated-keys-by-index, N3.11 secondary metadata methods).
-6. **P3 -- performance (N5).** JMH micro-harness (N5.1), write-side allocation
-   (N5.7), batch statement reuse (N5.9), then quantification (N5.5) and the
-   differential harness (N5.6).
-7. **P3 -- pre-1.0 API lockdown (N7.3).**
-8. **P4 -- N6 observability/resilience/ergonomics, then N7 release
+2. **P3 -- performance (N5).** Write-side allocation residuals (N5.7), the rest
+   of the measurement item (N5.1), then the differential harness (N5.6); N5.5
+   (binary quantification) and N5.9 (batch statement reuse) are closed.
+3. **P3 -- pre-1.0 API lockdown (N7.3).**
+4. **P4 -- N6 observability/resilience/ergonomics, then N7 release
    engineering, then N8.**
 
 ---
