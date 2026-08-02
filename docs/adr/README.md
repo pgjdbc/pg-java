@@ -2,8 +2,9 @@
 
 This directory records the architectural decisions for pg-java as individual,
 numbered ADRs. Each ADR captures one decision: its context, the decision itself,
-and the consequences. The implementation plan (`docs/plans/overall.md`) carries a
-summary of each decision inline; these files are the canonical, citable record.
+and the consequences. These files are the canonical, citable record; the
+implementation plan (`docs/plans/overall.md`) cites them rather than restating
+them.
 
 ADRs are append-only in spirit: once accepted, an ADR is superseded by a new one
 rather than edited away. A decision that survives but whose details have moved on
