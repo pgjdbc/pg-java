@@ -65,7 +65,9 @@ The external tool is mature and well-factored; we copy most of it. Key pieces:
   `bench_ingest` (write); reset between workloads (truncate writer / `VACUUM ANALYZE`
   reader) outside the timed loop so results are order-independent.
 - **CLI** (`cli/BenchCommand.java`, picocli): the full option surface (see the tool README).
-- **Matrix scripts** (`scripts/run-pgjdbc.sh`, `run-pg-matrix.sh`, `pg-docker.sh`).
+- **Matrix scripts** driving the tool from outside it; they landed here as
+  `scripts/benchmark.sh`, `run-pgjava-vs-pgjdbc.sh`, `run-batch-sweep.sh` and
+  `pg-docker.sh`.
 
 ### Validated compatibility (why this works against us)
 
@@ -197,11 +199,11 @@ workload set is optional; see Phase B3, kept out of the agnostic core.)
       pg-java-compat returns the pgjdbc-identical driver name "PostgreSQL JDBC Driver"
       (N4.2), so `driver-name` alone cannot distinguish pg-java-compat from real pgjdbc in
       a matrix. Let the user stamp `pg-java-native` / `pg-java-compat` / `pgjdbc-42.7.4`.
-- **pg-java classpath helper** `scripts/pg-java-classpath.sh` (or a Maven assembly):
-      pg-java native needs its full runtime jar set on the bench classpath
-      (protocol + core + jdbc + scram tree + slf4j-api + a binding). Provide a script that
-      resolves/echoes that classpath (or builds a shaded `pg-java-all` benchmarking jar) so
-      `--driver-jar` / `-cp` runs are one command.
+- **pg-java classpath helper**: pg-java native needs its full runtime jar set on the
+      bench classpath (protocol + core + jdbc + scram tree + slf4j-api + a binding).
+      Shipped inside `scripts/run-pgjava-vs-pgjdbc.sh`, which materializes each module's
+      runtime classpath with `dependency:build-classpath` and passes it as `--driver-jar`,
+      rather than as a standalone script.
 - **Comparison runner** `scripts/run-pgjava-vs-pgjdbc.sh`: builds pg-java, fetches a
       pinned pgjdbc, and runs the suite for `pg-java-native`, `pg-java-compat`, and
       `pgjdbc` against one shared server, emitting one labelled result file per cell plus a
