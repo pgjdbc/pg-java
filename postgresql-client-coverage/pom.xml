@@ -16,6 +16,11 @@
     <name>postgresql-client coverage</name>
     <description>Aggregates per-module JaCoCo coverage into one combined report. Not published.</description>
 
+    <properties>
+        <!-- Build-only aggregate; nothing here is deployed. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
     <!-- Depends on every module so JaCoCo's report-aggregate can collect their jacoco.exec
          data; the dependency edges also force this module to build last in the reactor, after
          each module's test phase has written its execution data. -->
