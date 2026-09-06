@@ -4,6 +4,8 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- Inter-module dependencies use ${project.groupId}. A fork publishing under other
+         coordinates changes this line and the <parent> blocks, nothing else. -->
     <groupId>org.postgresql</groupId>
     <artifactId>postgresql-client-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
@@ -101,22 +103,22 @@
         <dependencies>
             <!-- Internal modules: keep versions aligned across the reactor. -->
             <dependency>
-                <groupId>org.postgresql</groupId>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>postgresql-client-protocol</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.postgresql</groupId>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>postgresql-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.postgresql</groupId>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>postgresql-client-jdbc</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.postgresql</groupId>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>postgresql-client-pgjdbc-compat</artifactId>
                 <version>${project.version}</version>
             </dependency>

@@ -21,19 +21,19 @@
          each module's test phase has written its execution data. -->
     <dependencies>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-protocol</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-jdbc</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-pgjdbc-compat</artifactId>
         </dependency>
     </dependencies>

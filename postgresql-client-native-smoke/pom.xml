@@ -26,11 +26,11 @@
         <!-- The two modules that ship native-image metadata; their jars carry the config the
              native build under test must consume. -->
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-jdbc</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-pgjdbc-compat</artifactId>
         </dependency>
         <!-- A logging binding so the native binary has one at runtime (the driver logs via SLF4J). -->

@@ -31,11 +31,11 @@
     <dependencies>
         <!-- The internal hot paths under measurement. -->
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-protocol</artifactId>
         </dependency>
 

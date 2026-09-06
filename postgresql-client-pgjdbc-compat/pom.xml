@@ -20,7 +20,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>org.postgresql</groupId>
+            <groupId>${project.groupId}</groupId>
             <artifactId>postgresql-client-jdbc</artifactId>
         </dependency>
 
