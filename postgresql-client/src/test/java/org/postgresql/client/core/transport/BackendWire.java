@@ -160,9 +160,16 @@ public final class BackendWire {
         return framed(MessageType.Backend.DATA_ROW, buf.toByteArray());
     }
 
+    /** As a server sends it: the version field carries the whole code, 3 in the major half. */
     public static byte[] negotiateProtocolVersion(int newestMinorVersion, String... unsupportedOptions) {
+        return negotiateProtocolVersionCode(
+                ProtocolConstants.protocolVersion(3, newestMinorVersion), unsupportedOptions);
+    }
+
+    /** A NegotiateProtocolVersion carrying {@code versionCode} as is. */
+    public static byte[] negotiateProtocolVersionCode(int versionCode, String... unsupportedOptions) {
         PgWriteBuffer buf = new PgWriteBuffer();
-        buf.writeInt(newestMinorVersion);
+        buf.writeInt(versionCode);
         buf.writeInt(unsupportedOptions.length);
         for (String option : unsupportedOptions) {
             buf.writeCString(option);
