@@ -168,6 +168,7 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
             throw PgSqlExceptions.wrap(e);
         } finally {
             setFetchSize(callerFetchSize);
+            clearQueryTimeout();
         }
     }
 

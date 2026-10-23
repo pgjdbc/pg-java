@@ -172,12 +172,23 @@ public class PgStatement implements Statement {
             return consume(core.execute(native_));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
+        } finally {
+            clearQueryTimeout();
         }
     }
 
     /** Applies this statement's query timeout to core before an execute (0 = no per-statement limit). */
     protected void applyQueryTimeout() {
         core.setQueryTimeout(queryTimeout);
+    }
+
+    /**
+     * Clears the timeout {@link #applyQueryTimeout} set, once the execute has armed its timer. The
+     * setting is connection-wide in core, so left in place it also timed out work no statement asked
+     * to bound: commits, metadata queries, type lookups and the like.
+     */
+    protected void clearQueryTimeout() {
+        core.setQueryTimeout(null);
     }
 
     /** Inspects a freshly opened stream: a row result becomes the current ResultSet, else an update. */
@@ -572,6 +583,14 @@ public class PgStatement implements Statement {
      */
     private long[] pipelinedLargeBatch(List<String> nativeSqls) throws SQLException {
         applyQueryTimeout();
+        try {
+            return pipelinedLargeBatchWindows(nativeSqls);
+        } finally {
+            clearQueryTimeout();
+        }
+    }
+
+    private long[] pipelinedLargeBatchWindows(List<String> nativeSqls) throws SQLException {
         long[] counts = new long[nativeSqls.size()];
         try (PgPipeline pipeline = core.pipeline()) {
             int done = 0;

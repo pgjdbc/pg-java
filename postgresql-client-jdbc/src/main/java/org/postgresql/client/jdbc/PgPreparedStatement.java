@@ -144,6 +144,8 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                             : core.execute(nativeSql, values));
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
+        } finally {
+            clearQueryTimeout();
         }
     }
 
@@ -1212,6 +1214,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             throw PgSqlExceptions.wrap(e);
         } finally {
             parameterBatch.clear();
+            clearQueryTimeout();
         }
     }
 
@@ -1279,6 +1282,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             // must not re-run the already-attempted batch. Clearing only on success left a failed
             // rewritten batch armed for an accidental re-execute (N1.12 F1).
             parameterBatch.clear();
+            clearQueryTimeout();
         }
         long[] counts = new long[elements];
         long value = plan.countSemantics() == CountSemantics.ONE_PER_ELEMENT ? 1L : java.sql.Statement.SUCCESS_NO_INFO;
@@ -1350,6 +1354,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
                     wrapped);
         } finally {
             parameterBatch.clear();
+            clearQueryTimeout();
         }
         long[] counts = new long[plan.totalElements()];
         Arrays.fill(counts, elementCount);
