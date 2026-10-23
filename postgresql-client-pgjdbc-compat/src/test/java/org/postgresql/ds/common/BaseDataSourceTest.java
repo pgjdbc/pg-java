@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.naming.Reference;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
@@ -117,6 +119,24 @@ class BaseDataSourceTest {
         assertEquals("my db", copy.getDatabaseName());
         assertEquals("-c statement_timeout=5s", copy.getOptions());
         assertEquals("a+b c", copy.getApplicationName());
+    }
+
+    static final AtomicBoolean STATIC_INIT_RAN = new AtomicBoolean();
+
+    /** Not a BaseDataSource, with a static initializer; named only by string so nothing else loads it. */
+    public static class StaticInitProbe {
+        static {
+            STATIC_INIT_RAN.set(true);
+        }
+    }
+
+    @Test
+    void objectFactoryDoesNotInitializeAClassOutsideTheFamily() throws Exception {
+        Reference ref = new Reference(
+                BaseDataSourceTest.class.getName() + "$StaticInitProbe", PGObjectFactory.class.getName(), null);
+
+        assertNull(new PGObjectFactory().getObjectInstance(ref, null, null, null));
+        assertFalse(STATIC_INIT_RAN.get(), "the named class's static initializer must not have run");
     }
 
     @Test
