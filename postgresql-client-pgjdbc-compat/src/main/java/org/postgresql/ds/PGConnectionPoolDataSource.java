@@ -61,10 +61,7 @@ public class PGConnectionPoolDataSource extends BaseDataSource implements Connec
     private PgConnectionPoolDataSource configureNative() throws SQLException {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
         copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
-        // Set first, so an explicit bag entry wins; see PGXADataSource.
-        ds.setProperty("ignoreEnvironment", "true");
-        ds.setProperty("allowUnencryptedPasswordAuth", "true");
-        copyPropertiesTo(ds::setProperty);
+        copyNativePropertiesTo(ds::setProperty);
         ds.setLoginTimeout(getLoginTimeout());
         return ds;
     }

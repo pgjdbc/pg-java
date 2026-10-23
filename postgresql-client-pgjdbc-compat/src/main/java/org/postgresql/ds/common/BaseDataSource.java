@@ -20,6 +20,7 @@ import javax.naming.Referenceable;
 import javax.naming.StringRefAddr;
 import javax.sql.CommonDataSource;
 import org.postgresql.PGProperty;
+import org.postgresql.client.compat.internal.CompatPropertyTranslation;
 import org.postgresql.client.core.internal.jdbc.ConnectionStringRedaction;
 
 /**
@@ -609,14 +610,25 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     }
 
     /**
-     * Hands every property in the bag to {@code sink}. A subclass that configures something other
-     * than a plain {@code Connection} -- the XA source builds a native data source instead of going
-     * through {@link #getConnection()} -- needs these as well as the identity: dropping them means
-     * silently ignoring what the caller configured, including {@code sslmode}.
+     * Hands the bag to {@code sink} as the native driver spells it, after the defaults the compat
+     * {@link org.postgresql.Driver} gives every connection. A subclass that builds a native data
+     * source instead of going through {@link #getConnection()} -- the pooling and XA sources -- needs
+     * this rather than the raw bag: pgjdbc spellings such as {@code requireAuth} and
+     * {@code channelBinding} would otherwise reach the native driver as unknown keys and go to the
+     * server as startup parameters, unenforced.
      */
-    protected void copyPropertiesTo(java.util.function.BiConsumer<String, String> sink) {
-        for (String name : properties.stringPropertyNames()) {
-            sink.accept(name, properties.getProperty(name));
+    protected void copyNativePropertiesTo(java.util.function.BiConsumer<String, String> sink) throws SQLException {
+        Properties translated = CompatPropertyTranslation.translate(properties);
+        // pgjdbc reads no environment and sends a password whenever the server asks; an explicit
+        // bag entry still wins.
+        if (!translated.containsKey("ignoreEnvironment")) {
+            sink.accept("ignoreEnvironment", "true");
+        }
+        if (!translated.containsKey("allowUnencryptedPasswordAuth")) {
+            sink.accept("allowUnencryptedPasswordAuth", "true");
+        }
+        for (String name : translated.stringPropertyNames()) {
+            sink.accept(name, translated.getProperty(name));
         }
     }
 }

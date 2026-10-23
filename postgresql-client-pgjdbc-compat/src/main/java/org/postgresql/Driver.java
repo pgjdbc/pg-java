@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
+import org.postgresql.client.compat.internal.CompatPropertyTranslation;
 import org.postgresql.client.core.auth.AuthenticationProvider;
 import org.postgresql.client.jdbc.PgDriver;
 import org.postgresql.client.jdbc.SqlExceptionFactoryRegistry;
@@ -73,6 +74,7 @@ public final class Driver implements java.sql.Driver {
     private static volatile Driver registeredDriver;
 
     static {
+        CompatPropertyTranslation.install(Driver::translateProperties);
         // Fail fast if the real pgjdbc is co-present (ADR-0015): two org.postgresql.Driver definitions
         // on one classpath have undefined resolution order, so no arbitration can make it safe.
         requireSinglePostgresqlDriver(driverClassResources());

@@ -34,9 +34,9 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
     }
 
     /**
-     * Builds a native XA source from the current JavaBean state: the identity, everything in the
-     * property bag, and the defaults the compat {@link org.postgresql.Driver} applies to an
-     * ordinary connection.
+     * Builds a native XA source from the current JavaBean state: the identity, the property bag
+     * translated to native spellings, and the defaults the compat {@link org.postgresql.Driver}
+     * applies to an ordinary connection.
      *
      * <p>The bag matters. This used to copy the server, port and database and nothing else, so an
      * XA source configured with {@code sslmode=verify-full} connected on the default policy
@@ -48,11 +48,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
     private PgXADataSource configureNative() throws SQLException {
         PgXADataSource ds = new PgXADataSource();
         copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
-        // pgjdbc reads no environment and sends a password whenever the server asks; the compat
-        // driver matches both, and so must this path. Set first, so an explicit bag entry wins.
-        ds.setProperty("ignoreEnvironment", "true");
-        ds.setProperty("allowUnencryptedPasswordAuth", "true");
-        copyPropertiesTo(ds::setProperty);
+        copyNativePropertiesTo(ds::setProperty);
         ds.setLoginTimeout(getLoginTimeout());
         return ds;
     }
