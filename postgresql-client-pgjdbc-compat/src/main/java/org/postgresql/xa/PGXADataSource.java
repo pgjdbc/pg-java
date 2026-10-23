@@ -47,7 +47,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
      */
     private PgXADataSource configureNative() throws SQLException {
         PgXADataSource ds = new PgXADataSource();
-        copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
+        ds.setUrl(nativeIdentityUrl());
         copyNativePropertiesTo(ds::setProperty);
         ds.setLoginTimeout(getLoginTimeout());
         return ds;

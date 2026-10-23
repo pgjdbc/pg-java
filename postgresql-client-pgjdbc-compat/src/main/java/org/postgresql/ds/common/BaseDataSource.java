@@ -598,19 +598,25 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     }
 
     /**
-     * Copies this bean's connection identity onto a native DataSource via its setters: server
-     * name, the port only when explicitly set (non-zero, so the native default applies otherwise),
-     * and database name. Shared by the pooling and XA compat sources.
+     * The connection identity as a URL for a native DataSource: every server and its port (a zero
+     * port is left out, so the native default applies) and the database. Shared by the pooling and
+     * XA compat sources, which used to pass only the first server and port through the native
+     * setters and so silently dropped the rest of a multi-host configuration. The server names are
+     * validated by {@link #setServerNames}, so they cannot carry URL syntax.
      */
-    protected void copyIdentityTo(
-            java.util.function.Consumer<String> serverName,
-            java.util.function.IntConsumer portNumber,
-            java.util.function.Consumer<String> databaseName) {
-        serverName.accept(getServerName());
-        if (getPortNumber() != 0) {
-            portNumber.accept(getPortNumber());
+    protected String nativeIdentityUrl() {
+        StringBuilder url = new StringBuilder("jdbc:postgresql://");
+        for (int i = 0; i < serverNames.length; i++) {
+            if (i > 0) {
+                url.append(',');
+            }
+            url.append(serverNames[i]);
+            int port = i < portNumbers.length ? portNumbers[i] : 0;
+            if (port != 0) {
+                url.append(':').append(port);
+            }
         }
-        databaseName.accept(getDatabaseName());
+        return url.append('/').append(encode(databaseName)).toString();
     }
 
     /**

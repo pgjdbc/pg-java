@@ -60,7 +60,7 @@ public class PGConnectionPoolDataSource extends BaseDataSource implements Connec
      */
     private PgConnectionPoolDataSource configureNative() throws SQLException {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
-        copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
+        ds.setUrl(nativeIdentityUrl());
         copyNativePropertiesTo(ds::setProperty);
         ds.setLoginTimeout(getLoginTimeout());
         return ds;
