@@ -280,10 +280,12 @@ final class CompatConnectionView implements PGConnection {
 
     @Override
     public String escapeLiteral(String literal) throws SQLException {
-        // Mirrors pgjdbc org.postgresql.core.Utils.escapeLiteral: double any single quote; a NUL byte
-        // cannot appear. This driver requires standard_conforming_strings=on (SessionBootstrap refuses
-        // to connect otherwise), so backslashes are never special and are not doubled. Note pgjdbc
-        // does NOT add surrounding quotes here -- the caller supplies them.
+        // Mirrors pgjdbc org.postgresql.core.Utils.escapeLiteral: double any single quote, and any
+        // backslash while standard_conforming_strings is off; a NUL byte cannot appear. The setting
+        // is read per call: SessionBootstrap refuses "off" only at connect time, and a later SET, a
+        // function or a role default can still turn it off. Note pgjdbc does NOT add surrounding
+        // quotes here -- the caller supplies them.
+        boolean doubleBackslashes = !standardConformingStrings();
         StringBuilder out = new StringBuilder(literal.length() + literal.length() / 8);
         for (int i = 0; i < literal.length(); i++) {
             char ch = literal.charAt(i);
@@ -291,12 +293,20 @@ final class CompatConnectionView implements PGConnection {
                 throw new PSQLException(
                         "Zero bytes may not occur in string parameters.", PSQLState.INVALID_PARAMETER_VALUE);
             }
-            if (ch == '\'') {
-                out.append('\'');
+            if (ch == '\'' || (ch == '\\' && doubleBackslashes)) {
+                out.append(ch);
             }
             out.append(ch);
         }
         return out.toString();
+    }
+
+    private boolean standardConformingStrings() {
+        try {
+            return core().sessionState().standardConformingStrings();
+        } catch (SQLException e) {
+            return true; // no core: the bootstrap's guarantee is all there is to go on
+        }
     }
 
     @Override
