@@ -241,6 +241,13 @@ class DriverTest {
     }
 
     @Test
+    void percentEncodedKeysAreDecoded() throws Exception {
+        String url = "jdbc:postgresql://h/db?%73slmode=require&%72eadOnly=true";
+        assertEquals("jdbc:postgresql://h/db?sslmode=require", Driver.translateUrl(url));
+        assertEquals("true", Driver.rawProperty(url, null, "readOnly"));
+    }
+
+    @Test
     void urlWithoutQueryIsUnchanged() throws Exception {
         assertEquals("jdbc:postgresql://h/db", Driver.translateUrl("jdbc:postgresql://h/db"));
     }

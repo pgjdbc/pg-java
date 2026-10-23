@@ -168,6 +168,21 @@ class PgDriverTest {
     }
 
     @Test
+    void percentEncodedJdbcOnlyKeysAreRecognized() throws SQLException {
+        // Core decodes keys, so an encoded JDBC-only key must be stripped and checked like the plain one.
+        Properties info = new Properties();
+        info.setProperty("user", "app");
+        PgConnectionConfig config = PgDriver.buildConfig(
+                "jdbc:postgresql://h/db?%61uthenticationPluginClassName=x&%63laimPostgresqlScheme=always", info);
+        assertFalse(config.runtimeParameters().containsKey("authenticationPluginClassName"));
+        assertFalse(config.runtimeParameters().containsKey("claimPostgresqlScheme"));
+
+        SQLException e = assertThrows(SQLException.class, () -> new PgDriver()
+                .connect("jdbc:postgresql://127.0.0.1:1/db?%72ewriteBatchUsingArrays=com.example.Rewriter", info));
+        assertTrue(e.getMessage().contains("custom rewriter class"), e.getMessage());
+    }
+
+    @Test
     void reportsVersionAndCompliance() {
         assertEquals(0, driver.getMajorVersion());
         assertFalse(driver.jdbcCompliant());
