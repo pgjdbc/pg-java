@@ -11,9 +11,12 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
+import java.util.Map;
 import javax.sql.ConnectionPoolDataSource;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.internal.jdbc.ConnectionStringParser;
 
 /**
  * Unit tests for {@link PgSimpleDataSource} (N1.18): the JavaBeans property surface and its mapping
@@ -81,6 +84,47 @@ class PgSimpleDataSourceTest {
         assertTrue(
                 ex.getMessage().contains("jdbc:mysql://example.invalid/otherdb"),
                 "the failure should name the explicit URL, not one built from the discrete fields");
+    }
+
+    /** The config the core parser builds from the data source's URL; the user travels separately. */
+    private static PgConnectionConfig parseEffectiveUrl(PgSimpleDataSource ds) {
+        String url = ds.effectiveUrl().substring("jdbc:".length());
+        return ConnectionStringParser.parse(url + (url.contains("?") ? "&" : "?") + "user=app", Map.of());
+    }
+
+    @Test
+    void databaseNameCannotInjectUrlParameters() {
+        // The bean fields are spliced into a URL whose query values outrank the bean's own
+        // properties; an unencoded database name could turn off sslmode or replace the user.
+        PgSimpleDataSource ds = new PgSimpleDataSource();
+        ds.setServerName("db.example.com");
+        ds.setDatabaseName("app?sslmode=disable&user=mallory&application_name=");
+
+        PgConnectionConfig config = parseEffectiveUrl(ds);
+        assertEquals("app?sslmode=disable&user=mallory&application_name=", config.database());
+        assertEquals("db.example.com", config.hosts().get(0).host());
+        assertFalse(ds.effectiveUrl().contains("?"), ds.effectiveUrl());
+    }
+
+    @Test
+    void databaseNameWithNonAsciiRoundTrips() {
+        PgSimpleDataSource ds = new PgSimpleDataSource();
+        ds.setDatabaseName("caf\u00e9 db");
+        assertEquals("caf\u00e9 db", parseEffectiveUrl(ds).database());
+    }
+
+    @Test
+    void serverNameThatWouldEndTheHostIsRefused() {
+        PgSimpleDataSource ds = new PgSimpleDataSource();
+        for (String bad : new String[] {
+            "evil?sslmode=disable&x=", "evil/db", "user@evil", "a,b", "evil#x", "evil x", "evil%2f", "evil&x=1"
+        }) {
+            assertThrows(IllegalArgumentException.class, () -> ds.setServerName(bad), bad);
+        }
+        assertEquals("localhost", ds.getServerName());
+        ds.setServerName("[::1]");
+        ds.setServerName("db-1.example.com");
+        assertEquals("db-1.example.com", ds.getServerName());
     }
 
     @Test
