@@ -73,4 +73,11 @@ class PGIntervalTest {
     void rejectsUnknownUnit() {
         assertThrows(SQLException.class, () -> new PGInterval("3 fortnights"));
     }
+
+    @Test
+    void malformedTextIsAnSqlException() {
+        for (String text : new String[] {"P1xY", "Pabc", "1 years 2 mon x days", "x years", "@ 1 days ago 2"}) {
+            assertThrows(SQLException.class, () -> new PGInterval().setValue(text), text);
+        }
+    }
 }

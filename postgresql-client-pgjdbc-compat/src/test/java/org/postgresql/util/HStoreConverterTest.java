@@ -1,6 +1,8 @@
 package org.postgresql.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -73,5 +75,14 @@ class HStoreConverterTest {
         map.put("k\"2", "with \\ and \"");
         map.put("k3", null);
         assertEquals(map, HStoreConverter.fromString(HStoreConverter.toString(map)));
+    }
+
+    @Test
+    void truncatedTextIsAnIllegalArgument() {
+        for (String text : new String[] {"\"a\"=>", "\"a", "\"a\"=>\"b", "\"a\"=>\"b\\"}) {
+            IllegalArgumentException e =
+                    assertThrows(IllegalArgumentException.class, () -> HStoreConverter.fromString(text), text);
+            assertTrue(e.getMessage().contains("hstore"), e.getMessage());
+        }
     }
 }
