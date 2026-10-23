@@ -1,12 +1,15 @@
 package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.auth.TrustAuthenticator;
 import org.postgresql.client.core.codec.Codecs;
@@ -75,5 +78,27 @@ class TypeCacheLookupTest {
             TypeCache cache = new TypeCache(connect(server), Codecs.defaultRegistry());
             assertThrows(PgException.class, () -> cache.resolve(99999), Arrays.toString(typeRow));
         }
+    }
+
+    @Test
+    void endlessDomainChainIsCut() {
+        // Each lookup answers with a domain over a type it has not been asked about yet.
+        AtomicInteger next = new AtomicInteger(100_000);
+        AtomicInteger lookups = new AtomicInteger();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            lookups.incrementAndGet();
+            s.send(
+                    BackendWire.rowDescription("typtype", "typbasetype", "typrelid", "typelem", "typcategory", "oid"),
+                    BackendWire.dataRow("d", Integer.toString(next.incrementAndGet()), "0", "0", "U", "t"),
+                    BackendWire.commandComplete("SELECT 1"),
+                    BackendWire.readyForQuery('I'));
+        });
+        CoreConnection connection = connect(server);
+        TypeCache cache = new TypeCache(connection, Codecs.defaultRegistry());
+
+        PgException e = assertThrows(PgException.class, () -> cache.resolve(next.get()));
+        assertTrue(e.getMessage().contains("nested"), e.getMessage());
+        assertEquals(TypeCache.MAX_DEPTH, lookups.get());
+        assertFalse(connection.isBroken());
     }
 }
