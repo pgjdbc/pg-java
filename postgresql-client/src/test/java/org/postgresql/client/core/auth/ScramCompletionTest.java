@@ -1,12 +1,14 @@
 package org.postgresql.client.core.auth;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import javax.crypto.Mac;
@@ -100,6 +102,24 @@ class ScramCompletionTest {
                     () -> auth.handle(new AuthenticationRequest.SaslContinue(serverFirst), exchange),
                     tail);
         }
+    }
+
+    @Test
+    void secondSaslRequestIsRefusedAndTheFirstSecretStillZeroed() {
+        List<char[]> issued = new ArrayList<>();
+        StandardAuthenticator auth = new StandardAuthenticator(context -> {
+            char[] token = "token-pass".toCharArray();
+            issued.add(token);
+            return token.clone();
+        });
+        FakeAuthExchange exchange = new FakeAuthExchange(config(), false, null);
+        AuthenticationRequest.Sasl sasl = new AuthenticationRequest.Sasl(List.of("SCRAM-SHA-256"));
+        auth.handle(sasl, exchange);
+
+        PgAuthenticationException e = assertThrows(PgAuthenticationException.class, () -> auth.handle(sasl, exchange));
+        assertTrue(e.getMessage().contains("restarted"), e.getMessage());
+        assertEquals(1, issued.size(), "the provider must not be asked for a second secret");
+        assertEquals(1, exchange.sent.size());
     }
 
     private static String clientFirstBare(FakeAuthExchange exchange) {
