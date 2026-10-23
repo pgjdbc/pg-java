@@ -202,13 +202,17 @@ public final class StartupOrchestrator implements AuthExchange {
         // A negotiation can only go down. Anything else is a broken or hostile peer claiming a
         // version we never offered, which would switch on protocol features the session never
         // agreed to; libpq refuses it the same way.
+        // The field is documented as the newest minor version, but servers send a whole version
+        // code (3 << 16 | minor), and libpq reads it as one.
         int offered = ProtocolConstants.protocolMinor(requestedVersionCode);
-        int minor = negotiate.newestMinorVersion();
-        if (minor < 0 || minor >= offered) {
-            throw new PgConnectionException("invalid protocol negotiation: the server offered 3." + minor
+        int version = negotiate.newestMinorVersion();
+        int major = ProtocolConstants.protocolMajor(version);
+        int minor = ProtocolConstants.protocolMinor(version);
+        if (major != 3 || minor >= offered) {
+            throw new PgConnectionException("invalid protocol negotiation: the server offered " + major + "." + minor
                     + " in reply to a request for 3." + offered);
         }
-        return ProtocolConstants.protocolVersion(3, minor);
+        return version;
     }
 
     /** Rejects an authentication method the {@code require_auth} policy does not permit. */

@@ -14,7 +14,9 @@ import org.postgresql.client.protocol.buffer.PgReadBuffer;
  * <p>The driver uses this to fall back when it requested protocol 3.2 via
  * {@code protocolVersion=latest} (ADR-0004).
  *
- * @param newestMinorVersion the newest minor protocol version the server supports
+ * @param newestMinorVersion the newest protocol version the server supports for the requested major
+ *     version. The protocol documentation calls this the minor version, but servers send the whole
+ *     version code ({@code major << 16 | minor}), so read it with {@code ProtocolConstants}.
  * @param unsupportedOptions names of requested protocol options the server did not
  *     recognize, in order
  */
