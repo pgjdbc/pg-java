@@ -308,58 +308,35 @@ final class SqlParser {
     /** Finds the index of the {@code ')'} matching the {@code '('} at {@code open}, or -1. */
     private static int matchingParen(String s, int open) {
         int depth = 0;
-        for (int i = open; i < s.length(); i++) {
+        int i = open;
+        while (i < s.length()) {
+            int next = SqlLexing.skipLexeme(s, i, s.length());
+            if (next > i) {
+                i = next;
+                continue;
+            }
             char c = s.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipQuoted(s, i, c);
-            } else if (c == '(') {
+            if (c == '(') {
                 depth++;
             } else if (c == ')' && --depth == 0) {
                 return i;
             }
+            i++;
         }
         return -1;
     }
 
-    /** Splits a function argument list on top-level commas, respecting nested parens and quotes. */
+    /**
+     * Splits a function argument list on top-level commas, respecting nested parens and brackets,
+     * and stepping over quoted strings (E'' and dollar-quoted ones too), quoted identifiers and
+     * comments, whose commas and parentheses are not syntax.
+     */
     private static List<String> splitArgs(String s) {
         List<String> args = new ArrayList<>();
-        if (s.isBlank()) {
-            return args;
+        for (String arg : CallArguments.split(s)) {
+            args.add(arg.trim());
         }
-        int depth = 0;
-        int start = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipQuoted(s, i, c);
-            } else if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                depth--;
-            } else if (c == ',' && depth == 0) {
-                args.add(s.substring(start, i).trim());
-                start = i + 1;
-            }
-        }
-        args.add(s.substring(start).trim());
         return args;
-    }
-
-    /** Returns the index of the quote closing the one at {@code i}, treating {@code qq} as escaped. */
-    private static int skipQuoted(String s, int i, char quote) {
-        int j = i + 1;
-        while (j < s.length()) {
-            if (s.charAt(j) == quote) {
-                if (j + 1 < s.length() && s.charAt(j + 1) == quote) {
-                    j += 2; // doubled quote: an escaped quote, stay inside
-                    continue;
-                }
-                return j;
-            }
-            j++;
-        }
-        return s.length() - 1; // unterminated; stop at the end (best effort)
     }
 
     /**

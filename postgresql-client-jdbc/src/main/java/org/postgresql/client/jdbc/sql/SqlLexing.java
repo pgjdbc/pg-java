@@ -28,7 +28,36 @@ public final class SqlLexing {
             return true;
         }
         char before = sql.charAt(i - 2);
-        return !(Character.isLetterOrDigit(before) || before == '_');
+        // '$' too: PostgreSQL identifiers may contain it after the first character, so the 'e' of
+        // x$e'..' ends the identifier x$e and the quote opens a plain string.
+        return !(Character.isLetterOrDigit(before) || before == '_' || before == '$');
+    }
+
+    /**
+     * Skips the quoted string, quoted identifier, dollar-quoted string or comment opening at
+     * {@code i}: returns the index just past it, {@code end} if it never terminates, or {@code i}
+     * itself when none opens there. For scanners that only need to step over these constructs.
+     */
+    public static int skipLexeme(String sql, int i, int end) {
+        char c = sql.charAt(i);
+        int next;
+        if (c == '\'') {
+            next = skipSingleQuoted(sql, i, end, isEscapeStringPrefix(sql, i));
+        } else if (c == '"') {
+            next = skipDoubleQuoted(sql, i, end);
+        } else if (c == '$') {
+            next = skipDollarQuote(sql, i, end);
+            if (next == i + 1) {
+                return i; // a lone '$', not a quote
+            }
+        } else if (c == '-' && i + 1 < end && sql.charAt(i + 1) == '-') {
+            next = skipLineComment(sql, i, end);
+        } else if (c == '/' && i + 1 < end && sql.charAt(i + 1) == '*') {
+            next = skipBlockComment(sql, i, end);
+        } else {
+            return i;
+        }
+        return next < 0 ? end : next;
     }
 
     /**

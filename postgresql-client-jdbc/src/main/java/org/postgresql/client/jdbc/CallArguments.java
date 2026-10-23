@@ -52,7 +52,7 @@ final class CallArguments {
             int i = 0;
             while (i < end) {
                 char c = trimmed.charAt(i);
-                int next = skipQuotedOrComment(trimmed, i, end);
+                int next = SqlLexing.skipLexeme(trimmed, i, end);
                 if (next > i) {
                     expression.append(trimmed, i, next);
                     i = next;
@@ -92,7 +92,7 @@ final class CallArguments {
         int end = text.length();
         int i = 0;
         while (i < end) {
-            int next = skipQuotedOrComment(text, i, end);
+            int next = SqlLexing.skipLexeme(text, i, end);
             if (next > i) {
                 i = next;
                 continue;
@@ -110,31 +110,5 @@ final class CallArguments {
         }
         arguments.add(text.substring(start));
         return arguments;
-    }
-
-    /**
-     * The index past the quoted string, identifier, dollar quote or comment opening at {@code i}, or
-     * {@code i} itself when none opens there. An unterminated one runs to {@code end}.
-     */
-    private static int skipQuotedOrComment(String s, int i, int end) {
-        char c = s.charAt(i);
-        int next;
-        if (c == '\'') {
-            next = SqlLexing.skipSingleQuoted(s, i, end, SqlLexing.isEscapeStringPrefix(s, i));
-        } else if (c == '"') {
-            next = SqlLexing.skipDoubleQuoted(s, i, end);
-        } else if (c == '$') {
-            next = SqlLexing.skipDollarQuote(s, i, end);
-            if (next == i + 1) {
-                return i; // a lone '$', not a quote
-            }
-        } else if (c == '-' && i + 1 < end && s.charAt(i + 1) == '-') {
-            next = SqlLexing.skipLineComment(s, i, end);
-        } else if (c == '/' && i + 1 < end && s.charAt(i + 1) == '*') {
-            next = SqlLexing.skipBlockComment(s, i, end);
-        } else {
-            return i;
-        }
-        return next < 0 ? end : next;
     }
 }
