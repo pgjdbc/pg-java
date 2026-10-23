@@ -209,7 +209,7 @@ final class PgResultSets {
         private final HstoreSupport hstore;
 
         /** Lazy per-column base names, resolved together from one catalog round trip per table OID. */
-        private Map<Integer, String> baseColumnNames;
+        private Map<Long, String> baseColumnNames;
 
         MetaDataHandler(ResultSetMetaData delegate, Connection connection, HstoreSupport hstore) {
             this.delegate = delegate;
@@ -318,7 +318,9 @@ final class PgResultSets {
             if (source.tableOid() == 0 || source.columnAttributeNumber() <= 0) {
                 return "";
             }
-            int key = source.tableOid() * 31 + source.columnAttributeNumber();
+            // Both halves of the pair, packed without overlap: tableOid * 31 + attnum collided (OID 1,
+            // column 32 and OID 2, column 1), handing one column another's name.
+            long key = ((long) source.tableOid() << 32) | Integer.toUnsignedLong(source.columnAttributeNumber());
             if (baseColumnNames == null) {
                 baseColumnNames = new HashMap<>();
             } else {
