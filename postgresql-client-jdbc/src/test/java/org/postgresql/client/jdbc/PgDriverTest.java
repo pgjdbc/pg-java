@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.DriverPropertyInfo;
+import java.sql.SQLException;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -124,6 +125,29 @@ class PgDriverTest {
                 System.setProperty("postgresql.client.jdbc.autoRegister", saved);
             }
         }
+    }
+
+    @Test
+    void customRewriterClassIsRefusedFromTheUrl() {
+        // A class name is code to run; like authenticationPluginClassName it is taken only from
+        // Properties. Both checks happen before any connection attempt.
+        Properties info = new Properties();
+        info.setProperty("user", "app");
+        for (String property : new String[] {"rewriteBatchUsingArrays", "rewriteBatchUsingMultipleValues"}) {
+            SQLException e = assertThrows(SQLException.class, () -> new PgDriver()
+                    .connect("jdbc:postgresql://127.0.0.1:1/db?" + property + "=com.example.Rewriter", info));
+            assertTrue(e.getMessage().contains("custom rewriter class"), e.getMessage());
+        }
+    }
+
+    @Test
+    void customRewriterClassIsStillAcceptedFromProperties() {
+        Properties info = new Properties();
+        info.setProperty("user", "app");
+        info.setProperty("rewriteBatchUsingArrays", "java.lang.String");
+        SQLException e = assertThrows(
+                SQLException.class, () -> new PgDriver().connect("jdbc:postgresql://127.0.0.1:1/db", info));
+        assertTrue(e.getMessage().contains("does not implement"), e.getMessage());
     }
 
     @Test
