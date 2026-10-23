@@ -1980,9 +1980,9 @@ final class CoreConnection implements PgConnection {
         try {
             refreshSessionState(name, value);
         } catch (RuntimeException e) {
-            // An unmappable client_encoding throws out of the middle of a response, leaving the rest
-            // of it on the wire; reusing the connection would hand this statement's messages to the
-            // next one.
+            // An unmappable client_encoding, or standard_conforming_strings turned off, throws out of
+            // the middle of a response, leaving the rest of it on the wire; reusing the connection
+            // would hand this statement's messages to the next one.
             markBroken();
             throw e;
         }
@@ -2019,14 +2019,20 @@ final class CoreConnection implements PgConnection {
                         s.timeZone(),
                         value,
                         s.standardConformingStrings());
-            case "standard_conforming_strings" ->
-                new SessionState(
-                        s.capabilities(),
-                        s.clientEncoding(),
-                        s.integerDatetimes(),
-                        s.timeZone(),
-                        s.dateStyle(),
-                        !"off".equalsIgnoreCase(value));
+            case "standard_conforming_strings" -> {
+                boolean on = !"off".equalsIgnoreCase(value);
+                if (!on && config.forceSessionDefaults()) {
+                    // SessionBootstrap refuses "off" at connect time because the SQL lexers assume
+                    // standard string literals; a later SET, function or role default reaching the
+                    // same state is no safer. The caller's handler marks the connection broken.
+                    throw new PgConnectionException("standard_conforming_strings was turned off on this connection;"
+                            + " this driver requires it on (the SQL lexer assumes standard string literals), so"
+                            + " the connection is closed. Leave it on, or set forceSessionDefaults(false) to"
+                            + " relax this.");
+                }
+                yield new SessionState(
+                        s.capabilities(), s.clientEncoding(), s.integerDatetimes(), s.timeZone(), s.dateStyle(), on);
+            }
             case "integer_datetimes" ->
                 new SessionState(
                         s.capabilities(),
