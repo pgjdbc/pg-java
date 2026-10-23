@@ -53,8 +53,9 @@ class TypeCacheLookupTest {
         });
         TypeCache cache = new TypeCache(connect(server), Codecs.defaultRegistry());
 
-        assertNull(cache.resolveComposite("x\\' || NULL); DROP TABLE t; --"));
-        assertEquals(List.of("SELECT to_regtype(E'x\\\\'' || NULL); DROP TABLE t; --')::oid"), queries);
+        // A quoted identifier may hold anything but a lone double quote, so the escaping still matters.
+        assertNull(cache.resolveComposite("\"x\\' || NULL); DROP TABLE t; --\""));
+        assertEquals(List.of("SELECT to_regtype(E'\"x\\\\'' || NULL); DROP TABLE t; --\"')::oid"), queries);
     }
 
     @Test

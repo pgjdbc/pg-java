@@ -75,9 +75,10 @@ final class TypeCache {
      * Resolves a composite (row) type by name to its codec for a bind parameter, querying the catalog
      * on first use and caching the name-to-OID mapping (C10.9). Returns {@code null} when the name does
      * not resolve to a composite type, so the encoder falls back to the record literal under the
-     * unspecified OID (server type inference). The lookup uses {@code to_regtype} (never throwing, so it
-     * cannot abort a caller's transaction); on servers without it (before 9.4) the fallback still binds
-     * a composite that has column or cast context.
+     * unspecified OID (server type inference). The lookup uses {@code to_regtype}, which returns NULL
+     * for an unknown name rather than raising (a name that does not parse is never sent; see
+     * {@link #lookupOid}), so it cannot abort a caller's transaction; on servers without it (before 9.4)
+     * the fallback still binds a composite that has column or cast context.
      */
     @Nullable
     Codec<?> resolveComposite(String typeName) {
@@ -161,6 +162,13 @@ final class TypeCache {
 
     /** Resolves a (possibly schema-qualified) type name to its OID, or 0 when it does not exist. */
     private int lookupOid(String typeName) {
+        // to_regtype returns NULL for a name that does not exist but, before PostgreSQL 16, raises a
+        // syntax error for one that does not parse, and that error aborts the caller's transaction.
+        // A composite type is always named by a plain (possibly qualified, possibly quoted) name, so
+        // anything else cannot resolve here and is not worth the round trip or the risk.
+        if (!isQualifiedName(typeName)) {
+            return 0;
+        }
         // An E'' literal escapes the same way whatever standard_conforming_strings says: a plain ''
         // literal with only the quotes doubled let a type name ending in a backslash break out
         // once the session turned the setting off. Not bound as a parameter because this also
@@ -171,6 +179,63 @@ final class TypeCache {
             return 0;
         }
         return parseOid(row[0]);
+    }
+
+    /**
+     * Whether {@code name} is one to three dot-separated identifiers, each either unquoted (a letter,
+     * underscore or non-ASCII character, then those, digits or {@code $}) or double-quoted with
+     * {@code ""} as the escaped quote -- the forms {@code oid::regtype::text} produces for a composite.
+     */
+    static boolean isQualifiedName(String name) {
+        int parts = 0;
+        int i = 0;
+        int n = name.length();
+        while (true) {
+            if (i >= n) {
+                return false;
+            }
+            if (name.charAt(i) == '"') {
+                int j = i + 1;
+                while (true) {
+                    if (j >= n) {
+                        return false;
+                    }
+                    if (name.charAt(j) == '"') {
+                        if (j + 1 < n && name.charAt(j + 1) == '"') {
+                            j += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    j++;
+                }
+                if (j == i + 1) {
+                    return false; // "" is not an identifier
+                }
+                i = j + 1;
+            } else {
+                char first = name.charAt(i);
+                if (!(Character.isLetter(first) || first == '_' || first >= 0x80)) {
+                    return false;
+                }
+                i++;
+                while (i < n) {
+                    char c = name.charAt(i);
+                    if (!(Character.isLetterOrDigit(c) || c == '_' || c == '$' || c >= 0x80)) {
+                        break;
+                    }
+                    i++;
+                }
+            }
+            parts++;
+            if (i == n) {
+                return parts <= 3;
+            }
+            if (name.charAt(i) != '.') {
+                return false;
+            }
+            i++;
+        }
     }
 
     private void queryAndRegister(int oid) {
