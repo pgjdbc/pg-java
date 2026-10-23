@@ -137,6 +137,22 @@ class ArrayCodecsTest {
     }
 
     @Test
+    void textArrayAtTheDimensionLimitDecodes() {
+        List<Object> value = decode(Oids.INT4_ARRAY, "{{{{{{1}}}}}}");
+        assertEquals(List.of(List.of(List.of(List.of(List.of(List.of(1)))))), value);
+    }
+
+    @Test
+    void textArrayNestingIsCapped() {
+        // The parser recurses once per '{'; a server-supplied value nested thousands deep used to
+        // overflow the stack with an Error rather than fail as a PgException.
+        String deep = "{".repeat(20_000) + "}".repeat(20_000);
+        PgException e = assertThrows(PgException.class, () -> decode(Oids.INT4_ARRAY, deep));
+        assertTrue(e.getMessage().contains("dimension"), e.getMessage());
+        assertThrows(PgException.class, () -> decode(Oids.INT4_ARRAY, "{{{{{{{1}}}}}}}"));
+    }
+
+    @Test
     void skipsDimensionPrefix() {
         assertEquals(List.of(7, 8, 9), decode(Oids.INT4_ARRAY, "[-1:1]={7,8,9}"));
     }
