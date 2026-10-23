@@ -102,4 +102,25 @@ class TypeCacheLookupTest {
         assertEquals(TypeCache.MAX_DEPTH, lookups.get());
         assertFalse(connection.isBroken());
     }
+
+    @Test
+    void unparseableNamesAreNotSentAtAll() {
+        // Before PostgreSQL 16 to_regtype raises a syntax error for these, aborting the transaction.
+        List<String> queries = new ArrayList<>();
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> queries.add(f.payloadReader().readCString()));
+        TypeCache cache = new TypeCache(connect(server), Codecs.defaultRegistry());
+
+        for (String name : new String[] {"x' || 1", "a b", "a..b", "1abc", "a.b.c.d", "\"\"", "\"open", ""}) {
+            assertNull(cache.resolveComposite(name), name);
+        }
+        assertEquals(List.of(), queries);
+    }
+
+    @Test
+    void qualifiedNameRecognizesWhatRegtypeTextProduces() {
+        for (String name : new String[] {"t", "public.t", "db.public.t", "\"My Type\"", "s.\"a\"\"b\"", "t$1", "_x"}) {
+            assertTrue(TypeCache.isQualifiedName(name), name);
+        }
+    }
 }
