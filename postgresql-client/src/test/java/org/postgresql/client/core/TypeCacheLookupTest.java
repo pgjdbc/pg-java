@@ -2,8 +2,10 @@ package org.postgresql.client.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.auth.TrustAuthenticator;
@@ -50,5 +52,28 @@ class TypeCacheLookupTest {
 
         assertNull(cache.resolveComposite("x\\' || NULL); DROP TABLE t; --"));
         assertEquals(List.of("SELECT to_regtype(E'x\\\\'' || NULL); DROP TABLE t; --')::oid"), queries);
+    }
+
+    @Test
+    void impossibleCatalogRowsFailAsPgException() {
+        // typtype is NOT NULL and typbasetype an OID; a server that says otherwise is answering
+        // something impossible, which must not surface as a NullPointerException or a
+        // NumberFormatException.
+        String[][] rows = {
+            {null, "0", "0", "0", "U", "t"},
+            {"d", "not-an-oid", "0", "0", "U", "t"},
+            {"c", "0", null, "0", "C", "t"},
+        };
+        for (String[] typeRow : rows) {
+            MockServer server = new MockServer()
+                    .onMessage((s, f) -> s.send(
+                            BackendWire.rowDescription(
+                                    "typtype", "typbasetype", "typrelid", "typelem", "typcategory", "oid"),
+                            BackendWire.dataRow(typeRow),
+                            BackendWire.commandComplete("SELECT 1"),
+                            BackendWire.readyForQuery('I')));
+            TypeCache cache = new TypeCache(connect(server), Codecs.defaultRegistry());
+            assertThrows(PgException.class, () -> cache.resolve(99999), Arrays.toString(typeRow));
+        }
     }
 }
