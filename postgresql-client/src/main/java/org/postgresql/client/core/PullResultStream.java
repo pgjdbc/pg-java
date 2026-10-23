@@ -6,6 +6,8 @@ import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.core.internal.WireChannel;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.CopyFail;
+import org.postgresql.client.protocol.message.CopyInResponse;
 import org.postgresql.client.protocol.message.DataRow;
 import org.postgresql.client.protocol.message.EmptyQueryResponse;
 import org.postgresql.client.protocol.message.ErrorResponse;
@@ -215,12 +217,16 @@ abstract class PullResultStream implements PgResultStream {
                     // later statement of the string is the realistic case. Finish the cycle the way
                     // it was always finished -- drain and release -- rather than call the connection
                     // broken over a message that is legal here.
+                    refuseCopyIn(message);
                     completeAndRelease();
                     return;
                 }
             }
         }
     }
+
+    /** The CopyFail reason for a COPY FROM STDIN met where no copy stream was opened for it. */
+    static final String UNEXPECTED_COPY_IN = "COPY FROM STDIN is not supported here; use the copy-in API";
 
     /** A result the stream has seen the head of but not yet moved onto. */
     private record Pending(RowMetadata metadata, @Nullable ResultSummary summary) {}
@@ -341,7 +347,20 @@ abstract class PullResultStream implements PgResultStream {
                 finalStatus = ready.status();
             } else if (message instanceof ErrorResponse error && drainError == null) {
                 drainError = PgExceptions.fromServerMessage(ServerErrors.toServerMessage(error.fields()));
+            } else {
+                refuseCopyIn(message);
             }
+        }
+    }
+
+    /**
+     * Answers a {@code CopyInResponse} from a later statement of the string with {@code CopyFail}.
+     * The server is then waiting for data, so reading on would hang until {@code socketTimeout};
+     * its error arrives in the drain like any other trailing statement's.
+     */
+    private void refuseCopyIn(BackendMessage message) {
+        if (message instanceof CopyInResponse) {
+            channel.send(new CopyFail(UNEXPECTED_COPY_IN));
         }
     }
 

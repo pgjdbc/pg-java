@@ -36,6 +36,8 @@ import org.postgresql.client.protocol.message.BindComplete;
 import org.postgresql.client.protocol.message.Close;
 import org.postgresql.client.protocol.message.CloseComplete;
 import org.postgresql.client.protocol.message.CommandComplete;
+import org.postgresql.client.protocol.message.CopyFail;
+import org.postgresql.client.protocol.message.CopyInResponse;
 import org.postgresql.client.protocol.message.DataRow;
 import org.postgresql.client.protocol.message.Describe;
 import org.postgresql.client.protocol.message.EmptyQueryResponse;
@@ -1294,8 +1296,12 @@ final class CoreConnection implements PgConnection {
     /** Reads to ReadyForQuery (discarding intervening messages) and returns the transaction status. */
     private TransactionStatus drainSynchronous() {
         while (true) {
-            if (pullNonAsync() instanceof ReadyForQuery ready) {
+            BackendMessage message = pullNonAsync();
+            if (message instanceof ReadyForQuery ready) {
                 return ready.status();
+            }
+            if (message instanceof CopyInResponse) {
+                channel.send(new CopyFail(PullResultStream.UNEXPECTED_COPY_IN)); // see drainToReadyForQuery
             }
         }
     }
