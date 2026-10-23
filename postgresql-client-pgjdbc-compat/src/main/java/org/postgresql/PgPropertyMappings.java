@@ -24,9 +24,8 @@ import java.util.function.UnaryOperator;
  *       translator for enum spellings that differ (for example pgjdbc {@code extendedForPrepared}
  *       vs core {@code extended-for-prepared}).
  *   <li>{@link Support#EMULATED} -- not a simple rename; {@link Driver} synthesizes the behavior
- *       (for example {@code currentSchema} folds into {@code options=-c search_path=...} and
- *       {@code readOnly} is applied to the connection after connect). Emulated properties are not
- *       forwarded verbatim.
+ *       (for example {@code readOnly} is applied to the connection after connect). Emulated
+ *       properties are not forwarded verbatim.
  *   <li>{@link Support#UNSUPPORTED} -- recognized as a real pgjdbc property but not yet honored by
  *       pg-java; dropped with a one-time warning rather than forwarded as a bogus server runtime
  *       parameter.
@@ -203,8 +202,12 @@ final class PgPropertyMappings {
         mapped("targetServerType", "targetServerType");
         mapped("loadBalanceHosts", "loadBalanceHosts");
 
+        // Sent as its own startup parameter, as pgjdbc does. Folded into options as
+        // "-c search_path=..." it was split on whitespace by the server, so a value such as
+        // "public -c work_mem=1GB" set further GUCs.
+        mapped("currentSchema", "search_path");
+
         // -- Emulated (synthesized by the Driver, not forwarded verbatim) --
-        emulated("currentSchema");
         emulated("readOnly");
 
         // -- Recognized but not yet supported (warn + drop) --

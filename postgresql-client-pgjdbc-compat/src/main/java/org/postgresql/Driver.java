@@ -41,9 +41,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Translation policy: a property that maps to a core knob is forwarded (with value translation
  * where pgjdbc and core spell enums differently); a property pg-java emulates (for example
- * {@code currentSchema}, {@code readOnly}) is synthesized here; a recognized-but-unsupported
- * property, or an unknown name, is dropped with a one-time warning rather than forwarded as a
- * bogus server runtime parameter.
+ * {@code readOnly}) is synthesized here; a recognized-but-unsupported property, or an unknown name,
+ * is dropped with a one-time warning rather than forwarded as a bogus server runtime parameter.
  *
  * <p>Loading this class deregisters the native {@link PgDriver} (which auto-registers itself for
  * {@code jdbc:postgresql:}) from the {@link DriverManager}, so this compatibility driver is the
@@ -258,8 +257,6 @@ public final class Driver implements java.sql.Driver {
      */
     private static LinkedHashMap<String, String> translate(LinkedHashMap<String, String> pgPairs) throws PSQLException {
         LinkedHashMap<String, String> coreParams = new LinkedHashMap<>();
-        String explicitOptions = null;
-        String searchPath = null;
         for (Map.Entry<String, String> entry : pgPairs.entrySet()) {
             String name = entry.getKey();
             String value = entry.getValue();
@@ -274,37 +271,13 @@ public final class Driver implements java.sql.Driver {
                 continue;
             }
             if (mapping.support() == Support.EMULATED) {
-                if (name.equals("currentSchema")) {
-                    searchPath = value;
-                }
                 // readOnly is applied post-connect in connect(); nothing to forward here.
                 continue;
             }
             // MAPPED.
-            String coreValue = mapping.mapValue(value);
-            if ("options".equals(mapping.coreName())) {
-                explicitOptions = coreValue;
-            } else {
-                coreParams.put(mapping.coreName(), coreValue);
-            }
-        }
-        String mergedOptions = mergeOptions(explicitOptions, searchPath);
-        if (mergedOptions != null) {
-            coreParams.put("options", mergedOptions);
+            coreParams.put(mapping.coreName(), mapping.mapValue(value));
         }
         return coreParams;
-    }
-
-    /** Folds a {@code currentSchema} value into an {@code options} string as {@code -c search_path=...}. */
-    private static String mergeOptions(String explicitOptions, String searchPath) {
-        if (searchPath == null) {
-            return explicitOptions;
-        }
-        String fragment = "-c search_path=" + searchPath;
-        if (explicitOptions == null || explicitOptions.isEmpty()) {
-            return fragment;
-        }
-        return explicitOptions + " " + fragment;
     }
 
     /**
