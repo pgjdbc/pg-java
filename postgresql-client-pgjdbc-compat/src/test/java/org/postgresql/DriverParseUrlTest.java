@@ -1,8 +1,11 @@
 package org.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.sql.SQLException;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
@@ -85,5 +88,25 @@ class DriverParseUrlTest {
         // A port that is not a port makes the whole URL unacceptable, not partly understood.
         assertNull(Driver.parseURL("jdbc:postgresql://localhost:not-a-port/test", null));
         assertNull(Driver.parseURL("jdbc:postgresql://localhost:99999/test", null));
+    }
+
+    @Test
+    void decodesEscapesWithoutMangling() {
+        Properties p = Driver.parseURL("jdbc:postgresql://h/caf\u00e9%20db?ApplicationName=\u00fc%2Bx", null);
+        assertEquals("caf\u00e9 db", database(p));
+        assertEquals("\u00fc+x", p.getProperty("ApplicationName"));
+    }
+
+    @Test
+    void reportsNullForAMalformedEscape() {
+        assertNull(Driver.parseURL("jdbc:postgresql://h/db?password=a%zz", null));
+        assertNull(Driver.parseURL("jdbc:postgresql://h/d%4", null));
+    }
+
+    @Test
+    void connectRefusesAMalformedEscapeAsSqlException() {
+        SQLException e = assertThrows(SQLException.class, () -> new Driver()
+                .connect("jdbc:postgresql://127.0.0.1:1/db?password=a%zz", new Properties()));
+        assertFalse(e.getMessage().contains("a%zz"), e.getMessage());
     }
 }
