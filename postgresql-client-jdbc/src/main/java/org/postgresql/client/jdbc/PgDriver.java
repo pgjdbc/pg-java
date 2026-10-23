@@ -27,6 +27,8 @@ import org.postgresql.client.jdbc.batch.BatchArrayRewriters;
 import org.postgresql.client.jdbc.batch.BatchRewriteSetting;
 import org.postgresql.client.jdbc.batch.BatchValuesRewriter;
 import org.postgresql.client.jdbc.batch.BatchValuesRewriters;
+import org.postgresql.client.jdbc.batch.InsertArrayRewriter;
+import org.postgresql.client.jdbc.batch.InsertMultiValuesRewriter;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -335,13 +337,11 @@ public final class PgDriver implements Driver {
     /**
      * Resolves the {@code rewriteBatchUsingArrays} property (ADR-0014) to a rewriter, or {@code null}
      * when disabled or unset. A URL-query value takes precedence over the {@link Properties} of the
-     * same name (matching the rest of the driver's precedence).
+     * same name (matching the rest of the driver's precedence), except that a custom class name is
+     * accepted only from {@link Properties}; see {@link #rewriterSetting}.
      */
     private static BatchArrayRewriter resolveBatchRewriter(String url, Properties info) throws SQLException {
-        String value = queryParam(url, REWRITE_BATCH_PROPERTY);
-        if (value == null) {
-            value = info.getProperty(REWRITE_BATCH_PROPERTY);
-        }
+        String value = rewriterSetting(url, info, REWRITE_BATCH_PROPERTY, InsertArrayRewriter.ID);
         try {
             return BatchArrayRewriters.resolve(BatchRewriteSetting.fromProperty(value))
                     .orElse(null);
@@ -353,19 +353,38 @@ public final class PgDriver implements Driver {
     /**
      * Resolves the {@code rewriteBatchUsingMultipleValues} property (ADR-0016) to a rewriter, or
      * {@code null} when disabled or unset. A URL-query value takes precedence over the {@link Properties}
-     * of the same name (matching the rest of the driver's precedence).
+     * of the same name (matching the rest of the driver's precedence), except that a custom class name
+     * is accepted only from {@link Properties}; see {@link #rewriterSetting}.
      */
     private static BatchValuesRewriter resolveMultiValuesRewriter(String url, Properties info) throws SQLException {
-        String value = queryParam(url, REWRITE_BATCH_MULTIVALUES_PROPERTY);
-        if (value == null) {
-            value = info.getProperty(REWRITE_BATCH_MULTIVALUES_PROPERTY);
-        }
+        String value = rewriterSetting(url, info, REWRITE_BATCH_MULTIVALUES_PROPERTY, InsertMultiValuesRewriter.ID);
         try {
             return BatchValuesRewriters.resolve(BatchRewriteSetting.fromProperty(value))
                     .orElse(null);
         } catch (RuntimeException e) {
             throw new SQLException(e.getMessage(), e);
         }
+    }
+
+    /**
+     * The value of a rewriter property, from the URL query if present, else from {@link Properties}.
+     * A custom rewriter class named in the URL is refused: a class name is code to run, and the URL is
+     * the part of the configuration most often assembled from less trusted input, which is why
+     * {@code authenticationPluginClassName} is read only from {@link Properties} too (N2.9). The
+     * on/off spellings and the built-in id stay accepted from either.
+     */
+    private static String rewriterSetting(String url, Properties info, String property, String builtInId)
+            throws SQLException {
+        String fromUrl = queryParam(url, property);
+        if (fromUrl == null) {
+            return info.getProperty(property);
+        }
+        BatchRewriteSetting setting = BatchRewriteSetting.fromProperty(fromUrl);
+        if (setting.mode() == BatchRewriteSetting.Mode.PINNED && !builtInId.equals(setting.selector())) {
+            throw new SQLException(property + " in the connection URL names a custom rewriter class; a class"
+                    + " name is accepted only from the connection Properties");
+        }
+        return fromUrl;
     }
 
     /** The raw value of the {@code name} query parameter in {@code url}, or {@code null} if absent. */
