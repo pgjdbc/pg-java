@@ -47,6 +47,9 @@ import org.postgresql.client.core.Oids;
 public final class PgCallableStatement extends PgPreparedStatement implements CallableStatement {
 
     private final String routineName;
+    /** The call's argument list as written, between its parentheses ({@code ""} when it has none). */
+    private final String argumentText;
+
     private final boolean returnForm;
     /** Whether this call is translated to {@code CALL} rather than {@code SELECT} (N3.9). */
     private final boolean useCall;
@@ -62,6 +65,7 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
             throws SQLException {
         super(connection, sql, resultSetType, resultSetConcurrency, java.sql.Statement.NO_GENERATED_KEYS, null);
         this.routineName = parseRoutineName(sql);
+        this.argumentText = routineName != null ? parseArgumentText(sql) : "";
         this.returnForm = routineName != null && isReturnForm(sql);
         this.useCall = routineName != null
                 && connection.config().escapeSyntaxCallMode().usesCall(returnForm);
@@ -117,6 +121,17 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         return name.isEmpty() ? null : name;
     }
 
+    /** The text between the parentheses after the routine name, or {@code ""} when there are none. */
+    private static String parseArgumentText(String jdbcSql) {
+        String s = jdbcSql.strip();
+        if (s.startsWith("{") && s.endsWith("}")) {
+            s = s.substring(1, s.length() - 1).strip();
+        }
+        int open = s.indexOf('(');
+        int close = s.lastIndexOf(')');
+        return open >= 0 && close > open ? s.substring(open + 1, close) : "";
+    }
+
     /**
      * Executes a routine call for its effects. A call always comes back as a result row -- that is
      * how PostgreSQL returns OUT values -- so the inherited rule that a result set means the caller
@@ -149,10 +164,10 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         if (routineName == null) {
             return super.execute(); // passthrough: all placeholders are IN
         }
-        List<Object> args = useCall ? callProcedureArguments() : inArguments();
-        String sql = useCall
-                ? "CALL " + routineName + "(" + placeholders(args.size()) + ")"
-                : "SELECT * FROM " + routineName + "(" + placeholders(args.size()) + ")";
+        List<Object> args = new ArrayList<>();
+        String argumentList =
+                CallArguments.rebuild(argumentText, useCall, placeholderOutParameters(), bound, parameters, args);
+        String sql = (useCall ? "CALL " : "SELECT * FROM ") + routineName + "(" + argumentList + ")";
         applyQueryTimeout();
         int callerFetchSize = getFetchSize();
         try {
@@ -191,38 +206,6 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
         }
     }
 
-    /** The call argument values in order: IN and INOUT parameters; OUT-only parameters skipped. */
-    private List<Object> inArguments() throws SQLException {
-        return callArguments(parameterCount, placeholderOutParameters(), bound, parameters);
-    }
-
-    /**
-     * The {@code CALL} argument values: every parameter in order, an unbound OUT parameter as NULL.
-     * {@code CALL} requires an argument for each of the procedure's parameters, OUT ones included,
-     * but does not evaluate the OUT arguments -- so NULL is the conventional filler, and it is what
-     * lets the server resolve the procedure by arity. An OUT parameter that was also bound is INOUT
-     * and sends its input value.
-     */
-    private List<Object> callProcedureArguments() throws SQLException {
-        return procedureArguments(parameterCount, placeholderOutParameters(), bound, parameters);
-    }
-
-    /** @see #callProcedureArguments() */
-    static List<Object> procedureArguments(
-            int parameterCount, Set<Integer> outParameters, boolean[] bound, Object[] parameters) throws SQLException {
-        List<Object> args = new ArrayList<>(parameterCount);
-        for (int i = 1; i <= parameterCount; i++) {
-            if (bound[i - 1]) {
-                args.add(parameters[i - 1]);
-            } else if (outParameters.contains(i)) {
-                args.add(null);
-            } else {
-                throw new SQLException("parameter " + i + " is not set");
-            }
-        }
-        return args;
-    }
-
     /**
      * The registered OUT indices translated to placeholder space. Identity except in the return
      * form, where JDBC index 1 (the return) has no placeholder and later indices shift down by one.
@@ -238,37 +221,6 @@ public final class PgCallableStatement extends PgPreparedStatement implements Ca
             }
         }
         return shifted;
-    }
-
-    /**
-     * Selects the argument values the routine call sends. A registered OUT parameter that was never
-     * bound is OUT-only and not part of PostgreSQL's call signature; a registered parameter that was
-     * also bound is INOUT, and its input value must be sent as an argument.
-     */
-    static List<Object> callArguments(
-            int parameterCount, Set<Integer> outParameters, boolean[] bound, Object[] parameters) throws SQLException {
-        List<Object> args = new ArrayList<>();
-        for (int i = 1; i <= parameterCount; i++) {
-            if (outParameters.contains(i) && !bound[i - 1]) {
-                continue;
-            }
-            if (!bound[i - 1]) {
-                throw new SQLException("parameter " + i + " is not set");
-            }
-            args.add(parameters[i - 1]);
-        }
-        return args;
-    }
-
-    private static String placeholders(int count) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 1; i <= count; i++) {
-            if (i > 1) {
-                out.append(", ");
-            }
-            out.append('$').append(i);
-        }
-        return out.toString();
     }
 
     /** Positions the result cursor at the single output row on first access. */
