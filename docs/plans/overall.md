@@ -1048,6 +1048,7 @@ in CI; at least two "pgjdbc can't do this cleanly" capabilities documented.
 - [ ] **N7.1** Reproducible builds, signing, Maven Central (C24.8); semver +
   changelog. The reproducible `project.build.outputTimestamp` is set; GPG
   signing, Central deployment wiring, and the semver/changelog policy remain.
+  The step-by-step is `docs/plans/publishing.md`.
   Wire the revapi (or japicmp) binary-compatibility gate as part of this, not
   after it: it diffs against the last released artifact, so the first release is
   the moment it becomes possible, and it is what makes the Stable tier mean
