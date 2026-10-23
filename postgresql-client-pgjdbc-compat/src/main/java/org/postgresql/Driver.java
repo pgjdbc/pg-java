@@ -21,7 +21,9 @@ import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
 import org.postgresql.client.compat.internal.CompatPropertyTranslation;
+import org.postgresql.client.core.PgConfigurationException;
 import org.postgresql.client.core.auth.AuthenticationProvider;
+import org.postgresql.client.core.internal.jdbc.PercentDecoding;
 import org.postgresql.client.jdbc.PgDriver;
 import org.postgresql.client.jdbc.SqlExceptionFactoryRegistry;
 import org.postgresql.jdbc.PreferQueryMode;
@@ -178,6 +180,15 @@ public final class Driver implements java.sql.Driver {
         // first actual compat connection, rather than at class-load: the app is now genuinely using
         // the compat layer, so taking over the process-wide mapping is expected (A12-M13).
         installExceptionFactory();
+        try {
+            return connectAccepted(url, info);
+        } catch (PgConfigurationException e) {
+            // A malformed %-escape in the URL, found before the native driver (which wraps its own).
+            throw new PSQLException(e.getMessage(), PSQLState.INVALID_PARAMETER_VALUE, e);
+        }
+    }
+
+    private Connection connectAccepted(String url, Properties info) throws SQLException {
         // authenticationPluginClassName is handled here (emulated): instantiate it, adapt a pgjdbc
         // AuthenticationPlugin to the core seam, and pass it to the native driver programmatically
         // rather than forwarding the name as a connection-string key.
@@ -392,24 +403,10 @@ public final class Driver implements java.sql.Driver {
         return v.isEmpty() || v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
     }
 
-    // -- Percent-coding (RFC 3986 unreserved set), matching core's decoder. --
+    // -- Percent-coding (RFC 3986 unreserved set), decoding shared with core. --
 
     private static String decode(String s) {
-        if (s.indexOf('%') < 0) {
-            return s;
-        }
-        byte[] bytes = new byte[s.length()];
-        int len = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '%' && i + 2 < s.length()) {
-                bytes[len++] = (byte) Integer.parseInt(s.substring(i + 1, i + 3), 16);
-                i += 2;
-            } else {
-                bytes[len++] = (byte) c;
-            }
-        }
-        return new String(bytes, 0, len, StandardCharsets.UTF_8);
+        return PercentDecoding.decode(s);
     }
 
     private static String encode(String s) {
@@ -494,13 +491,18 @@ public final class Driver implements java.sql.Driver {
                 }
                 int eq = pair.indexOf('=');
                 String name = eq < 0 ? pair : pair.substring(0, eq);
-                parsed.setProperty(decode(name), eq < 0 ? "" : decode(pair.substring(eq + 1)));
+                try {
+                    parsed.setProperty(decode(name), eq < 0 ? "" : decode(pair.substring(eq + 1)));
+                } catch (PgConfigurationException e) {
+                    return null; // a malformed %-escape makes the URL unacceptable, like a bad port
+                }
             }
         }
-        if (!parseAuthority(authorityAndPath, parsed)) {
+        try {
+            return parseAuthority(authorityAndPath, parsed) ? parsed : null;
+        } catch (PgConfigurationException e) {
             return null;
         }
-        return parsed;
     }
 
     /**
