@@ -12,11 +12,10 @@ public final class Redaction {
     /** The placeholder substituted for a redacted secret. */
     public static final String REDACTED = "***";
 
-    // Password in a URI userinfo: scheme://user:PASSWORD@host
-    private static final Pattern USERINFO_PASSWORD = Pattern.compile("(//[^/@:\\s]+:)[^@/\\s]*(@)");
-
-    // password= / sslpassword= in key-value or query-string form.
-    private static final Pattern PASSWORD_PARAM = Pattern.compile("(?i)((?:password|sslpassword)=)[^&;\\s]*");
+    // password= / sslpassword= in key-value or query-string form. A quoted key-value value runs to
+    // its closing quote, spaces and all; an unquoted one to the next '&' or whitespace.
+    private static final Pattern PASSWORD_PARAM =
+            Pattern.compile("(?i)((?:password|sslpassword)\\s*=\\s*)('(?:[^'\\\\]|\\\\.)*'?|[^&\\s]*)");
 
     private Redaction() {}
 
@@ -25,7 +24,25 @@ public final class Redaction {
         if (url == null) {
             return null;
         }
-        String redacted = USERINFO_PASSWORD.matcher(url).replaceAll("$1" + REDACTED + "$2");
+        String redacted = redactUserinfoPassword(url);
         return PASSWORD_PARAM.matcher(redacted).replaceAll("$1" + REDACTED);
+    }
+
+    /**
+     * Replaces everything from the first ':' after "//" to the last '@'. A password may itself hold
+     * '/', '@', '?' or whitespace, so no narrower rule finds its end; when the '@' turns out to be in
+     * the query instead, this redacts too much, which is the safe way to be wrong.
+     */
+    private static String redactUserinfoPassword(String url) {
+        int authority = url.indexOf("//");
+        if (authority < 0) {
+            return url;
+        }
+        int colon = url.indexOf(':', authority + 2);
+        int at = url.lastIndexOf('@');
+        if (colon < 0 || at < colon) {
+            return url;
+        }
+        return url.substring(0, colon + 1) + REDACTED + url.substring(at);
     }
 }
