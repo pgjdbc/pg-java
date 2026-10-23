@@ -29,7 +29,8 @@ public final class ObjectFactory {
             Class<T> expectedClass, String classname, Properties info, boolean tryString, String stringarg)
             throws ClassNotFoundException, NoSuchMethodException, InstantiationException, IllegalAccessException,
                     InvocationTargetException {
-        Class<?> loaded = Class.forName(classname, true, resolveClassLoader(expectedClass));
+        // initialize=false: the static initializer must not run either, until the type check passes.
+        Class<?> loaded = Class.forName(classname, false, resolveClassLoader(expectedClass));
         if (!expectedClass.isAssignableFrom(loaded)) {
             throw new ClassCastException(
                     "the class " + classname + " is not a " + expectedClass.getName() + ", so it was not instantiated");
