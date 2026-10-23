@@ -77,7 +77,11 @@ public class PGCopyInputStream extends InputStream implements CopyOut {
         return got == 0 && !didReadSomething ? -1 : got;
     }
 
-    /** Returns the current buffered chunk remainder, or the next chunk; {@code null} at the end. */
+    /**
+     * Returns the current buffered chunk remainder, or the next chunk; {@code null} at the end. The
+     * array belongs to the caller: a whole chunk is handed over as is, but only once it is marked
+     * consumed, and the stream reads the next chunk into a new array, never into this one.
+     */
     @Override
     public byte[] readFromCopy() throws SQLException {
         byte[] result = null;

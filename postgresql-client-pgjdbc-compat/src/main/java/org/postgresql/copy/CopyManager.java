@@ -26,11 +26,6 @@ public class CopyManager {
 
     private final PgConnection core;
 
-    // Reused across copyIn(sql, InputStream, ...) calls on this manager so a caller running many bulk
-    // copies does not allocate a fresh transfer buffer each time (task 16). COPY operations on a
-    // connection are serial (the connection is busy for the whole copy), so sharing the field is safe.
-    private byte[] transferBuffer;
-
     /** Builds a manager over the pg-java core connection unwrapped from {@code connection}. */
     public CopyManager(Connection connection) throws SQLException {
         this(connection.unwrap(PgConnection.class));
@@ -77,11 +72,9 @@ public class CopyManager {
     /** Copies {@code from} into a {@code COPY ... FROM STDIN} using {@code bufferSize} chunks. */
     public long copyIn(String sql, InputStream from, int bufferSize) throws SQLException, IOException {
         CopyIn op = copyIn(sql);
-        byte[] buffer = transferBuffer;
-        if (buffer == null || buffer.length != bufferSize) {
-            buffer = new byte[bufferSize];
-            transferBuffer = buffer;
-        }
+        // A fresh buffer per copy. It is handed to the caller's InputStream, so one shared across
+        // calls was visible to (and overwritten under) any stream that kept a reference to it.
+        byte[] buffer = new byte[bufferSize];
         try {
             int read;
             while ((read = from.read(buffer)) >= 0) {
