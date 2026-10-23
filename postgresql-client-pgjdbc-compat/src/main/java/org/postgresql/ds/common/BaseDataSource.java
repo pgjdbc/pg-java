@@ -586,7 +586,11 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+        // URLEncoder writes a space as '+', which the compat driver's %XX-only decoder (like the
+        // core parser's) keeps as a literal '+': options=-c a=b reached the server as "-c+a=b". A
+        // literal '+' is already %2B, so every '+' left is a space.
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8)
+                .replace("+", "%20");
     }
 
     private static String decode(String value) {
