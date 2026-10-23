@@ -32,11 +32,12 @@ final class ExtendedQueryResultStream extends PullResultStream {
 
     private final int fetchSize;
     private final boolean describeSkipped;
+    private final boolean preparedReturnsRows;
     private boolean syncSent;
 
     /** The unnamed fast path: a portal Describe was sent, so the metadata comes from a RowDescription. */
     ExtendedQueryResultStream(CoreConnection connection, int fetchSize, @Nullable Runnable onCloseHook) {
-        this(connection, fetchSize, onCloseHook, null);
+        this(connection, fetchSize, onCloseHook, null, false);
     }
 
     /**
@@ -47,11 +48,13 @@ final class ExtendedQueryResultStream extends PullResultStream {
             CoreConnection connection,
             int fetchSize,
             @Nullable Runnable onCloseHook,
-            @Nullable RowMetadata preparedMetadata) {
+            @Nullable RowMetadata preparedMetadata,
+            boolean preparedReturnsRows) {
         super(connection, onCloseHook);
         this.fetchSize = fetchSize;
         this.syncSent = fetchSize <= 0; // the unbounded path sent Sync with the request
         this.describeSkipped = preparedMetadata != null;
+        this.preparedReturnsRows = preparedReturnsRows;
         if (preparedMetadata != null) {
             this.metadata = preparedMetadata;
         }
@@ -130,8 +133,8 @@ final class ExtendedQueryResultStream extends PullResultStream {
             BackendMessage message = pull();
             switch (message) {
                 case BindComplete ignored -> {
-                    if (metadata.columnCount() > 0) {
-                        return; // rows follow; the cursor's next() reads them
+                    if (preparedReturnsRows) {
+                        return; // rows follow, possibly with no columns; the cursor's next() reads them
                     }
                     // no result columns: the Execute reports CommandComplete next; keep reading to it
                 }

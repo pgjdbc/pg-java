@@ -23,6 +23,7 @@ final class CorePreparedStatement implements PgPreparedStatement {
     private final int[] parameterTypeOids;
     private final RowMetadata resultMetadata;
     private final RowMetadata executeMetadata;
+    private final boolean returnsRows;
     private final int[] resultFormatCodes;
     private boolean closed;
 
@@ -32,12 +33,14 @@ final class CorePreparedStatement implements PgPreparedStatement {
             String sql,
             int[] parameterTypeOids,
             RowMetadata resultMetadata,
+            boolean returnsRows,
             int[] resultFormatCodes) {
         this.connection = connection;
         this.name = name;
         this.sql = sql;
         this.parameterTypeOids = parameterTypeOids;
         this.resultMetadata = resultMetadata;
+        this.returnsRows = returnsRows;
         this.resultFormatCodes = resultFormatCodes;
         // The execute path skips the portal Describe (task 1), so precompute the metadata a Bind with
         // these result formats would yield: the prepare-time (statement Describe) columns adjusted to
@@ -70,6 +73,15 @@ final class CorePreparedStatement implements PgPreparedStatement {
      */
     RowMetadata executeMetadata() {
         return executeMetadata;
+    }
+
+    /**
+     * Whether the statement Describe answered with a RowDescription rather than NoData: the execute
+     * then has a row phase even when it declares no columns ({@code SELECT FROM t}), which the column
+     * count alone cannot tell apart from a command.
+     */
+    boolean returnsRows() {
+        return returnsRows;
     }
 
     /**

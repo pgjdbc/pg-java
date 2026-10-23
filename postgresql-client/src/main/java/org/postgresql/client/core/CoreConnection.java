@@ -657,6 +657,7 @@ final class CoreConnection implements PgConnection {
         }
         int[] parameterOids = new int[0];
         RowMetadata resultMetadata = SimpleRowMetadata.EMPTY;
+        boolean returnsRows = false;
         while (true) {
             BackendMessage message = pullNonAsync();
             switch (message) {
@@ -664,7 +665,10 @@ final class CoreConnection implements PgConnection {
                     /* parsed */
                 }
                 case ParameterDescription description -> parameterOids = description.parameterTypeOids();
-                case RowDescription description -> resultMetadata = SimpleRowMetadata.of(description);
+                case RowDescription description -> {
+                    resultMetadata = SimpleRowMetadata.of(description);
+                    returnsRows = true;
+                }
                 case NoData ignored -> resultMetadata = SimpleRowMetadata.EMPTY;
                 case ErrorResponse error -> throw failSynchronousExchange(error);
                 case ReadyForQuery ready -> {
@@ -673,7 +677,8 @@ final class CoreConnection implements PgConnection {
                     // (now fixed) result column type OIDs and the connection's codec policy, so every
                     // execute of this statement reuses it instead of recomputing two int[] per op.
                     int[] resultFormats = resultFormatPolicy.forColumns(columnTypeOids(resultMetadata), codecs);
-                    return new CorePreparedStatement(this, name, sql, parameterOids, resultMetadata, resultFormats);
+                    return new CorePreparedStatement(
+                            this, name, sql, parameterOids, resultMetadata, returnsRows, resultFormats);
                 }
                 default -> throw unexpectedSynchronous(message);
             }
@@ -707,7 +712,8 @@ final class CoreConnection implements PgConnection {
             } else {
                 channel.send(bind, Execute.UNNAMED_UNLIMITED, Sync.instance());
             }
-            return new ExtendedQueryResultStream(this, fetchSize, disarm, statement.executeMetadata());
+            return new ExtendedQueryResultStream(
+                    this, fetchSize, disarm, statement.executeMetadata(), statement.returnsRows());
         });
     }
 
