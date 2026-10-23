@@ -342,20 +342,9 @@ public final class Driver implements java.sql.Driver {
             return url;
         }
         String base = url.substring(0, question);
-        String query = url.substring(question + 1);
-        LinkedHashMap<String, String> pairs = new LinkedHashMap<>();
-        for (String pair : query.split("&")) {
-            if (pair.isEmpty()) {
-                continue;
-            }
-            int eq = pair.indexOf('=');
-            String name = eq < 0 ? pair : pair.substring(0, eq);
-            String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
-            pairs.put(name, value);
-        }
         StringBuilder out = new StringBuilder(base);
         char separator = '?';
-        for (Map.Entry<String, String> e : translate(pairs).entrySet()) {
+        for (Map.Entry<String, String> e : translate(queryParameters(url)).entrySet()) {
             out.append(separator).append(e.getKey()).append('=').append(encode(e.getValue()));
             separator = '&';
         }
@@ -386,18 +375,36 @@ public final class Driver implements java.sql.Driver {
         }
     }
 
+    /**
+     * The URL's query parameters, values percent-decoded. A repeated key keeps its last value. Both
+     * the translation and {@link #rawProperty} read this one map: they used to parse separately, one
+     * first-wins and the other last-wins, so {@code readOnly=false&readOnly=true} meant one thing to
+     * the connection and the opposite to the emulated read-only switch.
+     */
+    private static LinkedHashMap<String, String> queryParameters(String url) {
+        LinkedHashMap<String, String> pairs = new LinkedHashMap<>();
+        int question = url.indexOf('?');
+        if (question < 0) {
+            return pairs;
+        }
+        for (String pair : url.substring(question + 1).split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            int eq = pair.indexOf('=');
+            String name = eq < 0 ? pair : pair.substring(0, eq);
+            String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
+            pairs.put(name, value);
+        }
+        return pairs;
+    }
+
     /** Reads a raw (untranslated) property value from the URL query or {@code Properties}. */
-    private static String rawProperty(String url, Properties info, String name) {
+    static String rawProperty(String url, Properties info, String name) {
         if (url != null) {
-            int question = url.indexOf('?');
-            if (question >= 0) {
-                for (String pair : url.substring(question + 1).split("&")) {
-                    int eq = pair.indexOf('=');
-                    String key = eq < 0 ? pair : pair.substring(0, eq);
-                    if (key.equals(name)) {
-                        return eq < 0 ? "" : decode(pair.substring(eq + 1));
-                    }
-                }
+            Map<String, String> query = queryParameters(url);
+            if (query.containsKey(name)) {
+                return query.get(name);
             }
         }
         return info == null ? null : info.getProperty(name);
