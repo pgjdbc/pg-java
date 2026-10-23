@@ -265,4 +265,25 @@ class ConnectionStringParserTest {
         assertEquals("\u00fcser+1", c.user());
         assertEquals("\u65e5A", c.applicationName());
     }
+
+    @Test
+    void repeatedQueryKeyKeepsItsLastValue() {
+        PgConnectionConfig c = parse("postgresql://h/db?user=app&sslmode=disable&application_name=a&sslmode=require");
+        assertEquals(SslMode.REQUIRE, c.sslMode());
+        assertEquals("a", c.applicationName());
+    }
+
+    @Test
+    void userinfoAndPathStillOutrankTheQuery() {
+        PgConnectionConfig c = parse("postgresql://alice@h/db?user=mallory&dbname=other&user=eve");
+        assertEquals("alice", c.user());
+        assertEquals("db", c.database());
+    }
+
+    @Test
+    void repeatedKeyValueKeyKeepsItsLastValue() {
+        PgConnectionConfig c =
+                ConnectionStringParser.parse("host=h user=app sslmode=disable sslmode=require", Map.of());
+        assertEquals(SslMode.REQUIRE, c.sslMode());
+    }
 }

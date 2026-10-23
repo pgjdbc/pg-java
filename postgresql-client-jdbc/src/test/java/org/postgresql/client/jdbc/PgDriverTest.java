@@ -14,6 +14,8 @@ import java.sql.SQLException;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.postgresql.client.core.PgConnectionConfig;
+import org.postgresql.client.core.SslMode;
 
 // Mutates process-global state (the DriverManager registry), so it must not run concurrently with
 // any other test (analysis-013 F14).
@@ -148,6 +150,21 @@ class PgDriverTest {
         SQLException e = assertThrows(
                 SQLException.class, () -> new PgDriver().connect("jdbc:postgresql://127.0.0.1:1/db", info));
         assertTrue(e.getMessage().contains("does not implement"), e.getMessage());
+    }
+
+    @Test
+    void urlStillOutranksPropertiesOfTheSameName() throws SQLException {
+        // Properties are appended to the URL query, where a repeated key's last value now wins;
+        // the URL's own value must still be the one used.
+        Properties info = new Properties();
+        info.setProperty("user", "app");
+        info.setProperty("sslmode", "disable");
+        info.setProperty("application_name", "from-properties");
+        PgConnectionConfig config =
+                PgDriver.buildConfig("jdbc:postgresql://h/db?sslmode=require&application_name=from-url", info);
+        assertEquals(SslMode.REQUIRE, config.sslMode());
+        assertEquals("from-url", config.applicationName());
+        assertEquals("app", config.user());
     }
 
     @Test
