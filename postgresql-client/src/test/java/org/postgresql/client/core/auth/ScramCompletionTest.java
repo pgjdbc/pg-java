@@ -85,6 +85,23 @@ class ScramCompletionTest {
         assertDoesNotThrow(new StandardAuthenticator()::authenticationOk);
     }
 
+    @Test
+    void malformedServerFirstIsAnAuthenticationFailure() {
+        for (String tail : new String[] {",s=***,i=4096", ",s=MDEyMw==,i=0", ",s=MDEyMw==,i=-1"}) {
+            FakeAuthExchange exchange = new FakeAuthExchange(config(), false, null);
+            StandardAuthenticator auth = new StandardAuthenticator();
+            auth.handle(new AuthenticationRequest.Sasl(List.of("SCRAM-SHA-256")), exchange);
+            String bare = clientFirstBare(exchange);
+            byte[] serverFirst =
+                    ("r=" + bare.substring(bare.indexOf("r=") + 2) + "srv" + tail).getBytes(StandardCharsets.UTF_8);
+
+            assertThrows(
+                    PgAuthenticationException.class,
+                    () -> auth.handle(new AuthenticationRequest.SaslContinue(serverFirst), exchange),
+                    tail);
+        }
+    }
+
     private static String clientFirstBare(FakeAuthExchange exchange) {
         SASLInitialResponse first = (SASLInitialResponse) exchange.sent.get(0);
         String message = new String(first.initialResponse(), StandardCharsets.UTF_8);
