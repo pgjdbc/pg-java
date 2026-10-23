@@ -90,6 +90,19 @@ class SecretTest {
     }
 
     @Test
+    void redactsPasswordsWithAwkwardCharacters() {
+        for (String password : new String[] {"a/b", "p@ss", "p ss", "q?x", "a\"b"}) {
+            String redacted = Redaction.redactUrl("postgresql://user:" + password + "@db.example.com/app");
+            assertEquals("postgresql://user:***@db.example.com/app", redacted, password);
+        }
+        assertEquals(
+                "host=h user=u password=*** dbname=d",
+                Redaction.redactUrl("host=h user=u password='my secret' dbname=d"));
+        assertEquals("host=h password = *** dbname=d", Redaction.redactUrl("host=h password = 'it\\'s' dbname=d"));
+        assertEquals("host=h password=***", Redaction.redactUrl("host=h password=a;b"));
+    }
+
+    @Test
     void redactUrlWithoutPasswordIsUnchanged() {
         assertEquals(
                 "postgresql://user@db.example.com/app", Redaction.redactUrl("postgresql://user@db.example.com/app"));
