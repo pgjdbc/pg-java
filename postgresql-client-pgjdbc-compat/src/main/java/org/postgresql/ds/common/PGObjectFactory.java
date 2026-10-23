@@ -25,9 +25,11 @@ public class PGObjectFactory implements ObjectFactory {
         // The Reference names the concrete DataSource class (including the legacy
         // jdbc2.optional aliases and the xa flavor); anything in the BaseDataSource
         // family restores the same way. Unknown classes yield null per the JNDI contract.
+        // initialize=false: a class outside the family must not run its static initializer just
+        // by being named in a Reference.
         Class<?> klass;
         try {
-            klass = Class.forName(ref.getClassName());
+            klass = Class.forName(ref.getClassName(), false, PGObjectFactory.class.getClassLoader());
         } catch (ClassNotFoundException e) {
             return null;
         }
