@@ -99,9 +99,10 @@ Three sinks for a translated property, in order of preference:
    `PgConnectionConfig.Builder` programmatically. **Decision:** add the missing
    parser keys to core (one commit, W-A0) so both drivers gain them and the shim
    stays string-based.
-3. **Shim-side emulation** (`currentSchema` -> `options=-c search_path=...`,
-   `readOnly` -> post-connect `SET`/`Connection.setReadOnly`, `tcpKeepAlive` ->
-   core socket option): handled in the compat layer or a small core knob.
+3. **Shim-side emulation** (`readOnly` -> post-connect `SET`/`Connection.setReadOnly`,
+   `tcpKeepAlive` -> core socket option): handled in the compat layer or a small
+   core knob. `currentSchema` started here too, folded into `options`; it is now a
+   plain mapping to a `search_path` startup parameter (see 3.3).
 
 ### 3.3 Unknown / unsupported property policy (replaces silent drop)
 
@@ -187,9 +188,10 @@ The 80% of real-world configs. Land these first after A0/A1.
 - [x] `sslnegotiation` -> `sslnegotiation` (MAP): `postgres|direct`, identical.
 - [x] `sslrootcert`/`sslcert`/`sslkey`/`sslpassword`/`sslcrl` already (MAP); add
   `sslmode` aliasing of pgjdbc-only nuance where `ssl=true` implies verify-full. *(2026-07-28: partial -- sslcrl absent from PgPropertyMappings, warn-dropped though core accepts it)*
-- [x] `currentSchema` -> EMULATE: fold into `options=-c search_path=<v>` (merge
-  with any existing options) (SHIM). Consider a first-class `search_path` core
-  knob later.
+- [x] `currentSchema` -> MAP to a `search_path` startup parameter, as pgjdbc sends
+  it. It was first folded into `options=-c search_path=<v>`, which the server
+  splits on whitespace, so the value could carry further `-c` settings and
+  `app, public` was rejected.
 - [x] `readOnly` + `readOnlyMode` -> EMULATE: set JDBC read-only / issue
   `SET default_transaction_read_only`; map `readOnlyMode=always|ignore|transaction`
   semantics (SHIM/CORE). *(2026-07-28: partial -- readOnlyMode unsupported, no always/ignore/transaction semantics)*
