@@ -20,7 +20,15 @@ final class CoreLargeObject implements PgLargeObject {
         requireOpen();
         byte[] result = connection.fastpathCall(
                 LargeObjects.LO_READ, new byte[][] {LargeObjects.int4(fd), LargeObjects.int4(length)});
-        return result != null ? result : new byte[0];
+        if (result == null) {
+            return new byte[0];
+        }
+        // Callers size their destination by what they asked for; a longer reply would overrun it.
+        if (result.length > length) {
+            throw new PgException(
+                    "lo_read returned " + result.length + " bytes, more than the " + length + " requested");
+        }
+        return result;
     }
 
     @Override
