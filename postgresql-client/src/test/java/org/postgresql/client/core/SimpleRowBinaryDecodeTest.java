@@ -236,6 +236,10 @@ class SimpleRowBinaryDecodeTest {
                 Oids.FLOAT8,
                 new byte[] {0, 0, 0, 0},
                 row -> assertThrows(PgException.class, () -> row.getDoublePrimitive(1)));
+        // A zero-length bool read the byte after the column, or past the end of a buffered row.
+        assertBinaryColumn(
+                Oids.BOOL, new byte[0], row -> assertThrows(PgException.class, () -> row.getBooleanPrimitive(1)));
+        assertBinaryColumn(Oids.BOOL, new byte[] {1}, row -> assertTrue(row.getBooleanPrimitive(1)));
     }
 
     @Test
