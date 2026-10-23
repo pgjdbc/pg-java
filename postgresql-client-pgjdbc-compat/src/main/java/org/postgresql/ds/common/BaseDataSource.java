@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.PrintWriter;
-import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -21,7 +20,9 @@ import javax.naming.StringRefAddr;
 import javax.sql.CommonDataSource;
 import org.postgresql.PGProperty;
 import org.postgresql.client.compat.internal.CompatDriverHooks;
+import org.postgresql.client.core.PgConfigurationException;
 import org.postgresql.client.core.internal.jdbc.ConnectionStringRedaction;
+import org.postgresql.client.core.internal.jdbc.PercentDecoding;
 
 /**
  * pgjdbc-compatible {@code org.postgresql.ds.common.BaseDataSource} (N4.3): the common JavaBean
@@ -218,10 +219,10 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                 hosts = hosts.substring(at + 1);
                 int colon = userinfo.indexOf(':');
                 if (colon >= 0) {
-                    setUser(decodeUserinfo(userinfo.substring(0, colon)));
-                    setPassword(decodeUserinfo(userinfo.substring(colon + 1)));
+                    setUser(decode(userinfo.substring(0, colon)));
+                    setPassword(decode(userinfo.substring(colon + 1)));
                 } else if (!userinfo.isEmpty()) {
-                    setUser(decodeUserinfo(userinfo));
+                    setUser(decode(userinfo));
                 }
             }
             String[] parts = hosts.split(",");
@@ -259,11 +260,6 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                 setProperty(name, value);
             }
         }
-    }
-
-    /** Percent-decodes as the core parser does, which leaves a {@code +} alone. */
-    private static String decodeUserinfo(String value) {
-        return decode(value.replace("+", "%2B"));
     }
 
     private static int parsePort(String text) {
@@ -593,8 +589,17 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                 .replace("+", "%20");
     }
 
+    /**
+     * Decodes a URL component as the compat and core drivers do, so a URL means the same here as on
+     * a connect: only {@code %XX} is special, and a {@code +} stays a {@code +} (URLDecoder made it a
+     * space).
+     */
     private static String decode(String value) {
-        return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        try {
+            return PercentDecoding.decode(value);
+        } catch (PgConfigurationException e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
     }
 
     /**
