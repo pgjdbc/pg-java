@@ -54,6 +54,32 @@ class BaseDataSourceTest {
     }
 
     @Test
+    void serverNameThatWouldEndTheHostIsRefused() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        for (String bad : new String[] {
+            "h/realdb?sslmode=disable&x=", "h?sslmode=disable", "user@h", "a,b", "h#x", "h x", "h%2f", "h=x"
+        }) {
+            assertThrows(IllegalArgumentException.class, () -> ds.setServerName(bad), bad);
+            assertThrows(IllegalArgumentException.class, () -> ds.setServerNames(new String[] {"ok", bad}), bad);
+        }
+        assertEquals("localhost", ds.getServerName());
+        ds.setServerNames(new String[] {"[::1]", "db-1.example.com"});
+        assertArrayEquals(new String[] {"[::1]", "db-1.example.com"}, ds.getServerNames());
+    }
+
+    @Test
+    void bagKeysAreEncodedInTheUrl() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        ds.setDatabaseName("app");
+        ds.setSslMode("verify-full");
+        ds.setProperty("x&sslmode", "disable");
+        String url = ds.getUrl();
+        assertFalse(url.contains("x&sslmode"), url);
+        assertEquals("verify-full", copyViaSetUrl(ds).getSslMode());
+        assertEquals("disable", copyViaSetUrl(ds).getProperty("x&sslmode"));
+    }
+
+    @Test
     void shortFormUrlTargetsLocalhost() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
         ds.setUrl("jdbc:postgresql:app");
