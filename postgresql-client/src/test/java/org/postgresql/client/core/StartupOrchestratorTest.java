@@ -168,6 +168,25 @@ class StartupOrchestratorTest {
     }
 
     @Test
+    void negotiationCanOnlyGoDown() {
+        // The driver asks for 3.2 and sends no protocol options, so a reply naming 3.2 or above, or
+        // a negative minor, is not a negotiation the server could legitimately make.
+        PgConnectionConfig latest = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .protocolVersionPolicy(ProtocolVersionPolicy.LATEST)
+                .build();
+        for (int minor : new int[] {2, 3, 99, -1}) {
+            MockServer server = new MockServer()
+                    .onStartup((s, frame) -> s.send(
+                            BackendWire.negotiateProtocolVersion(minor),
+                            BackendWire.authenticationOk(),
+                            BackendWire.readyForQuery('I')));
+            assertThrows(PgConnectionException.class, () -> run(server, latest), "3." + minor);
+        }
+    }
+
+    @Test
     void negotiateProtocolVersionRejectedWhenStrict() {
         MockServer server = new MockServer().onStartup((s, frame) -> s.send(BackendWire.negotiateProtocolVersion(0)));
 
