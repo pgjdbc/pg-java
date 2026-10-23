@@ -38,4 +38,42 @@ class StartupAuthSequenceTest {
                 assertThrows(PgAuthenticationException.class, () -> run(server, config(), new StandardAuthenticator()));
         assertTrue(e.getMessage().contains("before completing the SCRAM exchange"), e.getMessage());
     }
+
+    @Test
+    void readyForQueryWithoutAuthenticationIsRefused() {
+        MockServer server = new MockServer()
+                .onStartup((s, f) ->
+                        s.send(BackendWire.parameterStatus("server_version", "17.0"), BackendWire.readyForQuery('I')));
+
+        PgConnectionException e =
+                assertThrows(PgConnectionException.class, () -> run(server, config(), new StandardAuthenticator()));
+        assertTrue(e.getMessage().contains("expected authentication request"), e.getMessage());
+    }
+
+    @Test
+    void skippedAuthenticationCannotBypassRequireAuth() {
+        // require_auth and channelBinding=require are checked in the AuthenticationOk arm; a peer
+        // that never sends one must not get past them by going straight to ReadyForQuery.
+        PgConnectionConfig requireScram = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .requireAuth(RequireAuth.fromString("scram-sha-256"))
+                .channelBinding(ChannelBindingMode.REQUIRE)
+                .build();
+        MockServer server = new MockServer().onStartup((s, f) -> s.send(BackendWire.readyForQuery('I')));
+
+        assertThrows(PgConnectionException.class, () -> run(server, requireScram, new StandardAuthenticator()));
+    }
+
+    @Test
+    void backendKeyDataBeforeAuthenticationIsRefused() {
+        MockServer server = new MockServer()
+                .onStartup((s, f) -> s.send(
+                        BackendWire.backendKeyData(1, 2),
+                        BackendWire.authenticationOk(),
+                        BackendWire.readyForQuery('I')));
+
+        assertThrows(PgConnectionException.class, () -> run(server, config(), new StandardAuthenticator()));
+    }
 }
