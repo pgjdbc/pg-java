@@ -209,6 +209,20 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
             int slash = rest.indexOf('/');
             String hosts = slash < 0 ? rest : rest.substring(0, slash);
             setDatabaseName(slash < 0 ? "" : decode(rest.substring(slash + 1)));
+            // Userinfo, as the core parser accepts it: left in place, user:password@host became
+            // part of the server name, or a NumberFormatException quoting the password.
+            int at = hosts.indexOf('@');
+            if (at >= 0) {
+                String userinfo = hosts.substring(0, at);
+                hosts = hosts.substring(at + 1);
+                int colon = userinfo.indexOf(':');
+                if (colon >= 0) {
+                    setUser(decodeUserinfo(userinfo.substring(0, colon)));
+                    setPassword(decodeUserinfo(userinfo.substring(colon + 1)));
+                } else if (!userinfo.isEmpty()) {
+                    setUser(decodeUserinfo(userinfo));
+                }
+            }
             String[] parts = hosts.split(",");
             String[] names = new String[parts.length];
             int[] ports = new int[parts.length];
@@ -219,7 +233,7 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                 int bracket = part.lastIndexOf(']');
                 if (colon > bracket) {
                     names[i] = part.substring(0, colon);
-                    ports[i] = Integer.parseInt(part.substring(colon + 1));
+                    ports[i] = parsePort(part.substring(colon + 1));
                 } else {
                     names[i] = part;
                     ports[i] = 0;
@@ -243,6 +257,19 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                 String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
                 setProperty(name, value);
             }
+        }
+    }
+
+    /** Percent-decodes as the core parser does, which leaves a {@code +} alone. */
+    private static String decodeUserinfo(String value) {
+        return decode(value.replace("+", "%2B"));
+    }
+
+    private static int parsePort(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid port number in URL: '" + text + "'");
         }
     }
 
