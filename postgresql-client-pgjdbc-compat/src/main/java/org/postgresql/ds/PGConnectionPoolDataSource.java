@@ -52,10 +52,20 @@ public class PGConnectionPoolDataSource extends BaseDataSource implements Connec
         return defaultAutoCommit;
     }
 
-    /** Builds a native pool source from the current JavaBean state. */
-    private PgConnectionPoolDataSource configureNative() {
+    /**
+     * Builds a native pool source from the current JavaBean state, the same way
+     * {@link org.postgresql.xa.PGXADataSource} does. This used to copy only the server, port and
+     * database, so a pool configured with {@code sslmode=verify-full} fell back to plaintext
+     * against a server that declined TLS.
+     */
+    private PgConnectionPoolDataSource configureNative() throws SQLException {
         PgConnectionPoolDataSource ds = new PgConnectionPoolDataSource();
         copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
+        // Set first, so an explicit bag entry wins; see PGXADataSource.
+        ds.setProperty("ignoreEnvironment", "true");
+        ds.setProperty("allowUnencryptedPasswordAuth", "true");
+        copyPropertiesTo(ds::setProperty);
+        ds.setLoginTimeout(getLoginTimeout());
         return ds;
     }
 

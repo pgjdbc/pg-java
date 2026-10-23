@@ -45,7 +45,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
      * rather than going through {@code Driver.connect}, and a drop-in that behaves one way for
      * {@code getConnection} and another for {@code getXAConnection} is not a drop-in.
      */
-    private PgXADataSource configureNative() {
+    private PgXADataSource configureNative() throws SQLException {
         PgXADataSource ds = new PgXADataSource();
         copyIdentityTo(ds::setServerName, ds::setPortNumber, ds::setDatabaseName);
         // pgjdbc reads no environment and sends a password whenever the server asks; the compat
@@ -53,6 +53,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
         ds.setProperty("ignoreEnvironment", "true");
         ds.setProperty("allowUnencryptedPasswordAuth", "true");
         copyPropertiesTo(ds::setProperty);
+        ds.setLoginTimeout(getLoginTimeout());
         return ds;
     }
 }
