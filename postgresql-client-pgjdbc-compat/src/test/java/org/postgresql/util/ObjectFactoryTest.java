@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.SocketFactory;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGProperty;
@@ -30,6 +31,15 @@ class ObjectFactoryTest {
         public NotASocketFactory() {
             instantiated = true;
             throw new AssertionError("this constructor must never run");
+        }
+    }
+
+    static final AtomicBoolean STATIC_INIT_RAN = new AtomicBoolean();
+
+    /** Not a SocketFactory, with a static initializer; named only by string so nothing else loads it. */
+    public static class StaticInitProbe {
+        static {
+            STATIC_INIT_RAN.set(true);
         }
     }
 
@@ -83,6 +93,19 @@ class ObjectFactoryTest {
                 () -> ObjectFactory.instantiate(
                         SocketFactory.class, NotASocketFactory.class.getName(), props, false, null));
         assertFalse(NotASocketFactory.instantiated, "the wrong-typed class must not have been constructed");
+    }
+
+    @Test
+    void rejectsAWrongTypedClassWithoutInitializingIt() {
+        assertThrows(
+                ClassCastException.class,
+                () -> ObjectFactory.instantiate(
+                        SocketFactory.class,
+                        ObjectFactoryTest.class.getName() + "$StaticInitProbe",
+                        new Properties(),
+                        false,
+                        null));
+        assertFalse(STATIC_INIT_RAN.get(), "the wrong-typed class's static initializer must not have run");
     }
 
     @Test
