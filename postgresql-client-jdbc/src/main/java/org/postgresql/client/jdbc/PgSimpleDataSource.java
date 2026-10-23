@@ -7,6 +7,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
+import org.postgresql.client.core.internal.jdbc.ConnectionStringRedaction;
 
 /**
  * A minimal {@link DataSource} that hands out plain connections with no pooling (C23.5).
@@ -151,7 +152,8 @@ public final class PgSimpleDataSource implements DataSource {
         }
         Connection connection = driver.connect(effectiveUrl(), info);
         if (connection == null) {
-            throw new SQLException("invalid data source URL: " + effectiveUrl());
+            // A URL that missed the scheme check can still carry a password (ADR-0010).
+            throw new SQLException("invalid data source URL: " + ConnectionStringRedaction.redactUrl(effectiveUrl()));
         }
         return connection;
     }
