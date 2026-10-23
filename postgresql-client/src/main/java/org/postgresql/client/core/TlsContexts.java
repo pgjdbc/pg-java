@@ -30,7 +30,7 @@ final class TlsContexts {
      * a server accepting a direct connection that sees no {@code postgresql} ALPN protocol
      * drops the connection rather than speaking the protocol over an unconfirmed channel.
      */
-    private static final String PG_ALPN_PROTOCOL = "postgresql";
+    static final String PG_ALPN_PROTOCOL = "postgresql";
 
     private TlsContexts() {}
 

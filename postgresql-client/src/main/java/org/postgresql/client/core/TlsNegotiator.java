@@ -5,6 +5,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocketFactory;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.transport.SocketTransport;
+import org.postgresql.client.core.transport.TlsTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.protocol.ProtocolEncoder;
 import org.postgresql.client.protocol.message.SSLRequest;
@@ -55,7 +56,26 @@ final class TlsNegotiator {
         SSLSocketFactory factory = config.sslConfig().sslSocketFactory() != null
                 ? config.sslConfig().sslSocketFactory()
                 : context.getSocketFactory();
-        return plain.upgradeToTls(factory, parameters, host, port);
+        TlsTransport tls = plain.upgradeToTls(factory, parameters, host, port);
+        if (config.sslNegotiation() == SslNegotiation.DIRECT) {
+            requirePostgresqlAlpn(tls, host, port);
+        }
+        return tls;
+    }
+
+    /**
+     * Direct TLS has no SSLRequest exchange, so the ALPN result is the only sign that the peer
+     * agreed to speak the PostgreSQL protocol on this connection rather than some other TLS
+     * service on the same port. Offering the protocol is not enough; libpq also fails closed when
+     * the server did not select it.
+     */
+    private static void requirePostgresqlAlpn(TlsTransport tls, String host, int port) {
+        String selected = tls.sslSocket().getApplicationProtocol();
+        if (!TlsContexts.PG_ALPN_PROTOCOL.equals(selected)) {
+            tls.close();
+            throw new PgTlsException("direct TLS connection to " + host + ":" + port
+                    + " was established without the server selecting the postgresql ALPN protocol");
+        }
     }
 
     private static byte readResponseByte(SocketTransport plain) {
