@@ -12,11 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.PgConnection;
+import org.postgresql.client.core.SessionState;
 
 /**
  * Unit coverage for the pgjdbc {@link PGConnection} vendor ring (N4.3): proxy wiring, {@code unwrap},
@@ -107,6 +109,33 @@ class PgConnectionCompatTest {
     }
 
     @Test
+    void escapeLiteralDoublesBackslashesWhenStandardConformingStringsIsOff() throws SQLException {
+        // SessionBootstrap refuses "off" only at connect time; a later SET can still turn it off,
+        // and an undoubled backslash would then escape the caller's closing quote.
+        FakeConnection fake = new FakeConnection();
+        fake.core = coreWithStandardConformingStrings(false);
+        PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(fake));
+
+        assertEquals("\\\\'' || 1; --", pg.escapeLiteral("\\' || 1; --"));
+        assertEquals("O''Brien", pg.escapeLiteral("O'Brien"));
+
+        fake.core = coreWithStandardConformingStrings(true);
+        PGConnection on = (PGConnection) CompatConnections.wrap(fakeConnection(fake));
+        assertEquals("\\'' || 1; --", on.escapeLiteral("\\' || 1; --"));
+    }
+
+    private static PgConnection coreWithStandardConformingStrings(boolean on) {
+        SessionState state = new SessionState(null, StandardCharsets.UTF_8, true, "UTC", "ISO, MDY", on);
+        return (PgConnection) Proxy.newProxyInstance(
+                PgConnectionCompatTest.class.getClassLoader(), new Class<?>[] {PgConnection.class}, (p, m, a) -> {
+                    if (m.getName().equals("sessionState")) {
+                        return state;
+                    }
+                    throw new UnsupportedOperationException(m.getName());
+                });
+    }
+
+    @Test
     void vendorSettingsRoundTripAndSeedFromDefaults() throws SQLException {
         PGConnection pg = (PGConnection) CompatConnections.wrap(fakeConnection(new FakeConnection()));
 
@@ -180,9 +209,13 @@ class PgConnectionCompatTest {
                 PgConnectionCompatTest.class.getClassLoader(), new Class<?>[] {Connection.class}, handler);
     }
 
-    /** A minimal {@link Connection} stand-in that records calls and refuses every {@code unwrap}. */
+    /**
+     * A minimal {@link Connection} stand-in that records calls and refuses every {@code unwrap},
+     * except to {@link PgConnection} when a {@link #core} is set.
+     */
     private static final class FakeConnection implements InvocationHandler {
 
+        PgConnection core;
         String lastMethod;
         Object[] lastArgs;
         String lastArrayType;
@@ -198,7 +231,12 @@ class PgConnectionCompatTest {
                     lastArrayElements = (Object[]) args[1];
                     return (Array) null;
                 }
-                case "unwrap" -> throw new SQLException("not a wrapper for " + args[0]);
+                case "unwrap" -> {
+                    if (core != null && args[0] == PgConnection.class) {
+                        return core;
+                    }
+                    throw new SQLException("not a wrapper for " + args[0]);
+                }
                 case "isWrapperFor" -> {
                     return false;
                 }
