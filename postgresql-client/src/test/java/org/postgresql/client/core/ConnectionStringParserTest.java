@@ -245,4 +245,24 @@ class ConnectionStringParserTest {
         assertThrows(PgConfigurationException.class, () -> ConnectionStringParser.parse(null, Map.of()));
         assertThrows(PgConfigurationException.class, () -> ConnectionStringParser.parse("host user=app", Map.of()));
     }
+
+    @Test
+    void malformedPercentEscapeIsAConfigurationError() {
+        for (String url :
+                new String[] {"postgresql://h/db?user=app&password=a%zzb", "postgresql://h/d%4", "postgresql://h/db%"
+                }) {
+            PgConfigurationException e = assertThrows(
+                    PgConfigurationException.class, () -> ConnectionStringParser.parse(url, Map.of()), url);
+            assertFalse(e.getMessage().contains("a%zzb"), e.getMessage());
+        }
+    }
+
+    @Test
+    void nonAsciiCharactersSurviveAlongsideEscapes() {
+        PgConnectionConfig c = ConnectionStringParser.parse(
+                "postgresql://h/caf\u00e9%20db?user=\u00fcser%2B1&application_name=\u65e5%41", Map.of());
+        assertEquals("caf\u00e9 db", c.database());
+        assertEquals("\u00fcser+1", c.user());
+        assertEquals("\u65e5A", c.applicationName());
+    }
 }
