@@ -215,6 +215,16 @@ class DriverTest {
     }
 
     @Test
+    void repeatedUrlKeysResolveTheSameWayForTranslationAndEmulation() throws Exception {
+        // readOnly is emulated from the raw URL while sslmode goes through the translation; a
+        // repeated key has to mean the same thing to both, and that is the last value.
+        String url = "jdbc:postgresql://h/db?readOnly=false&sslmode=disable&readOnly=true&sslmode=require";
+        assertEquals("true", Driver.rawProperty(url, null, "readOnly"));
+        assertEquals("require", Driver.rawProperty(url, null, "sslmode"));
+        assertEquals("jdbc:postgresql://h/db?sslmode=require", Driver.translateUrl(url));
+    }
+
+    @Test
     void urlWithoutQueryIsUnchanged() throws Exception {
         assertEquals("jdbc:postgresql://h/db", Driver.translateUrl("jdbc:postgresql://h/db"));
     }
