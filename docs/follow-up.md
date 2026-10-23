@@ -638,7 +638,9 @@ surfaced two mapping-table inconsistencies in
 - **`logServerErrorDetail` is implemented but classified `unsupported`.** The
   behavior ships (`ServerErrorRedaction`, wired via `Driver.vendorSettings()`
   and consulted in `CompatStatements`), yet the mapping entry still emits a
-  misleading "not supported" WARN on every use. Reclassify it as mapped.
+  misleading "not supported" WARN on every use. **RESOLVED (2026-10-23):**
+  reclassified as emulated (6cebef72) -- not mapped, since forwarding it would
+  send it to the server as a startup parameter.
 - **`sslcrl` is warn-dropped though core accepts it.** Core's
   `ConnectionStringParser` and `SslMaterials` handle a CRL file, but
   `PgPropertyMappings` has no entry, so the property falls into the
