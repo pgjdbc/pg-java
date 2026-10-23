@@ -12,12 +12,12 @@ import org.postgresql.client.core.transport.BackendWire;
 import org.postgresql.client.core.transport.MockServer;
 
 /**
- * A {@code client_encoding} report the driver cannot map throws out of the middle of a response.
- * The rest of that response is still on the wire, so the connection must be marked broken rather
- * than reused: on a pre-14 server, where the report precedes {@code CommandComplete}, the next
+ * A runtime {@code ParameterStatus} the connection cannot live with throws out of the middle of a
+ * response. The rest of that response is still on the wire, so the connection must be marked broken
+ * rather than reused: on a pre-14 server, where the report precedes {@code CommandComplete}, the next
  * statement would otherwise read this one's tail and the one after it the next one's rows.
  */
-class UnmappableEncodingTest {
+class SessionParameterChangeTest {
 
     private static CoreConnection connect(MockServer server) {
         PgConnectionConfig config = PgConnectionConfig.builder()
@@ -71,6 +71,26 @@ class UnmappableEncodingTest {
                 rs.next();
             }
         });
+        assertTrue(connection.isBroken());
+    }
+
+    @Test
+    void standardConformingStringsTurnedOffBreaksTheConnection() {
+        // The connect-time refusal of "off" (forceSessionDefaults) has to hold for a later SET too:
+        // the SQL lexers would otherwise misread 'It\'s' on this connection from then on.
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.commandComplete("SET"),
+                        BackendWire.parameterStatus("standard_conforming_strings", "off"),
+                        BackendWire.readyForQuery('I')));
+        CoreConnection connection = connect(server);
+
+        PgConnectionException e = assertThrows(PgConnectionException.class, () -> {
+            try (PgResultStream rs = connection.execute("SET standard_conforming_strings = off")) {
+                rs.next();
+            }
+        });
+        assertTrue(e.getMessage().contains("standard_conforming_strings"), e.getMessage());
         assertTrue(connection.isBroken());
     }
 }
