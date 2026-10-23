@@ -112,6 +112,7 @@ public final class StartupOrchestrator implements AuthExchange {
                 BackendMessage message = readNext();
                 switch (message) {
                     case AuthenticationRequest.Ok ignored -> {
+                        authenticator.authenticationOk();
                         // authentication succeeded; enforce require_auth for the trust (no-credential) case
                         if (!credentialRequested) {
                             enforceRequireAuth(AuthMethod.NONE);

@@ -76,6 +76,15 @@ public final class StandardAuthenticator implements Authenticator {
         return new PgAuthenticationException("unsupported authentication mechanism: " + name);
     }
 
+    /** Refuses an {@code AuthenticationOk} that arrives while a SCRAM exchange is still open, as libpq does. */
+    @Override
+    public void authenticationOk() {
+        if (scram != null && !scram.isComplete()) {
+            throw new PgAuthenticationException("server sent AuthenticationOk before completing the SCRAM exchange,"
+                    + " so it never proved knowledge of the password (possible man-in-the-middle)");
+        }
+    }
+
     /** Zeroes the driver-owned SCRAM secret if one is in flight; a no-op otherwise. */
     @Override
     public void cleanup() {

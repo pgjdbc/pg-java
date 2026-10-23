@@ -9,13 +9,22 @@ import org.postgresql.client.protocol.message.AuthenticationRequest;
  * writes any response message(s) via the {@link AuthExchange} and may keep state across
  * calls (for the multi-round-trip SCRAM exchange).
  *
- * <p>An {@code AuthenticationOk} is handled by the orchestration itself and never reaches an
- * authenticator.
+ * <p>An {@code AuthenticationOk} is handled by the orchestration itself and never reaches
+ * {@link #handle}; the orchestration calls {@link #authenticationOk} instead.
  */
 @Experimental
 public interface Authenticator {
 
     void handle(AuthenticationRequest request, AuthExchange exchange);
+
+    /**
+     * Called when the server reports {@code AuthenticationOk}, before the orchestration accepts it.
+     * An authenticator that started a multi-step exchange throws here if that exchange has not
+     * finished: a SCRAM server that skips {@code AuthenticationSASLFinal} never proves it knows the
+     * password, so accepting its {@code Ok} lets anyone in the middle of a TLS session that is not
+     * verified (below {@code verify-ca}) complete the login. The default does nothing.
+     */
+    default void authenticationOk() {}
 
     /**
      * Releases any driver-owned secret the authenticator holds across calls (the multi-round-trip

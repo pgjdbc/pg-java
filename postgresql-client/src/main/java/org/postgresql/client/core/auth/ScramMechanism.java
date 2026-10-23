@@ -31,6 +31,7 @@ final class ScramMechanism {
 
     private final ScramClient client;
     private final Secret password;
+    private boolean complete;
 
     private ScramMechanism(ScramClient client, Secret password) {
         this.client = client;
@@ -102,6 +103,12 @@ final class ScramMechanism {
         } catch (ScramException e) {
             throw new PgAuthenticationException("SCRAM server signature verification failed", e);
         }
+        complete = true;
+    }
+
+    /** Whether the server-final message arrived and its signature verified. */
+    boolean isComplete() {
+        return complete;
     }
 
     /**
