@@ -476,7 +476,7 @@ final class ArrayCodecs {
             if (i >= end || b[i] != '{') {
                 throw new PgException("malformed array value: " + text());
             }
-            return parseArray();
+            return parseArray(1);
         }
 
         /** Skips an optional explicit-bounds prefix such as {@code [1:3]=} or {@code [-2:0][1:2]=}. */
@@ -492,7 +492,14 @@ final class ArrayCodecs {
             }
         }
 
-        private List<Object> parseArray() {
+        private List<Object> parseArray(int depth) {
+            // The recursion is one frame per '{', and the value comes from the server: a few thousand
+            // nested braces would otherwise overflow the stack. The binary decoder enforces the same
+            // bound.
+            if (depth > BinaryDecoder.MAX_DIMENSIONS) {
+                throw new PgException(
+                        "array exceeds PostgreSQL's " + BinaryDecoder.MAX_DIMENSIONS + "-dimension maximum");
+            }
             i++; // consume '{'
             List<Object> out = new ArrayList<>();
             skipWhitespace();
@@ -505,7 +512,7 @@ final class ArrayCodecs {
                 if (i >= end) {
                     throw new PgException("unterminated array value: " + text());
                 }
-                out.add(b[i] == '{' ? parseArray() : parseElement());
+                out.add(b[i] == '{' ? parseArray(depth + 1) : parseElement());
                 skipWhitespace();
                 if (i >= end) {
                     throw new PgException("unterminated array value: " + text());
