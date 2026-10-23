@@ -16,8 +16,22 @@ public final class HStoreConverter {
 
     private HStoreConverter() {}
 
-    /** Parses the server's hstore text form into a map; a {@code NULL} value becomes Java null. */
+    /**
+     * Parses the server's hstore text form into a map; a {@code NULL} value becomes Java null.
+     *
+     * @throws IllegalArgumentException if the text is truncated
+     */
     public static Map<String, Object> fromString(String s) {
+        try {
+            return parse(s);
+        } catch (IndexOutOfBoundsException e) {
+            // Text cut off inside a token. The signature allows no checked exception, so report it
+            // as the bad argument it is rather than as an index error from deep in the parser.
+            throw new IllegalArgumentException("malformed hstore text: truncated", e);
+        }
+    }
+
+    private static Map<String, Object> parse(String s) {
         Map<String, Object> result = new HashMap<>();
         int length = s.length();
         StringBuilder sb = new StringBuilder();

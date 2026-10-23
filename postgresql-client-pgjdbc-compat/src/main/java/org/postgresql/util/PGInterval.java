@@ -91,10 +91,16 @@ public class PGInterval extends PGobject {
         if (text.isEmpty()) {
             return;
         }
-        if (text.charAt(0) == 'P') {
-            parseIso8601(text);
-        } else {
-            parseTraditional(text);
+        try {
+            if (text.charAt(0) == 'P') {
+                parseIso8601(text);
+            } else {
+                parseTraditional(text);
+            }
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            // A quantity that is not a number, or text cut off mid-token: still bad input, which
+            // this method reports as an SQLException.
+            throw new SQLException("malformed interval: " + text, e);
         }
     }
 
