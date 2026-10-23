@@ -140,6 +140,16 @@ class BaseDataSourceTest {
     }
 
     @Test
+    void setUrlKeepsALiteralPlusAsTheDriversDo() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        ds.setUrl("jdbc:postgresql://h/my+db?ApplicationName=a+b%20c&options=-c%20x%3D1");
+        assertEquals("my+db", ds.getDatabaseName());
+        assertEquals("a+b c", ds.getApplicationName());
+        assertEquals("-c x=1", ds.getOptions());
+        assertThrows(IllegalArgumentException.class, () -> ds.setUrl("jdbc:postgresql://h/db?x=%zz"));
+    }
+
+    @Test
     void shortFormUrlTargetsLocalhost() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
         ds.setUrl("jdbc:postgresql:app");
