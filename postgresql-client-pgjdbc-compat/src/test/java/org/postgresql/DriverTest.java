@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.net.URL;
 import java.sql.DriverManager;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
@@ -245,6 +246,20 @@ class DriverTest {
         String url = "jdbc:postgresql://h/db?%73slmode=require&%72eadOnly=true";
         assertEquals("jdbc:postgresql://h/db?sslmode=require", Driver.translateUrl(url));
         assertEquals("true", Driver.rawProperty(url, null, "readOnly"));
+    }
+
+    @Test
+    void logServerErrorDetailIsEmulatedNotDropped() throws Exception {
+        // The compat driver honors it (ServerErrorRedaction), so it must not be classed unsupported,
+        // which warned on every use, and must not be forwarded to core as a startup parameter.
+        assertEquals(
+                PgPropertyMappings.Support.EMULATED,
+                PgPropertyMappings.get("logServerErrorDetail").support());
+        Properties info = new Properties();
+        info.setProperty("logServerErrorDetail", "false");
+        assertEquals(0, Driver.translateProperties(info).size());
+        assertTrue(Arrays.stream(new Driver().getPropertyInfo("jdbc:postgresql://h/db", null))
+                .anyMatch(p -> p.name.equals("logServerErrorDetail")));
     }
 
     @Test
