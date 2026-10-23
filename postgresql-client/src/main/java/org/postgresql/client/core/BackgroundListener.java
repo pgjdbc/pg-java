@@ -2,6 +2,7 @@ package org.postgresql.client.core;
 
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
+import org.postgresql.client.core.internal.LogText;
 import org.postgresql.client.core.internal.ServerErrors;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.ErrorResponse;
@@ -99,7 +100,8 @@ final class BackgroundListener {
                         // Unsolicited errors are terminal (e.g. FATAL 57P01 admin shutdown).
                         LOG.warn(
                                 "notification listener received server error: {}",
-                                ServerErrors.toServerMessage(error.fields()).message());
+                                LogText.escape(ServerErrors.toServerMessage(error.fields())
+                                        .message()));
                         connection.markBroken();
                         return;
                     }

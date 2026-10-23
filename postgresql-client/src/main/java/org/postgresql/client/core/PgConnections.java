@@ -6,6 +6,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.client.core.auth.Authenticator;
 import org.postgresql.client.core.auth.StandardAuthenticator;
+import org.postgresql.client.core.internal.LogText;
 import org.postgresql.client.core.internal.ProtocolVersionUnsupportedException;
 import org.postgresql.client.core.internal.StartupOrchestrator;
 import org.postgresql.client.core.internal.StartupResult;
@@ -63,7 +64,8 @@ public final class PgConnections {
                     connection.close(); // wrong server type for this pass; try the next host
                 } catch (RuntimeException e) {
                     lastFailure = e;
-                    LOG.debug("connect attempt to {} failed: {}", host, e.getMessage());
+                    // The message can be a server's FATAL text.
+                    LOG.debug("connect attempt to {} failed: {}", host, LogText.escape(e.getMessage()));
                     if (connection != null) {
                         connection.close();
                     }
