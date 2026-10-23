@@ -943,11 +943,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
      * the SYSTEM/TEMPORARY variants ({@code pg_catalog}/{@code information_schema} are system,
      * {@code pg_toast} is toast, {@code pg_temp_*} are temporary).
      */
-    private static String tableType(String relkind, String schema) {
+    static String tableType(String relkind, String schema) {
         boolean system = "pg_catalog".equals(schema) || "information_schema".equals(schema);
         boolean toast = schema != null && schema.startsWith("pg_toast");
         boolean temp = schema != null && schema.startsWith("pg_temp_");
         return switch (relkind) {
+            case null -> "TABLE";
             case "r" -> toast ? "SYSTEM TOAST TABLE" : system ? "SYSTEM TABLE" : temp ? "TEMPORARY TABLE" : "TABLE";
             case "p" -> temp ? "TEMPORARY TABLE" : "PARTITIONED TABLE";
             case "v" -> system ? "SYSTEM VIEW" : temp ? "TEMPORARY VIEW" : "VIEW";
@@ -1330,9 +1331,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 "DEFERRABILITY");
     }
 
-    private static short foreignKeyRule(String pgType) {
+    static short foreignKeyRule(String pgType) {
         return (short)
                 switch (pgType) {
+                    case null -> importedKeyNoAction;
                     case "c" -> importedKeyCascade;
                     case "r" -> importedKeyRestrict;
                     case "n" -> importedKeySetNull;
@@ -1651,29 +1653,42 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     }
 
     /** Parses an {@code oidvector} rendered as text ({@code "23 1043"}) into its OIDs. */
-    private static int[] parseOidVector(String text) {
+    static int[] parseOidVector(String text) throws SQLException {
         if (text == null || text.isBlank()) {
             return new int[0];
         }
         String[] parts = text.trim().split("\\s+");
         int[] oids = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
-            oids[i] = Integer.parseInt(parts[i]);
+            oids[i] = parseCatalogOid(parts[i]);
         }
         return oids;
     }
 
-    /** Parses an {@code int[]} array literal ({@code "{23,1043}"}), or null when the source was null/empty. */
-    private static int[] parseIntArrayLiteral(String text) {
+    /** Parses an {@code oid[]} array literal ({@code "{23,1043}"}), or null when the source was null/empty. */
+    static int[] parseIntArrayLiteral(String text) throws SQLException {
         String[] parts = parseTextArrayLiteral(text);
         if (parts == null) {
             return null;
         }
         int[] out = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
-            out[i] = Integer.parseInt(parts[i].trim());
+            out[i] = parseCatalogOid(parts[i]);
         }
         return out;
+    }
+
+    /**
+     * An OID from catalog text. OIDs are unsigned, so one above 2^31 - 1 is legitimate and wraps to a
+     * negative int as the driver stores OIDs everywhere; anything not a number is a server answering
+     * something impossible, reported as an SQLException rather than a NumberFormatException.
+     */
+    private static int parseCatalogOid(String text) throws SQLException {
+        try {
+            return (int) Long.parseLong(text.trim());
+        } catch (NumberFormatException e) {
+            throw new SQLException("malformed OID in the catalog: " + text, e);
+        }
     }
 
     /**
