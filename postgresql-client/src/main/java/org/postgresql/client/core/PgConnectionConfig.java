@@ -228,6 +228,12 @@ public final class PgConnectionConfig {
      * Class name of a {@link javax.net.SocketFactory} used to create the plain TCP socket (unix
      * sockets, proxies, test fault injection), or {@code null} for a plain {@code new Socket()}.
      * Instantiated per connection attempt with {@link #socketFactoryArg()} when that is set.
+     *
+     * <p>This trusts the classpath: whoever sets the property picks which {@code SocketFactory}
+     * subclass on it runs, and with what argument. Only a class that is such a subclass is ever
+     * initialized, so naming any other class does nothing, but the property belongs with the rest
+     * of the deployer's configuration and should not be taken from a less trusted source, such as
+     * a URL an end user can edit.
      */
     public @Nullable String socketFactory() {
         return socketFactory;
