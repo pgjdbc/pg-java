@@ -1971,7 +1971,15 @@ final class CoreConnection implements PgConnection {
      */
     void applyParameterStatus(String name, String value) {
         runtimeParameters.put(name, value);
-        refreshSessionState(name, value);
+        try {
+            refreshSessionState(name, value);
+        } catch (RuntimeException e) {
+            // An unmappable client_encoding throws out of the middle of a response, leaving the rest
+            // of it on the wire; reusing the connection would hand this statement's messages to the
+            // next one.
+            markBroken();
+            throw e;
+        }
         guardedCallback("PgConnectionListener.onParameterStatus", () -> listener.onParameterStatus(name, value));
     }
 
