@@ -1,7 +1,6 @@
 package org.postgresql.client.core.internal.jdbc;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -581,20 +580,6 @@ public final class ConnectionStringParser {
     }
 
     private static String decode(String s) {
-        if (s.indexOf('%') < 0) {
-            return s;
-        }
-        byte[] bytes = new byte[s.length()];
-        int len = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '%' && i + 2 < s.length()) {
-                bytes[len++] = (byte) Integer.parseInt(s.substring(i + 1, i + 3), 16);
-                i += 2;
-            } else {
-                bytes[len++] = (byte) c;
-            }
-        }
-        return new String(bytes, 0, len, StandardCharsets.UTF_8);
+        return PercentDecoding.decode(s);
     }
 }
