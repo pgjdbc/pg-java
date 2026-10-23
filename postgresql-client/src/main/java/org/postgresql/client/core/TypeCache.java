@@ -144,7 +144,11 @@ final class TypeCache {
 
     /** Resolves a (possibly schema-qualified) type name to its OID, or 0 when it does not exist. */
     private int lookupOid(String typeName) {
-        String literal = "'" + typeName.replace("'", "''") + "'";
+        // An E'' literal escapes the same way whatever standard_conforming_strings says: a plain ''
+        // literal with only the quotes doubled let a type name ending in a backslash break out
+        // once the session turned the setting off. Not bound as a parameter because this also
+        // runs in SIMPLE query mode, which has none.
+        String literal = "E'" + typeName.replace("\\", "\\\\").replace("'", "''") + "'";
         String[] row = queryRow("SELECT to_regtype(" + literal + ")::oid", 1);
         if (row == null || row[0] == null) {
             return 0;
