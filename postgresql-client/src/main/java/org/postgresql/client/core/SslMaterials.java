@@ -1,9 +1,9 @@
 package org.postgresql.client.core;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -38,6 +38,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import org.jspecify.annotations.Nullable;
+import org.postgresql.client.core.internal.LocalFiles;
 
 /**
  * Loads TLS trust material and client key material from the files named by an
@@ -81,8 +82,9 @@ final class SslMaterials {
                 tmf.init(trustStoreFrom(requireRootCert(ssl)));
                 return tmf.getTrustManagers();
             }
-            PKIXBuilderParameters pkix = ssl.rootCertFile() != null
-                    ? new PKIXBuilderParameters(trustStoreFrom(ssl.rootCertFile()), new X509CertSelector())
+            Path rootCert = ssl.rootCertFile();
+            PKIXBuilderParameters pkix = rootCert != null
+                    ? new PKIXBuilderParameters(trustStoreFrom(rootCert), new X509CertSelector())
                     : new PKIXBuilderParameters(platformTrustAnchors(), new X509CertSelector());
             pkix.setRevocationEnabled(true);
             pkix.addCertStore(
@@ -179,12 +181,12 @@ final class SslMaterials {
         return idx;
     }
 
-    private static KeyStore trustStoreFrom(@Nullable Path rootCertFile) throws GeneralSecurityException, IOException {
+    private static KeyStore trustStoreFrom(Path rootCertFile) throws GeneralSecurityException, IOException {
         KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
         trustStore.load(null, null);
         CertificateFactory factory = CertificateFactory.getInstance("X.509");
         int i = 0;
-        try (InputStream in = Files.newInputStream(rootCertFile)) {
+        try (InputStream in = new ByteArrayInputStream(LocalFiles.readRegularFile(rootCertFile))) {
             for (Certificate cert : factory.generateCertificates(in)) {
                 trustStore.setCertificateEntry("ca-" + (i++), cert);
             }
@@ -194,7 +196,7 @@ final class SslMaterials {
 
     private static Certificate[] loadCertificateChain(Path certFile) throws GeneralSecurityException, IOException {
         CertificateFactory factory = CertificateFactory.getInstance("X.509");
-        try (InputStream in = Files.newInputStream(certFile)) {
+        try (InputStream in = new ByteArrayInputStream(LocalFiles.readRegularFile(certFile))) {
             Collection<? extends Certificate> certs = factory.generateCertificates(in);
             return certs.toArray(new Certificate[0]);
         }
@@ -202,14 +204,14 @@ final class SslMaterials {
 
     private static Collection<? extends CRL> loadCrls(Path crlFile) throws GeneralSecurityException, IOException {
         CertificateFactory factory = CertificateFactory.getInstance("X.509");
-        try (InputStream in = Files.newInputStream(crlFile)) {
+        try (InputStream in = new ByteArrayInputStream(LocalFiles.readRegularFile(crlFile))) {
             return factory.generateCRLs(in);
         }
     }
 
     private static PrivateKey loadPrivateKey(Path keyFile, @Nullable Secret password)
             throws GeneralSecurityException, IOException {
-        byte[] raw = Files.readAllBytes(keyFile);
+        byte[] raw = LocalFiles.readRegularFile(keyFile);
         String text = new String(raw, StandardCharsets.US_ASCII);
         byte[] der;
         boolean encrypted;

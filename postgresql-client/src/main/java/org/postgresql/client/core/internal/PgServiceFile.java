@@ -55,7 +55,7 @@ public final class PgServiceFile {
             return Optional.empty();
         }
         try {
-            return lookup(Files.readString(file, StandardCharsets.UTF_8), serviceName);
+            return lookup(new String(LocalFiles.readRegularFile(file), StandardCharsets.UTF_8), serviceName);
         } catch (IOException e) {
             throw new UncheckedIOException("failed to read service file: " + file, e);
         }

@@ -48,7 +48,8 @@ public final class PgPassFile {
             return Optional.empty();
         }
         try {
-            return lookup(Files.readString(file, StandardCharsets.UTF_8), host, port, database, user);
+            return lookup(
+                    new String(LocalFiles.readRegularFile(file), StandardCharsets.UTF_8), host, port, database, user);
         } catch (IOException e) {
             throw new UncheckedIOException("failed to read pgpass file: " + file, e);
         }
