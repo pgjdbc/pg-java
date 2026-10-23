@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.jdbc.PgDriver;
+import org.postgresql.ds.PGSimpleDataSource;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
 
@@ -225,6 +226,18 @@ class DriverTest {
         assertEquals("true", Driver.rawProperty(url, null, "readOnly"));
         assertEquals("require", Driver.rawProperty(url, null, "sslmode"));
         assertEquals("jdbc:postgresql://h/db?sslmode=require", Driver.translateUrl(url));
+    }
+
+    @Test
+    void dataSourceUrlValuesKeepTheirSpaces() throws Exception {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        ds.setOptions("-c statement_timeout=5s");
+        ds.setApplicationName("a+b c");
+
+        Properties parsed = Driver.parseURL(Driver.translateUrl(ds.getUrl()), null);
+
+        assertEquals("-c statement_timeout=5s", parsed.getProperty("options"));
+        assertEquals("a+b c", parsed.getProperty("application_name"));
     }
 
     @Test

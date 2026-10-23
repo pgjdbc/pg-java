@@ -105,6 +105,21 @@ class BaseDataSourceTest {
     }
 
     @Test
+    void spacesRoundTripWithoutPlusSigns() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        ds.setDatabaseName("my db");
+        ds.setOptions("-c statement_timeout=5s");
+        ds.setApplicationName("a+b c");
+        String url = ds.getUrl();
+        // The compat driver decodes %XX only, so a '+' for a space would arrive as a '+'.
+        assertFalse(url.contains("+"), url);
+        PGSimpleDataSource copy = copyViaSetUrl(ds);
+        assertEquals("my db", copy.getDatabaseName());
+        assertEquals("-c statement_timeout=5s", copy.getOptions());
+        assertEquals("a+b c", copy.getApplicationName());
+    }
+
+    @Test
     void shortFormUrlTargetsLocalhost() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
         ds.setUrl("jdbc:postgresql:app");
