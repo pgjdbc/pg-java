@@ -80,6 +80,31 @@ class BaseDataSourceTest {
     }
 
     @Test
+    void urlUserinfoSetsTheCredentialsNotTheServerName() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        ds.setUrl("jdbc:postgresql://alice:s3cret%40p+w@db.example.com:5433/app");
+        assertEquals("db.example.com", ds.getServerName());
+        assertEquals(5433, ds.getPortNumber());
+        assertEquals("alice", ds.getUser());
+        assertEquals("s3cret@p+w", ds.getPassword());
+        assertFalse(ds.getUrl().contains("s3cret"), ds.getUrl());
+
+        PGSimpleDataSource noPort = new PGSimpleDataSource();
+        noPort.setUrl("jdbc:postgresql://bob:pw@db.example.com/app");
+        assertEquals("db.example.com", noPort.getServerName());
+        assertEquals("bob", noPort.getUser());
+    }
+
+    @Test
+    void badPortIsReportedWithoutTheRestOfTheUrl() {
+        PGSimpleDataSource ds = new PGSimpleDataSource();
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class, () -> ds.setUrl("jdbc:postgresql://db:54x2/app?password=s3cret"));
+        assertTrue(e.getMessage().contains("54x2"), e.getMessage());
+        assertFalse(e.getMessage().contains("s3cret"), e.getMessage());
+    }
+
+    @Test
     void shortFormUrlTargetsLocalhost() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
         ds.setUrl("jdbc:postgresql:app");
