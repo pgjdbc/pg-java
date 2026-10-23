@@ -46,7 +46,7 @@ class NativeImageMetadataTest {
 
     @Test
     void resourceConfigCoversTheDriverClassLookup() throws Exception {
-        // Driver.driverClassResources() enumerates this resource for the duplicate-jar check; a
+        // Driver.driverClassResources(ClassLoader) enumerates this resource for the duplicate-jar check; a
         // native image only sees classpath resources that are explicitly registered.
         String json = readResource(BASE + "resource-config.json");
         assertTrue(

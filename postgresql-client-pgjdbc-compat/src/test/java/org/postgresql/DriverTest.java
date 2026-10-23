@@ -8,10 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.sql.DriverManager;
 import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
@@ -260,6 +262,22 @@ class DriverTest {
         assertEquals(0, Driver.translateProperties(info).size());
         assertTrue(Arrays.stream(new Driver().getPropertyInfo("jdbc:postgresql://h/db", null))
                 .anyMatch(p -> p.name.equals("logServerErrorDetail")));
+    }
+
+    @Test
+    void anUnreadableClasspathIsReportedNotTakenAsClean() {
+        // An IOException from getResources used to read as "no duplicate", skipping the check silently.
+        ClassLoader failing = new ClassLoader(null) {
+            @Override
+            public Enumeration<URL> getResources(String name) throws IOException {
+                throw new IOException("unreadable classpath entry");
+            }
+        };
+        assertTrue(Driver.driverClassResources(failing).isEmpty());
+        assertTrue(Driver.driverClassResources(Driver.class.getClassLoader())
+                        .orElseThrow()
+                        .size()
+                >= 1);
     }
 
     @Test
