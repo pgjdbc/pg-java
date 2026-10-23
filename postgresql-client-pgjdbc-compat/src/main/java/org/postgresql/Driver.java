@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -89,7 +90,15 @@ public final class Driver implements java.sql.Driver {
         });
         // Fail fast if the real pgjdbc is co-present (ADR-0015): two org.postgresql.Driver definitions
         // on one classpath have undefined resolution order, so no arbitration can make it safe.
-        requireSinglePostgresqlDriver(driverClassResources());
+        Optional<List<URL>> definitions = driverClassResources(Driver.class.getClassLoader());
+        if (definitions.isPresent()) {
+            requireSinglePostgresqlDriver(definitions.get());
+        } else {
+            // Do not block startup on the safety check, but do not skip it silently either: a
+            // duplicate pgjdbc jar would now go undetected.
+            LOG.warn("pgjdbc compat: could not enumerate org.postgresql.Driver definitions on the classpath;"
+                    + " the check for a co-present pgjdbc jar (ADR-0015) was skipped");
+        }
         try {
             // The PSQLException factory is installed lazily on the first compat connection, NOT here:
             // it is a JVM-global that flattens the native driver's java.sql SQLException subtypes, so
@@ -102,17 +111,17 @@ public final class Driver implements java.sql.Driver {
     }
 
     /** The classpath URLs defining {@code org.postgresql.Driver}; {@code >1} means a duplicate jar. */
-    private static List<URL> driverClassResources() {
+    static Optional<List<URL>> driverClassResources(ClassLoader loader) {
         List<URL> urls = new ArrayList<>();
         try {
-            Enumeration<URL> found = Driver.class.getClassLoader().getResources("org/postgresql/Driver.class");
+            Enumeration<URL> found = loader.getResources("org/postgresql/Driver.class");
             while (found.hasMoreElements()) {
                 urls.add(found.nextElement());
             }
         } catch (IOException e) {
-            return List.of(); // cannot enumerate: do not block startup on the safety check
+            return Optional.empty(); // cannot enumerate; the caller says so
         }
-        return urls;
+        return Optional.of(urls);
     }
 
     /**
