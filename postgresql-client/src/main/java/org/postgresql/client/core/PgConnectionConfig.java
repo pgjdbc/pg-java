@@ -539,7 +539,31 @@ public final class PgConnectionConfig {
             if (user == null || user.isBlank()) {
                 throw new PgConfigurationException("user is required");
             }
+            // These go out as NUL-terminated strings, so an embedded NUL cannot be sent. The wire
+            // encoder refuses one too, but as an IllegalArgumentException from the middle of the
+            // connect; refusing it here makes it a configuration error the JDBC layer reports.
+            requireNoNul("user", user);
+            requireNoNul("database", database);
+            requireNoNul("application_name", applicationName);
+            requireNoNul("options", options);
+            runtimeParameters.forEach((name, value) -> {
+                requireNoNul("a runtime parameter name", name);
+                requireNoNul("runtime parameter " + name, value);
+            });
+            if (password != null) {
+                for (char c : password.chars()) {
+                    if (c == '\0') {
+                        throw new PgConfigurationException("password contains an embedded NUL");
+                    }
+                }
+            }
             return new PgConnectionConfig(this);
+        }
+
+        private static void requireNoNul(String what, @Nullable String value) {
+            if (value != null && value.indexOf('\0') >= 0) {
+                throw new PgConfigurationException(what + " contains an embedded NUL");
+            }
         }
     }
 }
