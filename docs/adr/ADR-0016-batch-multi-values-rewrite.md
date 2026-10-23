@@ -57,6 +57,8 @@ compat layer's `reWriteBatchedInserts` translation onto it.
   rewriter, pinned to a **fixed** version so a driver upgrade never silently changes
   which statements are rewritten;
 - any other token -- a pinned built-in version/id, or a fully-qualified custom class name.
+  As for `rewriteBatchUsingArrays`, a class name is accepted only from the connection
+  `Properties`, never from the URL query.
 
 Like `rewriteBatchUsingArrays`, it is a JDBC-only knob: `PgDriver` reads and strips it
 before building the core config, so the core parser never sees it as a bogus server

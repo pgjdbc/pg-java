@@ -89,7 +89,9 @@ lookup), unless rewriters pin element types via casts.
 - unset / `off` / `false` / `no` / `0` -- disabled (**default**);
 - `on` / `yes` / `true` / `1` / `latest` / `default` -- the latest built-in rewriter;
 - any other token -- a pinned built-in version/id, or a fully-qualified class name of
-  a custom `BatchArrayRewriter`.
+  a custom `BatchArrayRewriter`. A class name is accepted only from the connection
+  `Properties`; one in the URL query fails the connection, as for
+  `authenticationPluginClassName` (N2.9), because a class name is code to run.
 
 The default binding for "on" pins to a **fixed** built-in version, not "whatever is
 latest at runtime": a driver upgrade must never silently start rewriting a statement
