@@ -45,7 +45,20 @@ public final class PgSimpleDataSource implements DataSource {
         return url;
     }
 
+    /**
+     * Sets the host. The value is spliced into a connection URL, so a character that would end the
+     * host part there is refused: {@code db?sslmode=disable&x=} would otherwise turn off the TLS
+     * policy configured on this data source, or name another host and user.
+     */
     public void setServerName(String serverName) {
+        if (serverName != null) {
+            for (int i = 0; i < serverName.length(); i++) {
+                char c = serverName.charAt(i);
+                if (c <= ' ' || "/?#@&,=%\\".indexOf(c) >= 0) {
+                    throw new IllegalArgumentException("invalid character in serverName: '" + c + "'");
+                }
+            }
+        }
         this.serverName = serverName;
     }
 
@@ -143,11 +156,12 @@ public final class PgSimpleDataSource implements DataSource {
         return connection;
     }
 
-    private String effectiveUrl() {
+    String effectiveUrl() {
         if (url != null) {
             return url;
         }
-        return "jdbc:postgresql://" + serverName + ':' + portNumber + '/' + (databaseName == null ? "" : databaseName);
+        return "jdbc:postgresql://" + serverName + ':' + portNumber + '/'
+                + (databaseName == null ? "" : PgDriver.encode(databaseName));
     }
 
     // -- CommonDataSource. --

@@ -520,7 +520,7 @@ public final class PgDriver implements Driver {
     }
 
     /** Percent-encodes a value so it survives the core parser's {@code %XX}-only decoding. */
-    private static String encode(String value) {
+    static String encode(String value) {
         StringBuilder out = new StringBuilder(value.length());
         for (byte b : value.getBytes(StandardCharsets.UTF_8)) {
             int c = b & 0xFF;
