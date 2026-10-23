@@ -173,6 +173,7 @@ final class SimpleRow implements Row {
         if (metadata.columnFormat(columnIndex) != ProtocolConstants.FORMAT_TEXT) {
             // Binary bool is a single 0/1 byte; read it directly, no codec or stringify (task 14).
             if (metadata.columnTypeOid(columnIndex) == Oids.BOOL) {
+                requireBinaryWidth(idx, 1);
                 return row().payload()[row().columnOffset(idx)] != 0;
             }
         } else if (row().columnLength(idx) == 1) {
