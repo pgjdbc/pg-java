@@ -51,8 +51,13 @@ public final class StandardAuthenticator implements Authenticator {
         switch (request) {
             case AuthenticationRequest.CleartextPassword ignored -> cleartextPassword(exchange);
             case AuthenticationRequest.Md5Password md5 -> md5Password(md5, exchange);
-            case AuthenticationRequest.Sasl sasl ->
+            case AuthenticationRequest.Sasl sasl -> {
+                if (scram != null) {
+                    // Replacing the exchange would also orphan its secret, which cleanup() never zeroes.
+                    throw new PgAuthenticationException("server restarted the SASL exchange");
+                }
                 scram = ScramMechanism.begin(sasl, exchange, requireSecret(AuthMethod.SCRAM, exchange));
+            }
             case AuthenticationRequest.SaslContinue cont -> requireScram().continueExchange(cont, exchange);
             case AuthenticationRequest.SaslFinal fin -> requireScram().finish(fin);
             case AuthenticationRequest.Gss ignored -> throw unsupportedMechanism("GSSAPI");
