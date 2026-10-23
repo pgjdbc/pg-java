@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.postgresql.PgPropertyMappings.Mapping;
 import org.postgresql.PgPropertyMappings.Support;
-import org.postgresql.client.compat.internal.CompatPropertyTranslation;
+import org.postgresql.client.compat.internal.CompatDriverHooks;
 import org.postgresql.client.core.PgConfigurationException;
 import org.postgresql.client.core.auth.AuthenticationProvider;
 import org.postgresql.client.core.internal.jdbc.PercentDecoding;
@@ -75,7 +75,18 @@ public final class Driver implements java.sql.Driver {
     private static volatile Driver registeredDriver;
 
     static {
-        CompatPropertyTranslation.install(Driver::translateProperties);
+        CompatDriverHooks.install(new CompatDriverHooks.Hooks() {
+            @Override
+            public Properties translate(Properties pgjdbcProperties) throws SQLException {
+                return translateProperties(pgjdbcProperties);
+            }
+
+            @Override
+            public Connection finishConnection(Connection nativeConnection, Properties pgjdbcProperties)
+                    throws SQLException {
+                return Driver.finishConnection(nativeConnection, null, pgjdbcProperties);
+            }
+        });
         // Fail fast if the real pgjdbc is co-present (ADR-0015): two org.postgresql.Driver definitions
         // on one classpath have undefined resolution order, so no arbitration can make it safe.
         requireSinglePostgresqlDriver(driverClassResources());
@@ -215,17 +226,23 @@ public final class Driver implements java.sql.Driver {
         if (rawProperty(url, info, "allowUnencryptedPasswordAuth") == null) {
             nativeProps.setProperty("allowUnencryptedPasswordAuth", "true");
         }
-        Connection connection = NATIVE.connect(translateUrl(url), nativeProps, provider);
-        // readOnly is emulated: applied to the connection after it is established.
+        return finishConnection(NATIVE.connect(translateUrl(url), nativeProps, provider), url, info);
+    }
+
+    /**
+     * The steps every compat connection gets once the native driver has connected it: the emulated
+     * {@code readOnly}, then the pgjdbc vendor-extension ring (N4.3) so {@code unwrap(PGConnection.class)}
+     * and casts work. Also applied by the pooling and XA sources to each logical handle.
+     */
+    static Connection finishConnection(Connection connection, String url, Properties info) throws SQLException {
         if (isTruthy(rawProperty(url, info, "readOnly"))) {
             connection.setReadOnly(true);
         }
-        // Install the pgjdbc vendor-extension ring (N4.3) so unwrap(PGConnection.class) and casts work.
         return CompatConnections.wrap(connection, vendorSettings(url, info));
     }
 
     /** Seeds the connection's pgjdbc vendor state from the requested connection properties. */
-    private VendorSettings vendorSettings(String url, Properties info) {
+    private static VendorSettings vendorSettings(String url, Properties info) {
         VendorSettings settings = VendorSettings.defaults();
         String mode = rawProperty(url, info, "preferQueryMode");
         if (mode != null) {
@@ -242,7 +259,7 @@ public final class Driver implements java.sql.Driver {
         return settings;
     }
 
-    private int intProperty(String url, Properties info, String name, int fallback) {
+    private static int intProperty(String url, Properties info, String name, int fallback) {
         String value = rawProperty(url, info, name);
         if (value == null || value.isEmpty()) {
             return fallback;

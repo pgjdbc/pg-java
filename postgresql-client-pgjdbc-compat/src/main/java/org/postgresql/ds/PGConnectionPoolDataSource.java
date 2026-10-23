@@ -7,6 +7,7 @@ import java.io.Serializable;
 import java.sql.SQLException;
 import javax.sql.ConnectionPoolDataSource;
 import javax.sql.PooledConnection;
+import org.postgresql.client.compat.internal.CompatPooledConnection;
 import org.postgresql.client.jdbc.PgConnectionPoolDataSource;
 import org.postgresql.ds.common.BaseDataSource;
 
@@ -40,10 +41,11 @@ public class PGConnectionPoolDataSource extends BaseDataSource implements Connec
 
     @Override
     public PooledConnection getPooledConnection(String user, String password) throws SQLException {
-        return configureNative().getPooledConnection(user, password);
+        return new CompatPooledConnection(
+                configureNative().getPooledConnection(user, password), pgjdbcProperties(), defaultAutoCommit);
     }
 
-    /** Whether logical connections start in auto-commit mode (accepted for pgjdbc compatibility). */
+    /** Whether each logical connection starts in auto-commit mode, as in pgjdbc. */
     public void setDefaultAutoCommit(boolean defaultAutoCommit) {
         this.defaultAutoCommit = defaultAutoCommit;
     }

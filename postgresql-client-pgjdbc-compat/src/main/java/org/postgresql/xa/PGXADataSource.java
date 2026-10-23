@@ -3,6 +3,7 @@ package org.postgresql.xa;
 import java.sql.SQLException;
 import javax.sql.XAConnection;
 import javax.sql.XADataSource;
+import org.postgresql.client.compat.internal.CompatXAConnection;
 import org.postgresql.client.jdbc.PgXADataSource;
 import org.postgresql.ds.common.BaseDataSource;
 
@@ -30,7 +31,7 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
 
     @Override
     public XAConnection getXAConnection(String user, String password) throws SQLException {
-        return configureNative().getXAConnection(user, password);
+        return new CompatXAConnection(configureNative().getXAConnection(user, password), pgjdbcProperties());
     }
 
     /**

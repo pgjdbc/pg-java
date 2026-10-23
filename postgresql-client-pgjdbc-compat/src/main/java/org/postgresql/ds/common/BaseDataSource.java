@@ -20,7 +20,7 @@ import javax.naming.Referenceable;
 import javax.naming.StringRefAddr;
 import javax.sql.CommonDataSource;
 import org.postgresql.PGProperty;
-import org.postgresql.client.compat.internal.CompatPropertyTranslation;
+import org.postgresql.client.compat.internal.CompatDriverHooks;
 import org.postgresql.client.core.internal.jdbc.ConnectionStringRedaction;
 
 /**
@@ -619,6 +619,13 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
         return url.append('/').append(encode(databaseName)).toString();
     }
 
+    /** A copy of the property bag, by pgjdbc name, for a subclass that finishes native connections. */
+    protected Properties pgjdbcProperties() {
+        Properties copy = new Properties();
+        copy.putAll(properties);
+        return copy;
+    }
+
     /**
      * Hands the bag to {@code sink} as the native driver spells it, after the defaults the compat
      * {@link org.postgresql.Driver} gives every connection. A subclass that builds a native data
@@ -628,7 +635,7 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
      * server as startup parameters, unenforced.
      */
     protected void copyNativePropertiesTo(java.util.function.BiConsumer<String, String> sink) throws SQLException {
-        Properties translated = CompatPropertyTranslation.translate(properties);
+        Properties translated = CompatDriverHooks.translate(properties);
         // pgjdbc reads no environment and sends a password whenever the server asks; an explicit
         // bag entry still wins.
         if (!translated.containsKey("ignoreEnvironment")) {
