@@ -199,7 +199,16 @@ public final class StartupOrchestrator implements AuthExchange {
             throw new PgConnectionException("server does not support the requested protocol version "
                     + "and protocol-version fallback is not enabled");
         }
-        return ProtocolConstants.protocolVersion(3, negotiate.newestMinorVersion());
+        // A negotiation can only go down. Anything else is a broken or hostile peer claiming a
+        // version we never offered, which would switch on protocol features the session never
+        // agreed to; libpq refuses it the same way.
+        int offered = ProtocolConstants.protocolMinor(requestedVersionCode);
+        int minor = negotiate.newestMinorVersion();
+        if (minor < 0 || minor >= offered) {
+            throw new PgConnectionException("invalid protocol negotiation: the server offered 3." + minor
+                    + " in reply to a request for 3." + offered);
+        }
+        return ProtocolConstants.protocolVersion(3, minor);
     }
 
     /** Rejects an authentication method the {@code require_auth} policy does not permit. */
