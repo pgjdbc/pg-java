@@ -37,6 +37,11 @@ final class TypeCache {
     private final Map<String, Integer> compositeOidByName = new HashMap<>();
     private final Map<String, Integer> compositeArrayOidByName = new HashMap<>();
 
+    /** Far deeper than any real chain of domains, arrays and composites. */
+    static final int MAX_DEPTH = 64;
+
+    private int depth;
+
     TypeCache(CoreConnection connection, CodecRegistry registry) {
         this.connection = connection;
         this.registry = registry;
@@ -49,7 +54,19 @@ final class TypeCache {
             return registry.forOid(oid);
         }
         if (attempted.add(oid)) {
-            queryAndRegister(oid);
+            // Each domain base, array element or composite field recurses through here, and the chain
+            // comes from the server's catalog answers: an endless one would otherwise overflow the
+            // stack after a thousand-odd round trips.
+            if (depth >= MAX_DEPTH) {
+                throw new PgException("type " + Integer.toUnsignedString(oid) + " is nested more than " + MAX_DEPTH
+                        + " levels deep in the catalog");
+            }
+            depth++;
+            try {
+                queryAndRegister(oid);
+            } finally {
+                depth--;
+            }
         }
         return registry.forOid(oid);
     }
