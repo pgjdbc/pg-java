@@ -128,6 +128,22 @@ class PgSimpleDataSourceTest {
     }
 
     @Test
+    void rejectedUrlIsRedactedInTheMessage() {
+        PgSimpleDataSource ds = new PgSimpleDataSource();
+        for (String url : new String[] {
+            "postgresql://app:s3cret@db.example.com/app",
+            "jdbc:postgresq://app:s3cret@db.example.com/app",
+            "postgresql://db.example.com/app?password=s3cret",
+            "jdbc:mysql://db.example.com/app?user=app&password=s3cret"
+        }) {
+            ds.setUrl(url);
+            SQLException e = assertThrows(SQLException.class, ds::getConnection, url);
+            assertFalse(e.getMessage().contains("s3cret"), e.getMessage());
+            assertTrue(e.getMessage().contains("db.example.com"), e.getMessage());
+        }
+    }
+
+    @Test
     void loginTimeoutRoundTripsAndRejectsNegative() throws SQLException {
         PgSimpleDataSource ds = new PgSimpleDataSource();
 
