@@ -94,9 +94,25 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
         String[] sanitized = new String[serverNames.length];
         for (int i = 0; i < serverNames.length; i++) {
             String name = serverNames[i];
-            sanitized[i] = name == null || name.isEmpty() ? "localhost" : name.trim();
+            sanitized[i] = name == null || name.isEmpty() ? "localhost" : requireHostSyntax(name.trim());
         }
         this.serverNames = sanitized;
+    }
+
+    /**
+     * Refuses a server name that would end the host part of the URL {@link #getUrl()} renders. The
+     * name is spliced in raw, and {@code h/db?sslmode=disable&x=} would otherwise replace the
+     * database and swallow the first configured bag property, which can be {@code sslmode}.
+     * Brackets and colons stay legal for IPv6 literals.
+     */
+    private static String requireHostSyntax(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c <= ' ' || "/?#@&=,%\\".indexOf(c) >= 0) {
+                throw new IllegalArgumentException("invalid character in server name: '" + c + "'");
+            }
+        }
+        return name;
     }
 
     public int getPortNumber() {
@@ -162,7 +178,7 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
         for (String name : properties.stringPropertyNames()) {
             url.append(first ? '?' : '&');
             first = false;
-            url.append(name).append('=').append(encode(properties.getProperty(name)));
+            url.append(encode(name)).append('=').append(encode(properties.getProperty(name)));
         }
         return url.toString();
     }
@@ -223,7 +239,7 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
                     continue;
                 }
                 int eq = pair.indexOf('=');
-                String name = eq < 0 ? pair : pair.substring(0, eq);
+                String name = decode(eq < 0 ? pair : pair.substring(0, eq));
                 String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
                 setProperty(name, value);
             }
