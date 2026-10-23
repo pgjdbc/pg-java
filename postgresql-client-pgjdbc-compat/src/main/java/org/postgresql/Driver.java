@@ -360,7 +360,8 @@ public final class Driver implements java.sql.Driver {
     }
 
     /**
-     * The URL's query parameters, values percent-decoded. A repeated key keeps its last value. Both
+     * The URL's query parameters, keys and values percent-decoded, as the core parser and
+     * {@link #parseURL} read them. A repeated key keeps its last value. Both
      * the translation and {@link #rawProperty} read this one map: they used to parse separately, one
      * first-wins and the other last-wins, so {@code readOnly=false&readOnly=true} meant one thing to
      * the connection and the opposite to the emulated read-only switch.
@@ -376,7 +377,7 @@ public final class Driver implements java.sql.Driver {
                 continue;
             }
             int eq = pair.indexOf('=');
-            String name = eq < 0 ? pair : pair.substring(0, eq);
+            String name = decode(eq < 0 ? pair : pair.substring(0, eq));
             String value = eq < 0 ? "" : decode(pair.substring(eq + 1));
             pairs.put(name, value);
         }

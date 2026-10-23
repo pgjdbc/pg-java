@@ -394,13 +394,28 @@ public final class PgDriver implements Driver {
         if (q < 0) {
             return null;
         }
+        // Keys and values are compared decoded, and the last occurrence wins, exactly as the core
+        // parser reads the same query: %72ewriteBatchUsingArrays= is the same key to it.
+        String value = null;
         for (String pair : url.substring(q + 1).split("&")) {
             int eq = pair.indexOf('=');
-            if (eq >= 0 && pair.substring(0, eq).equals(name)) {
-                return pair.substring(eq + 1);
+            if (eq >= 0 && decodeOrRaw(pair.substring(0, eq)).equals(name)) {
+                value = decodeOrRaw(pair.substring(eq + 1));
             }
         }
-        return null;
+        return value;
+    }
+
+    /**
+     * Percent-decodes {@code s}, or returns it as is when an escape is malformed; the core parser
+     * rejects such a URL when it builds the config.
+     */
+    private static String decodeOrRaw(String s) {
+        try {
+            return PercentDecoding.decode(s);
+        } catch (PgException e) {
+            return s;
+        }
     }
 
     /** Builds a core config by merging the URL (higher precedence) with the supplied properties. */
@@ -465,7 +480,7 @@ public final class PgDriver implements Driver {
         StringBuilder kept = new StringBuilder();
         for (String pair : uri.substring(q + 1).split("&")) {
             int eq = pair.indexOf('=');
-            String name = eq >= 0 ? pair.substring(0, eq) : pair;
+            String name = decodeOrRaw(eq >= 0 ? pair.substring(0, eq) : pair);
             if (name.equals(key)) {
                 continue;
             }
