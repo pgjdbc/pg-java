@@ -209,6 +209,8 @@ final class PgPropertyMappings {
 
         // -- Emulated (synthesized by the Driver, not forwarded verbatim) --
         emulated("readOnly");
+        // Read into the connection's vendor settings and applied by ServerErrorRedaction.
+        emulated("logServerErrorDetail");
 
         // -- Recognized but not yet supported (warn + drop) --
         unsupported("readOnlyMode");
@@ -288,7 +290,6 @@ final class PgPropertyMappings {
         // state and the decode context with it (ADR-0011). So our behavior is this property's `true`
         // setting, unconditionally, and setting it false would not be honored.
         unsupported("allowEncodingChanges");
-        unsupported("logServerErrorDetail");
         unsupported("loggerLevel");
         unsupported("loggerFile");
         unsupported("logUnclosedConnections");
