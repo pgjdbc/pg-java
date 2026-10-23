@@ -22,6 +22,7 @@ import org.postgresql.client.core.PgException;
 import org.postgresql.client.core.auth.AuthenticationProvider;
 import org.postgresql.client.core.auth.StandardAuthenticator;
 import org.postgresql.client.core.internal.jdbc.ConnectionStringParser;
+import org.postgresql.client.core.internal.jdbc.PercentDecoding;
 import org.postgresql.client.jdbc.batch.BatchArrayRewriter;
 import org.postgresql.client.jdbc.batch.BatchArrayRewriters;
 import org.postgresql.client.jdbc.batch.BatchRewriteSetting;
@@ -403,9 +404,17 @@ public final class PgDriver implements Driver {
     }
 
     /** Builds a core config by merging the URL (higher precedence) with the supplied properties. */
-    private static PgConnectionConfig buildConfig(String url, Properties info) throws SQLException {
+    static PgConnectionConfig buildConfig(String url, Properties info) throws SQLException {
         StringBuilder uri = new StringBuilder(normalizeUri(url.substring("jdbc:".length())));
         char separator = uri.indexOf("?") >= 0 ? '&' : '?';
+        // The properties go on the end of the query, where a repeated key's last value wins; skip
+        // the ones the URL already sets, so the URL keeps its precedence.
+        java.util.Set<String> urlKeys;
+        try {
+            urlKeys = queryKeys(uri.toString());
+        } catch (PgException e) {
+            throw PgSqlExceptions.wrap(e); // a malformed %-escape in a key
+        }
         for (String name : info.stringPropertyNames()) {
             if (JDBC_ONLY_PROPERTIES.contains(name)) {
                 continue; // JDBC-only: consumed by the driver, not a core connection-string key
@@ -415,6 +424,9 @@ public final class PgDriver implements Driver {
                 continue;
             }
             String key = PROPERTY_RENAMES.getOrDefault(name, name);
+            if (urlKeys.contains(key)) {
+                continue;
+            }
             uri.append(separator).append(encode(key)).append('=').append(encode(value));
             separator = '&';
         }
@@ -428,6 +440,20 @@ public final class PgDriver implements Driver {
         } catch (PgException e) {
             throw PgSqlExceptions.wrap(e);
         }
+    }
+
+    /** The decoded keys of {@code uri}'s query parameters. */
+    private static java.util.Set<String> queryKeys(String uri) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        int q = uri.indexOf('?');
+        if (q < 0) {
+            return keys;
+        }
+        for (String pair : uri.substring(q + 1).split("&")) {
+            int eq = pair.indexOf('=');
+            keys.add(PercentDecoding.decode(eq >= 0 ? pair.substring(0, eq) : pair));
+        }
+        return keys;
     }
 
     /** Returns {@code uri} with every {@code key=...} query parameter removed. */

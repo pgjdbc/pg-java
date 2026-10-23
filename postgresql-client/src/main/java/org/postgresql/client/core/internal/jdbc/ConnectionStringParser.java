@@ -123,6 +123,9 @@ public final class ConnectionStringParser {
         }
 
         if (query != null && !query.isEmpty()) {
+            // A key repeated in the query keeps its last value, as libpq, pgjdbc and the compat
+            // driver read it; the userinfo and path above still take precedence over the query.
+            Map<String, String> queryParams = new LinkedHashMap<>();
             for (String pair : query.split("&")) {
                 if (pair.isEmpty()) {
                     continue;
@@ -130,8 +133,9 @@ public final class ConnectionStringParser {
                 int eq = pair.indexOf('=');
                 String key = eq < 0 ? pair : pair.substring(0, eq);
                 String value = eq < 0 ? "" : pair.substring(eq + 1);
-                putIfAbsent(params, decode(key), decode(value));
+                queryParams.put(decode(key), decode(value));
             }
+            queryParams.forEach((key, value) -> putIfAbsent(params, key, value));
         }
     }
 
@@ -211,7 +215,7 @@ public final class ConnectionStringParser {
                     i++;
                 }
             }
-            putIfAbsent(params, key, value.toString());
+            params.put(key, value.toString()); // a repeated key keeps its last value, as in libpq
         }
     }
 
