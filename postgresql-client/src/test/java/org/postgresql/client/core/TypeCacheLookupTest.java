@@ -1,0 +1,54 @@
+package org.postgresql.client.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.postgresql.client.core.auth.TrustAuthenticator;
+import org.postgresql.client.core.codec.Codecs;
+import org.postgresql.client.core.internal.StartupOrchestrator;
+import org.postgresql.client.core.internal.StartupResult;
+import org.postgresql.client.core.internal.WireChannel;
+import org.postgresql.client.core.transport.BackendWire;
+import org.postgresql.client.core.transport.MockServer;
+
+/**
+ * The composite type name lookup interpolates the name into SQL, so the literal must stay closed
+ * whatever {@code standard_conforming_strings} is: with it off, a plain {@code '...'} literal
+ * treats a backslash as an escape and a name ending in one swallows the closing quote.
+ */
+class TypeCacheLookupTest {
+
+    private static CoreConnection connect(MockServer server) {
+        PgConnectionConfig config = PgConnectionConfig.builder()
+                .host("h")
+                .user("app")
+                .database("appdb")
+                .build();
+        server.onStartup((s, f) -> s.send(BackendWire.authenticationOk(), BackendWire.readyForQuery('I')));
+        WireChannel channel = new WireChannel(server, SizeLimits.unlimited());
+        StartupResult startup = new StartupOrchestrator(
+                        channel, config, HostAndPort.of("h"), TrustAuthenticator.INSTANCE, PgConnectionListener.NO_OP)
+                .run();
+        return new CoreConnection(channel, config, startup, HostAndPort.of("h"), PgConnectionListener.NO_OP);
+    }
+
+    @Test
+    void typeNameIsSentAsAnEscapeStringLiteral() {
+        List<String> queries = new ArrayList<>();
+        MockServer server = new MockServer().onMessage((s, f) -> {
+            queries.add(f.payloadReader().readCString());
+            s.send(
+                    BackendWire.rowDescription("to_regtype"),
+                    BackendWire.dataRow((String) null),
+                    BackendWire.commandComplete("SELECT 1"),
+                    BackendWire.readyForQuery('I'));
+        });
+        TypeCache cache = new TypeCache(connect(server), Codecs.defaultRegistry());
+
+        assertNull(cache.resolveComposite("x\\' || NULL); DROP TABLE t; --"));
+        assertEquals(List.of("SELECT to_regtype(E'x\\\\'' || NULL); DROP TABLE t; --')::oid"), queries);
+    }
+}
