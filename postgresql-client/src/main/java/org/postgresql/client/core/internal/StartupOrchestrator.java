@@ -104,6 +104,7 @@ public final class StartupOrchestrator implements AuthExchange {
         BackendKeyData backendKeyData = null;
         int negotiatedVersion = requestedVersionCode;
         boolean credentialRequested = false;
+        boolean authenticated = false;
 
         // cleanup() zeroes any driver-owned secret the authenticator holds across calls (the SCRAM
         // exchange); the finally guarantees it runs on a failed login too, not only on success.
@@ -118,6 +119,7 @@ public final class StartupOrchestrator implements AuthExchange {
                             enforceRequireAuth(AuthMethod.NONE);
                             enforceChannelBinding(AuthMethod.NONE);
                         }
+                        authenticated = true;
                     }
                     case AuthenticationRequest request -> {
                         AuthMethod method = AuthMethod.of(request);
@@ -127,6 +129,7 @@ public final class StartupOrchestrator implements AuthExchange {
                         authenticator.handle(request, this);
                     }
                     case ParameterStatus status -> {
+                        requireAuthenticated(authenticated, status);
                         // Bounded: everything else read during startup is consumed and dropped, but a
                         // ParameterStatus adds a map entry, so an unauthenticated peer could otherwise
                         // make the driver allocate without limit before the login even completes. A real
@@ -137,11 +140,15 @@ public final class StartupOrchestrator implements AuthExchange {
                         }
                         parameters.put(status.name(), status.value());
                     }
-                    case BackendKeyData keyData -> backendKeyData = keyData;
+                    case BackendKeyData keyData -> {
+                        requireAuthenticated(authenticated, keyData);
+                        backendKeyData = keyData;
+                    }
                     case NegotiateProtocolVersion negotiate -> negotiatedVersion = handleNegotiation(negotiate);
                     case NoticeResponse notice -> listener.onNotice(ServerErrors.toNotice(notice.fields()));
                     case ErrorResponse error -> throw mapStartupError(error);
                     case ReadyForQuery ready -> {
+                        requireAuthenticated(authenticated, ready);
                         return new StartupResult(parameters, backendKeyData, negotiatedVersion, ready.status());
                     }
                     default ->
@@ -151,6 +158,19 @@ public final class StartupOrchestrator implements AuthExchange {
             }
         } finally {
             authenticator.cleanup();
+        }
+    }
+
+    /**
+     * Refuses the post-authentication messages until {@code AuthenticationOk} has arrived. A peer
+     * that skips authentication altogether would otherwise complete startup without ever reaching
+     * the {@code AuthenticationOk} arm, where {@code require_auth} and {@code channelBinding=require}
+     * are enforced. libpq rejects anything but an authentication request or an error at this point.
+     */
+    private static void requireAuthenticated(boolean authenticated, BackendMessage message) {
+        if (!authenticated) {
+            throw new PgConnectionException("expected authentication request from server, but received "
+                    + message.getClass().getSimpleName());
         }
     }
 
