@@ -202,4 +202,27 @@ class SqlParserTest {
         assertFalse(parse("select ';'").multiStatement());
         assertFalse(parse("select 1; -- trailing comment\n").multiStatement());
     }
+
+    @Test
+    void fnArgumentsStepOverDollarQuotesEStringsAndComments() {
+        // Commas and parentheses inside these are not syntax; splitting there mistranslated the call.
+        assertEquals(
+                "coalesce($$a,b)$$,'x')",
+                SqlParser.parse("{fn ifnull($$a,b)$$,'x')}", true).nativeSql());
+        assertEquals(
+                "coalesce(E'it\\'s, ok','x')",
+                SqlParser.parse("{fn ifnull(E'it\\'s, ok','x')}", true).nativeSql());
+        assertEquals(
+                "position('a' in b /* , ) */)",
+                SqlParser.parse("{fn locate('a', b /* , ) */)}", true).nativeSql());
+    }
+
+    @Test
+    void dollarInsideAnIdentifierDoesNotMakeAnEString() {
+        // x$e is one identifier, so the quote after it opens a plain string, in which a backslash
+        // is an ordinary character and the next quote closes it.
+        ParsedSql p = SqlParser.parse("select x$e'\\', ?", false);
+        assertEquals("select x$e'\\', $1", p.nativeSql());
+        assertEquals(1, p.parameterCount());
+    }
 }
