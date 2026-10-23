@@ -170,13 +170,13 @@ final class TypeCache {
         // handled before the typtype switch: resolve the element codec and register an array codec over
         // it so enum[]/composite[]/domain[] decode instead of falling back to the raw literal (C10.8).
         if ("A".equals(type[4])) {
-            registerArray(oid, parseOid(type[3]));
+            registerArray(oid, parseOid(requireColumn(type[3], "typelem")));
             return;
         }
-        switch (type[0]) {
+        switch (requireColumn(type[0], "typtype")) {
             case "e" -> register(oid, UserTypeCodecs.enumCodec(oid, requireColumn(type[5], "typname")));
             case "d" -> {
-                int baseOid = parseOid(type[1]);
+                int baseOid = parseOid(requireColumn(type[1], "typbasetype"));
                 Codec<?> base = resolve(baseOid);
                 // A domain decodes through its base type's codec, so it is only registrable when
                 // the base resolved; otherwise leave the text/raw fallback in place, exactly as
@@ -185,7 +185,8 @@ final class TypeCache {
                     register(oid, UserTypeCodecs.domainCodec(oid, requireColumn(type[5], "typname"), base));
                 }
             }
-            case "c" -> registerComposite(oid, type[5], parseOid(type[2]));
+            case "c" ->
+                registerComposite(oid, requireColumn(type[5], "typname"), parseOid(requireColumn(type[2], "typrelid")));
             default -> {
                 // a plain base type with no specific codec keeps the text/raw fallback
             }
@@ -211,7 +212,7 @@ final class TypeCache {
                 + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
             while (rs.next()) {
                 Row row = rs.currentRow();
-                names.add(row.getString(1));
+                names.add(requireColumn(row.getString(1), "pg_attribute.attname"));
                 fieldOids.add(parseOid(requireColumn(row.getString(2), "pg_attribute.atttypid")));
             }
         }
@@ -253,6 +254,10 @@ final class TypeCache {
     }
 
     private static int parseOid(String text) {
-        return (int) Long.parseLong(text.trim());
+        try {
+            return (int) Long.parseLong(text.trim());
+        } catch (NumberFormatException e) {
+            throw new PgException("malformed OID in the catalog: " + text, e);
+        }
     }
 }

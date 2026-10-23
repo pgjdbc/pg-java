@@ -1,5 +1,6 @@
 package org.postgresql.client.core.codec;
 
+import java.time.DateTimeException;
 import org.postgresql.client.core.Experimental;
 import org.postgresql.client.core.PgException;
 import org.postgresql.client.protocol.ProtocolConstants;
@@ -43,10 +44,25 @@ public abstract class AbstractCodec<T> implements Codec<T> {
 
     @Override
     public final T decode(ByteSlice value, int formatCode, CodecContext context) {
-        if (formatCode == ProtocolConstants.FORMAT_BINARY) {
-            return decodeBinary(value, context);
+        try {
+            if (formatCode == ProtocolConstants.FORMAT_BINARY) {
+                return decodeBinary(value, context);
+            }
+            return decodeText(asText(value, context), context);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException | DateTimeException | ArithmeticException e) {
+            throw malformedValue(javaType, e);
         }
-        return decodeText(asText(value, context), context);
+    }
+
+    /**
+     * The value bytes come from the server, so a parser that rejects them (UUID.fromString,
+     * BigDecimal, java.time, a slice bound) is reporting malformed server data, which callers
+     * branching on the PgException hierarchy must see as one (ADR-0007). The value itself is left
+     * out of the message.
+     */
+    static PgException malformedValue(Class<?> javaType, RuntimeException cause) {
+        return new PgException(
+                "malformed " + javaType.getSimpleName() + " value from the server: " + cause.getMessage(), cause);
     }
 
     @Override

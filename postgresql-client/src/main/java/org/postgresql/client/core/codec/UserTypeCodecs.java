@@ -1,5 +1,6 @@
 package org.postgresql.client.core.codec;
 
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -124,7 +125,12 @@ public final class UserTypeCodecs {
 
         @Override
         public Object decode(ByteSlice value, int formatCode, CodecContext context) {
-            return base.decode(value, formatCode, context);
+            try {
+                return base.decode(value, formatCode, context);
+            } catch (IllegalArgumentException | IndexOutOfBoundsException | DateTimeException | ArithmeticException e) {
+                // The base may be a user-registered codec rather than an AbstractCodec.
+                throw AbstractCodec.malformedValue(base.javaType(), e);
+            }
         }
 
         @Override
