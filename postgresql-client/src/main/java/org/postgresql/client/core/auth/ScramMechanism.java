@@ -87,20 +87,23 @@ final class ScramMechanism {
 
     /** Processes the server-first message and sends the client-final message. */
     void continueExchange(AuthenticationRequest.SaslContinue request, AuthExchange exchange) {
+        String clientFinal;
         try {
             client.serverFirstMessage(new String(request.data(), StandardCharsets.UTF_8));
-            String clientFinal = client.clientFinalMessage().toString();
-            exchange.send(new SASLResponse(clientFinal.getBytes(StandardCharsets.UTF_8)));
-        } catch (ScramException e) {
+            clientFinal = client.clientFinalMessage().toString();
+        } catch (ScramException | IllegalArgumentException e) {
+            // The SCRAM client reports a bad base64 salt or a non-positive iteration count as an
+            // IllegalArgumentException; it is still the server's malformed message (ADR-0007).
             throw new PgAuthenticationException("invalid SCRAM server-first message", e);
         }
+        exchange.send(new SASLResponse(clientFinal.getBytes(StandardCharsets.UTF_8)));
     }
 
     /** Verifies the server-final message (server signature); throws on mismatch. */
     void finish(AuthenticationRequest.SaslFinal request) {
         try {
             client.serverFinalMessage(new String(request.data(), StandardCharsets.UTF_8));
-        } catch (ScramException e) {
+        } catch (ScramException | IllegalArgumentException e) {
             throw new PgAuthenticationException("SCRAM server signature verification failed", e);
         }
         complete = true;
