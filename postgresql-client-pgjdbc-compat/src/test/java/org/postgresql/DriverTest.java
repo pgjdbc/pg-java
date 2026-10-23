@@ -166,25 +166,28 @@ class DriverTest {
     }
 
     @Test
-    void currentSchemaFoldsIntoOptions() throws Exception {
+    void currentSchemaIsSentAsSearchPath() throws Exception {
         Properties info = new Properties();
         info.setProperty("currentSchema", "myschema");
 
         Properties core = Driver.translateProperties(info);
 
-        assertEquals("-c search_path=myschema", core.getProperty("options"));
+        assertEquals("myschema", core.getProperty("search_path"));
         assertNull(core.getProperty("currentSchema"));
+        assertNull(core.getProperty("options"));
     }
 
     @Test
-    void currentSchemaMergesWithExplicitOptions() throws Exception {
+    void currentSchemaCannotSmuggleOptions() throws Exception {
+        // Folded into options, the server split the value on whitespace and applied each -c.
         Properties info = new Properties();
         info.setProperty("options", "-c statement_timeout=1000");
-        info.setProperty("currentSchema", "app");
+        info.setProperty("currentSchema", "public -c work_mem=1GB");
 
         Properties core = Driver.translateProperties(info);
 
-        assertEquals("-c statement_timeout=1000 -c search_path=app", core.getProperty("options"));
+        assertEquals("-c statement_timeout=1000", core.getProperty("options"));
+        assertEquals("public -c work_mem=1GB", core.getProperty("search_path"));
     }
 
     @Test
@@ -209,7 +212,7 @@ class DriverTest {
     }
 
     @Test
-    void translatesUrlValuesAndFoldsCurrentSchema() throws Exception {
+    void translatesUrlValues() throws Exception {
         String translated = Driver.translateUrl("jdbc:postgresql://h/db?preferQueryMode=extendedForPrepared");
         assertEquals("jdbc:postgresql://h/db?preferQueryMode=extended-for-prepared", translated);
     }
