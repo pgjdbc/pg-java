@@ -1,8 +1,10 @@
 # Plan: publishing to Maven Central (N7.1 / C24.8)
 
-Status: **POM wiring done on the rehearsal branch (steps 6a to 10), nothing
-deployed yet.** Next is the first snapshot (Phase 3). The running status is in
-[`overall.md`](overall.md) under N7.1.
+Status: **snapshots publish; releases deferred.** The POM wiring (steps 6a
+to 10) is done, a first snapshot was published under `io.github.sehrope` from
+a local deploy (step 11), and `publish-snapshot.yml` publishes one by hand
+(step 19). No signing key exists yet, so Phases 4 and 5 wait. The running
+status is in [`overall.md`](overall.md) under N7.1.
 
 The approach: rehearse the whole pipeline in a fork under a personal
 `io.github.<name>` namespace, snapshots first and then a real release, and
@@ -231,9 +233,13 @@ Two ways; pick one.
 
 ## Phase 6: CI (optional for the fork, required upstream)
 
-19. `snapshot.yml`: on push to the main branch,
-    `./mvnw -ntp -s .mvn/settings.xml deploy`, with
-    `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` set from secrets.
+19. Done: `publish-snapshot.yml`, run by hand (`workflow_dispatch`) on the
+    selected branch. It refuses a non-SNAPSHOT version and missing secrets,
+    then runs `./mvnw -B -ntp -s .mvn/settings.xml deploy`, which tests before
+    it uploads. The token comes from the `MAVEN_CENTRAL_USERNAME` and
+    `MAVEN_CENTRAL_PASSWORD` repository secrets. A push trigger after the `ci`
+    workflow passes can come later; manual is enough while releases are
+    deferred.
 20. `release.yml`: `workflow_dispatch` with a version input, guard the branch
     and the tag as pgjdbc does, run step 16 with the key from secrets, then
     tag and create the GitHub release only after the upload succeeded. Leave
