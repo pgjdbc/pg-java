@@ -19,6 +19,10 @@
     <properties>
         <!-- Build-only aggregate; nothing here is deployed. -->
         <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- Nor are its sources, javadoc or signatures built under -Prelease. -->
+        <maven.source.skip>true</maven.source.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <gpg.skip>true</gpg.skip>
     </properties>
 
     <!-- Depends on every module so JaCoCo's report-aggregate can collect their jacoco.exec
