@@ -146,8 +146,8 @@ public final class HstoreSupport {
             if (types.containsKey(oid)) {
                 return types.get(oid);
             }
-            try (java.sql.PreparedStatement ps =
-                    connection.prepareStatement("SELECT typname, typtype FROM pg_type WHERE oid = ?")) {
+            try (java.sql.PreparedStatement ps = connection.prepareStatement(
+                    "SELECT typname, typtype FROM pg_catalog.pg_type WHERE oid OPERATOR(pg_catalog.=) ?")) {
                 ps.setInt(1, oid);
                 try (ResultSet rs = ps.executeQuery()) {
                     DynamicType type = rs.next()

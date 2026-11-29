@@ -335,7 +335,8 @@ final class PgResultSets {
         }
 
         private String lookupBaseColumnName(int tableOid, int attributeNumber) {
-            String sql = "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid = ? AND attnum = ?";
+            String sql =
+                    "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid OPERATOR(pg_catalog.=) ? AND attnum = ?";
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setInt(1, tableOid);
                 statement.setInt(2, attributeNumber);

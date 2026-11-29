@@ -193,8 +193,8 @@ public final class CompatTypeInfo implements TypeInfo {
     }
 
     private String lookupName(int oid) throws SQLException {
-        try (PreparedStatement statement =
-                connection.prepareStatement("SELECT typname FROM pg_catalog.pg_type WHERE oid = ?")) {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT typname FROM pg_catalog.pg_type WHERE oid OPERATOR(pg_catalog.=) ?")) {
             statement.setInt(1, oid);
             try (ResultSet rows = statement.executeQuery()) {
                 return rows.next() ? rows.getString(1) : null;
