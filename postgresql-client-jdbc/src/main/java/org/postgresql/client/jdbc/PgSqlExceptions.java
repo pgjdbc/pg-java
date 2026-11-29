@@ -105,7 +105,24 @@ final class PgSqlExceptions {
 
     /** Converts a core notice into a JDBC {@link SQLWarning}. */
     static SQLWarning toWarning(PgNotice notice) {
-        return new SQLWarning(notice.message(), notice.sqlState());
+        return new ServerWarning(notice.message(), notice.sqlState());
+    }
+
+    /**
+     * A warning the server sent, not one the driver raised, so the reading thread's stack means
+     * nothing; and getWarnings can build thousands of them per call.
+     */
+    private static final class ServerWarning extends SQLWarning {
+        private static final long serialVersionUID = 1L;
+
+        ServerWarning(String message, String sqlState) {
+            super(message, sqlState);
+        }
+
+        @Override
+        public Throwable fillInStackTrace() {
+            return this;
+        }
     }
 
     /** Chains the notices from index {@code from} onward into a SQLWarning list (null when empty). */
