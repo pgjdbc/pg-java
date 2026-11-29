@@ -141,8 +141,9 @@ final class SqlParser {
         return skipEnd < 0 ? end : skipEnd;
     }
 
+    /** As the backend sees it, so {@code x$returning} is one identifier, not a RETURNING keyword. */
     private static boolean isIdentifierPart(char c) {
-        return Character.isLetterOrDigit(c) || c == '_';
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$' || c >= 0x80;
     }
 
     /**
