@@ -1169,7 +1169,7 @@ public class PgPreparedStatement extends PgStatement implements PreparedStatemen
             // Inside an explicit transaction a failed batch commits nothing (the caller's later
             // commit rolls the aborted transaction back), so the keys captured before the failure are
             // not durable -- drop them to stay consistent with the all-failed update counts.
-            if (failed && !connection.getAutoCommit()) {
+            if (failed && !batchProgressIsDurable()) {
                 keyMetadata = null;
                 keyRows.clear();
             }

@@ -704,11 +704,19 @@ public class PgStatement implements Statement {
      * {@code BatchResultHandler}, which advances its committed boundary only when autocommit is on.
      */
     long[] failedBatchCounts(long[] counts, int committed, int totalSize) throws SQLException {
-        int boundary = connection.getAutoCommit() ? committed : 0;
+        int boundary = batchProgressIsDurable() ? committed : 0;
         long[] out = new long[totalSize];
         Arrays.fill(out, Statement.EXECUTE_FAILED);
         System.arraycopy(counts, 0, out, 0, boundary);
         return out;
+    }
+
+    /**
+     * Whether the windows of a failed batch that already synced stay committed: under autocommit, and
+     * not inside a transaction block the caller opened with BEGIN, whose failure rolls them back.
+     */
+    boolean batchProgressIsDurable() throws SQLException {
+        return connection.getAutoCommit() && !core.inTransaction();
     }
 
     /**
