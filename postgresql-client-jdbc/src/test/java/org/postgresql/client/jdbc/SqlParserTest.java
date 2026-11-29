@@ -268,4 +268,11 @@ class SqlParserTest {
         ParsedSql q = parse("SELECT $a\uD83D\uDE00$ ? $a\uD83D\uDE00$, ?");
         assertEquals(1, q.parameterCount());
     }
+
+    @Test
+    void containsKeywordSkipsIdentifiersThatEndInTheKeyword() {
+        assertFalse(SqlParser.containsKeyword("insert into t (x$returning) values (1)", "returning"));
+        assertFalse(SqlParser.containsKeyword("insert into t (\u00e9returning) values (1)", "returning"));
+        assertTrue(SqlParser.containsKeyword("insert into t values (1) returning id", "returning"));
+    }
 }
