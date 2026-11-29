@@ -114,7 +114,8 @@ never buffers. The buffering is a JDBC-layer policy applied on top of it.
 `CoreConnection.execute(String)` is the native entry point:
 
 ```java
-requireOpen(); requireIdle(); requireUsableTransaction();   // connection-busy contract (ADR-0005)
+requireOpen(); requireIdle();             // connection-busy contract (ADR-0005)
+recoverAutosave();                        // autosave=always: undo a failed statement
 invalidateCachesForSessionCommand(sql);   // SET search_path / DISCARD / DEALLOCATE ALL
 ensureTransactionOpen();                  // lazy BEGIN when autocommit is off
 return sendArmed(disarm -> {              // arms the query timeout, un-busies on a failed send
