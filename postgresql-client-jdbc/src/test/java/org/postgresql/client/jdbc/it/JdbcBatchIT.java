@@ -387,4 +387,44 @@ class JdbcBatchIT extends AbstractJdbcPostgresIT {
             }
         }
     }
+
+    @Test
+    void pipelinedBatchFailureInsideBeginUnderAutocommitReportsEveryEntryFailed() throws Exception {
+        // Autocommit is on, but the caller opened a transaction block: the windows that synced before
+        // the failure are rolled back with it, so none of their counts or keys may be reported.
+        int n = 400;
+        try (Connection setup = connect();
+                Statement st = setup.createStatement()) {
+            st.execute("drop table if exists bp3");
+            st.execute("create table bp3 (id serial primary key, v int unique)");
+        }
+        try (Connection conn = connect()) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("begin");
+            }
+            try (PreparedStatement ps =
+                    conn.prepareStatement("insert into bp3 (v) values (?)", Statement.RETURN_GENERATED_KEYS)) {
+                for (int i = 0; i < n; i++) {
+                    ps.setInt(1, i == 300 ? 0 : i);
+                    ps.addBatch();
+                }
+                BatchUpdateException e = assertThrows(BatchUpdateException.class, ps::executeBatch);
+                for (int c : e.getUpdateCounts()) {
+                    assertEquals(Statement.EXECUTE_FAILED, c);
+                }
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    assertFalse(keys.next());
+                }
+            }
+        }
+        // Closing the connection ends the failed transaction block; nothing it held is committed.
+        try (Connection check = connect();
+                Statement st = check.createStatement()) {
+            try (ResultSet rs = st.executeQuery("select count(*) from bp3")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
+            st.execute("drop table bp3");
+        }
+    }
 }
