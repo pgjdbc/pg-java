@@ -1884,24 +1884,45 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         };
     }
 
+    /**
+     * The JDBC privilege columns of the {@code aclexplode} row {@code x.g}. The privilege queries call
+     * aclexplode in a subquery's select list rather than through CROSS JOIN LATERAL, which PostgreSQL
+     * 9.1 and 9.2 lack.
+     */
+    private static final String EXPLODED_ACL_COLUMNS = "pg_catalog.pg_get_userbyid((x.g).grantor) AS grantor, "
+            + "CASE WHEN (x.g).grantee OPERATOR(pg_catalog.=) 0 THEN 'PUBLIC' "
+            + "ELSE pg_catalog.pg_get_userbyid((x.g).grantee) END AS grantee, "
+            + "(x.g).privilege_type AS priv, "
+            + "CASE WHEN (x.g).is_grantable THEN 'YES' ELSE 'NO' END AS grantable ";
+
+    /**
+     * The ACL a relation with no relacl has: every table privilege for its owner. acldefault is 9.2+;
+     * on 9.1 the same owner entry is built as text.
+     */
+    private String ownerDefaultAcl() throws SQLException {
+        int major = getDatabaseMajorVersion();
+        if (major > 9 || (major == 9 && getDatabaseMinorVersion() >= 2)) {
+            return "pg_catalog.acldefault('r'::\"char\", c.relowner)";
+        }
+        String owner = "pg_catalog.quote_ident(pg_catalog.pg_get_userbyid(c.relowner))";
+        return "ARRAY[(" + owner + " OPERATOR(pg_catalog.||) '=arwdDxt/' OPERATOR(pg_catalog.||) " + owner
+                + ")::pg_catalog.aclitem]";
+    }
+
     @Override
     public ResultSet getColumnPrivileges(String catalog, String schema, String table, String columnNamePattern)
             throws SQLException {
         // A column's privileges are the column-grantable subset (SELECT/INSERT/UPDATE/REFERENCES) of its
         // effective ACL: the column's own attacl when set, else the table's relacl, else the owner's default
         // grants (acldefault). One row per (column, grantee, privilege); grantee 0 is PUBLIC.
-        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, "
-                + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
-                + "CASE WHEN g.grantee OPERATOR(pg_catalog.=) 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
-                + "g.privilege_type AS priv, "
-                + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
+        String sql = "SELECT x.schem, x.tbl, x.col, " + EXPLODED_ACL_COLUMNS
+                + "FROM (SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, "
+                + "pg_catalog.aclexplode(COALESCE(a.attacl, c.relacl, " + ownerDefaultAcl() + ")) AS g "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
-                + "CROSS JOIN LATERAL "
-                + "pg_catalog.aclexplode(COALESCE(a.attacl, c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
-                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.=) ? AND a.attname OPERATOR(pg_catalog.~~) ? "
-                + "AND g.privilege_type IN ('SELECT','INSERT','UPDATE','REFERENCES') "
-                + "ORDER BY a.attname, g.privilege_type";
+                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.=) ? AND a.attname OPERATOR(pg_catalog.~~) ?) x "
+                + "WHERE (x.g).privilege_type IN ('SELECT','INSERT','UPDATE','REFERENCES') "
+                + "ORDER BY x.col, (x.g).privilege_type";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(
@@ -1936,16 +1957,12 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // relacl still grants the owner every privilege: acldefault(...) synthesizes that default ACL, so
         // the owner's grants are reported (matching pgjdbc). aclexplode's privilege_type is already the JDBC
         // privilege name; grantee 0 is PUBLIC.
-        String sql = "SELECT n.nspname AS schem, c.relname AS tbl, "
-                + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
-                + "CASE WHEN g.grantee OPERATOR(pg_catalog.=) 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
-                + "g.privilege_type AS priv, "
-                + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
+        String sql = "SELECT x.schem, x.tbl, " + EXPLODED_ACL_COLUMNS
+                + "FROM (SELECT n.nspname AS schem, c.relname AS tbl, "
+                + "pg_catalog.aclexplode(COALESCE(c.relacl, " + ownerDefaultAcl() + ")) AS g "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                + "CROSS JOIN LATERAL "
-                + "pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
-                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ? "
-                + "ORDER BY n.nspname, c.relname, g.privilege_type";
+                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ?) x "
+                + "ORDER BY x.schem, x.tbl, (x.g).privilege_type";
         List<Object[]> rows =
                 query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> new Object[] {
                     catalogName(),
