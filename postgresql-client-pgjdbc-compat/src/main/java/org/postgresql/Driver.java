@@ -365,10 +365,19 @@ public final class Driver implements java.sql.Driver {
      * Rejects an unsupported property whose value demands a security property rather than
      * expressing a preference. {@code gssEncMode=require} is the only such drop today: silently
      * ignoring it hands the caller a connection with no GSSAPI transport encryption at all, which
-     * is the failure direction a "require" must never take. Every other unsupported property
-     * degrades to a warning because dropping it cannot weaken the connection.
+     * is the failure direction a "require" must never take. {@code service} is refused too: the
+     * entry may carry sslmode or other settings the connection would otherwise run without. Every
+     * other unsupported property degrades to a warning because dropping it cannot weaken the
+     * connection.
      */
     private static void rejectUnsupportedRequirement(String name, String value) throws PSQLException {
+        if ("service".equals(name) && value != null && !value.isBlank()) {
+            throw new PSQLException(
+                    "service=" + value + " is not supported: pg-java does not read pg_service.conf, and"
+                            + " connecting without the entry could drop settings such as sslmode. Put the"
+                            + " entry's settings in the URL instead.",
+                    PSQLState.CONNECTION_REJECTED);
+        }
         if ("gssEncMode".equals(name) && value != null && "require".equalsIgnoreCase(value.trim())) {
             throw new PSQLException(
                     "gssEncMode=require demands GSSAPI transport encryption, which pg-java does not"
