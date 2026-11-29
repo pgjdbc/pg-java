@@ -68,8 +68,14 @@ public final class HstoreSupport {
                 oid = ABSENT; // no core connection will ever appear; do not re-query
                 return oid;
             }
+            // The hstore extension's own type: a bare typname match could pick a domain named hstore
+            // in any schema, another session's temp schema included, and bind Maps with its OID.
             try (Statement statement = connection.createStatement();
-                    ResultSet rs = statement.executeQuery("SELECT oid FROM pg_type WHERE typname = 'hstore' LIMIT 1")) {
+                    ResultSet rs = statement.executeQuery("SELECT t.oid FROM pg_catalog.pg_type t"
+                            + " JOIN pg_catalog.pg_depend d ON d.objid = t.oid AND d.deptype = 'e'"
+                            + " AND d.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_type'::pg_catalog.regclass"
+                            + " JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid"
+                            + " WHERE e.extname = 'hstore' AND t.typname = 'hstore'")) {
                 if (rs.next()) {
                     int resolved = rs.getInt(1);
                     core.registerCodecOverriding(new HstoreCodec(resolved));
