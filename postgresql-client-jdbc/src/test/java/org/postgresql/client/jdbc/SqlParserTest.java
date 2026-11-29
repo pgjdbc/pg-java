@@ -234,4 +234,38 @@ class SqlParserTest {
         ParsedSql q = parse("SELECT {fn locate('a', b -- c\n)}");
         assertEquals("SELECT position('a' in b -- c\n)", q.nativeSql());
     }
+
+    @Test
+    void aContinuedEscapeStringKeepsItsEscapes() {
+        // The backend reads a' , ? -- as one E'' string, so there is no placeholder.
+        ParsedSql p = parse("SELECT E'a'\n'\\' , ? -- '");
+        assertEquals(0, p.parameterCount());
+        ParsedSql q = parse("SELECT 'a' -- c\n'b', ?");
+        assertEquals("SELECT 'a' -- c\n'b', $1", q.nativeSql());
+        ParsedSql r = parse("SELECT 'a' 'b', ?");
+        assertEquals(1, r.parameterCount());
+    }
+
+    @Test
+    void aDollarInsideAnIdentifierDoesNotOpenAQuote() {
+        ParsedSql p = parse("SELECT x$b$ , $b$ ? $b$");
+        assertEquals("SELECT x$b$ , $b$ ? $b$", p.nativeSql());
+        assertEquals(0, p.parameterCount());
+        ParsedSql q = parse("SELECT ?, $1$a$ ? $a$");
+        assertEquals(1, q.parameterCount());
+    }
+
+    @Test
+    void anEAfterANonAsciiCharacterIsPartOfAnIdentifier() {
+        ParsedSql p = parse("SELECT \u00A7e'\\' ? '  ?  '");
+        assertEquals("SELECT \u00A7e'\\' $1 '  ?  '", p.nativeSql());
+    }
+
+    @Test
+    void anUnpairedSurrogateDoesNotFormADollarTag() {
+        ParsedSql p = parse("SELECT $a\uD800$ ? $a\uD800$, ?");
+        assertEquals(2, p.parameterCount());
+        ParsedSql q = parse("SELECT $a\uD83D\uDE00$ ? $a\uD83D\uDE00$, ?");
+        assertEquals(1, q.parameterCount());
+    }
 }
