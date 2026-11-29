@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /**
  * The parsed value of the {@code rewriteBatchUsingArrays} connection property, which selects a
- * {@link BatchArrayRewriter} (ADR-0014). This classifies the property text; resolving a {@link #LATEST}
+ * {@link BatchArrayRewriter} (ADR-0014). This classifies the property text; resolving a {@link Mode#LATEST}
  * or {@link Mode#PINNED} setting to a concrete rewriter happens later against the rewriter registry.
  *
  * <ul>
@@ -49,7 +49,7 @@ public record BatchRewriteSetting(Mode mode, String selector) {
 
     /**
      * Parses a {@code rewriteBatchUsingArrays} property value. A null, blank, or off-like value is
-     * {@link #DISABLED}; an on-like value is {@link #LATEST}; anything else is a {@link Mode#PINNED}
+     * {@link #DISABLED}; an on-like value is {@link Mode#LATEST}; anything else is a {@link Mode#PINNED}
      * selector (the original, untrimmed-of-case token, whitespace-trimmed).
      */
     public static BatchRewriteSetting fromProperty(String value) {
