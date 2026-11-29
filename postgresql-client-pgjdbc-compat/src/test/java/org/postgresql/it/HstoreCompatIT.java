@@ -86,6 +86,33 @@ class HstoreCompatIT extends AbstractCompatPostgresIT {
     }
 
     @Test
+    void mapParameterUsesTheExtensionTypeNotAnotherTypeNamedHstore() throws SQLException {
+        try (Connection setup = connect()) {
+            assumeTrue(hstoreAvailable(setup), "server can install hstore");
+            try (Statement stmt = setup.createStatement()) {
+                stmt.execute("DROP SCHEMA IF EXISTS hs_shadow CASCADE");
+                stmt.execute("CREATE SCHEMA hs_shadow");
+                stmt.execute("CREATE DOMAIN hs_shadow.hstore AS text CHECK (false)");
+            }
+            try (Connection con = connect();
+                    PreparedStatement ps = con.prepareStatement("SELECT pg_typeof(?)::oid::int8, ("
+                            + "SELECT t.oid::int8 FROM pg_type t JOIN pg_extension e ON e.oid = ("
+                            + "SELECT refobjid FROM pg_depend WHERE objid = t.oid AND deptype = 'e')"
+                            + " WHERE e.extname = 'hstore' AND t.typname = 'hstore')")) {
+                ps.setObject(1, Collections.singletonMap("a", 1));
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getLong(2), rs.getLong(1));
+                }
+            } finally {
+                try (Statement stmt = setup.createStatement()) {
+                    stmt.execute("DROP SCHEMA hs_shadow CASCADE");
+                }
+            }
+        }
+    }
+
+    @Test
     void mapParameterRoundTripsBareSelectWithEscapes() throws SQLException {
         try (Connection con = connect()) {
             assumeTrue(hstoreAvailable(con), "server can install hstore");
