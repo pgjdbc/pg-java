@@ -33,6 +33,12 @@ final class PgEncodings {
             case "LATIN1", "ISO88591" -> StandardCharsets.ISO_8859_1;
             case "LATIN9", "ISO885915" -> requireCharset(encoding, "ISO-8859-15");
             case "WIN1252" -> requireCharset(encoding, "windows-1252");
+            // SQL text always goes out as UTF-8. Read in one of these, a UTF-8 byte can become a
+            // lead byte that takes the next ASCII byte as its trail, so a backslash or quote in a
+            // literal disappears and the rest of the literal runs as SQL.
+            case "SJIS", "SHIFT_JIS_2004", "BIG5", "GBK", "UHC", "JOHAB", "GB18030" ->
+                throw new PgConfigurationException("client_encoding '" + encoding + "' is not supported: it can"
+                        + " read an ASCII byte as part of a multibyte character. Use client_encoding=UTF8.");
             default -> requireCharset(encoding, encoding);
         };
     }
