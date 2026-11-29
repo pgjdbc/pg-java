@@ -144,6 +144,25 @@ class StartupOrchestratorTest {
     }
 
     @Test
+    void aLongMessageBeforeAuthenticationIsRefused() {
+        String longText = "x".repeat(40_000);
+        MockServer server = new MockServer().onStartup((s, frame) -> s.send(BackendWire.noticeResponse(longText)));
+        PgConnectionException e = assertThrows(PgConnectionException.class, () -> run(server, config()));
+        assertTrue(e.getMessage().contains("exceeds max message length 30000"), e.getMessage());
+    }
+
+    @Test
+    void aLongMessageAfterAuthenticationIsAccepted() {
+        String longValue = "x".repeat(40_000);
+        MockServer server = new MockServer()
+                .onStartup((s, frame) -> s.send(
+                        BackendWire.authenticationOk(),
+                        BackendWire.parameterStatus("long_setting", longValue),
+                        BackendWire.readyForQuery('I')));
+        assertEquals(longValue, run(server, config()).parameters().get("long_setting"));
+    }
+
+    @Test
     void endlessStartupMessagesAreRefused() {
         byte[][] notices = new byte[10_000][];
         java.util.Arrays.fill(notices, BackendWire.noticeResponse("still here"));
