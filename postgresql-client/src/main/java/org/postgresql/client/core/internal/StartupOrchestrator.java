@@ -50,6 +50,13 @@ public final class StartupOrchestrator implements AuthExchange {
      */
     private static final int MAX_STARTUP_PARAMETERS = 2048;
 
+    /**
+     * Messages startup reads before giving up. Each read succeeds, so socketTimeout never fires, and
+     * loginTimeout is off by default: a peer repeating password requests or notices would otherwise
+     * hold the handshake open forever. Room for the parameter cap plus a long notice stream.
+     */
+    private static final int MAX_STARTUP_MESSAGES = 2 * MAX_STARTUP_PARAMETERS + 1024;
+
     private final WireChannel channel;
     private final PgConnectionConfig config;
     private final HostAndPort host;
@@ -108,8 +115,13 @@ public final class StartupOrchestrator implements AuthExchange {
 
         // cleanup() zeroes any driver-owned secret the authenticator holds across calls (the SCRAM
         // exchange); the finally guarantees it runs on a failed login too, not only on success.
+        int messages = 0;
         try {
             while (true) {
+                if (++messages > MAX_STARTUP_MESSAGES) {
+                    throw new PgConnectionException(
+                            "the server sent more than " + MAX_STARTUP_MESSAGES + " messages during startup");
+                }
                 BackendMessage message = readNext();
                 switch (message) {
                     case AuthenticationRequest.Ok ignored -> {
