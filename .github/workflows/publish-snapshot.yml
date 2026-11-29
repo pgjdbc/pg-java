@@ -1,0 +1,58 @@
+name: publish snapshot
+
+# Publishes the selected branch's -SNAPSHOT build to the Central Portal snapshot repository
+# (docs/plans/publishing.md, Phase 3). Run by hand from the Actions tab; nothing triggers it
+# automatically. Snapshots are not signed, so no GPG key is involved. The Central user token
+# comes from the MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD repository secrets, which
+# .mvn/settings.xml maps to the `central` server.
+
+on:
+  workflow_dispatch:
+
+# One publish at a time per branch, so two runs cannot interleave their uploads.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Refuse anything but a -SNAPSHOT version
+        # A release goes through -Prelease and the Portal's Publish button, never this workflow.
+        run: |
+          version=$(./mvnw -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
+          echo "version: $version"
+          case "$version" in
+            *-SNAPSHOT) ;;
+            *) echo "::error::$version is not a -SNAPSHOT version"; exit 1 ;;
+          esac
+      - name: Require the Central token
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        # Unset, settings.xml would send the literal ${env...} text and fail late with a 401.
+        run: |
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_PASSWORD" ]; then
+            echo "::error::set the MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD secrets"
+            exit 1
+          fi
+      - name: Build, test, and deploy
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        # deploy runs the unit tests and gates first, so a broken build is never published.
+        run: ./mvnw -B -ntp -s .mvn/settings.xml deploy
