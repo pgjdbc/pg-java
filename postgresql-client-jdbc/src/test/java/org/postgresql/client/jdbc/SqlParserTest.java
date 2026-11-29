@@ -225,4 +225,13 @@ class SqlParserTest {
         assertEquals("select x$e'\\', $1", p.nativeSql());
         assertEquals(1, p.parameterCount());
     }
+
+    @Test
+    void aCommentInAnEscapeArgumentKeepsItsNewline() {
+        // Without the newline the comment would run over 'l1 and leave l2 outside a literal.
+        ParsedSql p = parse("SELECT {fn ifnull(a -- c\n, 'x')}, 'l1\nl2'");
+        assertEquals("SELECT coalesce(a -- c\n,'x'), 'l1\nl2'", p.nativeSql());
+        ParsedSql q = parse("SELECT {fn locate('a', b -- c\n)}");
+        assertEquals("SELECT position('a' in b -- c\n)", q.nativeSql());
+    }
 }

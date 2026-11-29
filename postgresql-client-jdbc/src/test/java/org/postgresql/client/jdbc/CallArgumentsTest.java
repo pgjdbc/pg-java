@@ -23,6 +23,13 @@ class CallArgumentsTest {
     }
 
     @Test
+    void aCommentInAnArgumentKeepsItsNewline() throws SQLException {
+        assertEquals("$1 -- c\n, 'l1\nl2'", rebuild("? -- c\n, 'l1\nl2'", false, Set.of(), "a"));
+        values.clear();
+        assertEquals("1 -- c\n, $1", rebuild("1 -- c\n, ?", false, Set.of(), "a"));
+    }
+
+    @Test
     void literalArgumentsAreKept() throws SQLException {
         assertEquals("$1, 1", rebuild("?, 1", false, Set.of(), "a"));
         assertEquals(List.of("a"), values);
