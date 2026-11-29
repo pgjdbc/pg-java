@@ -1,9 +1,8 @@
 # Plan: publishing to Maven Central (N7.1 / C24.8)
 
-Status: **not started.** Two preparatory build changes are in (steps 6a and
-6b): inter-module dependencies go through `${project.groupId}`, and the four
-build-only modules all set `maven.deploy.skip`. Nothing else is wired.
-The running status is in [`overall.md`](overall.md) under N7.1.
+Status: **POM wiring done on the rehearsal branch (steps 6a to 10), nothing
+deployed yet.** Next is the first snapshot (Phase 3). The running status is in
+[`overall.md`](overall.md) under N7.1.
 
 The approach: rehearse the whole pipeline in a fork under a personal
 `io.github.<name>` namespace, snapshots first and then a real release, and
@@ -137,15 +136,13 @@ the Portal's Publish button stays as a second look.
 3. On the namespace's dropdown, choose Enable SNAPSHOTs.
 4. Generate a user token at central.sonatype.com/usertoken. Both halves are shown
    once; save them.
-5. Add the token to `~/.m2/settings.xml`:
-
-   ```xml
-   <server>
-     <id>central</id>
-     <username>TOKEN_USER</username>
-     <password>TOKEN_PASS</password>
-   </server>
-   ```
+5. Export the token halves as `MAVEN_CENTRAL_USERNAME` and
+   `MAVEN_CENTRAL_PASSWORD`. The committed `.mvn/settings.xml` maps them to
+   the `central` server, and every deploy passes it with
+   `-s .mvn/settings.xml`. It is not in `.mvn/maven.config`: `-s` replaces
+   `~/.m2/settings.xml` (mirrors, proxies) rather than merging with it, so it
+   would change every build. Other builds never read the credentials; with
+   the variables unset, only a deploy fails (401).
 
 ## Phase 2: fork POM changes
 
@@ -157,7 +154,7 @@ the Portal's Publish button stays as a second look.
 6b. Done: `maven.deploy.skip` on `postgresql-client-coverage`, matching the
     other three build-only modules; without it a deploy pushed the coverage
     POM.
-6c. Swap the groupId, the one spot:
+6c. Done (fork only): swap the groupId, the one spot:
 
    ```sh
    git grep -l '<groupId>org.postgresql</groupId>' -- pom.xml '*/pom.xml' \
@@ -167,26 +164,26 @@ the Portal's Publish button stays as a second look.
    After 6a this hits the root `<groupId>` and the nine `<parent>` blocks and
    nothing else; no dependency in the reactor shares that literal. Keep this
    as its own commit so it can be reverted cleanly at merge time.
-7. Add `<url>`, `<scm>` (`connection`, `developerConnection`, `url`, `tag`),
-   and `<developers>` to the root POM.
-8. Add `central-publishing-maven-plugin` 0.9.0 to the root `<build><plugins>`
-   with `<extensions>true</extensions>`, `publishingServerId` `central`, and
-   `autoPublish` false.
-9. Add a `release` profile in the root POM with `maven-source-plugin`
+7. Done: `<url>`, `<scm>` (`connection`, `developerConnection`, `url`, `tag`),
+   and `<developers>` in the root POM, pointing at `github.com/pgjdbc/pg-java`
+   so they carry over at merge time. The `child.*.inherit.append.path`
+   attributes stop the modules appending their artifactId to the URLs.
+8. Done: `central-publishing-maven-plugin` 0.9.0 in the root `<build><plugins>`
+   with `<extensions>true</extensions>`, `publishingServerId` `central`,
+   `autoPublish` false, and the four build-only modules in `excludeArtifacts`.
+9. Done: a `release` profile in the root POM with `maven-source-plugin`
    (`jar-no-fork`), `maven-javadoc-plugin` (`jar`), and `maven-gpg-plugin`
-   3.2.x (`sign`, `bestPractices` true, passphrase from
-   `MAVEN_GPG_PASSPHRASE`). Keep them out of the default build so the everyday
-   `verify` stays fast.
-10. Run `./mvnw -ntp -DskipTests -Prelease -Dgpg.skip package` and fix what
-    doclint reports. Javadoc is the one gate this project has never run, so
-    expect findings; `doclint` set to `all,-missing` is the usual first cut if
-    missing-comment noise is the only problem. Doclint fixes are code changes
-    and get their own commits.
+   3.2.7 (`sign`, `bestPractices` true, passphrase from
+   `MAVEN_GPG_PASSPHRASE`). The build-only modules skip all three.
+10. Done: `./mvnw -ntp -DskipTests -Prelease -Dgpg.skip package` passes with
+    doclint at `all,-missing`. Missing comments were the bulk of the findings;
+    the rest (an unescaped `<<`, a link into `java.sql` from core, two broken
+    `{@link}`s) were fixed in their own commits.
 
 ## Phase 3: first snapshot
 
-11. `./mvnw -ntp deploy` with the version still `0.1.0-SNAPSHOT`. No signing,
-    no validation.
+11. `./mvnw -ntp -s .mvn/settings.xml deploy` with the version still
+    `0.1.0-SNAPSHOT`. No signing, no validation.
 12. Check the Portal lists exactly the five artifacts above. If a build-only
     module appears, the plugin ignored `maven.deploy.skip`, and each of the four
     POMs needs `<skipPublishing>true</skipPublishing>` instead.
@@ -223,18 +220,20 @@ Two ways; pick one.
 15. Set the version with `./mvnw versions:set -DnewVersion=0.1.0`, commit, tag
     `v0.1.0`. (Or publish before tagging, as pgjdbc does; either way the tag
     must not exist before the upload succeeds.)
-16. `./mvnw -ntp -Prelease deploy` with `MAVEN_GPG_PASSPHRASE` set (and the
-    key imported, for 14a). `waitUntil` defaults to `validated`, so the build
-    returns once the Portal accepts the bundle.
+16. `./mvnw -ntp -s .mvn/settings.xml -Prelease deploy` with
+    `MAVEN_GPG_PASSPHRASE` set (and the key imported, for 14a). `waitUntil`
+    defaults to `validated`, so the build returns once the Portal accepts the
+    bundle.
 17. In the Portal, inspect the VALIDATED deployment and press Publish. Central
     releases are immutable: a bad `0.1.0` can only be followed by `0.1.1`.
-18. Bump to `0.2.0-SNAPSHOT`, commit, and confirm a plain `deploy` still lands
-    snapshots.
+18. Bump to `0.2.0-SNAPSHOT`, commit, and confirm the step 11 deploy (no
+    `-Prelease`) still lands snapshots.
 
 ## Phase 6: CI (optional for the fork, required upstream)
 
-19. `snapshot.yml`: on push to the main branch, `./mvnw -ntp deploy` with the
-    Central token from secrets.
+19. `snapshot.yml`: on push to the main branch,
+    `./mvnw -ntp -s .mvn/settings.xml deploy`, with
+    `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` set from secrets.
 20. `release.yml`: `workflow_dispatch` with a version input, guard the branch
     and the tag as pgjdbc does, run step 16 with the key from secrets, then
     tag and create the GitHub release only after the upload succeeded. Leave
