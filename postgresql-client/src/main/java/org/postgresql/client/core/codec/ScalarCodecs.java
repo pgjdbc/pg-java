@@ -311,6 +311,25 @@ final class ScalarCodecs {
         private static final int NUMERIC_NINF = 0xF000; // -Infinity (PG14+)
         private static final int NBASE = 10000; // base-10000 digits, 4 decimal places each
 
+        /** PostgreSQL's NUMERIC_DSCALE_MAX: the most fractional digits a numeric can carry. */
+        private static final int MAX_DSCALE = 0x3FFF;
+
+        /** Integer digits a numeric can carry: 4 per base-10000 group, weight at most int16 max. */
+        private static final long MAX_INTEGER_DIGITS = 4L * (Short.MAX_VALUE + 1);
+
+        /**
+         * Refuses what the server could not store, before any work proportional to the exponent:
+         * the binary form would otherwise wrap weight or dscale to 16 bits and store another value.
+         */
+        private static void checkRange(BigDecimal value) {
+            if (value.scale() > MAX_DSCALE) {
+                throw new PgException("numeric value has more than " + MAX_DSCALE + " fractional digits");
+            }
+            if (value.signum() != 0 && (long) value.precision() - value.scale() > MAX_INTEGER_DIGITS) {
+                throw new PgException("numeric value has more than " + MAX_INTEGER_DIGITS + " integer digits");
+            }
+        }
+
         NumericCodec() {
             super(BigDecimal.class, Oids.NUMERIC);
         }
@@ -391,6 +410,7 @@ final class ScalarCodecs {
 
         @Override
         protected String encodeAsText(BigDecimal value, CodecContext context) {
+            checkRange(value);
             return value.toPlainString();
         }
 
@@ -441,6 +461,7 @@ final class ScalarCodecs {
          */
         @Override
         public void encodeBinaryTo(PgWriteBuffer buf, BigDecimal value, CodecContext context) {
+            checkRange(value);
             int dscale = Math.max(0, value.scale());
             if (value.signum() == 0) {
                 buf.writeShort(0); // ndigits
