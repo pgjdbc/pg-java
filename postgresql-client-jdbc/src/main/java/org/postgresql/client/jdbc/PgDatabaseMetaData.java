@@ -892,6 +892,18 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
 
     // -- Catalog result sets (C23.16). --
 
+    /**
+     * The {@code pg_description} text of an object, as obj_description/col_description return it.
+     * Those are SQL-language functions before PostgreSQL 14, parsed with the caller's search_path,
+     * and their bodies compare oid = int4 and oid = regclass, so a search_path schema could supply
+     * either operator. This reads the catalog directly with pg_catalog's operators.
+     */
+    private static String description(String objectOid, String catalog, String subId) {
+        return "(SELECT d.description FROM pg_catalog.pg_description d WHERE d.objoid OPERATOR(pg_catalog.=) "
+                + objectOid + " AND d.classoid OPERATOR(pg_catalog.=) 'pg_catalog." + catalog
+                + "'::pg_catalog.regclass AND d.objsubid OPERATOR(pg_catalog.=) " + subId + ")";
+    }
+
     @Override
     public ResultSet getTables(String catalog, String schemaPattern, String tableNamePattern, String[] types)
             throws SQLException {
@@ -899,7 +911,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // oid = int4, ...) are written OPERATOR(pg_catalog.op): otherwise an exact match from any
         // search_path schema would win.
         String sql = "SELECT n.nspname AS schem, c.relname AS name, c.relkind AS kind, "
-                + "pg_catalog.obj_description(c.oid, 'pg_class') AS remarks "
+                + description("c.oid", "pg_class", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "WHERE c.relkind IN ('r','p','v','m','f','i','I','S','c') AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY c.relkind, n.nspname, c.relname";
@@ -981,7 +993,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "t.typnotnull AS domnotnull, "
                 + "t.typname AS typname, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
-                + "pg_catalog.col_description(c.oid, a.attnum) AS remarks, "
+                + description("c.oid", "pg_class", "a.attnum") + " AS remarks, "
                 + identityExpr + " AS identity, " + generatedExpr + " AS generated "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
@@ -1370,7 +1382,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "ELSE a.attname END AS col, "
                 + "CASE WHEN (ix.indoption[(" + INDKEY_ORD + " - 1)::int]::int & 1) = 1 THEN 'D' ELSE 'A' END AS dir, "
                 + "pg_catalog.pg_get_expr(ix.indpred, ix.indrelid) AS filter, "
-                + "pg_catalog.obj_description(ci.oid, 'pg_class') AS remarks "
+                + description("ci.oid", "pg_class", "0") + " AS remarks "
                 + "FROM " + EXPANDED_INDKEY
                 + "JOIN pg_catalog.pg_class ct ON ct.oid = ix.indrelid "
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
@@ -1477,7 +1489,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     public ResultSet getProcedures(String catalog, String schemaPattern, String procedureNamePattern)
             throws SQLException {
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, "
-                + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
+                + description("p.oid", "pg_proc", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind = 'p' AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
@@ -1724,7 +1736,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     public ResultSet getFunctions(String catalog, String schemaPattern, String functionNamePattern)
             throws SQLException {
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, p.proretset AS retset, "
-                + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
+                + description("p.oid", "pg_proc", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "WHERE p.prokind IN ('f','a','w') AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
@@ -2033,7 +2045,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             }
         }
         String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, t.typbasetype AS basetype, "
-                + "pg_catalog.obj_description(t.oid, 'pg_type') AS remarks "
+                + description("t.oid", "pg_type", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                 + "WHERE t.typtype IN ('c','d','e') AND n.nspname OPERATOR(pg_catalog.~~) ? AND t.typname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, t.typname";
@@ -2106,7 +2118,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "a.atttypid AS typid, a.atttypmod AS typmod, a.attnotnull AS notnull, "
                 + "pg_catalog.row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
-                + "pg_catalog.col_description(c.oid, a.attnum) AS remarks "
+                + description("c.oid", "pg_class", "a.attnum") + " AS remarks "
                 + "FROM pg_catalog.pg_type t "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                 + "JOIN pg_catalog.pg_class c ON c.oid = t.typrelid "
