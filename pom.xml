@@ -78,6 +78,8 @@
         <!-- GraalVM native-image smoke gate (postgresql-client-native-smoke, native-smoke profile). -->
         <native-maven-plugin.version>0.10.0</native-maven-plugin.version>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+        <!-- Publishing (docs/plans/publishing.md). -->
+        <central-publishing-maven-plugin.version>0.9.0</central-publishing-maven-plugin.version>
 
         <!-- Static analysis (build-time only; never in the shipped artifacts). NullAway needs
              Error Prone as its carrier; see docs/static-analysis.md for why these two and not
@@ -389,6 +391,27 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Replaces maven-deploy-plugin: deploy uploads to the Central Portal, a -SNAPSHOT
+                 version to its snapshot repository. autoPublish is off so a release waits in the
+                 Portal for a manual Publish. -->
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <version>${central-publishing-maven-plugin.version}</version>
+                <extensions>true</extensions>
+                <configuration>
+                    <publishingServerId>central</publishingServerId>
+                    <autoPublish>false</autoPublish>
+                    <!-- The build-only modules, by name: the plugin is not documented to honor
+                         their maven.deploy.skip. -->
+                    <excludeArtifacts>
+                        <artifact>postgresql-client-bench</artifact>
+                        <artifact>postgresql-client-bench-jmh</artifact>
+                        <artifact>postgresql-client-coverage</artifact>
+                        <artifact>postgresql-client-native-smoke</artifact>
+                    </excludeArtifacts>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 
@@ -461,5 +484,6 @@
                 </plugins>
             </build>
         </profile>
+
     </profiles>
 </project>
