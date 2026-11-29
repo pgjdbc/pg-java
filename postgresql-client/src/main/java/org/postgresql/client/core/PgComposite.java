@@ -10,7 +10,7 @@ import java.util.List;
  * this shape (the type name comes from the catalog), and a bound parameter of this shape resolves
  * the composite's OID and per-field codecs by name to serialize the record text form
  * {@code (f0,f1,...)} -- so a decoded value can be re-bound unchanged. The JDBC layer maps it to
- * and from {@link java.sql.Struct}.
+ * and from {@code java.sql.Struct}.
  *
  * <p>Attributes may contain {@code null} (a SQL NULL field), so they are held in a null-tolerant
  * unmodifiable list rather than {@code List.copyOf}.
