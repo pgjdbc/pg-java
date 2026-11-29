@@ -93,4 +93,22 @@ class SessionParameterChangeTest {
         assertTrue(e.getMessage().contains("standard_conforming_strings"), e.getMessage());
         assertTrue(connection.isBroken());
     }
+
+    @Test
+    void anAsciiUnsafeClientEncodingBreaksTheConnection() {
+        MockServer server = new MockServer()
+                .onMessage((s, f) -> s.send(
+                        BackendWire.commandComplete("SET"),
+                        BackendWire.parameterStatus("client_encoding", "SJIS"),
+                        BackendWire.readyForQuery('I')));
+        CoreConnection connection = connect(server);
+
+        PgException e = assertThrows(PgException.class, () -> {
+            try (PgResultStream rs = connection.execute("SET client_encoding TO 'SJIS'")) {
+                rs.next();
+            }
+        });
+        assertTrue(e.getMessage().contains("SJIS"), e.getMessage());
+        assertTrue(connection.isBroken());
+    }
 }

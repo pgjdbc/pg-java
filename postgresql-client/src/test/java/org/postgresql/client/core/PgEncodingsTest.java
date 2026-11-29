@@ -23,6 +23,13 @@ class PgEncodingsTest {
     }
 
     @Test
+    void asciiUnsafeEncodingsAreRefused() {
+        for (String name : new String[] {"SJIS", "SHIFT_JIS_2004", "BIG5", "GBK", "UHC", "JOHAB", "GB18030", "sjis"}) {
+            assertThrows(PgConfigurationException.class, () -> PgEncodings.toCharset(name), name);
+        }
+    }
+
+    @Test
     void nullDefaultsToUtf8() {
         assertEquals(StandardCharsets.UTF_8, PgEncodings.toCharset(null));
     }
