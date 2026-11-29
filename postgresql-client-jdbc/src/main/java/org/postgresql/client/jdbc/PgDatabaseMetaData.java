@@ -1488,10 +1488,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getProcedures(String catalog, String schemaPattern, String procedureNamePattern)
             throws SQLException {
+        // pg_proc.prokind is PG 11+, as are procedures: before it there is nothing to list.
+        String isProcedure = getDatabaseMajorVersion() >= 11 ? "p.prokind = 'p'" : "false";
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, "
                 + description("p.oid", "pg_proc", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
-                + "WHERE p.prokind = 'p' AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
+                + "WHERE " + isProcedure
+                + " AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
                 + "ORDER BY n.nspname, p.proname, p.proname OPERATOR(pg_catalog.||) '_' OPERATOR(pg_catalog.||) p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
@@ -1735,10 +1738,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getFunctions(String catalog, String schemaPattern, String functionNamePattern)
             throws SQLException {
+        // Before PG 11 (no prokind) every pg_proc row is a function, aggregate or window function.
+        String isFunction = getDatabaseMajorVersion() >= 11 ? "p.prokind IN ('f','a','w')" : "true";
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, p.proretset AS retset, "
                 + description("p.oid", "pg_proc", "0") + " AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
-                + "WHERE p.prokind IN ('f','a','w') AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
+                + "WHERE " + isFunction
+                + " AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
                 + "ORDER BY n.nspname, p.proname, p.proname OPERATOR(pg_catalog.||) '_' OPERATOR(pg_catalog.||) p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
