@@ -275,8 +275,13 @@ public final class ConnectionStringParser {
         // environment does not defer it: a URL parameter outranks the environment, so a stray
         // PGSSLMODE=disable must not silently turn an explicit ssl=true into a cleartext session.
         String ssl = params.get("ssl");
-        if (ssl != null && urlSslMode == null && isTruthy(ssl)) {
-            builder.sslMode(SslMode.VERIFY_FULL);
+        if (ssl != null && urlSslMode == null) {
+            if (isTruthy(ssl)) {
+                builder.sslMode(SslMode.VERIFY_FULL);
+            } else if (!isFalsy(ssl)) {
+                // ssl=require or ssl=verify-full must not quietly leave the connection at prefer.
+                throw new PgConfigurationException("invalid ssl: " + ssl + " (expected true or false)");
+            }
         }
         String channelBinding = firstNonNull(params.get("channel_binding"), env.get("PGCHANNELBINDING"));
         if (channelBinding != null) {
@@ -572,6 +577,11 @@ public final class ConnectionStringParser {
     private static boolean isTruthy(String value) {
         String v = value.trim().toLowerCase(java.util.Locale.ROOT);
         return v.isEmpty() || v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
+    }
+
+    private static boolean isFalsy(String value) {
+        String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return v.equals("false") || v.equals("0") || v.equals("no") || v.equals("off");
     }
 
     private static @Nullable String firstNonNull(@Nullable String... values) {
