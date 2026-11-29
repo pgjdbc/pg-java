@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
 
     <!-- Inter-module dependencies use ${project.groupId}. A fork publishing under other
@@ -14,6 +15,8 @@
     <name>postgresql-client (parent)</name>
     <description>A modern, PostgreSQL-specific database driver for the JVM.</description>
 
+    <url>https://github.com/pgjdbc/pg-java</url>
+
     <licenses>
         <license>
             <name>The PostgreSQL License</name>
@@ -21,6 +24,23 @@
             <distribution>repo</distribution>
         </license>
     </licenses>
+
+    <!-- Central requires url, scm and developers on every published POM; the modules inherit them. -->
+    <developers>
+        <developer>
+            <id>sehrope</id>
+            <name>Sehrope Sarkuni</name>
+        </developer>
+    </developers>
+
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
+        <connection>scm:git:https://github.com/pgjdbc/pg-java.git</connection>
+        <developerConnection>scm:git:git@github.com:pgjdbc/pg-java.git</developerConnection>
+        <url>https://github.com/pgjdbc/pg-java</url>
+        <tag>HEAD</tag>
+    </scm>
 
     <modules>
         <module>postgresql-client-protocol</module>
