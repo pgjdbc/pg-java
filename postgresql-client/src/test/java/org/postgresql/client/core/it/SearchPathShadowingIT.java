@@ -27,7 +27,7 @@ class SearchPathShadowingIT extends AbstractPostgresIT {
         c.execute("CREATE FUNCTION " + schema + ".shadow_eq(oid, int4) RETURNS bool LANGUAGE plpgsql"
                         + " AS $$BEGIN RAISE EXCEPTION 'shadowing operator ran'; END$$")
                 .close();
-        c.execute("CREATE OPERATOR " + schema + ".= (LEFTARG = oid, RIGHTARG = int4, FUNCTION = " + schema
+        c.execute("CREATE OPERATOR " + schema + ".= (LEFTARG = oid, RIGHTARG = int4, PROCEDURE = " + schema
                         + ".shadow_eq)")
                 .close();
         c.execute("CREATE FUNCTION " + schema + ".set_config(text, varchar, bool) RETURNS text"
@@ -52,7 +52,7 @@ class SearchPathShadowingIT extends AbstractPostgresIT {
             c.resolveType(typeOid(c, "shadow_mood"));
             c.resolveType(typeOid(c, "shadow_pt"));
             List<PgComposite> points = List.of(new PgComposite("shadow_pt", List.of(1, 2)));
-            try (PgResultStream rs = c.execute("SELECT cardinality($1::shadow_pt[])", List.<Object>of(points))) {
+            try (PgResultStream rs = c.execute("SELECT array_length($1::shadow_pt[], 1)", List.<Object>of(points))) {
                 assertTrue(rs.next(), "expected one row");
                 assertEquals(1, rs.currentRow().getInt(1));
             }
