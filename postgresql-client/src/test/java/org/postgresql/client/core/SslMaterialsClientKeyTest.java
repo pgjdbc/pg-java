@@ -1,6 +1,5 @@
 package org.postgresql.client.core;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -12,13 +11,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.AlgorithmParameters;
-import java.util.Base64;
-import javax.crypto.Cipher;
-import javax.crypto.EncryptedPrivateKeyInfo;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.X509KeyManager;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,8 +27,8 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>The certificate and matching plaintext key are small throwaway self-signed test-only
  * materials checked in under {@code src/test/resources/tls/} (generated offline with openssl,
  * expiring far in the future); an X.509 certificate cannot be minted with public JDK APIs.
- * The encrypted-key variants are derived from the plaintext key at runtime with JDK crypto
- * (PBES2), so the passphrase paths need no extra checked-in secrets. The end-to-end
+ * The encrypted variant ({@code test-client-enc.key}) is the same key encrypted by openssl with
+ * PBES2, the format users actually have; its header holds the passphrase and command. The end-to-end
  * counterpart against a {@code clientcert}-enforcing server is {@code TlsNegativeMatrixIT}.
  */
 class SslMaterialsClientKeyTest {
@@ -54,13 +46,13 @@ class SslMaterialsClientKeyTest {
     static void materializeTestMaterials() throws Exception {
         certFile = copyResource("/tls/test-client.crt", "client.crt");
         keyFile = copyResource("/tls/test-client.key", "client.key");
-        encryptedKeyFile = writeEncryptedCopy(keyFile, PASSPHRASE, "client-enc.key");
+        encryptedKeyFile = copyResource("/tls/test-client-enc.key", "client-enc.key");
     }
 
     /**
      * Copies a classpath PEM resource to a plain file, dropping the {@code #} comment header.
      * The driver tolerates the header ({@link #pemFilesWithLeadingCommentaryLoadDirectly}
-     * proves it); the stripped copy keeps this class's own {@link #decodePem} helper simple.
+     * proves it); the other tests use the stripped copy.
      */
     private static Path copyResource(String resource, String name) throws IOException {
         try (InputStream in = SslMaterialsClientKeyTest.class.getResourceAsStream(resource)) {
@@ -81,41 +73,6 @@ class SslMaterialsClientKeyTest {
             assertNotNull(in, "missing test resource " + resource);
             return Files.write(tempDir.resolve(name), in.readAllBytes());
         }
-    }
-
-    /**
-     * Encrypts the plaintext PKCS#8 key under {@code passphrase} with PBES2
-     * (PBKDF2-HmacSHA256 + AES-256-CBC, what modern openssl emits) using only public JDK
-     * APIs, and writes it as a {@code BEGIN ENCRYPTED PRIVATE KEY} PEM file.
-     */
-    private static Path writeEncryptedCopy(Path plainKey, String passphrase, String name) throws Exception {
-        byte[] plainDer = decodePem(Files.readString(plainKey, StandardCharsets.US_ASCII));
-        String algorithm = "PBEWithHmacSHA256AndAES_256";
-        SecretKey secret =
-                SecretKeyFactory.getInstance(algorithm).generateSecret(new PBEKeySpec(passphrase.toCharArray()));
-        Cipher cipher = Cipher.getInstance(algorithm);
-        cipher.init(Cipher.ENCRYPT_MODE, secret);
-        byte[] encrypted = cipher.doFinal(plainDer);
-        // Re-house the cipher's parameters under the generic PBES2 name so the JDK can map
-        // them to the PBES2 OID when encoding the EncryptedPrivateKeyInfo structure.
-        AlgorithmParameters params = AlgorithmParameters.getInstance("PBES2");
-        params.init(cipher.getParameters().getEncoded());
-        byte[] der = new EncryptedPrivateKeyInfo(params, encrypted).getEncoded();
-        StringBuilder pem = new StringBuilder("-----BEGIN ENCRYPTED PRIVATE KEY-----\n");
-        pem.append(Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(der));
-        pem.append("\n-----END ENCRYPTED PRIVATE KEY-----\n");
-        return Files.writeString(tempDir.resolve(name), pem.toString(), StandardCharsets.US_ASCII);
-    }
-
-    private static byte[] decodePem(String text) {
-        StringBuilder base64 = new StringBuilder();
-        for (String line : text.split("\\R")) {
-            String trimmed = line.trim();
-            if (!trimmed.isEmpty() && !trimmed.startsWith("-----")) {
-                base64.append(trimmed);
-            }
-        }
-        return Base64.getDecoder().decode(base64.toString());
     }
 
     /** Asserts the key managers actually expose the client key and its certificate chain. */
@@ -230,20 +187,5 @@ class SslMaterialsClientKeyTest {
                 .keyFile(tempDir.resolve("does-not-exist.key"))
                 .build();
         assertThrows(PgTlsException.class, () -> SslMaterials.keyManagers(ssl));
-    }
-
-    @Test
-    void jdkEncryptedVariantRoundTripsSanityCheck() throws Exception {
-        // Guard for the helper itself: the runtime-encrypted PEM must decrypt back to the
-        // exact plaintext PKCS#8 bytes with plain JDK crypto, independent of SslMaterials.
-        byte[] plainDer = decodePem(Files.readString(keyFile, StandardCharsets.US_ASCII));
-        byte[] encDer = decodePem(Files.readString(encryptedKeyFile, StandardCharsets.US_ASCII));
-        EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(encDer);
-        SecretKey secret = SecretKeyFactory.getInstance(info.getAlgName())
-                .generateSecret(new PBEKeySpec(PASSPHRASE.toCharArray()));
-        Cipher cipher = Cipher.getInstance(info.getAlgName());
-        cipher.init(Cipher.DECRYPT_MODE, secret, info.getAlgParameters());
-        byte[] decrypted = info.getKeySpec(cipher).getEncoded();
-        assertArrayEquals(plainDer, decrypted);
     }
 }
