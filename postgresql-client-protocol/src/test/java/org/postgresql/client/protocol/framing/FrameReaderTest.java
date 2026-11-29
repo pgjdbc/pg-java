@@ -224,6 +224,21 @@ class FrameReaderTest {
     }
 
     @Test
+    void defaultAcceptsTheLargestMessageAServerBuilds() {
+        // A body under MaxAllocSize (0x3FFFFFFF) plus the four length bytes.
+        assertEquals(0x3FFFFFFEL + 4, FrameReader.DEFAULT_MAX_MESSAGE_LENGTH);
+    }
+
+    @Test
+    void growthStopsBelowTheJvmArrayLimit() {
+        int limit = Integer.MAX_VALUE - 8;
+        assertEquals(limit, FrameReader.grownCapacity(1 << 30, (1L << 30) + 32768));
+        assertEquals(limit, FrameReader.grownCapacity(8192, limit));
+        assertEquals(16384, FrameReader.grownCapacity(8192, 8193));
+        assertThrows(ProtocolException.class, () -> FrameReader.grownCapacity(1 << 30, limit + 1L));
+    }
+
+    @Test
     void defaultAcceptsANormalFrame() {
         FrameReader reader = new FrameReader();
         reader.feed(typedFrame('Q', new byte[1000]));
