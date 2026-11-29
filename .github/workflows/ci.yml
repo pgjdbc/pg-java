@@ -130,6 +130,14 @@ jobs:
           cache: maven
       - name: Integration tests (Testcontainers)
         run: ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:${{ matrix.pg }}
+      # VirtualThreadPinningIT keeps its JFR recording under target/jfr only when it fails.
+      - name: Upload pinning JFR recording
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinning-jfr-postgres-${{ matrix.pg }}
+          path: postgresql-client/target/jfr/*.jfr
+          if-no-files-found: ignore
 
   # One integration leg on the current LTS. The server matrix above sweeps PostgreSQL
   # versions on the JDK floor; this sweeps the other axis once, so JDK-dependent
@@ -150,6 +158,13 @@ jobs:
           cache: maven
       - name: Integration tests (Testcontainers)
         run: ./mvnw -B -ntp verify -Pintegration-tests -Dpg.it.image=postgres:17
+      - name: Upload pinning JFR recording
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinning-jfr-jdk25
+          path: postgresql-client/target/jfr/*.jfr
+          if-no-files-found: ignore
 
   # Protocol 3.2 (PG18) is a distinct negotiation path -- StartupMessage requests 3.2,
   # the server may answer NegotiateProtocolVersion, and the cancellation key becomes
@@ -172,3 +187,10 @@ jobs:
           ./mvnw -B -ntp verify -Pintegration-tests
           -Dpg.it.image=postgres:18
           -Dpg.it.protocolVersion=latest
+      - name: Upload pinning JFR recording
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinning-jfr-protocol-3-2
+          path: postgresql-client/target/jfr/*.jfr
+          if-no-files-found: ignore

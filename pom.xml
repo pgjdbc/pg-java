@@ -394,9 +394,13 @@
                             <!-- Resolve jdk.jfr and let the patched test module read it for the
                                  non-pinning IT (N1.7); failsafe patches test classes into
                                  org.postgresql.client.core, which does not `requires jdk.jfr`.
-                                 @{argLine} preserves the JaCoCo integration agent's argLine. -->
+                                 @{argLine} preserves the JaCoCo integration agent's argLine.
+                                 The JFR stack depth (default 64) is a JVM-startup option the
+                                 Recording API cannot set; 128 frames keeps the pinning IT's
+                                 failure report from cutting off above the driver frames. -->
                             <argLine>@{argLine} --add-modules jdk.jfr
-                                --add-reads org.postgresql.client.core=jdk.jfr</argLine>
+                                --add-reads org.postgresql.client.core=jdk.jfr
+                                -XX:FlightRecorderOptions=stackdepth=128</argLine>
                         </configuration>
                         <executions>
                             <execution>
