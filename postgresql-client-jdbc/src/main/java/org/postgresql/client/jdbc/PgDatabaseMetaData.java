@@ -895,10 +895,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getTables(String catalog, String schemaPattern, String tableNamePattern, String[] types)
             throws SQLException {
+        // Operators with no exact pg_catalog match for their argument types (name LIKE varchar,
+        // oid = int4, ...) are written OPERATOR(pg_catalog.op): otherwise an exact match from any
+        // search_path schema would win.
         String sql = "SELECT n.nspname AS schem, c.relname AS name, c.relkind AS kind, "
                 + "pg_catalog.obj_description(c.oid, 'pg_class') AS remarks "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                + "WHERE c.relkind IN ('r','p','v','m','f','i','I','S','c') AND n.nspname LIKE ? AND c.relname LIKE ? "
+                + "WHERE c.relkind IN ('r','p','v','m','f','i','I','S','c') AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY c.relkind, n.nspname, c.relname";
         List<String> wanted = types == null ? null : List.of(types);
         List<Object[]> rows = new ArrayList<>();
@@ -972,7 +975,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String identityExpr = major >= 10 ? "a.attidentity" : "''";
         String generatedExpr = major >= 12 ? "a.attgenerated" : "''";
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, a.atttypid AS typid, "
-                + "row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
+                + "pg_catalog.row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
                 + "a.attnotnull AS notnull, a.atttypmod AS typmod, "
                 + "t.typtype AS typtype, t.typbasetype AS basetype, t.typtypmod AS domtypmod, "
                 + "t.typnotnull AS domnotnull, "
@@ -985,13 +988,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN pg_catalog.pg_type t ON t.oid = a.atttypid "
                 + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
                 + "WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') "
-                + "AND n.nspname LIKE ? AND c.relname LIKE ? "
+                + "AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, c.relname, a.attnum";
         // ORDINAL_POSITION renumbers over the table's live columns; the column-name filter must
         // not affect it, so it applies outside the window (getColumns(..., "quest") still reports
         // the column's real ordinal).
         sql = "SELECT * FROM (" + sql.replace(" ORDER BY n.nspname, c.relname, a.attnum", "") + ") cols "
-                + "WHERE cols.col LIKE ? ORDER BY cols.schem, cols.tbl, cols.ord";
+                + "WHERE cols.col OPERATOR(pg_catalog.~~) ? ORDER BY cols.schem, cols.tbl, cols.ord";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(
@@ -1124,7 +1127,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getSchemas(String catalog, String schemaPattern) throws SQLException {
         String sql = "SELECT nspname AS schem FROM pg_catalog.pg_namespace "
-                + "WHERE nspname LIKE ? AND nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%' "
+                + "WHERE nspname OPERATOR(pg_catalog.~~) ? AND nspname OPERATOR(pg_catalog.!~~) 'pg\\_toast%' AND nspname OPERATOR(pg_catalog.!~~) 'pg\\_temp%' "
                 + "ORDER BY nspname";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
@@ -1212,7 +1215,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = " + INDKEY_ATTNUM + " "
-                + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
+                + "WHERE ix.indisprimary AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.=) ? "
                 + keyOnly
                 + "ORDER BY a.attname";
         List<Object[]> rows = !catalogSelects(catalog)
@@ -1231,7 +1234,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getImportedKeys(String catalog, String schema, String table) throws SQLException {
         return foreignKeys(
-                "fc.relname = ? AND fn.nspname LIKE ?",
+                "fc.relname OPERATOR(pg_catalog.=) ? AND fn.nspname OPERATOR(pg_catalog.~~) ?",
                 List.of(nullToEmpty(table), pattern(schema)),
                 // The constraint name before the ordinal keeps multiple foreign keys to the same
                 // parent contiguous (KEY_SEQ restarts per FK_NAME), as pgjdbc orders them.
@@ -1241,7 +1244,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getExportedKeys(String catalog, String schema, String table) throws SQLException {
         return foreignKeys(
-                "pc.relname = ? AND pn.nspname LIKE ?",
+                "pc.relname OPERATOR(pg_catalog.=) ? AND pn.nspname OPERATOR(pg_catalog.~~) ?",
                 List.of(nullToEmpty(table), pattern(schema)),
                 "fn.nspname, fc.relname, con.conname, seq");
     }
@@ -1256,7 +1259,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
             String foreignTable)
             throws SQLException {
         return foreignKeys(
-                "pc.relname = ? AND pn.nspname LIKE ? AND fc.relname = ? AND fn.nspname LIKE ?",
+                "pc.relname OPERATOR(pg_catalog.=) ? AND pn.nspname OPERATOR(pg_catalog.~~) ? AND fc.relname OPERATOR(pg_catalog.=) ? AND fn.nspname OPERATOR(pg_catalog.~~) ?",
                 List.of(
                         nullToEmpty(parentTable),
                         pattern(parentSchema),
@@ -1275,8 +1278,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 // subquery, not a LATERAL join, so this runs on pre-9.3 servers too.
                 + "(SELECT ic.relname FROM pg_catalog.pg_depend dep "
                 + "JOIN pg_catalog.pg_class ic ON ic.oid = dep.refobjid AND ic.relkind = 'i' "
-                + "WHERE dep.classid = 'pg_constraint'::regclass AND dep.objid = con.oid "
-                + "AND dep.refclassid = 'pg_class'::regclass AND dep.deptype = 'n' LIMIT 1) AS pkname, "
+                + "WHERE dep.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_constraint'::regclass AND dep.objid = con.oid "
+                + "AND dep.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_class'::regclass AND dep.deptype = 'n' LIMIT 1) AS pkname, "
                 + "con.condeferrable AS deferrable, con.condeferred AS deferred "
                 // Columns listed explicitly rather than `c.*`: before PostgreSQL 12 `oid` was a hidden
                 // system column that a wildcard does not expand to, and the PK_NAME subquery needs it.
@@ -1373,7 +1376,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "JOIN pg_catalog.pg_class ci ON ci.oid = ix.indexrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace "
                 + "LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = " + INDKEY_ATTNUM + " "
-                + "WHERE n.nspname LIKE ? AND ct.relname = ? AND (NOT ? OR ix.indisunique) "
+                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND ct.relname OPERATOR(pg_catalog.=) ? AND (NOT ? OR ix.indisunique) "
                 + "ORDER BY nonuniq, ci.relname, " + INDKEY_ORD;
         List<Object[]> rows = query(sql, List.of(pattern(schema), nullToEmpty(table), unique), rs -> new Object[] {
             catalogName(),
@@ -1417,8 +1420,8 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // static tables know keep their JDBC type code; the rest report OTHER.
         String sql = "SELECT t.typname AS name, t.oid AS oid FROM pg_catalog.pg_type t "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
-                + "WHERE t.typtype IN ('b','e') AND n.nspname NOT LIKE 'pg\\_toast%' "
-                + "AND t.typinput <> 'pg_catalog.array_in'::regproc "
+                + "WHERE t.typtype IN ('b','e') AND n.nspname OPERATOR(pg_catalog.!~~) 'pg\\_toast%' "
+                + "AND t.typinput OPERATOR(pg_catalog.<>) 'pg_catalog.array_in'::regproc "
                 + "ORDER BY t.typname";
         List<Object[]> rows = query(sql, List.of(), rs -> {
             int oid = rs.getInt("oid");
@@ -1476,9 +1479,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, "
                 + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
-                + "WHERE p.prokind = 'p' AND n.nspname LIKE ? AND p.proname LIKE ? "
+                + "WHERE p.prokind = 'p' AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
-                + "ORDER BY n.nspname, p.proname, p.proname || '_' || p.oid";
+                + "ORDER BY n.nspname, p.proname, p.proname OPERATOR(pg_catalog.||) '_' OPERATOR(pg_catalog.||) p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(sql, List.of(pattern(schemaPattern), pattern(procedureNamePattern)), rs -> new Object[] {
@@ -1519,7 +1522,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "p.proargnames::text AS argnames "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "JOIN pg_catalog.pg_type t ON t.oid = p.prorettype "
-                + "WHERE n.nspname LIKE ? AND p.proname LIKE ? "
+                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, p.proname, p.oid";
         List<Object[]> rows = new ArrayList<>();
         if (!catalogSelects(catalog)) {
@@ -1647,7 +1650,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
     private List<Object[]> compositeAttributes(int relid) throws SQLException {
         return query(
                 "SELECT a.attname AS nm, a.atttypid AS tid FROM pg_catalog.pg_attribute a "
-                        + "WHERE a.attrelid = ? AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
+                        + "WHERE a.attrelid OPERATOR(pg_catalog.=) ? AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
                 List.of(relid),
                 rs -> new Object[] {rs.getString("nm"), rs.getInt("tid")});
     }
@@ -1723,9 +1726,9 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT n.nspname AS schem, p.proname AS name, p.oid AS oid, p.proretset AS retset, "
                 + "pg_catalog.obj_description(p.oid, 'pg_proc') AS remarks "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
-                + "WHERE p.prokind IN ('f','a','w') AND n.nspname LIKE ? AND p.proname LIKE ? "
+                + "WHERE p.prokind IN ('f','a','w') AND n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 // SPECIFIC_NAME is proname_oid; JDBC orders by it as text, so sort the same way.
-                + "ORDER BY n.nspname, p.proname, p.proname || '_' || p.oid";
+                + "ORDER BY n.nspname, p.proname, p.proname OPERATOR(pg_catalog.||) '_' OPERATOR(pg_catalog.||) p.oid";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()
                 : query(sql, List.of(pattern(schemaPattern), pattern(functionNamePattern)), rs -> new Object[] {
@@ -1753,7 +1756,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "p.proargnames::text AS argnames "
                 + "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
                 + "JOIN pg_catalog.pg_type t ON t.oid = p.prorettype "
-                + "WHERE n.nspname LIKE ? AND p.proname LIKE ? "
+                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND p.proname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, p.proname, p.oid";
         List<Object[]> rows = new ArrayList<>();
         if (!catalogSelects(catalog)) {
@@ -1871,14 +1874,14 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // grants (acldefault). One row per (column, grantee, privilege); grantee 0 is PUBLIC.
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, a.attname AS col, "
                 + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
-                + "CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
+                + "CASE WHEN g.grantee OPERATOR(pg_catalog.=) 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
                 + "g.privilege_type AS priv, "
                 + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
                 + "CROSS JOIN LATERAL "
-                + "aclexplode(COALESCE(a.attacl, c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
-                + "WHERE n.nspname LIKE ? AND c.relname = ? AND a.attname LIKE ? "
+                + "pg_catalog.aclexplode(COALESCE(a.attacl, c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
+                + "WHERE n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.=) ? AND a.attname OPERATOR(pg_catalog.~~) ? "
                 + "AND g.privilege_type IN ('SELECT','INSERT','UPDATE','REFERENCES') "
                 + "ORDER BY a.attname, g.privilege_type";
         List<Object[]> rows = !catalogSelects(catalog)
@@ -1917,13 +1920,13 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // privilege name; grantee 0 is PUBLIC.
         String sql = "SELECT n.nspname AS schem, c.relname AS tbl, "
                 + "pg_catalog.pg_get_userbyid(g.grantor) AS grantor, "
-                + "CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
+                + "CASE WHEN g.grantee OPERATOR(pg_catalog.=) 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee) END AS grantee, "
                 + "g.privilege_type AS priv, "
                 + "CASE WHEN g.is_grantable THEN 'YES' ELSE 'NO' END AS grantable "
                 + "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                 + "CROSS JOIN LATERAL "
-                + "aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
-                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname LIKE ? AND c.relname LIKE ? "
+                + "pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r'::\"char\", c.relowner))) g "
+                + "WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, c.relname, g.privilege_type";
         List<Object[]> rows =
                 query(sql, List.of(pattern(schemaPattern), pattern(tableNamePattern)), rs -> new Object[] {
@@ -1954,7 +1957,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                     + "JOIN pg_catalog.pg_class c ON c.oid = ix.indrelid "
                     + "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                     + "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = " + INDKEY_ATTNUM + " "
-                    + "WHERE ix.indisprimary AND n.nspname LIKE ? AND c.relname = ? "
+                    + "WHERE ix.indisprimary AND n.nspname OPERATOR(pg_catalog.~~) ? AND c.relname OPERATOR(pg_catalog.=) ? "
                     + "ORDER BY " + INDKEY_ORD;
             rows = query(sql, List.of(pattern(schema), table == null ? "" : table), rs -> {
                 int oid = rs.getInt("tid");
@@ -2032,7 +2035,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         String sql = "SELECT n.nspname AS schem, t.typname AS name, t.typtype AS kind, t.typbasetype AS basetype, "
                 + "pg_catalog.obj_description(t.oid, 'pg_type') AS remarks "
                 + "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
-                + "WHERE t.typtype IN ('c','d','e') AND n.nspname LIKE ? AND t.typname LIKE ? "
+                + "WHERE t.typtype IN ('c','d','e') AND n.nspname OPERATOR(pg_catalog.~~) ? AND t.typname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY n.nspname, t.typname";
         List<Object[]> rows = new ArrayList<>();
         List<Object[]> found = !catalogSelects(catalog)
@@ -2101,7 +2104,7 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
         // throwing and an empty result.
         String sql = "SELECT n.nspname AS schem, t.typname AS tname, a.attname AS aname, "
                 + "a.atttypid AS typid, a.atttypmod AS typmod, a.attnotnull AS notnull, "
-                + "row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
+                + "pg_catalog.row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) AS ord, "
                 + "pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS def, "
                 + "pg_catalog.col_description(c.oid, a.attnum) AS remarks "
                 + "FROM pg_catalog.pg_type t "
@@ -2111,10 +2114,10 @@ final class PgDatabaseMetaData implements DatabaseMetaData {
                 + "AND NOT a.attisdropped "
                 + "LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum "
                 + "WHERE t.typtype = 'c' AND c.relkind = 'c' "
-                + "AND n.nspname LIKE ? AND t.typname LIKE ?";
+                + "AND n.nspname OPERATOR(pg_catalog.~~) ? AND t.typname OPERATOR(pg_catalog.~~) ?";
         // The attribute-name filter applies outside the window so it cannot renumber
         // ORDINAL_POSITION, the same way getColumns keeps a column's real ordinal.
-        sql = "SELECT * FROM (" + sql + ") attrs WHERE attrs.aname LIKE ? "
+        sql = "SELECT * FROM (" + sql + ") attrs WHERE attrs.aname OPERATOR(pg_catalog.~~) ? "
                 + "ORDER BY attrs.schem, attrs.tname, attrs.ord";
         List<Object[]> rows = !catalogSelects(catalog)
                 ? List.of()

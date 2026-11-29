@@ -112,7 +112,7 @@ final class UpdatableResultSetSupport {
                 + " FROM pg_catalog.pg_attribute a"
                 + " LEFT JOIN pg_catalog.pg_index i"
                 + "   ON i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)"
-                + " WHERE a.attrelid = ? AND a.attnum > 0 AND NOT a.attisdropped"
+                + " WHERE a.attrelid OPERATOR(pg_catalog.=) ? AND a.attnum > 0 AND NOT a.attisdropped"
                 + " ORDER BY a.attnum";
         try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, tableOid);

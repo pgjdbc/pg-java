@@ -40,7 +40,7 @@ final class CatalogLookups {
                 + " OR COALESCE(pg_catalog.pg_get_expr(d.adbin, d.adrelid), '') LIKE 'nextval(%'"
                 + " FROM pg_catalog.pg_attribute a"
                 + " LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum"
-                + " WHERE a.attrelid = ? AND a.attnum = ?";
+                + " WHERE a.attrelid OPERATOR(pg_catalog.=) ? AND a.attnum = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, tableOid);
             ps.setInt(2, attributeNumber);
@@ -72,7 +72,7 @@ final class CatalogLookups {
     static CatalogType catalogType(Connection connection, int typeOid) throws SQLException {
         String sql = "SELECT t.typname, t.typtype, t.typcategory, t.typelem,"
                 + " COALESCE(e.typdelim, ',') FROM pg_catalog.pg_type t"
-                + " LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE t.oid = ?";
+                + " LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE t.oid OPERATOR(pg_catalog.=) ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, typeOid);
             try (ResultSet rs = ps.executeQuery()) {
@@ -98,7 +98,7 @@ final class CatalogLookups {
      */
     static String[] tableName(Connection connection, int tableOid) throws SQLException {
         String sql = "SELECT n.nspname, c.relname FROM pg_catalog.pg_class c"
-                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = ?";
+                + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid OPERATOR(pg_catalog.=) ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, tableOid);
             try (ResultSet rs = ps.executeQuery()) {

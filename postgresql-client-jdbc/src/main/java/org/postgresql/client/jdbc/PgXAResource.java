@@ -135,8 +135,8 @@ final class PgXAResource implements XAResource {
         }
         List<Xid> xids = new ArrayList<>();
         try (Statement st = connection.createStatement();
-                ResultSet rs =
-                        st.executeQuery("SELECT gid FROM pg_prepared_xacts WHERE database = current_database()")) {
+                ResultSet rs = st.executeQuery(
+                        "SELECT gid FROM pg_catalog.pg_prepared_xacts WHERE database = pg_catalog.current_database()")) {
             while (rs.next()) {
                 Xid xid = decode(rs.getString(1));
                 if (xid != null) {

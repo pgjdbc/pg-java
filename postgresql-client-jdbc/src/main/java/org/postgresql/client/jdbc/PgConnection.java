@@ -534,7 +534,7 @@ public final class PgConnection implements Connection {
     @Override
     public String getSchema() throws SQLException {
         checkOpen();
-        try (PgResultStream stream = core.execute("select current_schema()")) {
+        try (PgResultStream stream = core.execute("select pg_catalog.current_schema()")) {
             return stream.next() ? stream.currentRow().getString(1) : null;
         } catch (RuntimeException e) {
             throw PgSqlExceptions.wrap(e);
