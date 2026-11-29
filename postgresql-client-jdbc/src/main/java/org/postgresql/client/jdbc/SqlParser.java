@@ -334,7 +334,7 @@ final class SqlParser {
     private static List<String> splitArgs(String s) {
         List<String> args = new ArrayList<>();
         for (String arg : CallArguments.split(s)) {
-            args.add(arg.trim());
+            args.add(CallArguments.strip(arg));
         }
         return args;
     }

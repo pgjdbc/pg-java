@@ -33,7 +33,7 @@ final class CallArguments {
         List<String> out = new ArrayList<>();
         int placeholder = 0;
         for (String argument : split(argumentText)) {
-            String trimmed = argument.strip();
+            String trimmed = strip(argument);
             if (trimmed.equals("?")) {
                 placeholder++;
                 if (!bound[placeholder - 1] && outParameters.contains(placeholder)) {
@@ -72,6 +72,25 @@ final class CallArguments {
             out.add(expression.toString());
         }
         return String.join(", ", out);
+    }
+
+    /**
+     * The argument without surrounding whitespace, except that one ending in a {@code --} comment
+     * keeps a newline: the arguments are rejoined on one line, where the comment would otherwise run
+     * on over whatever follows.
+     */
+    static String strip(String argument) {
+        String stripped = argument.strip();
+        int end = stripped.length();
+        int i = 0;
+        while (i < end) {
+            int next = SqlLexing.skipLexeme(stripped, i, end);
+            if (next == end && stripped.startsWith("--", i)) {
+                return stripped + "\n";
+            }
+            i = next > i ? next : i + 1;
+        }
+        return stripped;
     }
 
     private static Object requireBound(int placeholder, boolean[] bound, Object[] parameters) throws SQLException {
