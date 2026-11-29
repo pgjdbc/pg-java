@@ -74,6 +74,16 @@ class VirtualThreadPinningIT extends AbstractPostgresIT {
 
     @Test
     void driverIoDoesNotPinCarriersUnderVirtualThreadLoad() throws Exception {
+        // The JDK sets up sun.nio.ch.Poller lazily, the first time a virtual thread parks on socket
+        // I/O. If many virtual threads reach that point at once, all but one wait on the class
+        // initializer and pin their carriers ("Waited for initialization of sun.nio.ch.Poller by
+        // another thread"). That is a JDK limitation (JDK-8369238), not a driver pin, so one virtual
+        // thread runs the same blocking-read workload first to initialize the poller before
+        // recording starts.
+        try (ExecutorService warmup = Executors.newVirtualThreadPerTaskExecutor()) {
+            warmup.submit(VirtualThreadPinningIT::runQueries).get();
+        }
+
         Recording recording = new Recording();
         recording.enable(PINNED_EVENT).withThreshold(Duration.ZERO);
         recording.start();
