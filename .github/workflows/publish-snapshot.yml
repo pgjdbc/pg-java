@@ -32,14 +32,18 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Refuse anything but a -SNAPSHOT version
+        id: coordinates
         # A release goes through -Prelease and the Portal's Publish button, never this workflow.
         run: |
-          version=$(./mvnw -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
-          echo "version: $version"
+          group=$(./mvnw -B -ntp -q -N help:evaluate -Dexpression=project.groupId -DforceStdout)
+          version=$(./mvnw -B -ntp -q -N help:evaluate -Dexpression=project.version -DforceStdout)
+          echo "coordinates: $group:*:$version"
           case "$version" in
             *-SNAPSHOT) ;;
             *) echo "::error::$version is not a -SNAPSHOT version"; exit 1 ;;
           esac
+          echo "group=$group" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Require the Central token
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -56,3 +60,8 @@ jobs:
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         # deploy runs the unit tests and gates first, so a broken build is never published.
         run: ./mvnw -B -ntp -s .mvn/settings.xml deploy
+      - name: Summarize the published coordinates
+        env:
+          GROUP: ${{ steps.coordinates.outputs.group }}
+          VERSION: ${{ steps.coordinates.outputs.version }}
+        run: scripts/snapshot-summary.sh "$GROUP" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
