@@ -159,6 +159,33 @@ class ConnectionStringParserTest {
     }
 
     @Test
+    void anUnrecognisedSslValueIsRefused() {
+        for (String value : new String[] {"require", "verify-full", "y", "enabled"}) {
+            assertThrows(
+                    PgConfigurationException.class,
+                    () -> parse("postgresql://h/db?user=app&ssl=" + value),
+                    "ssl=" + value);
+        }
+    }
+
+    @Test
+    void sslFalseKeepsTheDefaultMode() {
+        for (String value : new String[] {"false", "0", "no", "off", "FALSE"}) {
+            assertEquals(
+                    SslMode.PREFER,
+                    parse("postgresql://h/db?user=app&ssl=" + value).sslMode(),
+                    value);
+        }
+    }
+
+    @Test
+    void anSslModeParameterMakesTheSslValueIrrelevant() {
+        // As in pgjdbc, ssl is ignored when sslmode is set, so its value is not checked either.
+        PgConnectionConfig c = parse("postgresql://h/db?user=app&ssl=require&sslmode=verify-ca");
+        assertEquals(SslMode.VERIFY_CA, c.sslMode());
+    }
+
+    @Test
     void ignoreEnvironmentDropsEveryPgVariable() {
         // One switch rather than a list of variables to distrust: the set grows, and what the
         // caller means is "configure me from this string and nothing else".
