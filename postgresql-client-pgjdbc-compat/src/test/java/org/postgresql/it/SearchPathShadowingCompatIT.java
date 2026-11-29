@@ -50,7 +50,7 @@ class SearchPathShadowingCompatIT extends AbstractCompatPostgresIT {
                             + " AS $$BEGIN RAISE EXCEPTION 'shadowing operator ran'; END$$");
             exec(
                     con,
-                    "CREATE OPERATOR " + SCHEMA + ".= (LEFTARG = oid, RIGHTARG = int4, FUNCTION = " + SCHEMA
+                    "CREATE OPERATOR " + SCHEMA + ".= (LEFTARG = oid, RIGHTARG = int4, PROCEDURE = " + SCHEMA
                             + ".shadow_eq)");
 
             assertEquals(
