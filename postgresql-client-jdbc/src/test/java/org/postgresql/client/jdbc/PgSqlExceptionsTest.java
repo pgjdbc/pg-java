@@ -19,6 +19,7 @@ import java.sql.SQLTransientConnectionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.client.core.PgException;
+import org.postgresql.client.core.PgNotice;
 import org.postgresql.client.core.PgServerMessage;
 import org.postgresql.client.core.PgTimeoutException;
 
@@ -188,5 +189,16 @@ class PgSqlExceptionsTest {
         assertInstanceOf(
                 SQLIntegrityConstraintViolationException.class,
                 PgSqlExceptions.wrap(serverError("23505", "duplicate key")));
+    }
+
+    @Test
+    void serverWarningsCarryNoStackTrace() {
+        PgNotice notice = new PgNotice(new PgServerMessage(
+                "WARNING", "WARNING", "01000", "careful", null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null));
+        java.sql.SQLWarning warning = PgSqlExceptions.toWarning(notice);
+        assertEquals("careful", warning.getMessage());
+        assertEquals("01000", warning.getSQLState());
+        assertEquals(0, warning.getStackTrace().length);
     }
 }
