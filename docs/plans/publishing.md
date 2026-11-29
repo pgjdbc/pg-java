@@ -1,10 +1,12 @@
 # Plan: publishing to Maven Central (N7.1 / C24.8)
 
-Status: **snapshots publish; releases deferred.** The POM wiring (steps 6a
-to 10) is done, a first snapshot was published under `io.github.sehrope` from
-a local deploy (step 11), and `publish-snapshot.yml` publishes one by hand
-(step 19). No signing key exists yet, so Phases 4 and 5 wait. The running
-status is in [`overall.md`](overall.md) under N7.1.
+Status: **snapshots rehearsed; releases deferred.** The POM wiring (steps 6a
+to 10) is done, and a first snapshot was published under `io.github.sehrope`
+from a local deploy (step 11). The groupId swap (6c) has since been dropped,
+so the build is `org.postgresql` again, and `publish-snapshot.yml` publishes
+one by hand (step 19) once the repository holds a token with rights on
+`org.postgresql` (step 22). No signing key exists yet, so Phases 4 and 5 wait.
+The running status is in [`overall.md`](overall.md) under N7.1.
 
 The approach: rehearse the whole pipeline in a fork under a personal
 `io.github.<name>` namespace, snapshots first and then a real release, and
@@ -156,7 +158,8 @@ the Portal's Publish button stays as a second look.
 6b. Done: `maven.deploy.skip` on `postgresql-client-coverage`, matching the
     other three build-only modules; without it a deploy pushed the coverage
     POM.
-6c. Done (fork only): swap the groupId, the one spot:
+6c. Done for the rehearsal, then dropped (step 21): swap the groupId, the one
+    spot:
 
    ```sh
    git grep -l '<groupId>org.postgresql</groupId>' -- pom.xml '*/pom.xml' \
@@ -250,8 +253,9 @@ Two ways; pick one.
 
 ## Phase 7: merge back
 
-21. Revert step 6c in the fork so the diff to merge is steps 7 through 10, 19,
-    and 20, plus the doclint fixes.
+21. Done: the step 6c commit was dropped rather than reverted, so the branch
+    carries steps 7 through 10 and 19 plus the doclint fixes, under
+    `org.postgresql`.
 22. Upstream needs its own `central` token with rights on `org.postgresql` and
     its own signing key (14b). Everything else carries over unchanged.
 23. Tick N7.1 in `overall.md`. Wire the revapi/japicmp gate next, as N7.1 says:
