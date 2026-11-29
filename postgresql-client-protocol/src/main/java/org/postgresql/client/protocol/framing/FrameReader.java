@@ -28,11 +28,15 @@ public final class FrameReader {
     public static final long UNLIMITED = 0L;
 
     /**
-     * Default cap when none is specified: 1 GiB. Generous enough for a maximum-size PostgreSQL
-     * value (a single field maxes at {@code 0x3FFFFFFF}, just under 1 GiB) while bounding the
-     * accumulation-buffer memory-exhaustion vector so an unconfigured connection is not unlimited.
+     * Default cap when none is specified: the largest message a server builds. A message body lives
+     * in a StringInfo, whose data stays under MaxAllocSize ({@code 0x3FFFFFFF}), and the length
+     * prefix counts its own four bytes. This bounds the accumulation-buffer memory-exhaustion vector
+     * so an unconfigured connection is not unlimited.
      */
-    public static final long DEFAULT_MAX_MESSAGE_LENGTH = 1L << 30;
+    public static final long DEFAULT_MAX_MESSAGE_LENGTH = 0x3FFFFFFEL + 4;
+
+    /** The largest array length every JVM allocates; {@code Integer.MAX_VALUE} is refused by some. */
+    private static final int MAX_ARRAY_LENGTH = Integer.MAX_VALUE - 8;
 
     private static final int DEFAULT_CAPACITY = 8192;
 
@@ -227,16 +231,19 @@ public final class FrameReader {
         if (additional <= buf.length - end) {
             return;
         }
-        long needed = (long) end + additional;
-        if (needed > Integer.MAX_VALUE) {
-            throw new IllegalStateException("frame buffer would exceed Integer.MAX_VALUE bytes");
-        }
-        int newCapacity = buf.length;
-        while (newCapacity < needed) {
-            newCapacity = (int) Math.min((long) newCapacity * 2, Integer.MAX_VALUE);
-        }
-        byte[] grown = new byte[newCapacity];
+        byte[] grown = new byte[grownCapacity(buf.length, (long) end + additional)];
         System.arraycopy(buf, 0, grown, 0, end);
         buf = grown;
+    }
+    /** Doubles {@code capacity} until it holds {@code needed}, never past what the JVM allocates. */
+    static int grownCapacity(int capacity, long needed) {
+        if (needed > MAX_ARRAY_LENGTH) {
+            throw new ProtocolException("frame buffer would exceed " + MAX_ARRAY_LENGTH + " bytes");
+        }
+        long newCapacity = Math.max(capacity, 1);
+        while (newCapacity < needed) {
+            newCapacity = Math.min(newCapacity * 2, MAX_ARRAY_LENGTH);
+        }
+        return (int) newCapacity;
     }
 }

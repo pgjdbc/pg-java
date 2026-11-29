@@ -39,7 +39,7 @@ public record SizeLimits(long maxMessageLength, long maxSingleValueLength) {
 
     /**
      * The safe default: whole messages capped at {@link FrameReader#DEFAULT_MAX_MESSAGE_LENGTH}
-     * (1 GiB, closing the accumulation-buffer DoS, M2), single values unlimited. Applications that
+     * (about 1 GiB, closing the accumulation-buffer DoS, M2), single values unlimited. Applications that
      * must read even larger messages opt back to {@link #unlimited()} or set a custom cap.
      */
     public static SizeLimits defaults() {

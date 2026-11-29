@@ -25,7 +25,7 @@ class SizeLimitsTest {
         SizeLimits limits = SizeLimits.defaults();
         assertTrue(limits.limitsMessages(), "the default must cap whole messages (M2)");
         assertFalse(limits.limitsValues());
-        assertEquals(1L << 30, limits.maxMessageLength());
+        assertEquals(0x3FFFFFFEL + 4, limits.maxMessageLength());
     }
 
     @Test

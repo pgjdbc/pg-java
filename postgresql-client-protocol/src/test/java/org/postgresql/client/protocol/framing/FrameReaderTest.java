@@ -218,7 +218,7 @@ class FrameReaderTest {
     @Test
     void defaultRejectsOverCapDeclaredLengthBeforeAllocating() {
         FrameReader reader = new FrameReader(); // default cap
-        long over = FrameReader.DEFAULT_MAX_MESSAGE_LENGTH + 1; // 0x40000001, still a valid int32 prefix
+        long over = FrameReader.DEFAULT_MAX_MESSAGE_LENGTH + 1; // still a valid int32 prefix
         reader.feed(new byte[] {'Q', (byte) (over >>> 24), (byte) (over >>> 16), (byte) (over >>> 8), (byte) over});
         assertThrows(ProtocolException.class, reader::nextTypedFrame);
     }
