@@ -91,6 +91,19 @@ class DriverTest {
     }
 
     @Test
+    void serviceIsRefusedRatherThanDropped() throws Exception {
+        Properties info = new Properties();
+        info.setProperty("user", "bob");
+        info.setProperty("service", "prod");
+
+        PSQLException e = assertThrows(PSQLException.class, () -> Driver.translateProperties(info));
+        assertTrue(e.getMessage().contains("service=prod"), e.getMessage());
+        assertEquals(PSQLState.CONNECTION_REJECTED.getState(), e.getSQLState());
+
+        assertThrows(PSQLException.class, () -> Driver.translateUrl("jdbc:postgresql://h/db?service=prod"));
+    }
+
+    @Test
     void ignoreEnvironmentDefaultsOnForCompat() throws Exception {
         // pgjdbc reads no PG* environment, so its drop-in must not either: inheriting PGSSLMODE or
         // PGSSLROOTCERT would change a connection's security on a jar swap. connect() sets the
