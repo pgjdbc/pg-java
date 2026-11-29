@@ -57,6 +57,13 @@ public final class StartupOrchestrator implements AuthExchange {
      */
     private static final int MAX_STARTUP_MESSAGES = 2 * MAX_STARTUP_PARAMETERS + 1024;
 
+    /**
+     * Message length limit until AuthenticationOk, so a peer that has authenticated nothing cannot
+     * make the driver buffer up to the configured maximum. libpq refuses a message of a type outside
+     * VALID_LONG_MESSAGE_TYPE longer than 30000 bytes; none of the pre-authentication types is one.
+     */
+    private static final int MAX_PRE_AUTH_MESSAGE_LENGTH = 30000;
+
     private final WireChannel channel;
     private final PgConnectionConfig config;
     private final HostAndPort host;
@@ -116,6 +123,7 @@ public final class StartupOrchestrator implements AuthExchange {
         // cleanup() zeroes any driver-owned secret the authenticator holds across calls (the SCRAM
         // exchange); the finally guarantees it runs on a failed login too, not only on success.
         int messages = 0;
+        channel.limitMessageLength(MAX_PRE_AUTH_MESSAGE_LENGTH);
         try {
             while (true) {
                 if (++messages > MAX_STARTUP_MESSAGES) {
@@ -125,6 +133,7 @@ public final class StartupOrchestrator implements AuthExchange {
                 BackendMessage message = readNext();
                 switch (message) {
                     case AuthenticationRequest.Ok ignored -> {
+                        channel.clearMessageLengthLimit();
                         authenticator.authenticationOk();
                         // authentication succeeded; enforce require_auth for the trust (no-credential) case
                         if (!credentialRequested) {
@@ -169,6 +178,7 @@ public final class StartupOrchestrator implements AuthExchange {
                 }
             }
         } finally {
+            channel.clearMessageLengthLimit();
             authenticator.cleanup();
         }
     }

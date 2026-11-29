@@ -96,6 +96,16 @@ public final class ProtocolDecoder {
         return decode(frame);
     }
 
+    /** See {@link FrameReader#limitMessageLength(long)}. */
+    public void limitMessageLength(long limit) {
+        frameReader.limitMessageLength(limit);
+    }
+
+    /** See {@link FrameReader#clearMessageLengthLimit()}. */
+    public void clearMessageLengthLimit() {
+        frameReader.clearMessageLengthLimit();
+    }
+
     /** Releases an oversized framing buffer once idle; see {@link FrameReader#shrinkIfIdle()}. */
     public void shrinkIfIdle() {
         frameReader.shrinkIfIdle();

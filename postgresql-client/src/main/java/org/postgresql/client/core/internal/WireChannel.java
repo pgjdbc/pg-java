@@ -165,6 +165,16 @@ public final class WireChannel implements AutoCloseable {
         decoder.shrinkIfIdle();
     }
 
+    /** Caps inbound messages at {@code limit} bytes, within the configured maximum, until cleared. */
+    public void limitMessageLength(long limit) {
+        decoder.limitMessageLength(limit);
+    }
+
+    /** Restores the configured maximum inbound message length. */
+    public void clearMessageLengthLimit() {
+        decoder.clearMessageLengthLimit();
+    }
+
     /** Whether this connection is running over TLS. */
     public boolean isTls() {
         return transport instanceof TlsTransport;

@@ -54,6 +54,8 @@ public final class FrameReader {
     private static final int MIN_READ_CHUNK = 32 * 1024;
 
     private final long maxMessageLength;
+    // maxMessageLength, or a tighter limit set for a phase of the connection (see limitMessageLength).
+    private long messageLengthLimit;
     private byte[] buf;
     private int start;
     private int end;
@@ -75,7 +77,18 @@ public final class FrameReader {
             throw new IllegalArgumentException("maxMessageLength must be >= 0: " + maxMessageLength);
         }
         this.maxMessageLength = maxMessageLength;
+        this.messageLengthLimit = maxMessageLength;
         this.buf = new byte[DEFAULT_CAPACITY];
+    }
+
+    /** Applies {@code limit} on top of the configured maximum until {@link #clearMessageLengthLimit()}. */
+    public void limitMessageLength(long limit) {
+        messageLengthLimit = maxMessageLength == UNLIMITED ? limit : Math.min(maxMessageLength, limit);
+    }
+
+    /** Restores the configured maximum message length. */
+    public void clearMessageLengthLimit() {
+        messageLengthLimit = maxMessageLength;
     }
 
     public void feed(byte[] data) {
@@ -183,8 +196,8 @@ public final class FrameReader {
         if (length < 4) {
             throw new ProtocolException("invalid frame length prefix: " + length);
         }
-        if (maxMessageLength != UNLIMITED && length > maxMessageLength) {
-            throw new ProtocolException("frame length " + length + " exceeds max message length " + maxMessageLength);
+        if (messageLengthLimit != UNLIMITED && length > messageLengthLimit) {
+            throw new ProtocolException("frame length " + length + " exceeds max message length " + messageLengthLimit);
         }
         // Compute in long: a typed frame with length 0x7FFFFFFF would overflow (1 + MAX_VALUE) to a
         // negative int, bypassing the short-read guard below and allocating a ~2 GiB payload from a
