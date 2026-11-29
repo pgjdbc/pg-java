@@ -56,7 +56,7 @@ class SearchPathShadowingIT extends AbstractJdbcPostgresIT {
         exec(con, "CREATE TABLE sh_child (id serial PRIMARY KEY, parent int4 REFERENCES sh_parent)");
         exec(con, "CREATE INDEX sh_child_parent ON sh_child (parent)");
         exec(con, "CREATE TYPE sh_pair AS (a int4, b text)");
-        exec(con, "CREATE FUNCTION sh_fn(x int4) RETURNS sh_pair LANGUAGE sql AS $$SELECT x, 'v'::text$$");
+        exec(con, "CREATE FUNCTION sh_fn(x int4) RETURNS sh_pair LANGUAGE sql AS $$SELECT $1, 'v'::text$$");
         exec(con, "INSERT INTO sh_parent VALUES (1, 'one')");
         for (int i = 0; i < SHADOWED.length; i++) {
             String[] s = SHADOWED[i];
@@ -70,7 +70,7 @@ class SearchPathShadowingIT extends AbstractJdbcPostgresIT {
             exec(
                     con,
                     "CREATE OPERATOR " + SCHEMA + "." + s[2] + " (LEFTARG = " + s[0] + ", RIGHTARG = " + s[1]
-                            + ", FUNCTION = " + fn + ")");
+                            + ", PROCEDURE = " + fn + ")");
         }
         return con;
     }
