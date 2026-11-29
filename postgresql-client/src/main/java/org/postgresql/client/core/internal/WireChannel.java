@@ -8,6 +8,7 @@ import org.postgresql.client.core.transport.TlsTransport;
 import org.postgresql.client.core.transport.Transport;
 import org.postgresql.client.protocol.ProtocolDecoder;
 import org.postgresql.client.protocol.ProtocolEncoder;
+import org.postgresql.client.protocol.ProtocolException;
 import org.postgresql.client.protocol.message.BackendMessage;
 import org.postgresql.client.protocol.message.FrontendMessage;
 
@@ -132,18 +133,24 @@ public final class WireChannel implements AutoCloseable {
 
     /** Blocks until the next backend message is available, or fails if the server closes. */
     public BackendMessage next() {
-        BackendMessage message = decoder.next();
-        while (message == null) {
-            // Read straight into the decoder's framing buffer (no staging array + copy): the
-            // transport fills the buffer's writable tail directly. Safe because a message is only
-            // returned once fully framed, and the caller consumes it before the next read here.
-            int n = decoder.fillFrom(transport::read);
-            if (n < 0) {
-                throw new PgConnectionException("server closed the connection");
+        try {
+            BackendMessage message = decoder.next();
+            while (message == null) {
+                // Read straight into the decoder's framing buffer (no staging array + copy): the
+                // transport fills the buffer's writable tail directly. Safe because a message is only
+                // returned once fully framed, and the caller consumes it before the next read here.
+                int n = decoder.fillFrom(transport::read);
+                if (n < 0) {
+                    throw new PgConnectionException("server closed the connection");
+                }
+                message = decoder.next();
             }
-            message = decoder.next();
+            return message;
+        } catch (ProtocolException e) {
+            // A PgConnectionException, so the callers that mark the connection broken on PgException
+            // do so for a malformed message too.
+            throw new PgConnectionException("protocol violation: " + e.getMessage(), e);
         }
-        return message;
     }
 
     public Transport transport() {
