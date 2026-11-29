@@ -153,7 +153,12 @@ final class TypeCache {
 
     /** The OID of {@code pg_type.typarray} for an element OID, or 0 when it has no array type. */
     private int lookupArrayOid(int elementOid) {
-        String[] row = queryRow("SELECT typarray FROM pg_type WHERE oid = " + Integer.toUnsignedString(elementOid), 1);
+        // These queries qualify operators and functions: pg_catalog has no exact oid = int4, and the
+        // backend takes an exact match from any search_path schema over a pg_catalog one that casts.
+        String[] row = queryRow(
+                "SELECT typarray FROM pg_catalog.pg_type WHERE oid OPERATOR(pg_catalog.=) "
+                        + Integer.toUnsignedString(elementOid),
+                1);
         if (row == null || row[0] == null) {
             return 0;
         }
@@ -174,7 +179,7 @@ final class TypeCache {
         // once the session turned the setting off. Not bound as a parameter because this also
         // runs in SIMPLE query mode, which has none.
         String literal = "E'" + typeName.replace("\\", "\\\\").replace("'", "''") + "'";
-        String[] row = queryRow("SELECT to_regtype(" + literal + ")::oid", 1);
+        String[] row = queryRow("SELECT pg_catalog.to_regtype(" + literal + ")::oid", 1);
         if (row == null || row[0] == null) {
             return 0;
         }
@@ -243,7 +248,7 @@ final class TypeCache {
         // so a decoded composite's name round-trips through the to_regtype bind lookup.
         String[] type = queryRow(
                 "SELECT typtype, typbasetype, typrelid, typelem, typcategory, oid::regtype::text"
-                        + " FROM pg_type WHERE oid = " + Integer.toUnsignedString(oid),
+                        + " FROM pg_catalog.pg_type WHERE oid OPERATOR(pg_catalog.=) " + Integer.toUnsignedString(oid),
                 6);
         if (type == null) {
             return; // unknown OID: leave the text/raw fallback in place
@@ -289,9 +294,10 @@ final class TypeCache {
     private void registerComposite(int oid, String typeName, int relationOid) {
         List<String> names = new ArrayList<>();
         List<Integer> fieldOids = new ArrayList<>();
-        try (PgResultStream rs = connection.execute("SELECT attname, atttypid FROM pg_attribute WHERE attrelid = "
-                + Integer.toUnsignedString(relationOid)
-                + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
+        try (PgResultStream rs = connection.execute(
+                "SELECT attname, atttypid FROM pg_catalog.pg_attribute WHERE attrelid OPERATOR(pg_catalog.=) "
+                        + Integer.toUnsignedString(relationOid)
+                        + " AND attnum > 0 AND NOT attisdropped ORDER BY attnum")) {
             while (rs.next()) {
                 Row row = rs.currentRow();
                 names.add(requireColumn(row.getString(1), "pg_attribute.attname"));

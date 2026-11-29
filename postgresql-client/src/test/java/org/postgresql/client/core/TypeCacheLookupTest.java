@@ -55,7 +55,7 @@ class TypeCacheLookupTest {
 
         // A quoted identifier may hold anything but a lone double quote, so the escaping still matters.
         assertNull(cache.resolveComposite("\"x\\' || NULL); DROP TABLE t; --\""));
-        assertEquals(List.of("SELECT to_regtype(E'\"x\\\\'' || NULL); DROP TABLE t; --\"')::oid"), queries);
+        assertEquals(List.of("SELECT pg_catalog.to_regtype(E'\"x\\\\'' || NULL); DROP TABLE t; --\"')::oid"), queries);
     }
 
     @Test
