@@ -140,6 +140,23 @@ class ScalarCodecsTest {
     }
 
     @Test
+    void numericOutsideTheServerRangeIsRefused() {
+        @SuppressWarnings("unchecked")
+        Codec<Object> numeric = (Codec<Object>) registry.forOid(Oids.NUMERIC);
+        // 1e131072 would wrap weight to -32768 and 999999.99e-262144 dscale to 2: both store another value.
+        for (String text : new String[] {"1e131072", "999999.99e-262144", "1e100000000", "-1e-16384"}) {
+            BigDecimal value = new BigDecimal(text);
+            assertThrows(PgException.class, () -> numeric.encodeBinary(value, context), text);
+            assertThrows(PgException.class, () -> numeric.encodeText(value, context), text);
+        }
+    }
+
+    @Test
+    void numericAtTheServerLimitsRoundTrips() {
+        assertBinaryRoundTrip(Oids.NUMERIC, new BigDecimal("1e-16383"));
+    }
+
+    @Test
     void numericBinaryParameterRoundTripsThroughDecode() { // P4, N5.7: numeric now binds in binary
         Codec<?> numeric = registry.forOid(Oids.NUMERIC);
         assertTrue(numeric.prefersBinaryParameter());
