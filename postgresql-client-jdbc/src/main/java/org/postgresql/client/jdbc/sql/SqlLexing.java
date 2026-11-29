@@ -27,10 +27,50 @@ public final class SqlLexing {
         if (i < 2) {
             return true;
         }
-        char before = sql.charAt(i - 2);
         // '$' too: PostgreSQL identifiers may contain it after the first character, so the 'e' of
         // x$e'..' ends the identifier x$e and the quote opens a plain string.
-        return !(Character.isLetterOrDigit(before) || before == '_' || before == '$');
+        return !isIdentifierPart(sql, i - 2);
+    }
+
+    /**
+     * Whether the character at {@code i} continues an identifier as the backend sees it: an ASCII
+     * letter, digit, {@code _} or {@code $}, or any non-ASCII character. An unpaired surrogate is
+     * not one, since it goes out as {@code ?}.
+     */
+    private static boolean isIdentifierPart(String sql, int i) {
+        char c = sql.charAt(i);
+        if (c < 0x80) {
+            return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+        }
+        return !isUnpairedSurrogate(sql, i);
+    }
+
+    private static boolean isUnpairedSurrogate(String sql, int i) {
+        char c = sql.charAt(i);
+        if (Character.isHighSurrogate(c)) {
+            return i + 1 >= sql.length() || !Character.isLowSurrogate(sql.charAt(i + 1));
+        }
+        if (Character.isLowSurrogate(c)) {
+            return i == 0 || !Character.isHighSurrogate(sql.charAt(i - 1));
+        }
+        return false;
+    }
+
+    /**
+     * Whether the {@code $} at {@code i} continues an identifier ({@code x$b$} is one identifier to
+     * the backend, not {@code x} and a dollar quote): the run of identifier characters before it
+     * starts with a letter, {@code _} or non-ASCII character rather than a digit or {@code $}.
+     */
+    private static boolean continuesIdentifier(String sql, int i) {
+        int j = i;
+        while (j > 0 && isIdentifierPart(sql, j - 1)) {
+            j--;
+        }
+        if (j == i) {
+            return false;
+        }
+        char first = sql.charAt(j);
+        return !(first == '$' || (first >= '0' && first <= '9'));
     }
 
     /**
@@ -78,9 +118,36 @@ public final class SqlLexing {
                     i += 2; // doubled quote: an escaped quote, stay in the string
                     continue;
                 }
-                return i + 1;
+                int continued = continuationQuote(sql, i + 1, end);
+                if (continued < 0) {
+                    return i + 1;
+                }
+                i = continued + 1; // 'a'<newline>'b' is one string, keeping E'' rules if it had them
+                continue;
             }
             i++;
+        }
+        return -1;
+    }
+
+    /**
+     * The index of the quote that continues a string closed just before {@code i}: whitespace
+     * holding at least one newline (line comments allowed), then a quote. -1 when none follows.
+     */
+    private static int continuationQuote(String sql, int i, int end) {
+        boolean newline = false;
+        while (i < end) {
+            char c = sql.charAt(i);
+            if (c == '\n' || c == '\r') {
+                newline = true;
+                i++;
+            } else if (c == ' ' || c == '\t' || c == '\f' || c == '\u000B') {
+                i++;
+            } else if (c == '-' && i + 1 < end && sql.charAt(i + 1) == '-') {
+                i = skipLineComment(sql, i, end);
+            } else {
+                return newline && c == '\'' ? i : -1;
+            }
         }
         return -1;
     }
@@ -142,6 +209,9 @@ public final class SqlLexing {
      * closes; when it is a lone {@code $} (not an open tag), returns {@code i + 1}.
      */
     public static int skipDollarQuote(String sql, int i, int end) {
+        if (continuesIdentifier(sql, i)) {
+            return i + 1;
+        }
         int tagEnd = dollarTagEnd(sql, i, end);
         if (tagEnd < 0) {
             return i + 1; // a lone '$', not a dollar-quote open
@@ -157,9 +227,9 @@ public final class SqlLexing {
         if (j < end && sql.charAt(j) == '$') {
             return j; // empty tag $$
         }
-        if (j < end && isDollarTagStart(sql.charAt(j))) {
+        if (j < end && isDollarTagStart(sql.charAt(j)) && !isUnpairedSurrogate(sql, j)) {
             j++;
-            while (j < end && isDollarTagPart(sql.charAt(j))) {
+            while (j < end && isDollarTagPart(sql.charAt(j)) && !isUnpairedSurrogate(sql, j)) {
                 j++;
             }
             if (j < end && sql.charAt(j) == '$') {
