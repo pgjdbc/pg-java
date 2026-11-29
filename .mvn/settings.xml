@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Central Portal credentials for deploy, read from the environment so nothing secret is
+     committed. Pass it to the deploy only: ./mvnw -s .mvn/settings.xml deploy. It is not in
+     maven.config because -s replaces ~/.m2/settings.xml (mirrors, proxies) for every build. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+    <servers>
+        <server>
+            <!-- Matches publishingServerId in the root pom. -->
+            <id>central</id>
+            <username>${env.MAVEN_CENTRAL_USERNAME}</username>
+            <password>${env.MAVEN_CENTRAL_PASSWORD}</password>
+        </server>
+    </servers>
+</settings>
