@@ -38,13 +38,13 @@ public final class ProtocolConstants {
 
     // -- Special request codes (sent in place of a protocol version). --
 
-    /** CancelRequest code (80877102 = (1234 << 16) | 5678). */
+    /** CancelRequest code ({@code 80877102 = (1234 << 16) | 5678}). */
     public static final int CANCEL_REQUEST_CODE = (1234 << 16) | 5678;
 
-    /** SSLRequest code (80877103 = (1234 << 16) | 5679). */
+    /** SSLRequest code ({@code 80877103 = (1234 << 16) | 5679}). */
     public static final int SSL_REQUEST_CODE = (1234 << 16) | 5679;
 
-    /** GSSENCRequest code (80877104 = (1234 << 16) | 5680). */
+    /** GSSENCRequest code ({@code 80877104 = (1234 << 16) | 5680}). */
     public static final int GSSENC_REQUEST_CODE = (1234 << 16) | 5680;
 
     // -- Field/parameter format codes (int16 on the wire). --
