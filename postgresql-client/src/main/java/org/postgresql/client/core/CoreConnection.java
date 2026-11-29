@@ -233,7 +233,7 @@ final class CoreConnection implements PgConnection {
     public PgResultStream execute(String sql) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         invalidateCachesForSessionCommand(sql);
         ensureTransactionOpen();
         return sendArmed(disarm -> {
@@ -293,7 +293,7 @@ final class CoreConnection implements PgConnection {
         }
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         invalidateCachesForSessionCommand(sql);
         ensureTransactionOpen();
         return statementCache != null
@@ -327,7 +327,7 @@ final class CoreConnection implements PgConnection {
         }
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         claimWire();
         try {
@@ -691,7 +691,7 @@ final class CoreConnection implements PgConnection {
     PgResultStream executePrepared(CorePreparedStatement statement, List<?> parameters, int fetchSize) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         return executePreparedInternal(statement, parameters, fetchSize);
     }
@@ -758,7 +758,7 @@ final class CoreConnection implements PgConnection {
     public long[] executeBatch(String sql, List<Object[]> parameterSets, int window) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         if (parameterSets.isEmpty()) {
             return new long[0];
@@ -962,7 +962,7 @@ final class CoreConnection implements PgConnection {
     public long[] executeMultiStatementBatch(List<String> sqls, List<List<?>> parameterSets) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         int chunks = sqls.size();
         long[] counts = new long[chunks];
@@ -1514,7 +1514,7 @@ final class CoreConnection implements PgConnection {
     byte @Nullable [] fastpathCall(int functionOid, byte[][] arguments) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         beginConversation(new FunctionCall(
                 functionOid, new int[] {ProtocolConstants.FORMAT_BINARY}, arguments, ProtocolConstants.FORMAT_BINARY));
@@ -1542,7 +1542,7 @@ final class CoreConnection implements PgConnection {
     public PgCopyOutStream copyOut(String sql) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         beginConversation(new Query(sql));
         try {
@@ -1560,7 +1560,7 @@ final class CoreConnection implements PgConnection {
     public PgCopyInStream copyIn(String sql) {
         requireOpen();
         requireIdle();
-        requireUsableTransaction();
+        recoverAutosave();
         ensureTransactionOpen();
         beginConversation(new Query(sql));
         try {
@@ -1633,7 +1633,7 @@ final class CoreConnection implements PgConnection {
      * nothing in the transaction to protect yet, and a preceding {@code SAVEPOINT} would both make
      * {@code SET TRANSACTION ISOLATION LEVEL} non-first and put it in a subtransaction, which the
      * server rejects (pgjdbc #3307; pgjdbc-suite AutoSaveTransactionSettingsTest). A first
-     * statement that fails aborts an empty transaction, which {@link #requireUsableTransaction}
+     * statement that fails aborts an empty transaction, which {@link #recoverAutosave}
      * recovers by rolling back outright.
      */
     private void ensureTransactionOpen() {
@@ -1654,27 +1654,22 @@ final class CoreConnection implements PgConnection {
     }
 
     /**
-     * Guards data statements in the aborted-transaction state (C13.2): rolls back to the internal
-     * autosave savepoint to recover when {@link Autosave#ALWAYS} is on, otherwise rejects the
-     * command until the caller rolls back.
+     * Under {@link Autosave#ALWAYS}, recovers an aborted transaction before the next statement by
+     * rolling back to the internal autosave savepoint (C13.2). Otherwise the statement goes to the
+     * server, which refuses it with 25P02 or, for ROLLBACK and the like, ends the block.
      */
-    private void requireUsableTransaction() {
-        if (transactionStatus != TransactionStatus.FAILED) {
+    private void recoverAutosave() {
+        if (transactionStatus != TransactionStatus.FAILED || config.autosave() != Autosave.ALWAYS) {
             return;
         }
-        if (config.autosave() == Autosave.ALWAYS) {
-            if (autosaveActive) {
-                runCommand("ROLLBACK TO SAVEPOINT pg_java_autosave");
-                return;
-            }
-            // The failed statement was the transaction's first (no savepoint is installed before
-            // it; see ensureTransactionOpen): the transaction is empty, so recover by rolling it
-            // back outright -- ensureTransactionOpen reopens it for the statement about to run.
-            runCommand("ROLLBACK");
+        if (autosaveActive) {
+            runCommand("ROLLBACK TO SAVEPOINT pg_java_autosave");
             return;
         }
-        throw new PgException(
-                "current transaction is aborted: roll back (or to a savepoint) before issuing further commands");
+        // The failed statement was the transaction's first (no savepoint is installed before
+        // it; see ensureTransactionOpen): the transaction is empty, so recover by rolling it
+        // back outright -- ensureTransactionOpen reopens it for the statement about to run.
+        runCommand("ROLLBACK");
     }
 
     /** Runs a transaction/session control command via the simple protocol and updates the status. */
