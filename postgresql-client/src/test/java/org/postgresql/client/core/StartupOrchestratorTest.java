@@ -144,6 +144,15 @@ class StartupOrchestratorTest {
     }
 
     @Test
+    void endlessStartupMessagesAreRefused() {
+        byte[][] notices = new byte[10_000][];
+        java.util.Arrays.fill(notices, BackendWire.noticeResponse("still here"));
+        MockServer server = new MockServer().onStartup((s, frame) -> s.send(notices));
+        PgConnectionException e = assertThrows(PgConnectionException.class, () -> run(server, config()));
+        assertTrue(e.getMessage().contains("messages during startup"), e.getMessage());
+    }
+
+    @Test
     void serverCloseDuringStartupFails() {
         MockServer server = new MockServer(); // sends nothing
         assertThrows(PgConnectionException.class, () -> run(server, config()));
